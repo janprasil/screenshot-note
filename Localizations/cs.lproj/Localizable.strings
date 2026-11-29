@@ -225,6 +225,7 @@
 "Pro nahrávání aktivuj cloudový trial nebo tarif na webu." = "Pro nahrávání aktivuj cloudový trial nebo tarif na webu.";
 "Relace překračuje limit nahrávání nebo kapacitu cloudového tarifu." = "Relace překračuje limit nahrávání nebo kapacitu cloudového tarifu.";
 "Server nepřijal obrázek. Lokální relace zůstává ve frontě." = "Server nepřijal obrázek. Lokální relace zůstává ve frontě.";
+"Byl překročen denní limit nahrávání do cloudu. Poznámky zůstávají na Macu a synchronizují se další den." = "Byl překročen denní limit nahrávání do cloudu. Poznámky zůstávají na Macu a synchronizují se další den.";
 "Příliš mnoho požadavků. Další pokus počká na povolený interval." = "Příliš mnoho požadavků. Další pokus počká na povolený interval.";
 "Cloudová služba není dostupná nebo ještě není aktivovaná. Lokální poznámky fungují dál." = "Cloudová služba není dostupná nebo ještě není aktivovaná. Lokální poznámky fungují dál.";
 "Přenos zatím nelze dokončit. Zkus jej později znovu; lokální data zůstávají zachovaná." = "Přenos zatím nelze dokončit. Zkus jej později znovu; lokální data zůstávají zachovaná.";

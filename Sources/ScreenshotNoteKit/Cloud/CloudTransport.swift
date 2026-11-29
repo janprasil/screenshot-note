@@ -67,6 +67,7 @@ final class CloudTransport: NSObject, URLSessionTaskDelegate {
     case 413 where code == "billing_storage_limit": message = L("V cloudu už pro tuto relaci nezbývá místo. Poznámka zůstává uložená lokálně; uvolni místo nebo zvyš tarif na webu.")
     case 413: message = L("Požadavek je pro cloud příliš velký (překračuje limit serveru). Opakování nepomůže; poznámka zůstává uložená lokálně.")
     case 415: message = L("Server nepřijal obrázek. Lokální relace zůstává ve frontě.")
+    case 429 where code == "daily_limit": message = L("Byl překročen denní limit nahrávání do cloudu. Poznámky zůstávají na Macu a synchronizují se další den.")
     case 429: message = L("Příliš mnoho požadavků. Další pokus počká na povolený interval.")
     case 503: message = L("Cloud je teď nedostupný. Poznámky počkají na Macu a nahrají se později.")
     case 409, 410: message = L("Přenos zatím nelze dokončit. Zkus jej později znovu; lokální data zůstávají zachovaná.")

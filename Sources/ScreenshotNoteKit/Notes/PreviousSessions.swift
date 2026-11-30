@@ -4,6 +4,8 @@ import CryptoKit
 struct PreviousSessionTarget:Codable,Equatable {
  var path:String;var start:Int;var length:Int;var original:String;var fingerprint:String
  var imported:[String:String] = [:]
+ // Snímky pořízené v okně, které se shodují se snímkem relace; v `imported` jsou, ale zůstávají nové.
+ var matched:[String]? = nil
  // ID relace z indexu nebo ze starého komentáře.
  var session:String? = nil
  var id:String{path+"#"+String(start)}

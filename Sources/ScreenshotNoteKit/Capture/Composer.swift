@@ -106,8 +106,6 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
  private var snapshotting=false,resolvingTitle=false,renamePending=false
  // Relace za návrhy v seznamu, ve stejném pořadí.
  private var suggestedSessions:[PreviousSession]=[]
- // Snímky, které výběr relace v tomto okně opravdu zkopíroval (shodné čerstvé snímky sem nepatří); nil = neznámé.
- private var sessionCopies:Set<String>?
  // Relace, u kterých uživatel potvrdil přejmenování.
  private var renameAllowed=Set<String>()
 
@@ -385,8 +383,7 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
     try importAssetVideo(assets:assets,image:image,to:target)
    }
   }catch{for name in importedNames{removeAnnotatedImage(root.appendingPathComponent(name))};showError(error.localizedDescription);restorePreviousSelection();return}
-  sessionCopies=Set(importedNames)
-  draft.images=importedNames+fresh;draft.imageNotes=notes;draft.contexts=contexts.isEmpty ? nil:contexts;var target=chosen.target;target.imported=imported;draft.previous=target;draft.removedContexts=nil
+  draft.images=importedNames+fresh;draft.imageNotes=notes;draft.contexts=contexts.isEmpty ? nil:contexts;var target=chosen.target;target.imported=imported;target.matched=reused.isEmpty ? nil:Array(reused);draft.previous=target;draft.removedContexts=nil
   let addedComment=draft.comment
   let text=selectionText[target.cacheKey] ?? (chosen.title,chosen.comment+(addedComment.isEmpty || addedComment==chosen.comment ? "":"\n\n"+addedComment))
   draft.title=text.0;draft.comment=text.1;titleField.stringValue=text.0;comment.markdownText=text.1
@@ -677,8 +674,7 @@ extension Composer {
  func askRenameOrNew(_ target:PreviousSessionTarget) {
   let typed=titleField.stringValue,caret=titleField.currentEditor()?.selectedRange
   let original=draft.title ?? ""
-  // Neznámý původ (obnovený koncept): nic se nemaže, nová relace dostane všechny snímky.
-  let copies=sessionCopies ?? []
+  let copies=copiedFromSession
   let fresh=draft.images.filter{!copies.contains($0)}
   let alert=NSAlert();alert.messageText=L("Změnit název vybrané relace?")
   alert.informativeText=fresh.isEmpty ? L("Můžeš přejmenovat vybranou relaci. Novou relaci nejde založit, žádný nový snímek tu není."):L("Můžeš přejmenovat vybranou relaci, nebo s tímto názvem založit novou relaci jen s novými snímky.")
@@ -697,10 +693,12 @@ extension Composer {
   default:restoreCaret(original)
   }
  }
+ /// Snímky převzaté z uložené relace; pořízené v okně (i shodné se snímkem relace) mezi ně nepatří.
+ var copiedFromSession:Set<String>{draft.previous.map{Set($0.imported.keys).subtracting($0.matched ?? [])} ?? []}
  /// Nová relace jen se snímky pořízenými teď; převzaté snímky uložené relace odejdou.
  func startNewSessionWithFreshImages(title:String,copies:Set<String>) {
   guard let target=draft.previous else{return}
-  switchToNewSession();sessionCopies=nil
+  switchToNewSession()
   for name in draft.images where copies.contains(name) {
    draft.imageNotes?.removeValue(forKey:name);draft.contexts?.removeValue(forKey:name);contextSummaries[name]=nil;removeAnnotatedImage(root.appendingPathComponent(name))
   }

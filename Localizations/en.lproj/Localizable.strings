@@ -838,3 +838,11 @@
 "Nápověda" = "Help";
 "Složka %@ přikládá kontext z prohlížeče." = "Folder %@ attaches browser context.";
 "Nenahrávat" = "Don’t upload";
+"Otevřít složku ve Finderu" = "Open folder in Finder";
+"Vybere oblast obrazovky a přidá snímek do rozpracované relace. Složka platí jen pro novou relaci." = "Selects an area of the screen and adds the screenshot to the current session. The folder applies only to a new session.";
+"Vyfotí obrazovku s kurzorem a přidá snímek do rozpracované relace. Složka platí jen pro novou relaci." = "Captures the screen with the pointer and adds the screenshot to the current session. The folder applies only to a new session.";
+"Otevře nastavení záznamu obrazovky." = "Opens screen recording setup.";
+"Otevře rozpracovanou relaci nebo výběr uložených relací." = "Opens the current session or a list of saved sessions.";
+"Otevře místní adresář složky ve Finderu." = "Opens the folder’s local directory in Finder.";
+"Screenshot Note se ještě spouští, zkus to znovu." = "Screenshot Note is still starting, try again.";
+"Složka už neexistuje nebo nemá místní adresář." = "The folder no longer exists or has no local directory.";

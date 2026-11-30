@@ -337,7 +337,8 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
   return try workingDraft(from:saved[index-1].1,topic:saved[index-1].0,root:root)
  }
 
- func capture(full:Bool,fromComposer:Bool=false){
+ /// topicID (akce Zkratek) určí složku jen nové prázdné relace; rozpracovaná relace si svou ponechá.
+ func capture(full:Bool,fromComposer:Bool=false,topicID:String?=nil){
   let active=composer
   let fromOpenComposer = fromComposer || active != nil
   func restoreComposerSize(){if fromOpenComposer{active?.expandCompact()}}
@@ -353,7 +354,10 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
   do {
    var draft:Draft;let root:URL
    if let active=active {active.snapshotFields();draft=active.draft;root=active.root}
-   else {let copy=try workingCopy();draft=copy.0;root=copy.1}
+   else {
+    let copy=try workingCopy();draft=copy.0;root=copy.1
+    if let topicID,draft.images.isEmpty,draft.comment.isEmpty,(draft.title ?? "").isEmpty,draft.previous == nil,let chosen=Topics.all.first(where:{$0.id==topicID}),!Topics.hasNoLocalDirectory(chosen){draft.topic=chosen}
+   }
    let file=root.appendingPathComponent(UUID().uuidString+".png")
    let process=Process();process.executableURL=URL(fileURLWithPath:"/usr/sbin/screencapture")
    let display=full ? DisplayCaptureTarget.current(main:!fromOpenComposer):nil

@@ -16,6 +16,19 @@ swift build -c release
 bin="$(swift build -c release --show-bin-path)"
 cp -X "$bin/ScreenshotNote" "$app/Contents/MacOS/ScreenshotNote"
 cp -X "$bin/screenshot-note-bridge" "$app/Contents/MacOS/screenshot-note-bridge"
+# Bez Metadata.appintents systém akce Zkratek nevidí; Xcode ho generuje sám, SwiftPM ne.
+intents_dir="$build_root/intents";mkdir -p "$intents_dir"
+print -rl -- "$PWD"/Sources/ScreenshotNote/*.swift >"$intents_dir/sources.txt"
+print -rl -- "$bin"/ScreenshotNote.build/*.swiftconstvalues >"$intents_dir/constvalues.txt"
+developer="$(xcode-select -p)"
+xcrun appintentsmetadataprocessor --output "$intents_dir" --toolchain-dir "$developer/Toolchains/XcodeDefault.xctoolchain" \
+ --module-name ScreenshotNote --sdk-root "$(xcrun --sdk macosx --show-sdk-path)" \
+ --xcode-version "$(xcodebuild -version | awk '/Build version/{print $3}')" --platform-family macOS \
+ --deployment-target 13.0 --target-triple "$(uname -m)-apple-macos13.0" \
+ --source-file-list "$intents_dir/sources.txt" --swift-const-vals-list "$intents_dir/constvalues.txt"
+# Nedokumentovaný postup: když metadata nevzniknou nebo jsou bez akcí, build selže místo tichého rozbití.
+python3 tests/appintents-metadata.py "$intents_dir/Metadata.appintents"
+ditto "$intents_dir/Metadata.appintents" "$app/Contents/Resources/Metadata.appintents"
 # Sparkle jako framework v bundlu; appka není v sandboxu, XPC služby nepotřebuje.
 mkdir -p "$app/Contents/Frameworks"
 ditto "$bin/Sparkle.framework" "$app/Contents/Frameworks/Sparkle.framework"

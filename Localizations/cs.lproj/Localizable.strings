@@ -838,3 +838,11 @@
 "Nápověda" = "Nápověda";
 "Složka %@ přikládá kontext z prohlížeče." = "Složka %@ přikládá kontext z prohlížeče.";
 "Nenahrávat" = "Nenahrávat";
+"Otevřít složku ve Finderu" = "Otevřít složku ve Finderu";
+"Vybere oblast obrazovky a přidá snímek do rozpracované relace. Složka platí jen pro novou relaci." = "Vybere oblast obrazovky a přidá snímek do rozpracované relace. Složka platí jen pro novou relaci.";
+"Vyfotí obrazovku s kurzorem a přidá snímek do rozpracované relace. Složka platí jen pro novou relaci." = "Vyfotí obrazovku s kurzorem a přidá snímek do rozpracované relace. Složka platí jen pro novou relaci.";
+"Otevře nastavení záznamu obrazovky." = "Otevře nastavení záznamu obrazovky.";
+"Otevře rozpracovanou relaci nebo výběr uložených relací." = "Otevře rozpracovanou relaci nebo výběr uložených relací.";
+"Otevře místní adresář složky ve Finderu." = "Otevře místní adresář složky ve Finderu.";
+"Screenshot Note se ještě spouští, zkus to znovu." = "Screenshot Note se ještě spouští, zkus to znovu.";
+"Složka už neexistuje nebo nemá místní adresář." = "Složka už neexistuje nebo nemá místní adresář.";

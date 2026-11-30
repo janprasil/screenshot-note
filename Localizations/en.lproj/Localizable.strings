@@ -861,3 +861,4 @@
 "45 s" = "45 s";
 "60 s" = "60 s";
 "Snímky zůstaly ve složce %@." = "Screenshots stayed in the folder %@.";
+"Snímky se nepodařilo bezpečně odložit (%@). Zkopíruj si je ze složky %@." = "The screenshots could not be set aside safely (%@). Copy them from %@.";

@@ -49,6 +49,9 @@ Podmínky běhu (zjištěno ve spiku):
   relace stejnou cestou jako tlačítko Uložit (`saveNewSession`, lokálně i do cloudu). Rozpracovaný
   koncept ani otevřené okno se nemění. Dotazy dialogu (chybějící adresář, cloudová složka bez
   adresáře) nahradí chyba. Název relace se tvoří stejně jako z dialogu.
+- **Selhání „hned uložit“:** bez konceptu se relace otevře v okně (cíl ověřený, záloha konceptu).
+  S existujícím konceptem jde i s `draft.json` do `~/Library/Application Support/Screenshot Note/Unsaved/`
+  a Finder ji ukáže. Obnova z `Unsaved` v appce zatím není (známé omezení).
 - **Délka videa:** výběr 5 / 10 / 15 / 30 / 45 / 60 s, bez výběru ukončí uživatel, nejdéle po
   `RecordingLimits.maxDuration`. Limit hlídá časovač i zápis videa (`ScreenRecorder.limit`).
 - **Spustit hned:** bez okna nastavení podle `RecordingPreferences.remembered()`: uložená oblast,

@@ -34,24 +34,32 @@ extension AppDelegate {
   guard let topic=requestedTopic(request) else{throw CloudFailure(L("Složka už neexistuje nebo nemá místní adresář."))}
   return topic
  }
- /// Neuložená samostatná relace se neztratí: přesune se i s draft.json do „Unsaved“ mimo koncept.
- /// Bez konceptu se otevře v okně (složka ověřená, záloha konceptu), jinak ji ukáže Finder.
+ /// Neuložená samostatná relace se neztratí a nepřimíchá se do konceptu.
+ /// Bez konceptu se otevře v okně (trvalou kopií je záloha konceptu), jinak jde i s draft.json do „Unsaved“.
  func keepUnsavedQuickSession(_ draft:Draft,root:URL,error:Error){
   var draft=draft
-  var kept=root
-  let target=unsavedQuickRoot.appendingPathComponent(DateFormatter.localizedString(from:Date(),dateStyle:.short,timeStyle:.medium).replacingOccurrences(of:"/",with:"-").replacingOccurrences(of:":",with:".")+" "+UUID().uuidString.prefix(8),isDirectory:true)
-  do{try fm.createDirectory(at:unsavedQuickRoot,withIntermediateDirectories:true);try fm.moveItem(at:root,to:target);kept=target}catch{NSLog("Quick session move failed: %@",error.localizedDescription)}
-  try? stage(draft,root:kept)
   let parked=(try? readDraft(draftRoot)).map{!$0.images.isEmpty || !$0.comment.isEmpty || !($0.title ?? "").isEmpty} ?? false
+  let message=L("Uložení se nepodařilo: ")+error.localizedDescription
   if composer == nil && !parked {
    // Zmizelá nebo nepoužitelná složka se nenabídne znovu; uživatel cíl potvrdí v okně.
    if draft.topic.flatMap({saved in Topics.all.first{$0.id==saved.id && !Topics.hasNoLocalDirectory($0) && !FolderDialogs.isMissing($0)}}) == nil{draft.topic=Topics.initialTopic}
-   autosave(draft,root:kept)
+   autosave(draft,root:root)
    // Ukončení appky pak relaci odloží jako koncept (applicationShouldTerminate čte session).
-   session=kept;present(draft,root:kept,baseline:Draft(images:[],comment:""))
-   showError(L("Uložení se nepodařilo: ")+error.localizedDescription+L("\nOkno zůstává otevřené, můžeš to zkusit znovu."))
-  } else {
-   showError(L("Uložení se nepodařilo: ")+error.localizedDescription+"\n"+LF("Snímky zůstaly ve složce %@.",kept.path))
+   session=root;present(draft,root:root,baseline:Draft(images:[],comment:""))
+   showError(message+L("\nOkno zůstává otevřené, můžeš to zkusit znovu."))
+   return
+  }
+  let target=unsavedQuickRoot.appendingPathComponent(UUID().uuidString,isDirectory:true)
+  do {
+   try fm.createDirectory(at:unsavedQuickRoot,withIntermediateDirectories:true)
+   try fm.moveItem(at:root,to:target)
+   try stage(draft,root:target)
+   showError(message+"\n"+LF("Snímky zůstaly ve složce %@.",target.path))
+   NSWorkspace.shared.activateFileViewerSelecting([target])
+  } catch let keep {
+   // Trvalá kopie selhala: soubory jsou jen v dočasné složce, kterou systém může smazat.
+   let kept=fm.fileExists(atPath:target.path) ? target:root
+   showError(message+"\n"+LF("Snímky se nepodařilo bezpečně odložit (%@). Zkopíruj si je ze složky %@.",keep.localizedDescription,kept.path))
    NSWorkspace.shared.activateFileViewerSelecting([kept])
   }
  }

@@ -24,7 +24,7 @@ enum SyncBlock: String, CaseIterable {
  }
  var message: String {
   switch self {
-  case .revoked: return L("Mac byl odebrán z připojených zařízení na webu nebo mu vypršelo připojení. Poznámky se dál ukládají na tento Mac a po novém připojení se nahrají.")
+  case .revoked: return L("Mac byl odebrán z připojených zařízení na webu nebo mu vypršelo připojení. Poznámky ve frontě se nahrají po novém připojení. Nové poznámky do té doby ukládej do lokální složky.")
   case .trialEnded: return L("Nové poznámky se ukládají jen na tento Mac, data v cloudu zůstávají. Pokračuj s placeným plánem, nebo používej Screenshot Note zdarma jen lokálně.")
   case .subscriptionEnded: return L("Platba neproběhla nebo bylo předplatné zrušeno. Nové poznámky se ukládají jen na tento Mac, data v cloudu zůstávají. Obnov předplatné, nebo používej Screenshot Note zdarma jen lokálně.")
   case .noPlan: return L("Nahrávání do cloudu potřebuje zkušební období nebo placený plán. Bez cloudu funguje Screenshot Note zdarma na tomto Macu.")
@@ -57,23 +57,30 @@ enum SyncBlock: String, CaseIterable {
 /// Upozornění na pozastavenou synchronizaci: menu, okno cloudu a jednorázový dialog.
 final class SyncBlockNotice {
  static let shared = SyncBlockNotice()
- private var planDeniedAt: Date?, storageFullAt: Date?
+ private var planDeniedAt: Date?, storageFullAt: Date?, failedOwner: UUID?
  var onReconnect: (() -> Void)?
  var onLocalOnly: (() -> Void)?
  // Fronta po chybě tarifu čeká 15 minut; chyba platí, dokud další pokus neproběhne.
  private func recent(_ date: Date?) -> Bool { date.map { Date().timeIntervalSince($0) < 1200 } ?? false }
 
- func record(_ failure: CloudFailure) {
+ /// Jen osobní knihovna; týmová chyba má vlastní hlášku se jménem složky.
+ func record(_ failure: CloudFailure, library: CloudLibrary = .shared) {
+  guard !failure.team, let owner = library.connection?.ownerID else { return }
+  if owner != failedOwner { clear(); failedOwner = owner }
   if failure.status == 402 { planDeniedAt = Date() } else if failure.isQuota { storageFullAt = Date() }
  }
+ func clear() { planDeniedAt = nil; storageFullAt = nil }
  func current(library: CloudLibrary = .shared, folders: CloudFolders = .shared) -> SyncBlock? {
-  guard library.connection?.ownerID != nil else { return nil }
+  guard let owner = library.connection?.ownerID else { return nil }
   if library.needsRepair { return .revoked }
+  let access = folders.personalCloudAccess, failed = owner == failedOwner
+  // 402 po přechodu na tarif už neplatí; neznámý stav nechá poslední chybu.
+  let denied = failed && recent(planDeniedAt) && access?.upload_allowed != true
   // Proaktivně jen s osobní cloudovou složkou; čistě týmového uživatele osobní tarif neruší.
   let personal = folders.topics.contains { $0.cloudTeam != true }
-  if let plan = SyncBlock.fromPlan(folders.personalCloudState), personal || recent(planDeniedAt) { return plan }
-  if recent(planDeniedAt) { return .noPlan }
-  if recent(storageFullAt) { return .storageFull }
+  if let access, !access.upload_allowed, let plan = SyncBlock.fromPlan(access.state), personal || denied { return plan }
+  if denied { return .noPlan }
+  if failed && recent(storageFullAt) { return .storageFull }
   return nil
  }
  /// Odpojení by zrušilo i týmové složky, ty tarif uživatele nepotřebují.

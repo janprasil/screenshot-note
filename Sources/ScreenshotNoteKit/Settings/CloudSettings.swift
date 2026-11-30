@@ -167,8 +167,10 @@ final class CloudSettings: NSObject, NSWindowDelegate {
   if phase == .connected { slots=canRetry ? [middle] : [right,middle] } else if phase == .pending { slots=[right] } else { slots=[middle] }
   var extras:[AppButton]=[]
   if block != nil { extras.append(plan) }
+  // Při pozastavení má přednost Odložené… (Uložit lokálně funguje i bez cloudu); zmizelé relace řeší i automatický dotaz.
+  if block != nil && parkedCount > 0 { extras.append(parked) }
   if phase == .connected && !CloudFolders.shared.heldFolders.isEmpty { extras.append(held) }
-  if parkedCount > 0 { extras.append(parked) }
+  if block == nil && parkedCount > 0 { extras.append(parked) }
   if (phase == .connected && block == nil) || phase == .pending { extras.append(browser) }
   for (button,frame) in zip(extras,slots) { button.isHidden=false;button.frame=frame }
 

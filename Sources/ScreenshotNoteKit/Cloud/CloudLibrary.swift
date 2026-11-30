@@ -104,6 +104,8 @@ final class CloudLibrary {
  var lastError: String?
  // Chyby tarifu (402, 413 billing_storage_limit) hlásíme hned po uložení, ne jen v okně cloudu.
  var onQuotaFailure: ((CloudFailure) -> Void)?
+ // Fronta prošla bez chyby; upozornění na tarif nebo úložiště zmizí.
+ var onDrained: (() -> Void)?
  var didChange: (() -> Void)?
 
  private let recycle: (URL) throws -> Void
@@ -603,7 +605,7 @@ final class CloudLibrary {
      // Tarif a kapacita týmové složky patří týmu; hláška ho jmenuje.
      var error=error
      if let failure=error as? CloudFailure,[402,413].contains(failure.status),let name=teamFolder(original) {
-      error=CloudFailure(LF("Týmová složka %@: %@",name,failure.message),status:failure.status,retryAfter:failure.retryAfter,code:failure.code)
+      var team=CloudFailure(LF("Týmová složka %@: %@",name,failure.message),status:failure.status,retryAfter:failure.retryAfter,code:failure.code);team.team=true;error=team
      }
      tried.insert(directory.lastPathComponent);if try jobFailed(error,key:key,directory:directory,job:original){throw error}
     }
@@ -616,7 +618,7 @@ final class CloudLibrary {
     lastError = failure
     let soonest = failures().values.map(\.next).min() ?? 0
     retryAt = max(now().addingTimeInterval(5), Date(timeIntervalSince1970: soonest))
-   }
+   } else { onDrained?() }
   } catch {
    if (error as? CloudFailure)?.status == 401 { markRevoked(token: c.token);return }
    lastError = (error as? CloudFailure)?.message ?? L("Přenos se nezdařil. Lokální fronta zůstává zachovaná pro další pokus.")

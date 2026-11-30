@@ -843,7 +843,7 @@
 "Předplatné skončilo" = "Předplatné skončilo";
 "Cloud nemá aktivní tarif" = "Cloud nemá aktivní tarif";
 "Cloudové úložiště je plné" = "Cloudové úložiště je plné";
-"Mac byl odebrán z připojených zařízení na webu nebo mu vypršelo připojení. Poznámky se dál ukládají na tento Mac a po novém připojení se nahrají." = "Mac byl odebrán z připojených zařízení na webu nebo mu vypršelo připojení. Poznámky se dál ukládají na tento Mac a po novém připojení se nahrají.";
+"Mac byl odebrán z připojených zařízení na webu nebo mu vypršelo připojení. Poznámky ve frontě se nahrají po novém připojení. Nové poznámky do té doby ukládej do lokální složky." = "Mac byl odebrán z připojených zařízení na webu nebo mu vypršelo připojení. Poznámky ve frontě se nahrají po novém připojení. Nové poznámky do té doby ukládej do lokální složky.";
 "Nové poznámky se ukládají jen na tento Mac, data v cloudu zůstávají. Pokračuj s placeným plánem, nebo používej Screenshot Note zdarma jen lokálně." = "Nové poznámky se ukládají jen na tento Mac, data v cloudu zůstávají. Pokračuj s placeným plánem, nebo používej Screenshot Note zdarma jen lokálně.";
 "Platba neproběhla nebo bylo předplatné zrušeno. Nové poznámky se ukládají jen na tento Mac, data v cloudu zůstávají. Obnov předplatné, nebo používej Screenshot Note zdarma jen lokálně." = "Platba neproběhla nebo bylo předplatné zrušeno. Nové poznámky se ukládají jen na tento Mac, data v cloudu zůstávají. Obnov předplatné, nebo používej Screenshot Note zdarma jen lokálně.";
 "Nahrávání do cloudu potřebuje zkušební období nebo placený plán. Bez cloudu funguje Screenshot Note zdarma na tomto Macu." = "Nahrávání do cloudu potřebuje zkušební období nebo placený plán. Bez cloudu funguje Screenshot Note zdarma na tomto Macu.";

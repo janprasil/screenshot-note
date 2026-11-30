@@ -33,10 +33,19 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
   // Záloha konceptu z minulého běhu (pád, vynucené ukončení) se vrátí jako rozpracovaná poznámka.
   do{if try restoreRecoveredDraft(){DispatchQueue.main.async{showError(L("Neuložená poznámka z minulého spuštění byla obnovena. Otevřeš ji v menu Otevřít rozpracovanou poznámku."))}}}catch{NSLog("Draft recovery failed: %@",error.localizedDescription)}
   TrashNotifier.shared.install()
-  // Tarif nebo plné úložiště: dialog s důvodem a odkazem na plán, nejvýš jednou denně.
+  // Osobní tarif nebo úložiště: dialog s odkazem na plán, nejvýš jednou denně.
+  // Týmová složka: hláška se jménem týmu, jednou za hodinu.
+  var teamQuotaShown:(String,Date)?
   CloudLibrary.shared.onQuotaFailure={failure in
-   DispatchQueue.main.async{[weak self] in SyncBlockNotice.shared.record(failure);if self?.dialogsAllowed==true{SyncBlockNotice.shared.present()}}
+   DispatchQueue.main.async{[weak self] in
+    if failure.team {
+     if let shown=teamQuotaShown,shown.0==failure.message,Date().timeIntervalSince(shown.1)<3600{return}
+     teamQuotaShown=(failure.message,Date());showError(failure.message);return
+    }
+    SyncBlockNotice.shared.record(failure);if self?.dialogsAllowed==true{SyncBlockNotice.shared.present()}
+   }
   }
+  CloudLibrary.shared.onDrained={DispatchQueue.main.async{SyncBlockNotice.shared.clear()}}
   SyncBlockNotice.shared.onReconnect={[weak self] in self?.cloudSettings.show()}
   SyncBlockNotice.shared.onLocalOnly={[weak self] in self?.cloudSettings.disconnectMac()}
   folderTimer=Timer.scheduledTimer(withTimeInterval:5,repeats:true){[weak self] _ in self?.refreshCloudFolders()}

@@ -12,6 +12,8 @@ struct CloudFailure: LocalizedError {
  var reason: String? = nil
  // Objekt `error` z odpovědi (např. aktuální stav u konfliktu).
  var details: Data? = nil
+ // Chyba tarifu týmové složky; řeší ji tým, ne osobní tarif.
+ var team = false
  init(_ message: String, status: Int = 0, retryAfter: TimeInterval = 0, code: String? = nil, reason: String? = nil, details: Data? = nil) { self.message = message; self.status = status; self.retryAfter = retryAfter; self.code = code; self.reason = reason; self.details = details }
  var errorDescription: String? { message }
  // Kvóta účtu (tarif nebo plné úložiště); 413 resource_limit je jen příliš velký požadavek.

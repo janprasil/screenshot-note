@@ -190,11 +190,12 @@ import AppKit
  assert(patches.count==1 && edits.pendingCount==0 && edits.parkedItems.count==1 && edits.parkedItems[0].kind == .edit && edits.parkedItems[0].reason != nil)
  patchStatus=nil;try edits.retryParked(edits.parkedItems[0]);clock=clock.addingTimeInterval(4000);await edits.sync()
  assert(edits.pendingCount==0 && edits.parkedItems.isEmpty && server["title"] as? String=="T3")
- // Plné úložiště u úpravy: úprava zůstává ve frontě, neodkládá se a po odstupu projde.
+ // Plné úložiště u úpravy: úprava zůstává ve frontě, neodkládá se, celou frontu nezastaví a po odstupu projde.
  patchStatus=413;patchCode="billing_storage_limit"
  try edits.enqueueEdit(Draft(images:["old.png"],comment:"C0",title:"T4"),root:shots,sessionID:edit,base:shas,original:Fields(title:"T3",comment:"C0",captions:[""]),revision:server["revision"] as? String)
  clock=clock.addingTimeInterval(4000);await edits.sync()
- assert(edits.pendingCount==1 && edits.parkedItems.isEmpty && edits.retryAt>=clock.addingTimeInterval(890))
+ assert(edits.pendingCount==1 && edits.parkedItems.isEmpty && edits.cooldown(.unknown(edit)).map{$0>=clock.addingTimeInterval(890)}==true && edits.retryAt<clock.addingTimeInterval(60))
+ patches=[];clock=clock.addingTimeInterval(60);await edits.sync();assert(patches.isEmpty && edits.pendingCount==1)
  patchStatus=nil;clock=clock.addingTimeInterval(1000);await edits.sync()
  assert(edits.pendingCount==0 && server["title"] as? String=="T4")
  // Příliš dlouhý text (413 resource_limit): úprava se odloží hned.

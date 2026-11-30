@@ -457,7 +457,7 @@ final class CloudLibrary {
    // Commit doplnění by souběžný PATCH přepsal; úprava počká, až se doplnění nahraje.
    if jobs().contains(where:{$0.1.sessionID==original.sessionID}){continue}
    let key="edit:"+original.sessionID.uuidString.lowercased()
-   if deferred(key){continue}
+   if deferred(key) || cooldown(.unknown(original.sessionID)) != nil{continue}
    var edit=original
    let path="/api/v1/sessions/"+edit.sessionID.uuidString.lowercased()
    do {
@@ -481,6 +481,10 @@ final class CloudLibrary {
    }
    catch let failure as CloudFailure where failure.status==404 || failure.status==405 {
     let reason=L("Úpravu relace se nepodařilo nahrát: server ji nepodporuje nebo relace neexistuje. Úprava zůstala odložená ve frontě.");parkEdit(file,edit,reason:reason);lastError=reason
+   }
+   // Úprava nezná složku; tarif nebo úložiště odloží jen ji, ne celou frontu.
+   catch let failure as CloudFailure where failure.isQuota {
+    cooldowns[.unknown(edit.sessionID)]=now().addingTimeInterval(max(900,failure.retryAfter)+Double.random(in:0...2));lastError=failure.message
    }
    catch let failure as CloudFailure where failure.status==400 || (failure.status==413 && !failure.isQuota) {
     // Odmítnutý obsah se opakováním nespraví; úprava se odloží a zobrazí.
@@ -659,6 +663,8 @@ final class CloudLibrary {
      tried.insert(directory.lastPathComponent);if try jobFailed(error,key:key,directory:directory,job:original){throw error}
     }
    }
+   // Osobní upozornění zmizí i tehdy, když pozdější úloha jiné knihovny skončí chybou.
+   if personalUploaded && cooldown(.personal) == nil { onPersonalRecovered?() }
    try await sendEdits(endpoint:endpoint,token:c.token)
    try await sendRemovals(endpoint:endpoint,connection:c)
    if let parked = lastError { throw CloudFailure(parked) }
@@ -668,7 +674,6 @@ final class CloudLibrary {
     let soonest = failures().values.map(\.next).min() ?? 0
     retryAt = max(now().addingTimeInterval(5), Date(timeIntervalSince1970: soonest))
    }
-   if personalUploaded && cooldown(.personal) == nil { onPersonalRecovered?() }
    if anyLibraryBlocked { lastError = quotaMessage ?? lastError ?? L("Nahrávání do některé knihovny čeká na tarif nebo volné místo.") }
    else if drainFailure == nil { onDrained?() }
   } catch {

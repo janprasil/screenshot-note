@@ -51,7 +51,10 @@ Podmínky běhu (zjištěno ve spiku):
   adresáře) nahradí chyba. Název relace se tvoří stejně jako z dialogu.
 - **Selhání „hned uložit“:** bez konceptu se relace otevře v okně (cíl ověřený, záloha konceptu).
   S existujícím konceptem jde i s `draft.json` do `~/Library/Application Support/Screenshot Note/Unsaved/`
-  a Finder ji ukáže. Obnova z `Unsaved` v appce zatím není (známé omezení).
+  a Finder ji ukáže. Menu bar pak nabízí „Neuložené relace (N)…“ (jen když nějaká je); vybraná se
+  otevře v okně, pokud není jiný rozpracovaný koncept.
+- **Kontext z prohlížeče u videa** se připojí jen tehdy, když video skončí ve složce, podle jejíchž
+  pravidel se sbíral (zahozený koncept nebo změna složky ho zahodí).
 - **Délka videa:** výběr 5 / 10 / 15 / 30 / 45 / 60 s, bez výběru ukončí uživatel, nejdéle po
   `RecordingLimits.maxDuration`. Limit hlídá časovač i zápis videa (`ScreenRecorder.limit`).
 - **Spustit hned:** bez okna nastavení podle `RecordingPreferences.remembered()`: uložená oblast,

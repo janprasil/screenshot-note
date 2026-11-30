@@ -71,13 +71,19 @@ enum OpenIn {
  }
  /// Hodnota parametru odkazu (RFC 3986, i lomítko).
  static func queryValue(_ value:String)->String{uriValue(value)}
+ static let aiKey="askAIApp"
+ /// Poslední aplikace pro Otevřít v (bez AI).
  static var current:FolderApp {
-  let saved=UserDefaults.standard.string(forKey:key)
-  if let ai=ai.first(where:{$0.bundleID==saved}),ai.url != nil{return ai}
-  let apps=installed
+  let saved=UserDefaults.standard.string(forKey:key),apps=installed
   return apps.first{$0.bundleID==saved} ?? apps.first ?? finder
  }
- static func remember(_ app:FolderApp){guard !isExportingDesign else{return};UserDefaults.standard.set(app.bundleID,forKey:key)}
+ /// Poslední AI nástroj pro Zeptat se v; nil, když žádný není nainstalovaný.
+ static var currentAI:FolderApp? {
+  let saved=UserDefaults.standard.string(forKey:aiKey),tools=installedAI
+  return tools.first{$0.bundleID==saved} ?? tools.first
+ }
+ /// Aplikace a AI mají každá svou zapamatovanou volbu.
+ static func remember(_ app:FolderApp){guard !isExportingDesign else{return};UserDefaults.standard.set(app.bundleID,forKey:app.isAI ? aiKey:key)}
 
  /// Otevře složku; Obsidian umí jen trezory, `file` je Markdown vybrané relace.
  static func open(_ folder:URL,file:URL?,in app:FolderApp,fail:@escaping(String)->Void) {

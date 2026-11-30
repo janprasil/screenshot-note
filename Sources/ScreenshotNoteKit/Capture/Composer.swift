@@ -104,7 +104,9 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
  let folderMoreButton=AppButton();let saveMenuButton=SplitChevronButton()
  // Návrhy existujících názvů pod polem názvu.
  let titleSuggestions=SuggestionList()
- private var snapshotting=false,resolvingTitle=false,renamePending=false,openAfterSave=false
+ private var snapshotting=false,resolvingTitle=false,renamePending=false
+ // Aplikace, ve které se relace po uložení otevře; nil = jen uložit.
+ private var openAfterSave:FolderApp?
  // Relace za návrhy v seznamu, ve stejném pořadí.
  private var suggestedSessions:[PreviousSession]=[]
  // Relace, u kterých uživatel potvrdil přejmenování.
@@ -571,8 +573,8 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
   switch alert.runModal(){case .alertFirstButtonReturn:return .later;case .alertSecondButtonReturn:return .discard;default:return .keep}
  }
  @objc func cancel(){if titleSuggestions.isVisible && isKeyEvent{titleSuggestions.hide();return};if let result=requestedCancel(confirm:Self.confirmDiscard){end(result)}};@objc func later(){end(1)}
- @objc func save(){openAfterSave=false;performSave()}
- @objc func saveAndOpen(){openAfterSave=true;performSave()}
+ @objc func save(){openAfterSave=nil;performSave()}
+ @objc func saveAndOpen(_ sender:NSMenuItem){openAfterSave=app(for:sender);performSave()}
  func performSave(){
   // Enter s vybraným návrhem vybere návrh; kliknutí na Uložit ukládá.
   if titleSuggestions.isVisible,isKeyEvent,let index=titleSuggestions.selected{pickSuggestion(index);return}
@@ -588,9 +590,9 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
    titleField.stringValue=title
   }
   // Po uložení otevřít: cíl se zjistí před uložením, soubor nové relace až po něm.
-  let openAfter=openAfterSave ? openInTarget():nil,app=OpenIn.current,started=Date()
+  let app=openAfterSave,openAfter=app == nil ? nil:openInTarget(),started=Date()
   end(2)
-  guard let openAfter,window?.isVisible != true else{return}
+  guard let app,let openAfter,window?.isVisible != true else{return}
   let file=openAfter.file ?? newestMarkdown(in:openAfter.folder,since:started)
   OpenIn.open(openAfter.folder,file:file,in:app){message in showError(message)}
  }
@@ -784,32 +786,47 @@ extension Composer {
   if let current{item.state=app==current ? .on:.off};return item
  }
  /// Seznam aplikací: editory, AI nástroje ve vlastní sekci, Finder poslední.
- func appsMenu(action:Selector)->NSMenu {
-  let menu=NSMenu();menu.autoenablesItems=false;let current=OpenIn.current
-  for app in OpenIn.installed where app != OpenIn.finder{menu.addItem(appItem(app.name,app,action:action,current:current))}
-  let ai=OpenIn.installedAI
-  if !ai.isEmpty{menu.addItem(.separator());let title=NSMenuItem(title:L("Zeptat se AI"),action:nil,keyEquivalent:"");title.isEnabled=false;menu.addItem(title);for app in ai{menu.addItem(appItem(app.name,app,action:action,current:current))}}
-  menu.addItem(.separator());menu.addItem(appItem(OpenIn.finder.name,OpenIn.finder,action:action,current:current))
+ /// Podnabídka aplikací (editory, Finder poslední) nebo AI nástrojů; ✓ u poslední volby.
+ func appsMenu(ai:Bool,action:Selector)->NSMenu {
+  let menu=NSMenu();menu.autoenablesItems=false
+  if ai {
+   let current=OpenIn.currentAI
+   for app in OpenIn.installedAI{menu.addItem(appItem(app.name,app,action:action,current:current))}
+  } else {
+   let current=OpenIn.current
+   for app in OpenIn.installed where app != OpenIn.finder{menu.addItem(appItem(app.name,app,action:action,current:current))}
+   menu.addItem(.separator());menu.addItem(appItem(OpenIn.finder.name,OpenIn.finder,action:action,current:current))
+  }
   return menu
  }
- func openTitle(_ app:FolderApp)->String{app.isAI ? LF("Zeptat se v %@",app.name):LF("Otevřít v %@",app.name)}
- /// ⋯ u složky: otevřít v poslední aplikaci, nebo vybrat jinou (otevře a zapamatuje).
+ func app(for item:NSMenuItem)->FolderApp?{(item.representedObject as? String).flatMap{id in (OpenIn.known+OpenIn.ai).first{$0.bundleID==id}}}
+ /// ⋯ u složky: Otevřít v a Zeptat se v, každé s poslední volbou a podnabídkou pro změnu (otevře a zapamatuje).
  @objc func showFolderMenu() {
-  let menu=NSMenu();menu.autoenablesItems=false;let app=OpenIn.current
-  menu.addItem(appItem(openTitle(app),app,action:#selector(pickOpenInApp(_:)),current:nil))
-  let other=NSMenuItem(title:L("Otevřít v"),action:nil,keyEquivalent:"");other.submenu=appsMenu(action:#selector(pickOpenInApp(_:)));menu.addItem(other)
+  let menu=NSMenu();menu.autoenablesItems=false;let pick=#selector(pickOpenInApp(_:))
+  let app=OpenIn.current
+  menu.addItem(appItem(LF("Otevřít v %@",app.name),app,action:pick,current:nil))
+  let apps=NSMenuItem(title:L("Otevřít v"),action:nil,keyEquivalent:"");apps.submenu=appsMenu(ai:false,action:pick);menu.addItem(apps)
+  if let tool=OpenIn.currentAI {
+   menu.addItem(.separator())
+   menu.addItem(appItem(LF("Zeptat se v %@",tool.name),tool,action:pick,current:nil))
+   let tools=NSMenuItem(title:L("Zeptat se v"),action:nil,keyEquivalent:"");tools.submenu=appsMenu(ai:true,action:pick);menu.addItem(tools)
+  }
   menu.popUp(positioning:nil,at:NSPoint(x:0,y:folderMoreButton.isFlipped ? folderMoreButton.bounds.maxY+4:folderMoreButton.bounds.minY-4),in:folderMoreButton)
  }
- /// Šipka u Uložit: uložit, nebo uložit a otevřít v poslední aplikaci.
+ /// Šipka u Uložit: uložit, uložit a otevřít, uložit a zeptat se (poslední volby).
  @objc func showSaveMenu() {
-  let menu=NSMenu();menu.autoenablesItems=false;let app=OpenIn.current
+  let menu=NSMenu();menu.autoenablesItems=false;let local=openInTarget() != nil
   let plain=NSMenuItem(title:L("Uložit"),action:#selector(save),keyEquivalent:"");plain.target=self;menu.addItem(plain)
-  let open=appItem(app.isAI ? LF("Uložit a zeptat se v %@",app.name):LF("Uložit a otevřít v %@",app.name),app,action:#selector(saveAndOpen),current:nil)
-  open.isEnabled=openInTarget() != nil;if !open.isEnabled{open.toolTip=L("Složka se ukládá jen do cloudu, na Macu není co otevřít.")};menu.addItem(open)
+  var options=[(LF("Uložit a otevřít v %@",OpenIn.current.name),OpenIn.current)]
+  if let tool=OpenIn.currentAI{options.append((LF("Uložit a zeptat se v %@",tool.name),tool))}
+  for (title,app) in options {
+   let item=appItem(title,app,action:#selector(saveAndOpen(_:)),current:nil);item.isEnabled=local
+   if !local{item.toolTip=L("Složka se ukládá jen do cloudu, na Macu není co otevřít.")};menu.addItem(item)
+  }
   menu.popUp(positioning:nil,at:NSPoint(x:0,y:saveMenuButton.isFlipped ? saveMenuButton.bounds.maxY+4:saveMenuButton.bounds.minY-4),in:saveMenuButton)
  }
  @objc func pickOpenInApp(_ sender:NSMenuItem) {
-  guard let id=sender.representedObject as? String,let app=(OpenIn.known+OpenIn.ai).first(where:{$0.bundleID==id}) else{return}
+  guard let app=app(for:sender) else{return}
   // Otevře hned a volbu zapamatuje pro příště (i pro Uložit a otevřít).
   OpenIn.remember(app);open(in:app)
  }

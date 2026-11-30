@@ -923,7 +923,6 @@
 "Codex (desktop)" = "Codex (desktop)";
 "Codex CLI (terminál)" = "Codex CLI (terminál)";
 "%@ se nepodařilo otevřít." = "%@ se nepodařilo otevřít.";
-"Zeptat se AI" = "Zeptat se AI";
 "Další akce se složkou" = "Další akce se složkou";
 "Další možnosti uložení" = "Další možnosti uložení";
 "Zeptat se v %@" = "Zeptat se v %@";
@@ -931,3 +930,4 @@
 "Uložit a otevřít v %@" = "Uložit a otevřít v %@";
 "Uložit a zeptat se v %@" = "Uložit a zeptat se v %@";
 "Složka se ukládá jen do cloudu, na Macu není co otevřít." = "Složka se ukládá jen do cloudu, na Macu není co otevřít.";
+"Zeptat se v" = "Zeptat se v";

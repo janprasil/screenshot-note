@@ -80,7 +80,7 @@ class Planning(unittest.TestCase):
         subprocess.run(["git", "tag", "v4.5.0"], check=True)
         for message in ("feat: unfinished", "feat: another", "fix: bug"):
             self.commit(message)
-        fix = subprocess.run(["git", "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+        fix = self.head()
         subprocess.run(["git", "switch", "-q", "-c", "release/4.5", "v4.5.0"], check=True)
         self.assertEqual(release.plan_hotfix("HEAD", "main")["release"], "false")
         subprocess.run(["git", "cherry-pick", "-x", "--allow-empty", "--keep-redundant-commits", fix], check=True, capture_output=True)
@@ -103,14 +103,53 @@ class Planning(unittest.TestCase):
         subprocess.run(["git", "switch", "-q", "release/4.4"], check=True)
         self.commit("fix: old line")
         self.assertIn("latest stable", release.plan_hotfix("HEAD", "main")["reason"])
-        subprocess.run(["git", "switch", "-q", "-c", "release/4.5", "v4.5.0"], check=True)
+        subprocess.run(["git", "switch", "-q", "main"], check=True)
         self.commit("fix!: breaking")
+        breaking = self.head()
+        subprocess.run(["git", "switch", "-q", "-c", "release/4.5", "v4.5.0"], check=True)
+        self.pick(breaking)
         self.assertIn("breaking", release.plan_hotfix("HEAD", "main")["reason"])
+
+    def test_hotfix_requires_branch_from_tag_and_picks_from_main(self):
+        subprocess.run(["git", "tag", "v4.5.0"], check=True)
+        self.commit("feat: unfinished")
+        subprocess.run(["git", "tag", "v4.6.0-rc.1"], check=True)
+        for _ in range(5):
+            self.commit("fix: later")
+        fix = self.head()
+        subprocess.run(["git", "switch", "-q", "-c", "release/wrong", "v4.6.0-rc.1"], check=True)
+        self.pick(fix)
+        self.assertIn("cut it from v4.5.0", release.plan_hotfix("HEAD", "main")["reason"])
+        subprocess.run(["git", "switch", "-q", "-c", "release/4.5", "v4.5.0"], check=True)
+        self.commit("fix: only here")
+        self.assertIn("not cherry-picked", release.plan_hotfix("HEAD", "main")["reason"])
+
+    def test_promote_skips_rc_without_hotfix(self):
+        subprocess.run(["git", "tag", "v4.5.0"], check=True)
+        self.commit("feat: next")
+        subprocess.run(["git", "tag", "v4.6.0-rc.1"], check=True)
+        self.commit("fix: bug")
+        fix = self.head()
+        subprocess.run(["git", "tag", "v4.6.0-rc.2"], check=True)
+        subprocess.run(["git", "switch", "-q", "-c", "release/4.5", "v4.5.0"], check=True)
+        self.pick(fix)
+        subprocess.run(["git", "tag", "v4.5.1"], check=True)
+        self.assertEqual(release.missing_hotfixes("v4.5.1", "v4.6.0-rc.1"), [fix])
+        self.assertEqual(release.missing_hotfixes("v4.5.1", "v4.6.0-rc.2"), [])
+        self.assertEqual(release.missing_hotfixes("v4.5.0", "v4.6.0-rc.1"), [])
+
+    def head(self):
+        return subprocess.run(["git", "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+
+    def pick(self, commit):
+        subprocess.run(["git", "cherry-pick", "-x", "--allow-empty", "--keep-redundant-commits", commit], check=True, capture_output=True)
 
     def test_hotfix_build_must_stay_below_main(self):
         subprocess.run(["git", "tag", "v4.5.0"], check=True)
-        subprocess.run(["git", "switch", "-q", "-c", "release/4.5"], check=True)
         self.commit("fix: bug")
+        fix = self.head()
+        subprocess.run(["git", "switch", "-q", "-c", "release/4.5", "v4.5.0"], check=True)
+        self.pick(fix)
         self.assertIn("not below", release.plan_hotfix("HEAD", "main")["reason"])
 
     def test_only_notarized_tags_can_be_promoted(self):

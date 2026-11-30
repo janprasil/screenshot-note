@@ -91,6 +91,28 @@ def build_number(ref):
     return git("rev-list", "--count", "--first-parent", ref).strip()
 
 
+CHERRY = re.compile(r"^\(cherry picked from commit ([0-9a-f]{40})\)$", re.M)
+
+
+def cherry_sources(start, end):
+    """{commit: source on main or None} for commits in start..end, from cherry-pick -x trailers."""
+    raw = git("log", "--format=%H%x1f%B%x1e", f"{start}..{end}")
+    entries = [e.strip("\n").split("\x1f", 1) for e in raw.split("\x1e") if e.strip()]
+    return {sha: (m[-1] if (m := CHERRY.findall(body)) else None) for sha, body in entries}
+
+
+def is_ancestor(commit, ref):
+    return subprocess.run(["git", "merge-base", "--is-ancestor", commit, ref], capture_output=True).returncode == 0
+
+
+def missing_hotfixes(stable_tag, sha):
+    """Hotfix sources on main that the stable release has but the RC at sha lacks."""
+    if not stable_tag or is_ancestor(stable_tag, sha):
+        return []
+    base = git("merge-base", stable_tag, sha).strip()
+    return [src for src in cherry_sources(base, stable_tag).values() if src and not is_ancestor(src, sha)]
+
+
 def plan_rc(head):
     all_tags = tags()
     if any(t for t in git("tag", "--points-at", head).split() if STABLE.match(t) or RC.match(t)):
@@ -122,7 +144,9 @@ def plan_promote(min_age_days, now=None):
             continue
         version, number = tuple(map(int, match.groups()[:3])), int(match[4])
         published = dt.datetime.fromisoformat(release["publishedAt"].replace("Z", "+00:00"))
-        if version > stable_version and now - published >= dt.timedelta(days=min_age_days) and notarized(release["tagName"]):
+        # RC postavené před opravou z hotfixu by bug vrátilo.
+        if (version > stable_version and now - published >= dt.timedelta(days=min_age_days) and notarized(release["tagName"])
+                and not missing_hotfixes(stable_tag, release["tagName"])):
             candidates.append((version, number, release["tagName"]))
     if not candidates:
         return {"release": "false", "reason": f"no notarized release candidate newer than v{fmt(stable_version)} is {min_age_days}+ days old"}
@@ -141,6 +165,14 @@ def plan_hotfix(head, main_ref="origin/main"):
     base_version, base_tag = latest_stable(git("tag", "--merged", head, "--list", "v*").split())
     if base_tag is None or base_tag != stable_tag:
         return {"release": "false", "reason": f"hotfix must build on the latest stable {stable_tag}, branch has {base_tag}"}
+    # Větev musí vycházet přímo z tagu, jinak nese nevydané commity z main.
+    sources = cherry_sources(base_tag, head)
+    if any(is_ancestor(c, main_ref) for c in sources):
+        return {"release": "false", "reason": f"branch contains commits from {main_ref}; cut it from {base_tag}"}
+    # Oprava jde nejdřív do main, promote pak hlídá, že ji RC obsahuje.
+    unsourced = [c[:7] for c, src in sources.items() if not (src and is_ancestor(src, main_ref))]
+    if unsourced:
+        return {"release": "false", "reason": f"commits {', '.join(unsourced)} are not cherry-picked (-x) from {main_ref}"}
     commits = commits_between(base_tag, head)
     if any(c[3] for c in commits):
         return {"release": "false", "reason": "breaking change cannot ship as a hotfix"}

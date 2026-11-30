@@ -11,6 +11,15 @@ struct Draft: Codable { var images: [String]; var comment: String; var title: St
  var removedContexts:[String]? = nil
  // Podsložka nové relace: ID (cloud) nebo relativní cesta (místní složka); nil = kořen.
  var subfolder:String? = nil
+ // Obrázek → zdrojový soubor v assets/ uložené relace; snímky pořízené v okně v mapě nejsou.
+ var origins:[String:String]? = nil
+ /// Původ snímků; starší koncept bez mapy ho odvodí z převzatých snímků vybrané relace.
+ var imageOrigins:[String:String] {
+  if let origins{return origins}
+  guard let previous else{return [:]}
+  let assets=URL(fileURLWithPath:previous.path).deletingLastPathComponent().appendingPathComponent("assets")
+  return previous.imported.mapValues{assets.appendingPathComponent($0).path}
+ }
 }
 /// Otisk obsahu konceptu (text, popisky a bajty snímků) pro zjištění neuložené práce.
 func draftSignature(_ draft:Draft,root:URL)->String {

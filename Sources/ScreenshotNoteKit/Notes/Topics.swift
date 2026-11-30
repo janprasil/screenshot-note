@@ -480,11 +480,11 @@ final class TopicSettings:NSObject,NSTableViewDataSource,NSTableViewDelegate,NST
   var y:CGFloat=298
   if popupShown{mode.superview?.frame.origin.y=256;y=256}
   if combined{fileLabel.frame.origin.y=y-28;file.superview?.frame.origin.y=y-70;y-=70}
+  // Volby pod sebou, tlačítka v řadě těsně nad spodní linkou.
   contextToggle.frame.origin.y=y-30;contextCaption.frame.origin.y=y-48
-  let row=y-88
-  for button in [templateButton,contextButton,defaultTitleButton]{button?.frame.origin.y=row}
-  askBeforeDelete.frame.origin.y=row-26
-  let aiY=row-26
+  for button in [templateButton,contextButton,defaultTitleButton]{button?.frame.origin.y=74}
+  askBeforeDelete.frame.origin.y=y-74
+  let aiY=y-74
   contextToggle.state=contextPolicy.enabled ? .on:.off;contextToggle.isEnabled=editingManaged || cloud
   contextButton.isEnabled=contextPolicy.enabled && (editingManaged || cloud)
   contextCaption.stringValue=contextPolicy.enabled ? (cloud ? LF("Nahrává se do cloudu: %@",contextPolicySummary(contextPolicy)):contextPolicySummary(contextPolicy)):L("Snímky z prohlížeče se uloží bez kontextu.")
@@ -502,8 +502,9 @@ final class TopicSettings:NSObject,NSTableViewDataSource,NSTableViewDelegate,NST
   if cloud,let current,current.aiTitle==nil,!aiTitleRequested.contains(current.id),!isExportingDesign{aiTitleRequested.insert(current.id);Task{@MainActor in _ = try? await CloudFolders.shared.aiTitle(current);self.list=Topics.all;self.updateContext()}}
   if let defaultTitleButton {
    defaultTitleButton.isEnabled = !cloud || editingManaged
-   defaultTitleButton.title=LF("Výchozí název: %@",defaultTitleValue ?? DefaultTitle.global ?? builtInSessionTitle)
-   defaultTitleButton.toolTip=cloud && !editingManaged ? L("Výchozí název týmové složky mění vlastník nebo správce týmu."):L("Použije se, když relace nemá název. Prázdná hodnota převezme globální výchozí název.")
+   // Hodnota se do tlačítka nemusí vejít, ukáže ji tooltip.
+   defaultTitleButton.title=L("Výchozí název…")
+   defaultTitleButton.toolTip=LF("Výchozí název: %@",defaultTitleValue ?? DefaultTitle.global ?? builtInSessionTitle)+"\n"+(cloud && !editingManaged ? L("Výchozí název týmové složky mění vlastník nebo správce týmu."):L("Použije se, když relace nemá název. Prázdná hodnota převezme globální výchozí název."))
   }
   aiTitleToggle.toolTip = localAI ? L("AI názvy fungují jen u cloudové složky. Nejdřív složku synchronizuj s cloudem."):!planned ? L("AI názvy potřebují aktivní cloudový tarif nebo zkušební období."):editingManaged ? L("U nových relací bez názvu navrhne název AI. Ruční název má vždy přednost. Limit je 1 000 názvů měsíčně na uživatele."):L("AI názvy nastavuje vlastník nebo správce týmu.")
   contextToggle.toolTip=cloud ? L("Konzole, requesty a mapa prvků se nahrají do cloudu jako přílohy snímku. Nastavení platí jen na tomto Macu."):L("Konzole, requesty a mapa prvků ze stránky v Chromu vedle snímku.")

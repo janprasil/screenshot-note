@@ -213,7 +213,6 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
   let deliver={(files:CaptureContextFiles?) in
    self.deliveringRecording=false
    defer{try? fm.removeItem(at:holding)}
-   let attached=files.map{(try? $0.write(besides:poster)) != nil} ?? false
    let saveNow=quick
    do {
     let active=saveNow ? nil:self.composer
@@ -222,6 +221,8 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
     // Zmizelá zvolená složka nezmění cíl potichu: relace skončí mezi neuloženými.
     else if saveNow{root=try self.quickSessionRoot();draft=Draft(images:[],comment:"",topic:try? self.quickTopic(request))}
     else{let copy=try self.workingCopy();draft=copy.0;root=copy.1;self.applyRequestedTopic(request?.folderID,to:&draft)}
+    // Kontext se sbíral podle pravidel složky „folder“; jiný cíl (zahozený koncept, změna složky) ho nedostane.
+    let attached=draft.topic?.id == folder?.id ? files.map{(try? $0.write(besides:poster)) != nil} ?? false:false
     let target=root.appendingPathComponent(poster.lastPathComponent)
     do{for (source,side) in zip([poster]+contextSidecars(poster)+videoSidecars(poster),[target]+contextSidecars(target)+videoSidecars(target)) where fm.fileExists(atPath:source.path){try fm.moveItem(at:source,to:side)}}
     catch{removeAnnotatedImage(target);if active == nil{try? fm.removeItem(at:root)};throw error}

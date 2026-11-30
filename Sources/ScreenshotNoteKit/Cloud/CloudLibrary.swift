@@ -106,6 +106,10 @@ final class CloudLibrary {
  var onQuotaFailure: ((CloudFailure) -> Void)?
  // Fronta prošla bez chyby; upozornění na tarif nebo úložiště zmizí.
  var onDrained: (() -> Void)?
+ // Čerstvý stav tarifu z /me při každém průchodu fronty.
+ var onAccess: ((UUID, CloudAccess?) -> Void)?
+ /// Ruční Nahrát teď nečeká na odstup po chybě tarifu nebo úložiště.
+ func retryNow() { retryAt = .distantPast }
  var didChange: (() -> Void)?
 
  private let recycle: (URL) throws -> Void
@@ -557,7 +561,9 @@ final class CloudLibrary {
   syncing = true; lastError = nil; drainFailure = nil; didChange?(); defer { syncing = false; didChange?() }
   do {
    let me = try await CloudTransport.shared.request(endpoint,"/api/v1/me",token:c.token)
-   guard try JSONDecoder().decode(Envelope<CloudOwner>.self,from:me).data.id == owner else { throw CloudFailure.invalid }
+   let current = try JSONDecoder().decode(Envelope<CloudOwner>.self,from:me).data
+   guard current.id == owner else { throw CloudFailure.invalid }
+   onAccess?(owner, current.cloud)
    var rebased:[UUID:Int]=[:],tried=Set<String>()
    // Fronta se po každé úloze čte znovu; neúspěšná a odložená úloha se v tomto průchodu přeskočí.
    while let (directory, original) = jobs().first(where:{!tried.contains($0.0.lastPathComponent) && !deferred("job:"+$0.0.lastPathComponent)}) {

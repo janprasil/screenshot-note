@@ -872,9 +872,6 @@
 "Složka není v žádném trezoru Obsidianu" = "The folder is not in any Obsidian vault";
 "V Obsidianu zvol „Open folder as vault“ a vyber složku:\n%@\n\nCestu zkopírujeme do schránky." = "In Obsidian, choose “Open folder as vault” and select the folder:\n%@\n\nThe path will be copied to the clipboard.";
 "Otevřít Obsidian" = "Open Obsidian";
-"Otevřít složku v…" = "Open Folder In…";
-"Otevřít složku v" = "Open Folder In";
-"Otevřít složku v aplikaci %@" = "Open folder in %@";
 "Relace „%@“ už existuje" = "Session “%@” already exists";
 "Přidat aktuální snímky k této relaci?" = "Add the current screenshots to this session?";
 "Přidat k relaci" = "Add to Session";
@@ -926,10 +923,11 @@
 "Codex (desktop)" = "Codex (desktop)";
 "Codex CLI (terminál)" = "Codex CLI (Terminal)";
 "%@ se nepodařilo otevřít." = "Could not open %@.";
-"Po uložení otevřít v" = "Open after saving in";
-"Vybrat aplikaci" = "Choose app";
-"Aplikace: %@" = "App: %@";
-"Nová konverzace v %@ nad touto složkou" = "New %@ conversation in this folder";
-"Po uložení otevře novou konverzaci v %@ nad složkou relace." = "After saving, starts a new %@ conversation in the session folder.";
-"Po uložení otevře relaci v aplikaci %@." = "After saving, opens the session in %@.";
 "Zeptat se AI" = "Ask AI";
+"Další akce se složkou" = "More folder actions";
+"Další možnosti uložení" = "More save options";
+"Zeptat se v %@" = "Ask in %@";
+"Otevřít v" = "Open In";
+"Uložit a otevřít v %@" = "Save and Open in %@";
+"Uložit a zeptat se v %@" = "Save and Ask in %@";
+"Složka se ukládá jen do cloudu, na Macu není co otevřít." = "This folder saves to the cloud only; there is nothing to open on this Mac.";

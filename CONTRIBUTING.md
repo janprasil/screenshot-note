@@ -1,7 +1,7 @@
 # Contributing
 
 1. Fork the repo and create a branch from `main`.
-2. Build and run self-tests: `./build.sh` (macOS 13+, Xcode command line tools; Swift Package Manager builds the app and a separate test host).
+2. Build and run self-tests: `./build.sh` (macOS 13+, Xcode command line tools; Swift Package Manager builds the app and a separate test host). Shortcuts actions need full Xcode selected (`xcode-select -s /Applications/Xcode.app`); with command line tools only they are left out of the build. They also run only in a build signed with a team identity (Apple Development or Developer ID), not ad-hoc.
 3. Open a pull request. All changes go through PRs; CI (build + CodeQL) must pass.
 
 PR titles must follow [Conventional Commits](https://www.conventionalcommits.org/)
@@ -10,6 +10,21 @@ squash-merged and the title becomes the commit on `main`. Versions and release n
 are generated from these titles: a release candidate (`vX.Y.Z-rc.N`) is published nightly
 when `main` has new `feat`/`fix`/`perf` changes, and every Monday the newest RC that is at
 least 7 days old is promoted to the stable `vX.Y.Z` release with the same binaries.
+
+Hotfix when `main` holds unreleased work: merge the fix to `main` first, then
+
+```sh
+git switch -c release/4.5 v4.5.0
+git cherry-pick -x <fix commit>
+git push origin release/4.5
+gh workflow run release.yml --ref release/4.5 -f mode=hotfix
+```
+
+This publishes `v4.5.1` as the latest stable release right away. Hotfixes only patch the
+newest stable line and cannot contain breaking changes. Every commit on the branch must be
+cherry-picked with `-x` from `main`; the weekly promotion then skips RCs that lack the fix. The branch must also carry the
+hotfix mode of `release.yml` and `scripts/release.py`, so for tags older than it, cherry-pick
+that change too. Delete the branch after the next stable release from `main`.
 
 Keep PRs focused. For larger changes, open an issue first.
 Security issues: see [SECURITY.md](SECURITY.md).

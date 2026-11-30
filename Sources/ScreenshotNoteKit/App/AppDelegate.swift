@@ -8,6 +8,8 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
  var pausedEntry:NSMenuItem?
  // Složky se zmizelým místním adresářem; skryté, dokud žádná nechybí.
  var missingEntry:NSMenuItem?
+ /// Neuložené relace z „hned uložit“; skryté, dokud žádná není.
+ var unsavedEntry:NSMenuItem?
  var updateEntry:NSMenuItem?
  let cloudSettings=CloudSettings()
  var item:NSStatusItem!;var statusMenu:NSMenu?;let hotkeys=Hotkeys();var settings:SettingsController!;var composer:Composer?;var capturing=false;var browsingSavedSessions=false;var session:URL?
@@ -15,8 +17,14 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
  let recording=RecordingController();var stopEntry:NSMenuItem?;var recordEntry:NSMenuItem?
  /// Okno prohlížeče v popředí při startu záznamu; kontext se po stopu žádá od něj.
  private var recordingBrowser:[String:Any]?
+ /// Požadavek akce Zkratek pro video (složka, texty, hned uložit).
+ private var recordingRequest:CaptureRequest?
  /// Hotové video čeká na kontext a doručení do konceptu; snímek ani nový záznam zatím ne.
  private var deliveringRecording=false
+ /// Snímek, výběr relace nebo záznam právě běží; nová akce by se tiše nespustila.
+ /// Zrušení probíhajícího výběru oblasti zvenku (zastavená zkratka); jen do výběru, pak už je snímek pořízený.
+ var cancelPendingCapture:(()->Void)?
+ var isBusy:Bool{capturing || browsingSavedSessions || recording.state != .idle || deliveringRecording}
  func applicationDidFinishLaunching(_ notification:Notification){
   // Průvodce se rozhoduje před zafixováním staré složky, ta by jinak vypadala jako stávající instalace.
   let automated=CommandLine.arguments.dropFirst().contains(where:{$0.hasPrefix("--")})
@@ -34,7 +42,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
   CloudFolders.shared.onDeviceForbidden=verify;CloudLibrary.shared.onDeviceForbidden=verify
   SessionIndex.onWriteFailure={message in DispatchQueue.main.async{showError(message)}}
   // Záloha konceptu z minulého běhu (pád, vynucené ukončení) se vrátí jako rozpracovaná poznámka.
-  do{if try restoreRecoveredDraft(){DispatchQueue.main.async{showError(L("Neuložená poznámka z minulého spuštění byla obnovena. Otevřeš ji v menu Otevřít rozpracovanou poznámku."))}}}catch{NSLog("Draft recovery failed: %@",error.localizedDescription)}
+  do{if try restoreRecoveredDraft(){DispatchQueue.main.async{showError(L("Neuložená poznámka z minulého spuštění byla obnovena. Otevřeš ji v menu Otevřít relaci."))}}}catch{NSLog("Draft recovery failed: %@",error.localizedDescription)}
   TrashNotifier.shared.install()
   // Osobní tarif nebo úložiště: dialog s odkazem na plán, nejvýš jednou denně.
   // Týmová složka: hláška se jménem týmu, jednou za hodinu.
@@ -71,7 +79,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
   for (title,symbol,action) in [
    (L("Vyfotit oblast"),"viewfinder",#selector(area)),
    (L("Vyfotit celou obrazovku"),"display",#selector(full)),
-   (L("Otevřít rozpracovanou poznámku"),"square.and.pencil",#selector(resume)),
+   (L("Otevřít relaci"),"square.and.pencil",#selector(resume)),
    (L("Otevřít složku screenshotů"),"folder",#selector(openFolder)),
    (L("Cloudová knihovna…"),"icloud",#selector(openCloudSettings)),
    (L("Nastavení…"),"gearshape",#selector(preferences)),
@@ -102,6 +110,9 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
     let missing=NSMenuItem(title:L("Chybí adresář složky…"),action:#selector(openMissing),keyEquivalent:"");missing.target=self
     let warning=NSImage(systemSymbolName:"folder.badge.questionmark",accessibilityDescription:nil)?.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize:16,weight:.regular))
     warning?.size=NSSize(width:18,height:18);warning?.isTemplate=true;missing.image=warning;missing.isHidden=true;missingEntry=missing;menu.addItem(missing)
+    let unsaved=NSMenuItem(title:L("Neuložené relace…"),action:#selector(openUnsaved),keyEquivalent:"");unsaved.target=self
+    let tray=NSImage(systemSymbolName:"tray.and.arrow.down",accessibilityDescription:nil)?.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize:16,weight:.regular))
+    tray?.size=NSSize(width:18,height:18);tray?.isTemplate=true;unsaved.image=tray;unsaved.isHidden=true;unsavedEntry=unsaved;menu.addItem(unsaved)
    }
   }
   updateFolderMenu();item.menu=menu;statusMenu=menu;hotkeys.callback={[weak self] id in
@@ -181,11 +192,12 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
  @objc func stopRecording(){recording.stop()}
  /// Zkratka záznamu: otevře nastavení záznamu; během nastavení, odpočtu nebo záznamu ho zastaví.
  func toggleRecording(){if recording.state != .idle{recording.stop()}else{startRecording()}}
- func startRecording() {
+ /// immediate přeskočí nastavení záznamu a použije zapamatovanou volbu (akce Zkratek).
+ func startRecording(request:CaptureRequest?=nil,maxDuration:TimeInterval?=nil,immediate:Bool=false,started:((RecordingController.StartOutcome)->Void)?=nil) {
   guard !capturing,!browsingSavedSessions,recording.state == .idle,!deliveringRecording else{return}
-  composer?.collapseCompact()
-  recordingBrowser=browserCaptureTarget()
-  recording.start(output:fm.temporaryDirectory.appendingPathComponent("ScreenshotNote-\(UUID().uuidString).mp4"))
+  if request?.saveNow != true{composer?.collapseCompact()}
+  recordingBrowser=browserCaptureTarget();recordingRequest=request
+  recording.start(output:fm.temporaryDirectory.appendingPathComponent("ScreenshotNote-\(UUID().uuidString).mp4"),maxDuration:maxDuration,immediate:immediate,started:started)
  }
  func updateRecordingState() {
   let active=recording.state != .idle
@@ -218,7 +230,12 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
   let poster=holding.appendingPathComponent(UUID().uuidString+".png")
   do{try fm.createDirectory(at:holding,withIntermediateDirectories:true);try storeRecording(recorded,poster:poster)}
   catch{try? fm.removeItem(at:recorded.video);try? fm.removeItem(at:holding);composer?.expandCompact();showError(error.localizedDescription);return}
-  let topic=composer?.draft.topic ?? (try? readDraft(draftRoot))?.topic
+  let request=recordingRequest;recordingRequest=nil
+  let quick=request?.saveNow == true
+  var stored=quick ? nil:try? readDraft(draftRoot)
+  if !quick,composer == nil,var draft=stored{applyRequestedTopic(request?.folderID,to:&draft);stored=draft}
+  // Bez uloženého konceptu (i u „hned uložit“) vznikne nová relace, tu složka z akce určí také.
+  let topic=quick ? try? quickTopic(request):composer?.draft.topic ?? stored?.topic ?? (composer == nil ? requestedTopic(request):nil)
   let folder=topic.flatMap{saved in Topics.all.first{$0.id==saved.id}}
   let window=recorded.durationMs+(recording.countdownSeconds+5)*1000
   let browser=recordingBrowser;recordingBrowser=nil
@@ -226,20 +243,33 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
   deliveringRecording=true
   let deliver={(files:CaptureContextFiles?) in
    self.deliveringRecording=false
-   defer{try? fm.removeItem(at:holding)}
-   let attached=files.map{(try? $0.write(besides:poster)) != nil} ?? false
+   let saveNow=quick
+   // „Hned uložit“ pracuje přímo v holding (video tam už leží); úspěch nebo odložení ji odklidí samo.
+   defer{if !saveNow{try? fm.removeItem(at:holding)}}
    do {
-    let active=self.composer
+    let active=saveNow ? nil:self.composer
     var draft:Draft;let root:URL
-    if let active{active.snapshotFields();draft=active.draft;root=active.root}else{let copy=try self.workingCopy();draft=copy.0;root=copy.1}
+    if let active{active.snapshotFields();if let topic=self.requestedTopic(request){active.useRequestedTopic(topic)};draft=active.draft;root=active.root}
+    // Zmizelá zvolená složka nezmění cíl potichu: relace skončí mezi neuloženými.
+    else if saveNow{root=holding;draft=Draft(images:[],comment:"",topic:try? self.quickTopic(request))}
+    else{let copy=try self.workingCopy();draft=copy.0;root=copy.1;self.applyRequestedTopic(request?.folderID,to:&draft)}
+    // Kontext se sbíral podle pravidel složky „folder“; jiný cíl (zahozený koncept, změna složky) ho nedostane.
+    let attached=draft.topic?.id == folder?.id ? files.map{(try? $0.write(besides:poster)) != nil} ?? false:false
     let target=root.appendingPathComponent(poster.lastPathComponent)
-    do{for (source,side) in zip([poster]+contextSidecars(poster)+videoSidecars(poster),[target]+contextSidecars(target)+videoSidecars(target)) where fm.fileExists(atPath:source.path){try fm.moveItem(at:source,to:side)}}
-    catch{removeAnnotatedImage(target);if active == nil{try? fm.removeItem(at:root)};throw error}
+    if target != poster{do{for (source,side) in zip([poster]+contextSidecars(poster)+videoSidecars(poster),[target]+contextSidecars(target)+videoSidecars(target)) where fm.fileExists(atPath:source.path){try fm.moveItem(at:source,to:side)}}
+    catch{removeAnnotatedImage(target);if active == nil{try? fm.removeItem(at:root)};throw error}}
     if let active {
-     guard active.appendCapturedImage(target.lastPathComponent,context:attached) else{removeAnnotatedImage(target);active.expandCompact();return}
+     guard active.appendCapturedImage(target.lastPathComponent,context:attached,request:request) else{removeAnnotatedImage(target);active.expandCompact();return}
      active.snapshotFields();self.autosave(active.draft,root:root);active.expandCompact();active.window.makeKeyAndOrderFront(nil)
-    }else{let before=draft;draft.images.append(target.lastPathComponent);if attached{draft.contexts=(draft.contexts ?? [:]).merging([target.lastPathComponent:target.lastPathComponent+".context.json"]){$1}};self.autosave(draft,root:root);self.present(draft,root:root,baseline:before)}
-   }catch{self.composer?.expandCompact();showError(error.localizedDescription)}
+    }else{
+     let before=draft;draft.images.append(target.lastPathComponent);if attached{draft.contexts=(draft.contexts ?? [:]).merging([target.lastPathComponent:target.lastPathComponent+".context.json"]){$1}}
+     applyCaptureTexts(request,image:target.lastPathComponent,to:&draft)
+     if saveNow {
+      do{_ = try self.quickTopic(request);try self.saveNewSession(draft,root:root);try? fm.removeItem(at:root)}catch{self.keepUnsavedQuickSession(draft,root:root,error:error)}
+     }
+     else{self.autosave(draft,root:root);self.present(draft,root:root,baseline:before)}
+    }
+   }catch{if !saveNow{self.composer?.expandCompact()};showError((saveNow ? L("Uložení se nepodařilo: "):"")+error.localizedDescription)}
   }
   if let context{context.wait(upTo:1,deliver)}else{deliver(nil)}
  }
@@ -256,6 +286,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
   if let block{pausedEntry?.title=LF("Synchronizace pozastavena: %@",block.reason)}
   let missing=FolderDialogs.missingFolders();missingEntry?.isHidden=missing.isEmpty
   missingEntry?.title=missing.count==1 ? LF("Místní adresář složky %@ chybí.",missing[0].displayName):L("Chybí adresář složky…")
+  let unsaved=unsavedQuickSessions().count;unsavedEntry?.isHidden=unsaved == 0;unsavedEntry?.title=LF("Neuložené relace (%d)…",unsaved)
   updateEntry?.title=Updates.shared.updateWaiting ? L("Nainstalovat aktualizaci…"):L("Zkontrolovat aktualizace…")
  }
  /// Ukončení aplikace (i odhlášení systému) odloží otevřenou poznámku jako rozpracovanou.
@@ -312,11 +343,13 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
    entry.action=nil;entry.representedObject=nil;entry.submenu=submenu
   }
  }
- @objc func openFolder(){if let path=folderEntry?.representedObject as? String{openFolderPath(path)}}
- @objc func openConfigurationFolder(_ sender:NSMenuItem){guard let path=sender.representedObject as? String else{return};openFolderPath(path)}
- func openFolderPath(_ path:String){
+ @objc func openFolder(){if let path=folderEntry?.representedObject as? String{openFolderShowingError(path)}}
+ @objc func openConfigurationFolder(_ sender:NSMenuItem){guard let path=sender.representedObject as? String else{return};openFolderShowingError(path)}
+ func openFolderShowingError(_ path:String){do{try openFolderPath(path)}catch{showError(error.localizedDescription)}}
+ func openFolderPath(_ path:String)throws{
   let folder=URL(fileURLWithPath:path,isDirectory:true)
-  do{try fm.createDirectory(at:folder,withIntermediateDirectories:true);if !NSWorkspace.shared.open(folder){showError(L("Složku se nepodařilo otevřít: ")+path)}}catch{showError(error.localizedDescription)}
+  try fm.createDirectory(at:folder,withIntermediateDirectories:true)
+  if !NSWorkspace.shared.open(folder){throw NSError(domain:"ScreenshotNote",code:47,userInfo:[NSLocalizedDescriptionKey:L("Složku se nepodařilo otevřít: ")+path])}
  }
 
  @objc func quit(){if composer != nil || capturing || recording.state != .idle || deliveringRecording{showError(L("Nejprve ulož nebo zavři rozpracované okno."));return};NSApp.terminate(nil)}
@@ -364,14 +397,24 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
   return try workingDraft(from:saved[index-1].1,topic:saved[index-1].0,root:root)
  }
 
- func capture(full:Bool,fromComposer:Bool=false){
-  let active=composer
+ /// Složka z akce Zkratek platí jen pro novou prázdnou relaci; rozpracovaná si svou ponechá.
+ func applyRequestedTopic(_ id:String?,to draft:inout Draft){
+  guard let id,draft.images.isEmpty,draft.comment.isEmpty,(draft.title ?? "").isEmpty,draft.previous == nil,let chosen=Topics.all.first(where:{$0.id==id}),!Topics.hasNoLocalDirectory(chosen) else{return}
+  draft.topic=chosen
+ }
+ /// request (akce Zkratek): složka jen pro novou prázdnou relaci, nadpis a poznámka, případně samostatná relace uložená hned.
+ func capture(full:Bool,fromComposer:Bool=false,request:CaptureRequest?=nil,completion:((CaptureOutcome)->Void)?=nil){
+  // Každá větev níže končí právě jedním finish, akce Zkratek na něj čeká.
+  func finish(_ outcome:CaptureOutcome){completion?(outcome)}
+  let quick=request?.saveNow == true
+  // „Hned uložit“ jde mimo otevřený koncept, ten zůstane beze změny.
+  let active=quick ? nil:composer
   let fromOpenComposer = fromComposer || active != nil
   func restoreComposerSize(){if fromOpenComposer{active?.expandCompact()}}
   // Během záznamu (i jeho dokončení) se snímek nepořizuje, oba by doručily vlastní koncept.
-  guard !capturing && !browsingSavedSessions && recording.state == .idle && !deliveringRecording else{return}
+  guard !capturing && !browsingSavedSessions && recording.state == .idle && !deliveringRecording else{finish(.busy);return}
   active?.collapseCompact()
-  if !CGPreflightScreenCaptureAccess(){restoreComposerSize();_ = CGRequestScreenCaptureAccess();showError(L("Povol Screenshot Note v Nastavení systému → Soukromí a zabezpečení → Záznam obrazovky a spusť snímání znovu."));NSWorkspace.shared.open(URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!);return}
+  if !CGPreflightScreenCaptureAccess(){finish(.failed);restoreComposerSize();_ = CGRequestScreenCaptureAccess();showError(L("Povol Screenshot Note v Nastavení systému → Soukromí a zabezpečení → Záznam obrazovky a spusť snímání znovu."));NSWorkspace.shared.open(URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!);return}
   let screens=NSScreen.screens
   let pointerDisplay=screens.firstIndex{$0.frame.contains(NSEvent.mouseLocation)}
   capturePresentationScreen=pointerDisplay.map{screens[$0]} ?? NSScreen.main
@@ -379,11 +422,21 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
   func restoreWindows(){for window in hiddenWindows.reversed(){window.orderFront(nil)}}
   do {
    var draft:Draft;let root:URL
-   if let active=active {active.snapshotFields();draft=active.draft;root=active.root}
-   else {let copy=try workingCopy();draft=copy.0;root=copy.1}
+   if let active=active {
+    active.snapshotFields()
+    // Prázdné okno (nová relace) převezme složku z akce stejně jako nový koncept.
+    if let topic=requestedTopic(request){active.useRequestedTopic(topic)}
+    draft=active.draft;root=active.root
+   }
+   else if quick {let chosen=try quickTopic(request);root=try quickSessionRoot();draft=Draft(images:[],comment:"",topic:chosen)}
+   else {
+    let copy=try workingCopy();draft=copy.0;root=copy.1
+    applyRequestedTopic(request?.folderID,to:&draft)
+   }
    let file=root.appendingPathComponent(UUID().uuidString+".png")
    let process=Process();process.executableURL=URL(fileURLWithPath:"/usr/sbin/screencapture")
-   let display=full ? DisplayCaptureTarget.current(main:!fromOpenComposer):nil
+   // Displej podle otevřeného okna, ne podle toho, zda snímek jde do něj („hned uložit“).
+   let display=full ? DisplayCaptureTarget.current(main:!(fromComposer || composer != nil)):nil
    // Výřez vybírá appka sama (RegionSelector), aby znala jeho polohu pro mapu elementů.
    process.arguments=["-x"]+(display?.arguments ?? [])+[file.path]
    var region:CGRect?
@@ -402,6 +455,8 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
      self.capturing=false
      if active == nil {try? fm.removeItem(at:root)}
      restoreWindows();restoreComposerSize()
+     // Výběr oblasti už skončil (Escape řeší selektor), chybějící soubor je selhání.
+     finish(.failed)
      if full && p.terminationStatus != 0{showError(L("Screenshot se nepodařilo pořídit. Zkontroluj oprávnění pro záznam obrazovky."))}
      return
     }
@@ -413,13 +468,20 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
     let attached=files.map{(try? $0.restrictingElements(to:geometry).attaching(geometry).write(besides:file)) != nil} ?? false
     if attached,geometry != nil,ElementDebug.enabled{DispatchQueue.global(qos:.utility).async{if let debug=ElementDebug.render(image:file,elements:mapElements(contextFile:contextSidecars(file)[0])){NSLog("Browser bridge element map: %@",debug.path)}}}
     if let active=active {
-     guard active.appendCapturedImage(file.lastPathComponent,context:attached) else{removeAnnotatedImage(file);restoreWindows();restoreComposerSize();return}
+     guard active.appendCapturedImage(file.lastPathComponent,context:attached,request:request) else{removeAnnotatedImage(file);restoreWindows();restoreComposerSize();finish(.failed);return}
      active.snapshotFields();self.autosave(active.draft,root:root)
      // Keep an open annotation/Markdown editor in front. Otherwise show the new thumbnail.
      if !active.childEditorOpen {active.expandCompact()}
      restoreWindows()
      if !active.childEditorOpen {active.window.makeKeyAndOrderFront(nil)}
-    }else{restoreWindows();let before=draft;draft.images.append(file.lastPathComponent);if attached{draft.contexts=(draft.contexts ?? [:]).merging([file.lastPathComponent:file.lastPathComponent+".context.json"]){$1}};self.autosave(draft,root:root);self.present(draft,root:root,baseline:before)}
+    }else{
+     restoreWindows();let before=draft;draft.images.append(file.lastPathComponent);if attached{draft.contexts=(draft.contexts ?? [:]).merging([file.lastPathComponent:file.lastPathComponent+".context.json"]){$1}}
+     applyCaptureTexts(request,image:file.lastPathComponent,to:&draft)
+     if quick {
+      do{try self.saveNewSession(draft,root:root);try? fm.removeItem(at:root)}catch{self.keepUnsavedQuickSession(draft,root:root,error:error);finish(.failed);return}
+     } else {self.autosave(draft,root:root);self.present(draft,root:root,baseline:before)}
+    }
+    finish(.captured)
     }
     if let context{context.wait(upTo:1,deliver)}else{deliver(nil)}
    }}
@@ -427,26 +489,33 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
    let run={
     DispatchQueue.main.asyncAfter(deadline:.now()+0.15){
      do {try process.run()}catch{
-      self.capturing=false;restoreWindows();restoreComposerSize();if active == nil{try? fm.removeItem(at:root)};showError(error.localizedDescription)
+      self.capturing=false;restoreWindows();restoreComposerSize();if active == nil{try? fm.removeItem(at:root)};finish(.failed);showError(error.localizedDescription)
      }
     }
    }
    if display != nil{run()}
+   // Bez displeje selektor nevytvoří panel a nikdy nezavolá dokončení.
+   else if NSScreen.screens.isEmpty{capturing=false;restoreWindows();restoreComposerSize();if active == nil{try? fm.removeItem(at:root)};finish(.failed)}
    else {
-    RegionSelector.choose(minimum:4){rect in
+    let selection=RegionSelector.choose(minimum:4){rect in
+     self.cancelPendingCapture=nil
      // Escape: stejné chování jako zrušený screencapture -i (soubor nevznikne).
-     guard let rect else{self.capturing=false;restoreWindows();restoreComposerSize();if active == nil{try? fm.removeItem(at:root)};return}
+     guard let rect else{self.capturing=false;restoreWindows();restoreComposerSize();if active == nil{try? fm.removeItem(at:root)};finish(.cancelled);return}
      region=quartzRect(rect)
      process.arguments=["-x","-R",[region!.minX,region!.minY,region!.width,region!.height].map{String(Int($0.rounded()))}.joined(separator:","),file.path]
      run()
     }
+    cancelPendingCapture={[weak self] in
+     selection.cancel();self?.cancelPendingCapture=nil
+     self?.capturing=false;restoreWindows();restoreComposerSize();if active == nil{try? fm.removeItem(at:root)};finish(.cancelled)
+    }
    }
-  }catch{capturing=false;restoreWindows();restoreComposerSize();showError(error.localizedDescription)}
+  }catch{capturing=false;restoreWindows();restoreComposerSize();finish(.failed);showError(error.localizedDescription)}
  }
  func persist(_ draft:Draft,root:URL,to storage:URL=draftRoot)throws{
   try fm.createDirectory(at:storage,withIntermediateDirectories:true)
-  let old=try readDraft(storage);var replacement=draft;replacement.images=[];replacement.previous?.imported=[:];replacement.imageNotes=[:];replacement.contexts=draft.contexts.map{_ in [:]};var created:[URL]=[]
-  do {for image in draft.images{let name=UUID().uuidString+".png";let target=storage.appendingPathComponent(name);try fm.copyItem(at:root.appendingPathComponent(image),to:target);created.append(target);try copyAnnotationSidecar(from:root.appendingPathComponent(image),to:target);replacement.images.append(name);replacement.imageNotes?[name]=draft.imageNotes?[image];if draft.contexts?[image] != nil{replacement.contexts?[name]=name+".context.json"};if let original=draft.previous?.imported[image]{replacement.previous?.imported[name]=original}};try stage(replacement,root:storage)}catch{for url in created{removeAnnotatedImage(url)};throw error}
+  let old=try readDraft(storage);var replacement=draft;replacement.images=[];replacement.previous?.imported=[:];replacement.origins=draft.origins.map{_ in [:]};replacement.imageNotes=[:];replacement.contexts=draft.contexts.map{_ in [:]};var created:[URL]=[]
+  do {for image in draft.images{let name=UUID().uuidString+".png";let target=storage.appendingPathComponent(name);try fm.copyItem(at:root.appendingPathComponent(image),to:target);created.append(target);try copyAnnotationSidecar(from:root.appendingPathComponent(image),to:target);replacement.images.append(name);replacement.imageNotes?[name]=draft.imageNotes?[image];if draft.contexts?[image] != nil{replacement.contexts?[name]=name+".context.json"};if let original=draft.previous?.imported[image]{replacement.previous?.imported[name]=original};if let origin=draft.origins?[image]{replacement.origins?[name]=origin}};try stage(replacement,root:storage)}catch{for url in created{removeAnnotatedImage(url)};throw error}
   for name in old.images{removeAnnotatedImage(storage.appendingPathComponent(name))}
  }
  func present(_ draft:Draft,root:URL,baseline:Draft?=nil){

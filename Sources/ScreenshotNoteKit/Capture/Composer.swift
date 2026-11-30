@@ -76,7 +76,7 @@ final class SessionCommentField:CenteredTextField {
  override func mouseDown(with event:NSEvent){if multilineSource != nil {onExpand?()}else{super.mouseDown(with:event)}}
 }
 
-final class Composer:NSObject,NSWindowDelegate {
+final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
  var window:NSWindow!;var draft:Draft;let root:URL;var complete:((Int,Draft)->Void)?
  let titleField=CenteredTextField();let comment=SessionCommentField();var buttons:[NSButton]=[]
  // Souhrn kontextu podle obrázku; čte se jednou, soubor může mít desítky MiB.
@@ -99,17 +99,35 @@ final class Composer:NSObject,NSWindowDelegate {
  var selectionText:[String:(String,String)]=[:]
  // Podsložka nové relace vedle výběru složky.
  let subfolderLink=ContextLinkButton();private var subfolderTopicID:String?
+ // Otevřít složku v aplikaci: ikona otevře v poslední volbě, šipka nabídne další.
+ let openInGroup=DesignSurface(frame:.zero,fill:AppPalette.raised,radius:8);let openInButton=AppIconButton();let openInMenuButton=AppButton()
+ // Návrhy existujících názvů pod polem názvu.
+ let titleSuggestions=SuggestionList()
+ private var snapshotting=false,resolvingTitle=false,renamePending=false
+ // Relace za návrhy v seznamu, ve stejném pořadí.
+ private var suggestedSessions:[PreviousSession]=[]
+ // Relace, u kterých uživatel potvrdil přejmenování.
+ private var renameAllowed=Set<String>()
 
 
- init(draft:Draft,root:URL){self.draft=draft;self.root=root;if self.draft.topic == nil{self.draft.topic=Topics.initialTopic}}
+ init(draft:Draft,root:URL){
+  self.draft=draft;self.root=root;if self.draft.topic == nil{self.draft.topic=Topics.initialTopic}
+  // Starší koncept: původ snímků se odvodí hned, přepnutí na novou relaci by ho ztratilo.
+  if self.draft.origins == nil{self.draft.origins=self.draft.imageOrigins}
+ }
  func show(present:Bool=true){
   window=ScreenshotPanel(contentRect:NSRect(x:0,y:0,width:800,height:586),styleMask:[.titled,.closable,.nonactivatingPanel],backing:.buffered,defer:false);window.title="";window.titleVisibility = .hidden;window.isReleasedWhenClosed=false;window.delegate=self
   let view=installDesignRoot(window,headerHeight:108,showClose:false)
-  titleField.frame=NSRect(x:26,y:500,width:692,height:44);titleField.isBordered=false;titleField.drawsBackground=false;titleField.font = .systemFont(ofSize:27,weight:.semibold);titleField.textColor = .labelColor;titleField.placeholderString=L("Nadpis poznámky");titleField.stringValue=draft.title ?? "";view.addSubview(titleField)
+  titleField.frame=NSRect(x:26,y:500,width:692,height:44);titleField.isBordered=false;titleField.drawsBackground=false;titleField.font = .systemFont(ofSize:27,weight:.semibold);titleField.textColor = .labelColor;titleField.placeholderString=L("Nadpis poznámky");titleField.stringValue=draft.title ?? "";titleField.delegate=self;view.addSubview(titleField)
+  titleSuggestions.onPick={[weak self] index in self?.pickSuggestion(index)}
   let collapse=styledButton("",symbol:"arrow.down.right.and.arrow.up.left",role:.quiet,frame:NSRect(x:736,y:506,width:36,height:34),target:self,action:#selector(toggleCompact));collapse.toolTip=L("Sbalit poznámku a prohlédnout si okno pod ní");view.addSubview(collapse)
   for (button,symbol,x,width,action) in [(topicLink,"folder",CGFloat(28),CGFloat(400),#selector(chooseConfiguration)),(subfolderLink,"arrow.turn.down.right",CGFloat(0),CGFloat(200),#selector(chooseSubfolder))]{
    button.role = .quiet;button.image=NSImage(systemSymbolName:symbol,accessibilityDescription:nil);button.imagePosition = .imageLeading;button.target=self;button.action=action;button.frame=NSRect(x:x,y:430,width:width,height:36);view.addSubview(button)
   }
+  openInButton.role = .quiet;openInButton.imagePosition = .imageOnly;openInButton.target=self;openInButton.action=#selector(openFolderInApp);openInGroup.addSubview(openInButton)
+  openInGroup.addSubview(DesignDivider(NSRect(x:36,y:7,width:1,height:18)))
+  openInMenuButton.role = .quiet;openInMenuButton.image=NSImage(systemSymbolName:"chevron.down",accessibilityDescription:nil);openInMenuButton.imagePosition = .imageOnly;openInMenuButton.target=self;openInMenuButton.action=#selector(showOpenInMenu)
+  openInMenuButton.toolTip=L("Otevřít složku v…");openInMenuButton.setAccessibilityLabel(L("Otevřít složku v…"));openInGroup.addSubview(openInMenuButton);view.addSubview(openInGroup)
   let add=addShotButton;add.title=L("Přidat výřez");add.image=NSImage(systemSymbolName:"plus.viewfinder",accessibilityDescription:nil);add.imagePosition = .imageLeading;add.target=self;add.action=#selector(addScreenshot)
   let share=copyLinkButton;share.role = .quiet;share.target=self;share.action=#selector(copyLink);share.isHidden=true;view.addSubview(share);setCopyLinkState(copied:false)
   view.addSubview(captureGroup)
@@ -150,6 +168,11 @@ final class Composer:NSObject,NSWindowDelegate {
   for (item,topic) in zip(topicPicker.itemArray,availableTopics) where topic.cloudTeam==true{item.image=NSImage(systemSymbolName:"person.2",accessibilityDescription:L("Týmová složka"));item.image?.isTemplate=true}
   if let i=availableTopics.firstIndex(where:{$0.id==draft.topic?.id}){topicPicker.selectItem(at:i)}
   changeTopic()
+ }
+ /// Složka z akce Zkratek jen pro prázdnou novou relaci; vyplněná nebo uložená si svou ponechá.
+ func useRequestedTopic(_ topic:Topic){
+  guard draft.images.isEmpty,draft.comment.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,(draft.title ?? "").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,draft.previous == nil,draft.topic?.id != topic.id else{return}
+  draft.topic=topic;refreshTopics()
  }
  @objc func changeTopic(){
   let i=topicPicker.indexOfSelectedItem;guard availableTopics.indices.contains(i) else{return}
@@ -251,18 +274,28 @@ final class Composer:NSObject,NSWindowDelegate {
   subfolderLink.isEnabled=draft.previous == nil;subfolderLink.needsDisplay=true
   topicLink.toolTip=draft.previous == nil ? draft.topic.map{$0.displayName+($0.detail.isEmpty ? "":"\n"+$0.detail)}:L("Konfiguraci uložené relace nelze změnit.")
   copyLinkButton.isHidden=shareableSessionID()==nil
+  refreshOpenIn()
   layoutContextRow()
  }
  func layoutContextRow(){
   let available=max(0,(topicLink.superview?.bounds.width ?? window?.contentView?.bounds.width ?? 800)-56)
-  let cap=max(0,(available-32)/3)
+  let openWidth:CGFloat=openInGroup.isHidden ? 0:62
+  // Sdílení má pevný text a dostane celou šířku; odkazy si rozdělí zbytek před snímáním.
+  let copyWidth=copyLinkButton.isHidden ? 0:copyLinkWidth(maximum:240)
+  let showsSession=sessionLink.superview != nil && !sessionLink.isHidden
+  let links=CGFloat(1+(subfolderLink.isHidden ? 0:1)+(showsSession ? 1:0))
+  let cap=max(0,(available-174-8-32-openWidth-copyWidth)/links)
   topicLink.frame=NSRect(x:28,y:430,width:topicLink.fittingWidth(maximum:cap),height:36)
   // Podsložka hned za složkou; skrytá nezabírá místo.
   subfolderLink.frame=NSRect(x:topicLink.frame.maxX+4,y:430,width:subfolderLink.isHidden ? 0:subfolderLink.fittingWidth(maximum:cap),height:36)
-  sessionLink.frame=NSRect(x:(subfolderLink.isHidden ? topicLink.frame.maxX:subfolderLink.frame.maxX)+16,y:430,width:sessionLink.fittingWidth(maximum:cap),height:36)
+  let folderEnd=subfolderLink.isHidden ? topicLink.frame.maxX:subfolderLink.frame.maxX
+  openInGroup.frame=NSRect(x:folderEnd+4,y:432,width:openWidth,height:32)
+  openInButton.frame=NSRect(x:0,y:0,width:36,height:32);openInMenuButton.frame=NSRect(x:37,y:0,width:25,height:32)
+  let rowEnd=openInGroup.isHidden ? folderEnd:openInGroup.frame.maxX
+  sessionLink.frame=NSRect(x:rowEnd+16,y:430,width:sessionLink.fittingWidth(maximum:cap),height:36)
   // Odkaz relace se v okně nezobrazuje; kdyby ano, tlačítko jde až za něj.
-  let anchor=sessionLink.superview == nil || sessionLink.isHidden ? (subfolderLink.isHidden ? topicLink.frame.maxX:subfolderLink.frame.maxX):sessionLink.frame.maxX
-  copyLinkButton.frame=NSRect(x:anchor+8,y:432,width:copyLinkWidth(maximum:cap),height:32)
+  let anchor=sessionLink.superview == nil || sessionLink.isHidden ? rowEnd:sessionLink.frame.maxX
+  copyLinkButton.frame=NSRect(x:anchor+8,y:432,width:copyWidth,height:32)
   let trailing=28+available
   captureGroup.frame=NSRect(x:trailing-174,y:432,width:174,height:32)
   addShotButton.frame=NSRect(x:0,y:0,width:140,height:32)
@@ -335,30 +368,34 @@ final class Composer:NSObject,NSWindowDelegate {
   let text=selectionText["new"] ?? (draft.title ?? "",draft.comment);draft.title=text.0;draft.comment=text.1;titleField.stringValue=text.0;comment.markdownText=text.1
   sessionPicker.selectItem(at:0);reloadThumbnails()
  }
- @objc func changePreviousSession(){
-  let selected=sessionPicker.indexOfSelectedItem
+ @objc func changePreviousSession(){applyPreviousSession(sessionPicker.indexOfSelectedItem)}
+ /// Index 0 je nová relace, další odpovídají `previousChoices`.
+ func applyPreviousSession(_ selected:Int){
   if selected==0{if draft.previous != nil{switchToNewSession()};return}
   guard previousChoices.indices.contains(selected-1) else{return}
   let chosen=previousChoices[selected-1]
   if chosen.target.id==draft.previous?.id && chosen.target.fingerprint==draft.previous?.fingerprint{return}
   snapshotFields();selectionText[draft.previous?.cacheKey ?? "new"]=(draft.title ?? "",draft.comment)
   let fresh=draft.images;var notes=draft.imageNotes ?? [:];var reused=Set<String>();var contexts=draft.contexts ?? [:]
-  var imported:[String:String]=[:];var importedNames:[String]=[]
+  var imported:[String:String]=[:];var importedNames:[String]=[];var origins=draft.imageOrigins;var sessionOrder:[String]=[]
   do{
    _ = try checkedPreviousFile(chosen.target)
    let assets=URL(fileURLWithPath:chosen.target.path).deletingLastPathComponent().appendingPathComponent("assets")
    for image in chosen.images{
-    let source=assets.appendingPathComponent(image);let data=try Data(contentsOf:source)
-    if let existing=fresh.first(where:{!reused.contains($0) && (try? Data(contentsOf:root.appendingPathComponent($0)))==data}){
-     reused.insert(existing);imported[existing]=image;if notes[existing]==nil{notes[existing]=chosen.imageNotes[image]};continue
+    // Snímek této relace už v konceptu je (podle původu, ne obsahu): použije se, i s úpravami.
+    let source=assets.appendingPathComponent(image)
+    if let existing=fresh.first(where:{!reused.contains($0) && origins[$0]==source.path}){
+     reused.insert(existing);sessionOrder.append(existing);imported[existing]=image;if notes[existing]==nil{notes[existing]=chosen.imageNotes[image]};continue
     }
-    let name=UUID().uuidString+".png";let target=root.appendingPathComponent(name);try data.write(to:target,options:.withoutOverwriting);importedNames.append(name);try copyAnnotationSidecar(from:source,to:target);imported[name]=image;notes[name]=chosen.imageNotes[image]
+    let data=try Data(contentsOf:source)
+    let name=UUID().uuidString+".png";let target=root.appendingPathComponent(name);try data.write(to:target,options:.withoutOverwriting);importedNames.append(name);sessionOrder.append(name);origins[name]=source.path;try copyAnnotationSidecar(from:source,to:target);imported[name]=image;notes[name]=chosen.imageNotes[image]
     if try importAssetContext(assets:assets,image:image,to:target){contexts[name]=name+".context.json"}
     // Video zůstane u položky i po úpravě posteru.
     try importAssetVideo(assets:assets,image:image,to:target)
    }
   }catch{for name in importedNames{removeAnnotatedImage(root.appendingPathComponent(name))};showError(error.localizedDescription);restorePreviousSelection();return}
-  draft.images=importedNames+fresh;draft.imageNotes=notes;draft.contexts=contexts.isEmpty ? nil:contexts;var target=chosen.target;target.imported=imported;draft.previous=target;draft.removedContexts=nil
+  // Snímky relace v jejím pořadí na začátku (cloud očekává originály první), ostatní za nimi.
+  draft.images=sessionOrder+fresh.filter{!reused.contains($0)};draft.imageNotes=notes;draft.contexts=contexts.isEmpty ? nil:contexts;var target=chosen.target;target.imported=imported;draft.previous=target;draft.origins=origins;draft.removedContexts=nil
   let addedComment=draft.comment
   let text=selectionText[target.cacheKey] ?? (chosen.title,chosen.comment+(addedComment.isEmpty || addedComment==chosen.comment ? "":"\n\n"+addedComment))
   draft.title=text.0;draft.comment=text.1;titleField.stringValue=text.0;comment.markdownText=text.1
@@ -404,7 +441,7 @@ final class Composer:NSObject,NSWindowDelegate {
   let target=min(maxX,max(0,(sender === previousShots ? clip.bounds.origin.x-step:clip.bounds.origin.x+step)))
   NSAnimationContext.runAnimationGroup({context in context.duration=0.25;context.allowsImplicitAnimation=true;clip.animator().setBoundsOrigin(NSPoint(x:target,y:0))},completionHandler:{[weak self] in guard let self else{return};MainActor.assumeIsolated{self.thumbnailScroll.reflectScrolledClipView(clip);self.updateShotArrows()}})
  }
- func snapshotFields(){guard window != nil else{return};window.makeFirstResponder(nil);draft.title=titleField.stringValue;draft.comment=comment.markdownText}
+ func snapshotFields(){guard window != nil else{return};snapshotting=true;defer{snapshotting=false};titleSuggestions.hide();window.makeFirstResponder(nil);draft.title=titleField.stringValue;draft.comment=comment.markdownText}
  @objc func addScreenshot(){captureScreenshot(full:false)}
  @objc func addFullscreenScreenshot(){captureScreenshot(full:true)}
  /// Spuštění záznamu videa z panelu (otevře nastavení záznamu).
@@ -459,11 +496,14 @@ final class Composer:NSObject,NSWindowDelegate {
  }
  func expandCompact(){guard isCompact,let content=expandedContent,let frame=expandedFrame else{return};window.sharingType = .readOnly;let visible=window.isVisible;let current=window.frame;let destination=NSRect(x:current.maxX-frame.width,y:current.maxY-frame.height,width:frame.width,height:frame.height);window.contentView=content;window.setFrame(destination,display:true,animate:visible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion && !isExportingDesign);isCompact=false;expandedContent=nil;expandedFrame=nil;if visible{window.makeKeyAndOrderFront(nil)}}
  func reveal(){expandCompact();presentScreenshotPanel(window)}
- @discardableResult func appendCapturedImage(_ filename:String,context:Bool=false)->Bool{
+ @discardableResult func appendCapturedImage(_ filename:String,context:Bool=false,request:CaptureRequest?=nil)->Bool{
   guard !draft.images.contains(filename),!filename.contains("/"),fm.fileExists(atPath:root.appendingPathComponent(filename).path) else{return false}
+  // Nadpis z akce Zkratek jen do prázdného pole; volající pak čte pole přes snapshotFields.
+  if let title=request?.title,titleField.stringValue.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{titleField.stringValue=title;draft.title=title}
+  if let note=request?.note{var notes=draft.imageNotes ?? [:];notes[filename]=note;draft.imageNotes=notes}
   draft.images.append(filename);if context{draft.contexts=(draft.contexts ?? [:]).merging([filename:filename+".context.json"]){$1}};reloadThumbnails();thumbnails.scroll(NSPoint(x:max(0,thumbnails.bounds.width-thumbnailScroll.contentSize.width),y:0));return true
  }
- @objc func removeImage(_ sender:NSButton){guard draft.images.indices.contains(sender.tag) else{return};let name=draft.images.remove(at:sender.tag);draft.previous?.imported.removeValue(forKey:name);draft.imageNotes?.removeValue(forKey:name);draft.contexts?.removeValue(forKey:name);contextSummaries[name]=nil;removeAnnotatedImage(root.appendingPathComponent(name));reloadThumbnails()}
+ @objc func removeImage(_ sender:NSButton){guard draft.images.indices.contains(sender.tag) else{return};let name=draft.images.remove(at:sender.tag);draft.previous?.imported.removeValue(forKey:name);draft.origins?.removeValue(forKey:name);draft.imageNotes?.removeValue(forKey:name);draft.contexts?.removeValue(forKey:name);contextSummaries[name]=nil;removeAnnotatedImage(root.appendingPathComponent(name));reloadThumbnails()}
  /// Odznak kontextu z prohlížeče: jen „Kontext“, počty chyb v tooltipu, kliknutím nabídka s odebráním.
  @objc func playVideo(_ sender:NSButton){guard draft.images.indices.contains(sender.tag) else{return};NSWorkspace.shared.open(videoSidecars(root.appendingPathComponent(draft.images[sender.tag]))[0])}
  private func contextBadge(_ image:String,index:Int,maxWidth:CGFloat=188)->AppButton {
@@ -510,7 +550,7 @@ final class Composer:NSObject,NSWindowDelegate {
   reloadThumbnails()
  }
 
- func end(_ result:Int){snapshotFields();window.orderOut(nil);complete?(result,draft)}
+ func end(_ result:Int){snapshotFields();titleSuggestions.hide();window.orderOut(nil);complete?(result,draft)}
  // Vrací true, když by Zrušit ztratilo neuloženou práci.
  var hasUnsavedWork:(()->Bool)?
  enum CancelChoice{case keep,later,discard}
@@ -528,8 +568,215 @@ final class Composer:NSObject,NSWindowDelegate {
   alert.window.level = .modalPanel
   switch alert.runModal(){case .alertFirstButtonReturn:return .later;case .alertSecondButtonReturn:return .discard;default:return .keep}
  }
- @objc func cancel(){if let result=requestedCancel(confirm:Self.confirmDiscard){end(result)}};@objc func later(){end(1)};@objc func save(){end(2)}
+ @objc func cancel(){if titleSuggestions.isVisible && isKeyEvent{titleSuggestions.hide();return};if let result=requestedCancel(confirm:Self.confirmDiscard){end(result)}};@objc func later(){end(1)}
+ @objc func save(){
+  // Enter s vybraným návrhem vybere návrh; kliknutí na Uložit ukládá.
+  if titleSuggestions.isVisible,isKeyEvent,let index=titleSuggestions.selected{pickSuggestion(index);return}
+  titleSuggestions.hide()
+  guard !renamePending else{return}
+  // Čerstvý seznam relací jen u nové relace nebo změněného názvu; běžné uložení knihovnu neprochází.
+  if draft.previous == nil || sessionTitleKey(titleField.stringValue) != sessionTitleKey(loadedSessionTitle ?? ""){refreshPreviousSessions()}
+  guard confirmUniqueTitle() else{return}
+  // Nová relace bez názvu dostane čas, ať se relace stejného výchozího názvu nepletou; AI název nechá prázdný.
+  if draft.previous == nil,titleField.stringValue.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,draft.topic?.aiTitle != true{
+   let base=timestampedSessionTitle(DefaultTitle.resolve(draft.topic));var title=base,n=2
+   while existingSession(titled:title) != nil{title=base+" (\(n))";n+=1}
+   titleField.stringValue=title
+  }
+  end(2)
+ }
  func windowShouldClose(_ sender:NSWindow)->Bool{cancel();return false}
+}
+
+// MARK: Název relace a otevření složky
+extension Composer {
+ /// Uložené relace aktuální složky podle názvu, nejnovější první.
+ var sessionsByTitle:[PreviousSession]{previousChoices.sorted{$0.modified>$1.modified}}
+ /// Jiná uložená relace se stejným názvem ve stejném cílovém adresáři (aktuálně vybraná se nepočítá).
+ func existingSession(titled value:String)->PreviousSession? {
+  let key=sessionTitleKey(value);guard !key.isEmpty else{return nil}
+  let destination=(draft.previous.map{URL(fileURLWithPath:$0.path).deletingLastPathComponent()} ?? openInTarget()?.folder)?.standardizedFileURL.path
+  return sessionsByTitle.first{sessionTitleKey($0.title)==key && $0.target.id != draft.previous?.id && URL(fileURLWithPath:$0.target.path).deletingLastPathComponent().standardizedFileURL.path==destination}
+ }
+ /// Název vybrané relace, jak je uložený.
+ var loadedSessionTitle:String?{draft.previous.flatMap{target in previousChoices.first{$0.target.id==target.id}?.title}}
+ /// Převzaté snímky s neuloženými úpravami (obsah, anotace nebo poznámka se liší od relace).
+ func editedCopies(_ copies:Set<String>)->[String] {
+  let origins=draft.imageOrigins,session=draft.previous.flatMap{target in previousChoices.first{$0.target.id==target.id}}
+  return draft.images.filter{name in
+   guard copies.contains(name),let origin=origins[name] else{return false}
+   let copy=root.appendingPathComponent(name),source=URL(fileURLWithPath:origin)
+   if (try? Data(contentsOf:copy)) != (try? Data(contentsOf:source)){return true}
+   if (try? Data(contentsOf:annotationSidecar(copy))) != (try? Data(contentsOf:annotationSidecar(source))){return true}
+   return (draft.imageNotes?[name] ?? "") != (session?.imageNotes[source.lastPathComponent] ?? "")
+  }
+ }
+ var isKeyEvent:Bool{NSApp.currentEvent?.type == .keyDown}
+ func sessionPlace(_ session:PreviousSession)->String {
+  // Ve společném MD souboru rozliší relace číslo části.
+  let shared=previousChoices.filter{$0.target.path==session.target.path}.count>1
+  return [session.place,URL(fileURLWithPath:session.target.path).lastPathComponent,shared ? LF("Část %ld",session.section):nil].compactMap{$0}.joined(separator:" · ")
+ }
+ func updateTitleSuggestions() {
+  let key=sessionTitleKey(titleField.stringValue)
+  guard draft.previous == nil,!key.isEmpty else{titleSuggestions.hide();return}
+  var prefix:[PreviousSession]=[],other:[PreviousSession]=[]
+  for session in sessionsByTitle {
+   let candidate=sessionTitleKey(session.title)
+   guard !candidate.isEmpty,candidate.contains(key) else{continue}
+   if candidate.hasPrefix(key){prefix.append(session)}else{other.append(session)}
+  }
+  let sessions=Array((prefix+other).prefix(8))
+  // Přesná shoda jako jediný návrh nic nepřidá.
+  if sessions.count==1,sessionTitleKey(sessions[0].title)==key{titleSuggestions.hide();return}
+  suggestedSessions=sessions
+  titleSuggestions.show(sessions.map{($0.title,sessionPlace($0))},below:titleField)
+ }
+ func pickSuggestion(_ index:Int) {
+  guard suggestedSessions.indices.contains(index) else{return}
+  let session=suggestedSessions[index]
+  titleSuggestions.hide();titleField.stringValue=session.title
+  if let editor=titleField.currentEditor(){editor.selectedRange=NSRange(location:(session.title as NSString).length,length:0)}
+  _ = confirmUniqueTitle(session)
+ }
+
+ func controlTextDidChange(_ notification:Notification) {
+  guard notification.object as? NSTextField === titleField else{return}
+  if let target=draft.previous,!renameAllowed.contains(target.id) {
+   // Dialog až po dokončení úpravy textu, ne uvnitř zpětného volání pole.
+   guard !renamePending else{return};renamePending=true
+   DispatchQueue.main.async{[weak self] in guard let self else{return};defer{self.renamePending=false};guard self.window?.isVisible==true,self.draft.previous?.id==target.id else{return};self.askRenameOrNew(target)}
+   return
+  }
+  updateTitleSuggestions()
+ }
+ func controlTextDidEndEditing(_ notification:Notification) {
+  guard notification.object as? NSTextField === titleField else{return}
+  titleSuggestions.hide()
+  // Odchod z pole (ne programové uložení stavu) zkontroluje, jestli relace s názvem už existuje.
+  guard !snapshotting else{return}
+  let title=titleField.stringValue
+  DispatchQueue.main.async{[weak self] in guard let self,self.window?.isVisible==true,!self.isCompact,!self.childEditorOpen,self.titleField.stringValue==title else{return};_ = self.confirmUniqueTitle()}
+ }
+ func control(_ control:NSControl,textView:NSTextView,doCommandBy selector:Selector)->Bool {
+  guard control === titleField,titleSuggestions.isVisible else{return false}
+  switch selector {
+  case #selector(NSResponder.moveDown(_:)):titleSuggestions.move(1);return true
+  case #selector(NSResponder.moveUp(_:)):titleSuggestions.move(-1);return true
+  case #selector(NSResponder.insertNewline(_:)):if let title=titleSuggestions.selected{pickSuggestion(title);return true};return false
+  case #selector(NSResponder.cancelOperation(_:)):titleSuggestions.hide();return true
+  default:return false
+  }
+ }
+
+ /// Název se shoduje s jinou uloženou relací. Nová relace se k ní může přidat, přejmenování musí zvolit jiný název. False zastaví uložení.
+ @discardableResult func confirmUniqueTitle(_ chosen:PreviousSession?=nil)->Bool {
+  guard !resolvingTitle else{return true}
+  var typed=titleField.stringValue
+  if let target=draft.previous {
+   // Uložená relace: kontrola jen při změně názvu; prázdný název zapíše výchozí.
+   if typed.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{typed=DefaultTitle.resolve(draft.topic)}
+   let loaded=previousChoices.first{$0.target.id==target.id}?.title ?? ""
+   if sessionTitleKey(typed)==sessionTitleKey(loaded){return true}
+  }
+  guard let match=chosen ?? existingSession(titled:typed) else{return true}
+  resolvingTitle=true;defer{resolvingTitle=false}
+  titleSuggestions.hide()
+  childEditorOpen=true;defer{childEditorOpen=false}
+  if draft.previous == nil {
+   let alert=NSAlert();alert.messageText=LF("Relace „%@“ už existuje",match.title)
+   alert.informativeText=L("Přidat aktuální snímky k této relaci?")+"\n"+sessionPlace(match)
+   alert.addButton(withTitle:L("Přidat k relaci"));alert.addButton(withTitle:L("Ne"))
+   alert.window.level = .modalPanel
+   if alert.runModal() == .alertFirstButtonReturn,let index=previousChoices.firstIndex(where:{$0.target.id==match.target.id}) {
+    // Podle ID, popup slučuje stejné popisky.
+    sessionPicker.selectItem(at:index+1);applyPreviousSession(index+1);window.makeKeyAndOrderFront(nil);return false
+   }
+  }
+  let retry=NSAlert();retry.messageText=L("Zadej jiný název relace");retry.informativeText=L("Relace s tímto názvem už ve složce je.");retry.addButton(withTitle:L("OK"));retry.window.level = .modalPanel
+  retry.runModal()
+  window.makeKeyAndOrderFront(nil);window.makeFirstResponder(titleField);titleField.currentEditor()?.selectAll(nil)
+  return false
+ }
+
+ /// První úprava názvu vybrané relace: přejmenovat ji, nebo z nových snímků založit novou relaci.
+ func askRenameOrNew(_ target:PreviousSessionTarget) {
+  let typed=titleField.stringValue,caret=titleField.currentEditor()?.selectedRange
+  let original=draft.title ?? ""
+  let copies=copiedFromSession
+  let fresh=draft.images.filter{!copies.contains($0)}
+  let alert=NSAlert();alert.messageText=L("Změnit název vybrané relace?")
+  alert.informativeText=fresh.isEmpty ? L("Můžeš přejmenovat vybranou relaci. Novou relaci nejde založit, žádný nový snímek tu není."):L("Můžeš přejmenovat vybranou relaci, nebo s tímto názvem založit novou relaci jen s novými snímky.")
+  // Úpravy snímků původní relace se při založení nové zahodí; uživatel to musí vědět předem.
+  let edited=fresh.isEmpty ? []:editedCopies(copies)
+  if !edited.isEmpty{alert.informativeText+="\n\n"+LF("Neuložené úpravy %ld snímků vybrané relace se při založení nové relace zahodí.",edited.count)}
+  alert.addButton(withTitle:L("Přejmenovat relaci"))
+  if !fresh.isEmpty{alert.addButton(withTitle:L("Vytvořit novou relaci"))}
+  let cancel=alert.addButton(withTitle:L("Zrušit"));cancel.keyEquivalent="\u{1b}"
+  alert.window.level = .modalPanel
+  childEditorOpen=true
+  let choice=alert.runModal()
+  childEditorOpen=false
+  window.makeKeyAndOrderFront(nil);window.makeFirstResponder(titleField)
+  func restoreCaret(_ text:String){titleField.stringValue=text;window.makeFirstResponder(titleField);titleField.currentEditor()?.selectedRange=caret.map{NSRange(location:min($0.location,(text as NSString).length),length:0)} ?? NSRange(location:(text as NSString).length,length:0)}
+  switch choice {
+  case .alertFirstButtonReturn:renameAllowed.insert(target.id);restoreCaret(typed)
+  case .alertSecondButtonReturn where !fresh.isEmpty:startNewSessionWithFreshImages(title:typed,copies:copies);restoreCaret(typed);updateTitleSuggestions()
+  default:restoreCaret(original)
+  }
+ }
+ /// Snímky převzaté z uložených relací; pořízené v okně mezi ně nepatří.
+ var copiedFromSession:Set<String>{let origins=draft.imageOrigins;return Set(draft.images.filter{origins[$0] != nil})}
+ /// Nová relace jen se snímky pořízenými teď; převzaté snímky uložené relace odejdou.
+ func startNewSessionWithFreshImages(title:String,copies:Set<String>) {
+  guard let target=draft.previous else{return}
+  // Původ se čte před přepnutím, starší koncept ho odvozuje z vybrané relace.
+  let origins=draft.imageOrigins
+  switchToNewSession()
+  for name in draft.images where copies.contains(name) {
+   draft.imageNotes?.removeValue(forKey:name);draft.contexts?.removeValue(forKey:name);contextSummaries[name]=nil;removeAnnotatedImage(root.appendingPathComponent(name))
+  }
+  draft.images.removeAll{copies.contains($0)};draft.origins=origins.filter{!copies.contains($0.key)}
+  if draft.contexts?.isEmpty==true{draft.contexts=nil}
+  // Opuštěná relace si nepamatuje název napsaný pro novou.
+  draft.title=title;titleField.stringValue=title;selectionText["new"]=nil;selectionText[target.cacheKey]=nil
+  reloadThumbnails()
+ }
+
+ /// Složka relace na disku: soubor vybrané relace, podsložka, nebo kořen složky.
+ func openInTarget()->(folder:URL,file:URL?)? {
+  guard let topic=liveTopic,topic.savesLocally else{return nil}
+  if let previous=draft.previous{let file=URL(fileURLWithPath:previous.path);return (file.deletingLastPathComponent(),file)}
+  if let key=draft.subfolder {
+   if topic.cloudFolderID != nil,let id=UUID(uuidString:key),let directory=CloudFolders.shared.subfolderDirectory(topic,id){return (directory,nil)}
+   if topic.cloudFolderID == nil,validLocalSubfolderPath(key){return (topic.destination.appendingPathComponent(key,isDirectory:true),nil)}
+  }
+  return (topic.destination,nil)
+ }
+ func refreshOpenIn() {
+  openInGroup.isHidden=openInTarget()==nil
+  let app=OpenIn.current
+  openInButton.image=app.icon;openInButton.toolTip=LF("Otevřít složku v aplikaci %@",app.name);openInButton.setAccessibilityLabel(openInButton.toolTip);openInButton.needsDisplay=true
+ }
+ @objc func openFolderInApp(){open(in:OpenIn.current)}
+ func open(in app:FolderApp) {
+  guard let target=openInTarget() else{return}
+  OpenIn.open(target.folder,file:target.file,in:app){[weak self] message in showError(message);self?.window?.makeKeyAndOrderFront(nil)}
+ }
+ @objc func showOpenInMenu() {
+  let menu=NSMenu();menu.autoenablesItems=false
+  let header=NSMenuItem(title:L("Otevřít složku v"),action:nil,keyEquivalent:"");header.isEnabled=false;menu.addItem(header)
+  let current=OpenIn.current
+  for app in OpenIn.installed {
+   if app==OpenIn.finder{menu.addItem(.separator())}
+   let item=NSMenuItem(title:app.name,action:#selector(pickOpenInApp(_:)),keyEquivalent:"");item.target=self;item.representedObject=app.bundleID;item.image=app.icon;item.state=app==current ? .on:.off;menu.addItem(item)
+  }
+  menu.popUp(positioning:nil,at:NSPoint(x:0,y:openInMenuButton.isFlipped ? openInMenuButton.bounds.maxY+4:openInMenuButton.bounds.minY-4),in:openInMenuButton)
+ }
+ @objc func pickOpenInApp(_ sender:NSMenuItem) {
+  guard let id=sender.representedObject as? String,let app=OpenIn.known.first(where:{$0.bundleID==id}) else{return}
+  OpenIn.remember(app);refreshOpenIn();open(in:app)
+ }
 }
 
 /// Zmenšená kopie snímku pro pruh náhledů; velké PNG by při posunu zpomalovaly kreslení.

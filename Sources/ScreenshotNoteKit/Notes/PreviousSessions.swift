@@ -268,18 +268,18 @@ private func extractTemplateValues(_ template:String,from body:String,comments:B
 func workingDraft(from session:PreviousSession,topic:Topic,root:URL,queuedEdit:(UUID)->CloudLibrary.CloudEdit.Fields? = {CloudLibrary.shared.queuedEdit($0)})throws->Draft{
  _ = try checkedPreviousFile(session.target)
  let assets=URL(fileURLWithPath:session.target.path).deletingLastPathComponent().appendingPathComponent("assets")
- var target=session.target;target.imported=[:];var images:[String]=[];var notes:[String:String]=[:];var contexts:[String:String]=[:]
+ var target=session.target;target.imported=[:];var images:[String]=[];var notes:[String:String]=[:];var contexts:[String:String]=[:];var origins:[String:String]=[:]
  do{
   for image in session.images{
    let name=UUID().uuidString+".png"
    let destination=root.appendingPathComponent(name);try fm.copyItem(at:assets.appendingPathComponent(image),to:destination);images.append(name)
-   try copyAnnotationSidecar(from:assets.appendingPathComponent(image),to:destination);target.imported[name]=image;notes[name]=session.imageNotes[image]
+   try copyAnnotationSidecar(from:assets.appendingPathComponent(image),to:destination);target.imported[name]=image;origins[name]=assets.appendingPathComponent(image).path;notes[name]=session.imageNotes[image]
    if try importAssetContext(assets:assets,image:image,to:destination){contexts[name]=name+".context.json"}
    try importAssetVideo(assets:assets,image:image,to:destination)
   }
  }catch{for name in images{removeAnnotatedImage(root.appendingPathComponent(name))};throw error}
  var draft=Draft(images:images,comment:session.comment,title:session.title,topic:topic,previous:target,imageNotes:notes)
- if !contexts.isEmpty{draft.contexts=contexts}
+ if !contexts.isEmpty{draft.contexts=contexts};draft.origins=origins
  if topic.cloudFolderID != nil {
   // Cloudová relace: escapovaný text ze serveru se vrátí do původní podoby.
   draft.title=unescapeServerMarkdown(session.title);draft.comment=unescapeServerMarkdown(session.comment);draft.imageNotes=notes.mapValues(unescapeServerMarkdown)
@@ -314,6 +314,13 @@ func resolveDraftTarget(_ draft:Draft,folders:CloudFolders = .shared)->DraftTarg
  var mapping:[String:String]=[:];for (name,next) in zip(old,found.images){mapping[name]=next}
  var target=found.target;target.imported=previous.imported.mapValues{mapping[$0] ?? $0}
  var next=draft;next.previous=target;next.topic=current
+ // Původ snímků ze starého assets/ ukáže na přesunuté soubory.
+ let oldAssets=URL(fileURLWithPath:previous.path).deletingLastPathComponent().appendingPathComponent("assets").standardizedFileURL.path
+ let newAssets=URL(fileURLWithPath:found.target.path).deletingLastPathComponent().appendingPathComponent("assets")
+ next.origins=draft.origins?.mapValues{path in
+  let url=URL(fileURLWithPath:path);guard url.deletingLastPathComponent().standardizedFileURL.path==oldAssets else{return path}
+  return newAssets.appendingPathComponent(mapping[url.lastPathComponent] ?? url.lastPathComponent).path
+ }
  return .current(next)
 }
 /// Rozpracovaná relace ve skryté týmové složce (ztráta přístupu) přejde do výchozí složky s upozorněním.

@@ -16,6 +16,25 @@ swift build -c release
 bin="$(swift build -c release --show-bin-path)"
 cp -X "$bin/ScreenshotNote" "$app/Contents/MacOS/ScreenshotNote"
 cp -X "$bin/screenshot-note-bridge" "$app/Contents/MacOS/screenshot-note-bridge"
+# Bez Metadata.appintents systém akce Zkratek nevidí; Xcode ho generuje sám, SwiftPM ne.
+# Procesor je jen v plném Xcode; s Command Line Tools se akce lokálně vynechají, v CI build selže.
+if xcrun --find appintentsmetadataprocessor >/dev/null 2>&1; then
+ intents_dir="$build_root/intents";mkdir -p "$intents_dir"
+ print -rl -- "$PWD"/Sources/ScreenshotNote/*.swift >"$intents_dir/sources.txt"
+ print -rl -- "$bin"/ScreenshotNote.build/*.swiftconstvalues >"$intents_dir/constvalues.txt"
+ xcrun appintentsmetadataprocessor --output "$intents_dir" --toolchain-dir "$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain" \
+  --module-name ScreenshotNote --sdk-root "$(xcrun --sdk macosx --show-sdk-path)" \
+  --xcode-version "$(xcodebuild -version | awk '/Build version/{print $3}')" --platform-family macOS \
+  --deployment-target 13.0 --target-triple "$(uname -m)-apple-macos13.0" \
+  --source-file-list "$intents_dir/sources.txt" --swift-const-vals-list "$intents_dir/constvalues.txt"
+ # Nedokumentovaný postup: když metadata nevzniknou nebo jsou bez akcí, build selže místo tichého rozbití.
+ python3 tests/appintents-metadata.py "$intents_dir/Metadata.appintents"
+ ditto "$intents_dir/Metadata.appintents" "$app/Contents/Resources/Metadata.appintents"
+elif [[ -n "${CI:-}" ]]; then
+ print -u2 "appintentsmetadataprocessor not found; CI builds require full Xcode"; exit 1
+else
+ print -u2 "Warning: full Xcode is not selected, Shortcuts actions are left out (sudo xcode-select -s /Applications/Xcode.app)."
+fi
 # Sparkle jako framework v bundlu; appka není v sandboxu, XPC služby nepotřebuje.
 mkdir -p "$app/Contents/Frameworks"
 ditto "$bin/Sparkle.framework" "$app/Contents/Frameworks/Sparkle.framework"

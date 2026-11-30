@@ -144,7 +144,8 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
  /// Dialogy synchronizace složek se neukazují přes jiné modální okno ani během průvodce.
  /// Upozornění na pozastavenou synchronizaci nepřeruší snímání, editaci ani záznam.
  var canNotifySyncBlock:Bool{dialogsAllowed && composer==nil && !capturing && !deliveringRecording && recording.state == .idle}
- var dialogsAllowed:Bool{NSApp.modalWindow==nil && !onboarding.isVisible}
+ // Výběr synchronizace v okně Cloudové knihovny nahrazuje dialogy složek po párování.
+ var dialogsAllowed:Bool{NSApp.modalWindow==nil && !onboarding.isVisible && !cloudSettings.choosingSync}
  func refreshCloudFolders(){
   // Pětisekundový takt; nečeká na stahování složek, odložení drží dialog jednou denně.
   if canNotifySyncBlock{SyncBlockNotice.shared.present()}
@@ -168,7 +169,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
    if self.composer==nil,self.dialogsAllowed,CloudFolders.shared.lastError==nil{await FolderDialogs.mapUnmapped()}
    // Po každém připojení Macu nabídne nahrání lokálních složek; bez tarifu počká, až bude aktivní.
    if self.composer==nil,self.dialogsAllowed,CloudFolders.shared.lastError==nil,!FolderTransfers.shared.busy,CloudFolders.shared.canMoveToCloud,let c=CloudLibrary.shared.connection,let owner=c.ownerID,!Topics.local.isEmpty {
-    let key="folder-transfer-offer:"+sessionFingerprint(Data((c.endpoint+owner.uuidString+c.id.uuidString).utf8))
+    let key=FolderDialogs.transferOfferKey(c,owner:owner)
     if !UserDefaults.standard.bool(forKey:key) {
      let local=Topics.local
      let answer=FolderListDialog().run(title:L("Synchronizovat lokální složky s cloudem?"),message:L("Vybrané složky se nahrají do cloudu a budou dostupné na webu i dalších zařízeních. U shodných názvů vybereš sloučení nebo přejmenování. Místní soubory zůstanou zachované."),

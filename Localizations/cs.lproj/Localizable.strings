@@ -934,3 +934,9 @@
 "Přidat aktuální snímky k této relaci? Jinak zadej jiný název." = "Přidat aktuální snímky k této relaci? Jinak zadej jiný název.";
 "Zadat jiný název" = "Zadat jiný název";
 "Zadej jiný název relace." = "Zadej jiný název relace.";
+"Mac je připojený. Vyber, co se má synchronizovat." = "Mac je připojený. Vyber, co se má synchronizovat.";
+"Nahrát lokální složky do cloudu" = "Nahrát lokální složky do cloudu";
+"Každá cloudová složka se na tomto Macu ukládá do vlastního adresáře. Vyber nadřazenou složku, podsložky se v ní vytvoří samy." = "Každá cloudová složka se na tomto Macu ukládá do vlastního adresáře. Vyber nadřazenou složku, podsložky se v ní vytvoří samy.";
+"Cloudové složky z účtu (%ld) uložit do" = "Cloudové složky z účtu (%ld) uložit do";
+"Složka zatím není vybraná." = "Složka zatím není vybraná.";
+"Načítám cloudové složky…" = "Načítám cloudové složky…";

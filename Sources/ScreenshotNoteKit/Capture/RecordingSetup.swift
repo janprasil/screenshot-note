@@ -12,6 +12,13 @@ enum RecordingPreferences {
   set{UserDefaults.standard.set(newValue,forKey:"recordingCountdownEnabled")}
  }
  static var countdown:Int{countdownEnabled ? recordingCountdown:0}
+ /// Volba bez okna nastavení (akce Zkratek „Spustit hned“): zapamatovaný cíl a odpočet.
+ /// Výřez platí jen uložený a celý na připojeném displeji, jinak celá obrazovka pod kurzorem.
+ static func remembered(screens:[NSScreen]=NSScreen.screens)->RecordingSetup.Choice?{
+  let pointer=screens.first{$0.frame.contains(NSEvent.mouseLocation)} ?? screens.first
+  if target == .region,let area=region,let owner=screens.first(where:{$0.frame.contains(area)}){return RecordingSetup.Choice(target:.region,region:area,screen:owner,countdown:countdown)}
+  return pointer.map{RecordingSetup.Choice(target:.screen,region:nil,screen:$0,countdown:countdown)}
+ }
  /// Poslední výřez v globálních bodech AppKit; použije se jen, když celý leží na některém displeji.
  static var region:CGRect? {
   get{UserDefaults.standard.string(forKey:"recordingRegion").map(NSRectFromString).flatMap{rect in NSScreen.screens.contains{$0.frame.contains(rect)} && rect.width>=RecordingSetup.minimum && rect.height>=RecordingSetup.minimum ? rect:nil}}

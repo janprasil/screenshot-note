@@ -91,11 +91,13 @@ final class ScreenRecorder:NSObject,SCStreamOutput,SCStreamDelegate,@unchecked S
  private var failure:Error?;private var stopped=false;private var startedAt:Date?
  private static let images=CIContext(options:[.cacheIntermediates:false])
  let output:URL;let width:Int;let height:Int
+ /// Délka záznamu pro snímky i konec videa; nejvýš RecordingLimits.maxDuration.
+ let limit:TimeInterval
  /// Volá se na hlavním vlákně při chybě streamu.
  var onFailure:((Error)->Void)?
 
- init(output:URL,width:Int,height:Int)throws {
-  self.output=output;self.width=width;self.height=height
+ init(output:URL,width:Int,height:Int,limit:TimeInterval=RecordingLimits.maxDuration)throws {
+  self.output=output;self.width=width;self.height=height;self.limit=min(max(limit,1),RecordingLimits.maxDuration)
   try? FileManager.default.removeItem(at:output)
   writer=try AVAssetWriter(outputURL:output,fileType:.mp4)
   input=AVAssetWriterInput(mediaType:.video,outputSettings:recordingVideoSettings(width:width,height:height))
@@ -130,7 +132,7 @@ final class ScreenRecorder:NSObject,SCStreamOutput,SCStreamDelegate,@unchecked S
   }
   guard let start else{return}
   let ms=Int(((time-start).seconds*1000).rounded())
-  guard ms<=Int(RecordingLimits.maxDuration*1000) else{return}
+  guard ms<=Int(limit*1000) else{return}
   if input.isReadyForMoreMediaData,!input.append(buffer){failure=writer.error}
   CVPixelBufferLockBaseAddress(pixels,.readOnly);defer{CVPixelBufferUnlockBaseAddress(pixels,.readOnly)}
   guard let base=CVPixelBufferGetBaseAddress(pixels) else{return}
@@ -154,7 +156,7 @@ final class ScreenRecorder:NSObject,SCStreamOutput,SCStreamDelegate,@unchecked S
    throw failure ?? NSError(domain:"ScreenshotNote",code:41,userInfo:[NSLocalizedDescriptionKey:L("Záznam neobsahuje žádný snímek.")])
   }
   let now=CMClockGetTime(CMClockGetHostTimeClock())
-  let end=CMTimeMinimum(now,start+CMTime(seconds:RecordingLimits.maxDuration,preferredTimescale:600))
+  let end=CMTimeMinimum(now,start+CMTime(seconds:limit,preferredTimescale:600))
   input.markAsFinished();writer.endSession(atSourceTime:CMTimeMaximum(end,start+CMTime(value:1,timescale:RecordingLimits.fps)))
   await writer.finishWriting()
   guard writer.status == .completed else{try? FileManager.default.removeItem(at:output);throw writer.error ?? failure ?? NSError(domain:"ScreenshotNote",code:42)}

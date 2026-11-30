@@ -29,6 +29,9 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
   CloudLibrary.shared.onEditConflict={id,fields in CloudFolders.shared.keepLocalEdit(id,fields)}
   // 401 při synchronizaci složek přepne Mac do stavu nového párování.
   CloudFolders.shared.onUnauthorized={token in CloudLibrary.shared.markRevoked(token:token)}
+  // 403 device_forbidden: hned ověřit stav zařízení, odebraný Mac přejde do stavu odpojeno.
+  let verify:(String)->Void={[weak self] token in DispatchQueue.main.async{if CloudLibrary.shared.verifySoon(token:token){self?.nextFolderRefresh = .distantPast}}}
+  CloudFolders.shared.onDeviceForbidden=verify;CloudLibrary.shared.onDeviceForbidden=verify
   SessionIndex.onWriteFailure={message in DispatchQueue.main.async{showError(message)}}
   // Záloha konceptu z minulého běhu (pád, vynucené ukončení) se vrátí jako rozpracovaná poznámka.
   do{if try restoreRecoveredDraft(){DispatchQueue.main.async{showError(L("Neuložená poznámka z minulého spuštění byla obnovena. Otevřeš ji v menu Otevřít rozpracovanou poznámku."))}}}catch{NSLog("Draft recovery failed: %@",error.localizedDescription)}

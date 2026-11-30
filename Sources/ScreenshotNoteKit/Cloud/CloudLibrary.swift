@@ -106,6 +106,8 @@ final class CloudLibrary {
  var onQuotaFailure: ((CloudFailure) -> Void)?
  // Fronta prošla bez chyby; upozornění na tarif nebo úložiště zmizí.
  var onDrained: (() -> Void)?
+ // 403 device_forbidden při nahrávání; aplikace naplánuje ověření stavu zařízení.
+ var onDeviceForbidden: ((String) -> Void)?
  // Čerstvý stav tarifu z /me při každém průchodu fronty.
  var onAccess: ((UUID, CloudAccess?, Date) -> Void)?
  /// Ruční Nahrát teď nečeká na odstup po chybě tarifu nebo úložiště.
@@ -128,6 +130,14 @@ final class CloudLibrary {
   guard let c = connection, c.ownerID != nil else { return false }
   return c.revoked == true || (Self.date(c.expiresAt).map { $0 <= now() } ?? true)
  }
+ /// Po 403 device_forbidden se připojení ověří hned, ne až za 15 minut; true = ověření naplánováno.
+ /// Nejvýš jednou za 5 minut, zařízení bez práva zápisu dostává 403 opakovaně.
+ @discardableResult func verifySoon(token: String) -> Bool {
+  guard let c = connection, c.ownerID != nil, c.token == token, c.revoked != true,
+        lastForcedVerify.map({ now().timeIntervalSince($0) >= 300 }) ?? true else { return false }
+  lastForcedVerify = now(); nextPoll = .distantPast; return true
+ }
+ private var lastForcedVerify: Date?
  /// Po 401 nebo zjištěném odvolání se připojení přepne do stavu nového párování.
  func markRevoked(token: String) {
   // Pozdní 401 požadavku se starým pověřením nesmí označit nové připojení.
@@ -628,6 +638,7 @@ final class CloudLibrary {
    } else { onDrained?() }
   } catch {
    if (error as? CloudFailure)?.status == 401 { markRevoked(token: c.token);return }
+   if (error as? CloudFailure)?.isDeviceForbidden == true { onDeviceForbidden?(c.token) }
    lastError = (error as? CloudFailure)?.message ?? L("Přenos se nezdařil. Lokální fronta zůstává zachovaná pro další pokus.")
    // Tarif nebo plné úložiště: celá fronta počká déle a pak to zkusí sama znovu.
    let quota = (error as? CloudFailure)?.isQuota ?? false

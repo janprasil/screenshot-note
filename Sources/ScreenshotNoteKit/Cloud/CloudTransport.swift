@@ -22,6 +22,8 @@ struct CloudFailure: LocalizedError {
  static var invalid: Self { Self(L("Server vrátil neplatnou odpověď. Lokální data zůstávají zachovaná."),code:"invalid_response") }
  /// Viditelný obsah, ale role na akci nestačí; neopakovat.
  var isRoleForbidden: Bool { status == 403 && code == "role_forbidden" }
+ /// Zařízení bez přístupu (odebrané na webu, nebo bez práva); jistotu dá párovací endpoint.
+ var isDeviceForbidden: Bool { status == 403 && code == "device_forbidden" }
 }
 
 final class CloudTransport: NSObject, URLSessionTaskDelegate {

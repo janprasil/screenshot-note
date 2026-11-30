@@ -610,6 +610,8 @@ final class CloudFolders {
     retryAt=now().addingTimeInterval(max(cloud?.retryAfter ?? 0,min(3600,60*pow(2,Double(min(failures,7)-1)))))
    } else{failures=0;retryAt = .distantPast}
    if cloud?.status==401{onUnauthorized?(c.token)}
+   // Odebrané zařízení vrací 403 device_forbidden; stav ověří párovací endpoint.
+   if cloud?.isDeviceForbidden==true{onDeviceForbidden?(c.token)}
   }
  }
  // Čerstvý stav tarifu z /me (pozastavená synchronizace).
@@ -656,6 +658,7 @@ final class CloudFolders {
  private(set) var retryAt=Date.distantPast
  private var failures=0
  var onUnauthorized:((String)->Void)?
+ var onDeviceForbidden:((String)->Void)?
  @MainActor private func notes(_ topic:Topic,state:String?,endpoint:CloudEndpoint,token:String)async throws->[RemoteNoteList.Note] {
   var page=1;var notes:[RemoteNoteList.Note]=[]
   while page<=10000 {

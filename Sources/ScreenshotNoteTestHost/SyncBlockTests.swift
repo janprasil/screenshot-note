@@ -86,5 +86,13 @@ import AppKit
  let vault=CloudMemoryVault();vault.value=cloudFixtureConnection()
  let library=CloudLibrary(queue:fm.temporaryDirectory.appendingPathComponent("sn-sync-block-"+UUID().uuidString),vault:vault,endpoint:CloudEndpoint(vault.value!.endpoint)!)
  assert(SyncBlockNotice.planURL(library)?.absoluteString=="https://fixture.invalid/settings/plan")
+ // Odebraný Mac: server vrací 403 device_forbidden, appka hned ověří stav zařízení (nejvýš jednou za 5 min).
+ assert(failure(403,"device_forbidden").isDeviceForbidden && !failure(403,"role_forbidden").isDeviceForbidden && !failure(401).isDeviceForbidden)
+ var libraryClock=clock
+ let verifying=CloudLibrary(queue:fm.temporaryDirectory.appendingPathComponent("sn-sync-verify-"+UUID().uuidString),vault:vault,endpoint:CloudEndpoint(vault.value!.endpoint)!,now:{libraryClock})
+ let token=vault.value!.token
+ assert(!verifying.verifySoon(token:"sn_device_v1_"+String(repeating:"b",count:43)) && verifying.verifySoon(token:token) && !verifying.verifySoon(token:token))
+ libraryClock=libraryClock.addingTimeInterval(301);assert(verifying.verifySoon(token:token))
+ verifying.markRevoked(token:token);libraryClock=libraryClock.addingTimeInterval(301);assert(!verifying.verifySoon(token:token) && verifying.needsRepair)
  print("PASS: local-only offer rules, per-account snooze for every dialog outcome (no 5 s re-pop), copy for all reasons and the plan link")
 }

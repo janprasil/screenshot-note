@@ -164,6 +164,25 @@ enum OpenIn {
  }
 }
 
+/// Tlačítko s barevnou ikonou aplikace a názvem (AppButton by ikonu přebarvil).
+final class AppIconButton:AppButton {
+ /// Odkaz v řádku složky: akcentová barva jako ostatní odkazy.
+ var accent=false
+ func fittingWidth(maximum:CGFloat)->CGFloat{min(maximum,ceil((title as NSString).size(withAttributes:[.font:NSFont.systemFont(ofSize:13,weight:.medium)]).width)+45)}
+ override func draw(_ dirtyRect:NSRect){
+  if hovered || isHighlighted{NSColor.labelColor.withAlphaComponent(isHighlighted ? 0.12:0.06).setFill();NSBezierPath(roundedRect:bounds.insetBy(dx:0.5,dy:0.5),xRadius:8,yRadius:8).fill()}
+  let x=title.isEmpty ? bounds.midX-8:14
+  image?.draw(in:NSRect(x:x,y:bounds.midY-8,width:16,height:16),from:.zero,operation:.sourceOver,fraction:isEnabled ? 1:0.4,respectFlipped:true,hints:nil)
+  if !title.isEmpty {
+   let paragraph=NSMutableParagraphStyle();paragraph.lineBreakMode = .byTruncatingTail
+   let attrs:[NSAttributedString.Key:Any]=[.font:NSFont.systemFont(ofSize:13,weight:.medium),.foregroundColor:!isEnabled ? NSColor.tertiaryLabelColor:(accent ? AppPalette.accent:AppPalette.text),.paragraphStyle:paragraph]
+   let height=(title as NSString).size(withAttributes:attrs).height
+   (title as NSString).draw(in:NSRect(x:x+23,y:bounds.midY-height/2,width:max(0,bounds.width-x-23-8),height:height),withAttributes:attrs)
+  }
+  if window?.firstResponder === self{AppPalette.accent.setStroke();let focus=NSBezierPath(roundedRect:bounds.insetBy(dx:2,dy:2),xRadius:6,yRadius:6);focus.lineWidth=1.5;focus.stroke()}
+ }
+}
+
 /// Seznam návrhů pod polem názvu; okno nepřebírá fokus, psaní zůstává v poli.
 final class SuggestionList:NSObject,NSTableViewDataSource,NSTableViewDelegate {
  private var panel:NSPanel?;private let table=NSTableView();private let scroll=NSScrollView()

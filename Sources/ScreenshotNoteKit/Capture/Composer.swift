@@ -101,7 +101,7 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
  let subfolderLink=ContextLinkButton();private var subfolderTopicID:String?
  // Otevřít složku v aplikaci: ikona otevře v poslední volbě, šipka nabídne další.
  // ⋯ za podsložkou: otevřít složku v aplikaci; šipka u Uložit: uložit a otevřít.
- let folderMoreButton=AppButton();let saveMenuButton=SplitChevronButton()
+ let folderMoreButton=AppButton();let saveMenuButton=SplitChevronButton();var folderPopover:NSPopover?
  // Návrhy existujících názvů pod polem názvu.
  let titleSuggestions=SuggestionList()
  private var snapshotting=false,resolvingTitle=false,renamePending=false
@@ -800,14 +800,31 @@ extension Composer {
   return menu
  }
  func app(for item:NSMenuItem)->FolderApp?{(item.representedObject as? String).flatMap{id in (OpenIn.known+OpenIn.ai).first{$0.bundleID==id}}}
- /// ⋯ u složky: Otevřít v a Zeptat se v, obě jako podnabídka s ✓ u poslední volby (výběr otevře a zapamatuje).
+ /// ⋯ u složky: popover s řádky Otevřít v / Zeptat se v; klik otevře v poslední volbě, › nabídne jinou (otevře a zapamatuje).
  @objc func showFolderMenu() {
-  let menu=NSMenu();menu.autoenablesItems=false;let pick=#selector(pickOpenInApp(_:))
-  let apps=NSMenuItem(title:L("Otevřít v"),action:nil,keyEquivalent:"");apps.image=OpenIn.current.icon;apps.submenu=appsMenu(ai:false,action:pick);menu.addItem(apps)
-  if let tool=OpenIn.currentAI {
-   let tools=NSMenuItem(title:L("Zeptat se v"),action:nil,keyEquivalent:"");tools.image=tool.icon;tools.submenu=appsMenu(ai:true,action:pick);menu.addItem(tools)
+  if folderPopover?.isShown==true{folderPopover?.close();return}
+  var rows:[(String,FolderApp,Bool)]=[(LF("Otevřít v %@",OpenIn.current.name),OpenIn.current,false)]
+  if let tool=OpenIn.currentAI{rows.append((LF("Zeptat se v %@",tool.name),tool,true))}
+  let width:CGFloat=300,rowHeight:CGFloat=34,view=NSView(frame:NSRect(x:0,y:0,width:width,height:CGFloat(rows.count)*rowHeight+12))
+  for (i,row) in rows.enumerated() {
+   let y=view.bounds.height-6-CGFloat(i+1)*rowHeight
+   let main=AppIconButton(frame:NSRect(x:6,y:y,width:width-48,height:rowHeight));main.role = .quiet;main.title=row.0;main.image=row.1.icon;main.target=self;main.action=#selector(openFromPopover(_:));main.tag=row.2 ? 1:0
+   main.setAccessibilityLabel(row.0);view.addSubview(main)
+   let more=styledButton("",symbol:"chevron.right",role:.quiet,frame:NSRect(x:width-40,y:y,width:34,height:rowHeight),target:self,action:#selector(showAppChoices(_:)));more.tag=row.2 ? 1:0
+   more.toolTip=row.2 ? L("Vybrat jiný AI nástroj"):L("Vybrat jinou aplikaci");more.setAccessibilityLabel(more.toolTip);view.addSubview(more)
   }
-  menu.popUp(positioning:nil,at:NSPoint(x:0,y:folderMoreButton.isFlipped ? folderMoreButton.bounds.maxY+4:folderMoreButton.bounds.minY-4),in:folderMoreButton)
+  let controller=NSViewController();controller.view=view
+  let popover=NSPopover();popover.behavior = .transient;popover.contentViewController=controller;popover.contentSize=view.frame.size
+  folderPopover=popover;popover.show(relativeTo:folderMoreButton.bounds,of:folderMoreButton,preferredEdge:.maxY)
+ }
+ @objc func openFromPopover(_ sender:NSButton) {
+  folderPopover?.close()
+  if let app=sender.tag==1 ? OpenIn.currentAI:OpenIn.current{open(in:app)}
+ }
+ /// › u řádku: seznam aplikací nebo AI s ✓ u poslední volby.
+ @objc func showAppChoices(_ sender:NSButton) {
+  let menu=appsMenu(ai:sender.tag==1,action:#selector(pickOpenInApp(_:)))
+  menu.popUp(positioning:nil,at:NSPoint(x:sender.bounds.maxX,y:sender.isFlipped ? 0:sender.bounds.maxY),in:sender)
  }
  /// Šipka u Uložit: uložit, uložit a otevřít, uložit a zeptat se (poslední volby).
  @objc func showSaveMenu() {
@@ -824,7 +841,7 @@ extension Composer {
  @objc func pickOpenInApp(_ sender:NSMenuItem) {
   guard let app=app(for:sender) else{return}
   // Otevře hned a volbu zapamatuje pro příště (i pro Uložit a otevřít).
-  OpenIn.remember(app);open(in:app)
+  folderPopover?.close();OpenIn.remember(app);open(in:app)
  }
 }
 

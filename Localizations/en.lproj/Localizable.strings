@@ -926,8 +926,8 @@
 "Další akce se složkou" = "More folder actions";
 "Další možnosti uložení" = "More save options";
 "Zeptat se v %@" = "Ask in %@";
-"Otevřít v" = "Open In";
 "Uložit a otevřít v %@" = "Save and Open in %@";
 "Uložit a zeptat se v %@" = "Save and Ask in %@";
 "Složka se ukládá jen do cloudu, na Macu není co otevřít." = "This folder saves to the cloud only; there is nothing to open on this Mac.";
-"Zeptat se v" = "Ask In";
+"Vybrat jiný AI nástroj" = "Choose another AI tool";
+"Vybrat jinou aplikaci" = "Choose another app";

@@ -30,6 +30,8 @@ class AppButton:NSButton {
  var role:Role = .secondary
  // Barva textu záložky (vybraná akcent, ostatní tlumená); nil = podle role.
  var tabInk:NSColor?
+ // Místo vpravo pro překryvnou šipku rozděleného tlačítka; obsah se centruje ve zbytku.
+ var trailingInset:CGFloat=0
  var hovered=false;private var tracking:NSTrackingArea?
  override func updateTrackingAreas(){super.updateTrackingAreas();if let area=tracking{removeTrackingArea(area)};let area=NSTrackingArea(rect:.zero,options:[.mouseEnteredAndExited,.activeInKeyWindow,.inVisibleRect],owner:self,userInfo:nil);tracking=area;addTrackingArea(area)}
  override func resetCursorRects(){super.resetCursorRects();if isEnabled{addCursorRect(bounds,cursor:.pointingHand)}}
@@ -48,7 +50,7 @@ class AppButton:NSButton {
   let font=NSFont.systemFont(ofSize:13,weight:.medium);let attrs:[NSAttributedString.Key:Any]=[.font:font,.foregroundColor:ink]
   let textSize=(title as NSString).size(withAttributes:attrs)
   let hasImage=image != nil && imagePosition != .noImage;let hasText = !title.isEmpty && imagePosition != .imageOnly
-  let width=(hasText ? textSize.width:0)+(hasImage ? 16:0)+(hasText && hasImage ? 7:0);var x=(bounds.width-width)/2
+  let width=(hasText ? textSize.width:0)+(hasImage ? 16:0)+(hasText && hasImage ? 7:0);var x=(bounds.width-trailingInset-width)/2
   if hasImage{drawAdaptiveSymbol(image,in:NSRect(x:x,y:bounds.midY-8,width:16,height:16),color:ink);x+=23}
   if hasText{(title as NSString).draw(at:NSPoint(x:x,y:bounds.midY-textSize.height/2),withAttributes:attrs)}
   if window?.firstResponder === self{AppPalette.accent.setStroke();let focus=NSBezierPath(roundedRect:bounds.insetBy(dx:2,dy:2),xRadius:6,yRadius:6);focus.lineWidth=1.5;focus.stroke()}
@@ -104,5 +106,17 @@ final class ContextLinkButton:AppButton {
   if isEnabled && (hovered || isHighlighted || window?.firstResponder === self){attrs[.underlineStyle]=NSUnderlineStyle.single.rawValue}
   let height=(title as NSString).size(withAttributes:attrs).height
   (title as NSString).draw(in:NSRect(x:32,y:bounds.midY-height/2,width:max(0,bounds.width-40),height:height),withAttributes:attrs)
+ }
+}
+
+/// Šipka rozděleného primárního tlačítka: leží na jeho pravém okraji, kreslí jen oddělovač a šipku.
+final class SplitChevronButton:NSButton {
+ override init(frame:NSRect){super.init(frame:frame);isBordered=false;title="";setButtonType(.momentaryChange)}
+ required init?(coder:NSCoder){super.init(coder:coder)}
+ override func resetCursorRects(){super.resetCursorRects();if isEnabled{addCursorRect(bounds,cursor:.pointingHand)}}
+ override func draw(_ dirtyRect:NSRect){
+  if isHighlighted{NSColor.black.withAlphaComponent(0.18).setFill();NSBezierPath(roundedRect:bounds.insetBy(dx:0,dy:0.5),xRadius:8,yRadius:8).fill()}
+  NSColor.white.withAlphaComponent(isEnabled ? 0.35:0.15).setFill();NSRect(x:0,y:8,width:1,height:bounds.height-16).fill()
+  drawAdaptiveSymbol(NSImage(systemSymbolName:"chevron.down",accessibilityDescription:nil),in:NSRect(x:bounds.midX-6,y:bounds.midY-6,width:12,height:12),color:NSColor.white.withAlphaComponent(isEnabled ? 1:0.5))
  }
 }

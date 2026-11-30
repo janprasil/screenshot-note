@@ -1,11 +1,27 @@
 import AppKit
 
-/// Aplikace, ve které jde otevřít místní složku relace.
+/// Aplikace nebo AI nástroj, ve kterém jde otevřít místní složku relace.
 struct FolderApp:Equatable {
- let bundleID:String;let fallbackName:String
- var url:URL?{NSWorkspace.shared.urlForApplication(withBundleIdentifier:bundleID)}
- var name:String{url.map{fm.displayName(atPath:$0.path).replacingOccurrences(of:".app",with:"")} ?? fallbackName}
- var icon:NSImage{let image=url.map{NSWorkspace.shared.icon(forFile:$0.path)} ?? NSImage(systemSymbolName:"folder",accessibilityDescription:nil)!;image.size=NSSize(width:16,height:16);return image}
+ /// Běžná aplikace, nebo nová konverzace AI nad složkou (desktop přes odkaz, CLI v terminálu).
+ enum Kind:Equatable{case app,claudeCLI,claudeDesktop,codexDesktop,codexCLI}
+ let bundleID:String;let fallbackName:String;var kind:Kind = .app
+ var isAI:Bool{kind != .app}
+ /// Aplikace, která cíl otevře: u AI obsluha odkazu, u CLI Terminal.
+ var url:URL? {
+  switch kind {
+  case .app:return NSWorkspace.shared.urlForApplication(withBundleIdentifier:bundleID)
+  case .claudeDesktop:return NSWorkspace.shared.urlForApplication(toOpen:URL(string:"claude://code/new")!)
+  case .codexDesktop:return NSWorkspace.shared.urlForApplication(toOpen:URL(string:"codex://new")!)
+  case .claudeCLI:return NSWorkspace.shared.urlForApplication(toOpen:URL(string:"claude-cli://open")!) ?? (OpenIn.cliPath("claude") != nil ? OpenIn.terminal:nil)
+  case .codexCLI:return OpenIn.cliPath("codex") != nil ? OpenIn.terminal:nil
+  }
+ }
+ var name:String{kind == .app ? (url.map{fm.displayName(atPath:$0.path).replacingOccurrences(of:".app",with:"")} ?? fallbackName):fallbackName}
+ var icon:NSImage {
+  // CLI nástroje mají ikonu terminálu, desktop AI svou aplikaci.
+  let source=(kind == .claudeCLI || kind == .codexCLI) ? OpenIn.terminal:url
+  let image=source.map{NSWorkspace.shared.icon(forFile:$0.path)} ?? NSImage(systemSymbolName:"folder",accessibilityDescription:nil)!;image.size=NSSize(width:16,height:16);return image
+ }
 }
 
 /// Otevření složky v Obsidianu, editoru, IDE nebo Finderu; poslední volba se pamatuje.
@@ -33,12 +49,41 @@ enum OpenIn {
   FolderApp(bundleID:"com.googlecode.iterm2",fallbackName:"iTerm"),
   finder,
  ]
+ // Nová prázdná konverzace AI v dané složce.
+ static let ai:[FolderApp]=[
+  FolderApp(bundleID:"ai.claude-cli",fallbackName:L("Claude Code (terminál)"),kind:.claudeCLI),
+  FolderApp(bundleID:"ai.claude-desktop",fallbackName:L("Claude (desktop)"),kind:.claudeDesktop),
+  FolderApp(bundleID:"ai.codex-desktop",fallbackName:L("Codex (desktop)"),kind:.codexDesktop),
+  FolderApp(bundleID:"ai.codex-cli",fallbackName:L("Codex CLI (terminál)"),kind:.codexCLI),
+ ]
  static var installed:[FolderApp]{known.filter{$0==finder || $0.url != nil}}
+ static var installedAI:[FolderApp]{ai.filter{$0.url != nil}}
+ static var terminal:URL?{NSWorkspace.shared.urlForApplication(withBundleIdentifier:"com.apple.Terminal")}
+ private static var cliPaths:[String:String?]=[:]
+ /// Cesta k CLI z přihlašovacího shellu (GUI appka nemá uživatelský PATH); výsledek se drží do konce běhu.
+ static func cliPath(_ name:String)->String? {
+  if let cached=cliPaths[name]{return cached}
+  let process=Process();process.executableURL=URL(fileURLWithPath:"/bin/zsh");process.arguments=["-lc","command -v "+name]
+  let pipe=Pipe();process.standardOutput=pipe;process.standardError=FileHandle.nullDevice
+  var found:String?
+  if (try? process.run()) != nil{process.waitUntilExit();let out=String(data:pipe.fileHandleForReading.readDataToEndOfFile(),encoding:.utf8)?.trimmingCharacters(in:.whitespacesAndNewlines) ?? "";if process.terminationStatus==0,out.hasPrefix("/"){found=out}}
+  cliPaths[name]=found;return found
+ }
+ /// Hodnota parametru odkazu (RFC 3986, i lomítko).
+ static func queryValue(_ value:String)->String{uriValue(value)}
+ static let aiKey="askAIApp"
+ /// Poslední aplikace pro Otevřít v (bez AI).
  static var current:FolderApp {
-  let apps=installed,saved=UserDefaults.standard.string(forKey:key)
+  let saved=UserDefaults.standard.string(forKey:key),apps=installed
   return apps.first{$0.bundleID==saved} ?? apps.first ?? finder
  }
- static func remember(_ app:FolderApp){guard !isExportingDesign else{return};UserDefaults.standard.set(app.bundleID,forKey:key)}
+ /// Poslední AI nástroj pro Zeptat se v; nil, když žádný není nainstalovaný.
+ static var currentAI:FolderApp? {
+  let saved=UserDefaults.standard.string(forKey:aiKey),tools=installedAI
+  return tools.first{$0.bundleID==saved} ?? tools.first
+ }
+ /// Aplikace a AI mají každá svou zapamatovanou volbu.
+ static func remember(_ app:FolderApp){guard !isExportingDesign else{return};UserDefaults.standard.set(app.bundleID,forKey:app.isAI ? aiKey:key)}
 
  /// Otevře složku; Obsidian umí jen trezory, `file` je Markdown vybrané relace.
  static func open(_ folder:URL,file:URL?,in app:FolderApp,fail:@escaping(String)->Void) {
@@ -46,10 +91,38 @@ enum OpenIn {
   var isDirectory:ObjCBool=false
   guard fm.fileExists(atPath:folder.path,isDirectory:&isDirectory),isDirectory.boolValue else{fail(L("Složku se nepodařilo otevřít: ")+folder.path);return}
   if app.bundleID==obsidian{openInObsidian(folder,file:file.flatMap{fm.fileExists(atPath:$0.path) ? $0:nil},fail:fail);return}
+  if app.isAI{openAI(folder,in:app,fail:fail);return}
   guard let appURL=app.url else{fail(LF("Aplikace %@ není nainstalovaná.",app.name));return}
   NSWorkspace.shared.open([folder],withApplicationAt:appURL,configuration:NSWorkspace.OpenConfiguration()){_,error in
    if let error{DispatchQueue.main.async{fail(error.localizedDescription)}}
   }
+ }
+
+ /// Odkaz na prázdnou konverzaci AI v dané složce; nil u CLI bez odkazu.
+ static func aiURL(_ folder:URL,kind:FolderApp.Kind)->URL? {
+  let path=queryValue(folder.path)
+  switch kind {
+  case .claudeDesktop:return URL(string:"claude://code/new?folder="+path)
+  case .codexDesktop:return URL(string:"codex://new?path="+path)
+  case .claudeCLI:return NSWorkspace.shared.urlForApplication(toOpen:URL(string:"claude-cli://open")!) != nil ? URL(string:"claude-cli://open?cwd="+path):nil
+  default:return nil
+  }
+ }
+ /// Skript pro Terminal: přejde do složky a spustí CLI (bez oprávnění k ovládání Terminalu).
+ static func terminalScript(_ folder:URL,command:String)->String {
+  let quoted="'"+folder.path.replacingOccurrences(of:"'",with:"'\\''")+"'"
+  return "#!/bin/zsh -l\ncd -- "+quoted+" && exec "+command+"\n"
+ }
+ static func openAI(_ folder:URL,in app:FolderApp,fail:@escaping(String)->Void) {
+  if let url=aiURL(folder,kind:app.kind){if !NSWorkspace.shared.open(url){fail(LF("%@ se nepodařilo otevřít.",app.name))};return}
+  // CLI bez odkazu: jednorázový .command soubor otevřený v Terminalu.
+  guard let terminal,let command=app.kind == .codexCLI ? cliPath("codex"):cliPath("claude") else{fail(LF("Aplikace %@ není nainstalovaná.",app.name));return}
+  do {
+   let script=fm.temporaryDirectory.appendingPathComponent("screenshot-note-"+UUID().uuidString+".command")
+   try terminalScript(folder,command:"'"+command.replacingOccurrences(of:"'",with:"'\\''")+"'").write(to:script,atomically:true,encoding:.utf8)
+   try fm.setAttributes([.posixPermissions:0o700],ofItemAtPath:script.path)
+   NSWorkspace.shared.open([script],withApplicationAt:terminal,configuration:NSWorkspace.OpenConfiguration()){_,error in if let error{DispatchQueue.main.async{fail(error.localizedDescription)}}}
+  }catch{fail(error.localizedDescription)}
  }
 
  /// Trezory Obsidianu z jeho konfigurace (`id` → cesta).
@@ -80,26 +153,45 @@ enum OpenIn {
   guard let url=obsidianURL(vault:vault,file:file),NSWorkspace.shared.open(url) else{fail(L("Obsidian se nepodařilo otevřít."));return}
  }
  /// Složka mimo trezor: Obsidian ji neotevře odkazem, uživatel ji přidá jako trezor sám.
+ /// Složka mimo trezor: Obsidian ji neotevře odkazem, uživatel ji přidá jako trezor sám (API na to není).
  static func askObsidianVault(_ folder:URL) {
   let alert=NSAlert();alert.messageText=L("Složka není v žádném trezoru Obsidianu")
-  alert.informativeText=LF("V Obsidianu zvol „Open folder as vault“ a vyber složku:\n%@\n\nCestu zkopírujeme do schránky.",(folder.path as NSString).abbreviatingWithTildeInPath)
-  alert.addButton(withTitle:L("Otevřít Obsidian"));alert.addButton(withTitle:L("Zrušit"))
+  alert.informativeText=L("V Obsidianu zvol „Open folder as vault“ a vyber tuto složku:")
+  // Cesta ke zkopírování; tlačítko dialog nezavře.
+  let box=NSView(frame:NSRect(x:0,y:0,width:300,height:28))
+  let path=NSTextField(string:folder.path);path.isEditable=false;path.isSelectable=true;path.lineBreakMode = .byTruncatingMiddle;path.toolTip=folder.path;path.frame=NSRect(x:0,y:2,width:196,height:24);box.addSubview(path)
+  let copy=CopyPathButton(title:L("Zkopírovat"),target:nil,action:nil);copy.path=folder.path;copy.target=copy;copy.action=#selector(CopyPathButton.copyPath);copy.bezelStyle = .rounded;copy.frame=NSRect(x:202,y:0,width:98,height:28);box.addSubview(copy)
+  alert.accessoryView=box
+  alert.addButton(withTitle:L("Otevřít Obsidian"));alert.addButton(withTitle:L("Zavřít"))
   alert.window.level = .modalPanel
   guard alert.runModal() == .alertFirstButtonReturn else{return}
-  NSPasteboard.general.clearContents();NSPasteboard.general.setString(folder.path,forType:.string)
   if let app=NSWorkspace.shared.urlForApplication(withBundleIdentifier:obsidian){NSWorkspace.shared.openApplication(at:app,configuration:NSWorkspace.OpenConfiguration())}
  }
 }
 
+/// Zkopíruje cestu a na chvíli ukáže potvrzení.
+final class CopyPathButton:NSButton {
+ var path=""
+ @objc func copyPath() {
+  NSPasteboard.general.clearContents();NSPasteboard.general.setString(path,forType:.string)
+  let original=L("Zkopírovat");title=L("Zkopírováno")
+  DispatchQueue.main.asyncAfter(deadline:.now()+1.5){[weak self] in self?.title=original}
+ }
+
+}
+
 /// Tlačítko s barevnou ikonou aplikace a názvem (AppButton by ikonu přebarvil).
 final class AppIconButton:AppButton {
+ /// Odkaz v řádku složky: akcentová barva jako ostatní odkazy.
+ var accent=false
+ func fittingWidth(maximum:CGFloat)->CGFloat{min(maximum,ceil((title as NSString).size(withAttributes:[.font:NSFont.systemFont(ofSize:13,weight:.medium)]).width)+45)}
  override func draw(_ dirtyRect:NSRect){
   if hovered || isHighlighted{NSColor.labelColor.withAlphaComponent(isHighlighted ? 0.12:0.06).setFill();NSBezierPath(roundedRect:bounds.insetBy(dx:0.5,dy:0.5),xRadius:8,yRadius:8).fill()}
   let x=title.isEmpty ? bounds.midX-8:14
   image?.draw(in:NSRect(x:x,y:bounds.midY-8,width:16,height:16),from:.zero,operation:.sourceOver,fraction:isEnabled ? 1:0.4,respectFlipped:true,hints:nil)
   if !title.isEmpty {
    let paragraph=NSMutableParagraphStyle();paragraph.lineBreakMode = .byTruncatingTail
-   let attrs:[NSAttributedString.Key:Any]=[.font:NSFont.systemFont(ofSize:13,weight:.medium),.foregroundColor:isEnabled ? AppPalette.text:NSColor.tertiaryLabelColor,.paragraphStyle:paragraph]
+   let attrs:[NSAttributedString.Key:Any]=[.font:NSFont.systemFont(ofSize:13,weight:.medium),.foregroundColor:!isEnabled ? NSColor.tertiaryLabelColor:(accent ? AppPalette.accent:AppPalette.text),.paragraphStyle:paragraph]
    let height=(title as NSString).size(withAttributes:attrs).height
    (title as NSString).draw(in:NSRect(x:x+23,y:bounds.midY-height/2,width:max(0,bounds.width-x-23-8),height:height),withAttributes:attrs)
   }
@@ -107,55 +199,72 @@ final class AppIconButton:AppButton {
  }
 }
 
+/// Řádek návrhu: název (shoda tučně) a pod ním šedě umístění; zvýraznění přes celou šířku.
+final class SuggestionRow:NSView {
+ var selected=false{didSet{needsDisplay=true}}
+ var onHover:(()->Void)?;var onClick:(()->Void)?
+ private let title=NSTextField(labelWithString:""),detail=NSTextField(labelWithString:"")
+ init(frame:NSRect,item:(title:String,detail:String?),query:String) {
+  super.init(frame:frame)
+  for (label,y,h) in [(title,frame.height/2-1,18),(detail,frame.height/2-16,15)] as [(NSTextField,CGFloat,CGFloat)] {
+   label.frame=NSRect(x:12,y:y,width:frame.width-24,height:h);label.lineBreakMode = .byTruncatingTail;label.maximumNumberOfLines=1;addSubview(label)
+  }
+  let text=NSMutableAttributedString(string:item.title,attributes:[.font:NSFont.systemFont(ofSize:13),.foregroundColor:NSColor.labelColor])
+  // Napsaná část názvu tučně, bez ohledu na velikost písmen a diakritiku.
+  let range=(item.title as NSString).range(of:query.trimmingCharacters(in:.whitespaces),options:[.caseInsensitive,.diacriticInsensitive])
+  if range.location != NSNotFound,!query.isEmpty{text.addAttribute(.font,value:NSFont.systemFont(ofSize:13,weight:.semibold),range:range)}
+  title.attributedStringValue=text
+  detail.stringValue=item.detail ?? "";detail.font = .systemFont(ofSize:11);detail.textColor=AppPalette.secondary;detail.isHidden=(item.detail ?? "").isEmpty
+  if detail.isHidden{title.frame.origin.y=(frame.height-18)/2}
+  setAccessibilityElement(true);setAccessibilityRole(.button);setAccessibilityLabel([item.title,item.detail].compactMap{$0}.joined(separator:", "))
+ }
+ required init?(coder:NSCoder){nil}
+ override func updateTrackingAreas(){super.updateTrackingAreas();trackingAreas.forEach(removeTrackingArea);addTrackingArea(NSTrackingArea(rect:.zero,options:[.mouseEnteredAndExited,.mouseMoved,.activeAlways,.inVisibleRect],owner:self,userInfo:nil))}
+ override func mouseEntered(with event:NSEvent){onHover?()}
+ override func mouseMoved(with event:NSEvent){if !selected{onHover?()}}
+ override func mouseUp(with event:NSEvent){if bounds.contains(convert(event.locationInWindow,from:nil)){onClick?()}}
+ override func draw(_ dirtyRect:NSRect){if selected{AppPalette.accent.withAlphaComponent(0.18).setFill();NSBezierPath(roundedRect:bounds,xRadius:6,yRadius:6).fill()}}
+}
+
 /// Seznam návrhů pod polem názvu; okno nepřebírá fokus, psaní zůstává v poli.
-final class SuggestionList:NSObject,NSTableViewDataSource,NSTableViewDelegate {
- private var panel:NSPanel?;private let table=NSTableView();private let scroll=NSScrollView()
+final class SuggestionList:NSObject {
+ private var panel:NSPanel?;private var rows:[SuggestionRow]=[]
  private(set) var items:[(title:String,detail:String?)]=[]
+ private var selectedIndex:Int?{didSet{for (i,row) in rows.enumerated(){row.selected=i==selectedIndex}}}
  var onPick:((Int)->Void)?
  var isVisible:Bool{panel?.isVisible==true}
  var window:NSWindow?{panel}
- var selected:Int?{items.indices.contains(table.selectedRow) ? table.selectedRow:nil}
- static let rowHeight:CGFloat=26
+ var selected:Int?{selectedIndex.flatMap{items.indices.contains($0) ? $0:nil}}
+ // Víc než 6 návrhů se v malém panelu špatně čte; další písmeno je rychlejší než šipky.
+ static let limit=6,rowHeight:CGFloat=40,padding:CGFloat=6
 
- func show(_ items:[(title:String,detail:String?)],below field:NSView) {
+ func show(_ items:[(title:String,detail:String?)],below field:NSView,query:String="") {
   guard !items.isEmpty,let parent=field.window else{hide();return}
-  self.items=items
+  self.items=Array(items.prefix(Self.limit))
   let panel=self.panel ?? makePanel();self.panel=panel
-  table.reloadData();table.deselectAll(nil)
-  let height=CGFloat(min(items.count,6))*Self.rowHeight+8
+  let width=min(field.bounds.width,480),height=CGFloat(self.items.count)*Self.rowHeight+Self.padding*2
   let frame=parent.convertToScreen(field.convert(field.bounds,to:nil))
-  panel.setFrame(NSRect(x:frame.minX,y:frame.minY-height-2,width:min(frame.width,480),height:height),display:false)
-  // Sloupec přes celou šířku, jinak má nulovou šířku a řádky jsou prázdné.
+  panel.setFrame(NSRect(x:frame.minX,y:frame.minY-height-4,width:width,height:height),display:false)
   panel.appearance=parent.effectiveAppearance
-  scroll.frame=panel.contentView!.bounds.insetBy(dx:4,dy:4)
-  let width=scroll.contentSize.width;table.tableColumns.first?.width=width;table.frame.size.width=width
-  table.reloadData();panel.displayIfNeeded()
+  let surface=panel.contentView!;rows.forEach{$0.removeFromSuperview()}
+  rows=self.items.enumerated().map{i,item in
+   let row=SuggestionRow(frame:NSRect(x:Self.padding,y:height-Self.padding-CGFloat(i+1)*Self.rowHeight,width:width-Self.padding*2,height:Self.rowHeight),item:item,query:query)
+   row.onHover={[weak self] in self?.selectedIndex=i};row.onClick={[weak self] in self?.onPick?(i)};surface.addSubview(row);return row
+  }
+  selectedIndex=nil;panel.displayIfNeeded()
   if panel.parent == nil{parent.addChildWindow(panel,ordered:.above)}
   panel.level=parent.level;panel.orderFront(nil)
  }
- func hide(){if let panel{panel.parent?.removeChildWindow(panel);panel.orderOut(nil)};items=[]}
+ func hide(){if let panel{panel.parent?.removeChildWindow(panel);panel.orderOut(nil)};items=[];rows.forEach{$0.removeFromSuperview()};rows=[];selectedIndex=nil}
  func move(_ delta:Int) {
   guard !items.isEmpty else{return}
-  let row=table.selectedRow<0 ? (delta>0 ? 0:items.count-1):max(0,min(items.count-1,table.selectedRow+delta))
-  table.selectRowIndexes(IndexSet(integer:row),byExtendingSelection:false);table.scrollRowToVisible(row)
+  selectedIndex=selectedIndex.map{max(0,min(items.count-1,$0+delta))} ?? (delta>0 ? 0:items.count-1)
  }
  private func makePanel()->NSPanel {
   let panel=NSPanel(contentRect:.zero,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
-  panel.isFloatingPanel=true;panel.hasShadow=true;panel.backgroundColor = .clear;panel.isOpaque=false;panel.becomesKeyOnlyIfNeeded=true
-  let surface=DesignSurface(frame:.zero,fill:AppPalette.paper,radius:8);surface.autoresizingMask=[.width,.height];panel.contentView=surface
-  let column=NSTableColumn(identifier:.init("title"));column.resizingMask = .autoresizingMask;table.addTableColumn(column);table.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle;table.headerView=nil;table.rowHeight=Self.rowHeight;table.backgroundColor = .clear
-  table.intercellSpacing=NSSize(width:0,height:0);table.style = .plain;table.dataSource=self;table.delegate=self;table.target=self;table.action=#selector(clicked);table.refusesFirstResponder=true
-  scroll.documentView=table;scroll.drawsBackground=false;scroll.hasVerticalScroller=true;scroll.autohidesScrollers=true;scroll.frame=surface.bounds.insetBy(dx:4,dy:4);scroll.autoresizingMask=[.width,.height];surface.addSubview(scroll)
+  panel.isFloatingPanel=true;panel.hasShadow=true;panel.backgroundColor = .clear;panel.isOpaque=false;panel.becomesKeyOnlyIfNeeded=true;panel.acceptsMouseMovedEvents=true
+  let surface=DesignSurface(frame:.zero,fill:AppPalette.paper,radius:10);surface.autoresizingMask=[.width,.height];panel.contentView=surface
   return panel
- }
- @objc private func clicked(){if items.indices.contains(table.clickedRow){onPick?(table.clickedRow)}}
- func numberOfRows(in tableView:NSTableView)->Int{items.count}
- func tableView(_ tableView:NSTableView,viewFor tableColumn:NSTableColumn?,row:Int)->NSView? {
-  // Název a šedě umístění, ať jdou rozlišit stejnojmenné relace v různých podsložkách.
-  let item=items[row],text=NSMutableAttributedString(string:item.title,attributes:[.font:NSFont.systemFont(ofSize:13),.foregroundColor:NSColor.labelColor])
-  if let detail=item.detail,!detail.isEmpty{text.append(NSAttributedString(string:"  "+detail,attributes:[.font:NSFont.systemFont(ofSize:11),.foregroundColor:AppPalette.secondary]))}
-  let label=designLabel(item.title,NSRect(x:0,y:0,width:tableView.bounds.width,height:Self.rowHeight),size:13);label.attributedStringValue=text
-  label.setAccessibilityLabel([item.title,item.detail].compactMap{$0}.joined(separator:", "));return label
  }
 }
 

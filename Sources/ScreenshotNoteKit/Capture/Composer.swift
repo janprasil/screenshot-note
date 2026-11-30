@@ -100,10 +100,13 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
  // Podsložka nové relace vedle výběru složky.
  let subfolderLink=ContextLinkButton();private var subfolderTopicID:String?
  // Otevřít složku v aplikaci: ikona otevře v poslední volbě, šipka nabídne další.
- let openInGroup=DesignSurface(frame:.zero,fill:AppPalette.raised,radius:8);let openInButton=AppIconButton();let openInMenuButton=AppButton();let openInDivider=DesignDivider(.zero)
+ // ⋯ za podsložkou: otevřít složku v aplikaci; šipka u Uložit: uložit a otevřít.
+ let folderMoreButton=AppButton();let saveMenuButton=SplitChevronButton();var folderPopover:NSPopover?
  // Návrhy existujících názvů pod polem názvu.
  let titleSuggestions=SuggestionList()
  private var snapshotting=false,resolvingTitle=false,renamePending=false
+ // Aplikace, ve které se relace po uložení otevře; nil = jen uložit.
+ private var openAfterSave:FolderApp?
  // Relace za návrhy v seznamu, ve stejném pořadí.
  private var suggestedSessions:[PreviousSession]=[]
  // Relace, u kterých uživatel potvrdil přejmenování.
@@ -124,10 +127,8 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
   for (button,symbol,x,width,action) in [(topicLink,"folder",CGFloat(28),CGFloat(400),#selector(chooseConfiguration)),(subfolderLink,"arrow.turn.down.right",CGFloat(0),CGFloat(200),#selector(chooseSubfolder))]{
    button.role = .quiet;button.image=NSImage(systemSymbolName:symbol,accessibilityDescription:nil);button.imagePosition = .imageLeading;button.target=self;button.action=action;button.frame=NSRect(x:x,y:430,width:width,height:36);view.addSubview(button)
   }
-  openInButton.role = .quiet;openInButton.imagePosition = .imageOnly;openInButton.target=self;openInButton.action=#selector(openFolderInApp);openInGroup.addSubview(openInButton)
-  openInGroup.addSubview(openInDivider)
-  openInMenuButton.role = .quiet;openInMenuButton.image=NSImage(systemSymbolName:"chevron.down",accessibilityDescription:nil);openInMenuButton.imagePosition = .imageOnly;openInMenuButton.target=self;openInMenuButton.action=#selector(showOpenInMenu)
-  openInMenuButton.toolTip=L("Otevřít složku v…");openInMenuButton.setAccessibilityLabel(L("Otevřít složku v…"));openInGroup.addSubview(openInMenuButton);view.addSubview(openInGroup)
+  folderMoreButton.role = .quiet;folderMoreButton.image=NSImage(systemSymbolName:"ellipsis",accessibilityDescription:nil);folderMoreButton.imagePosition = .imageOnly;folderMoreButton.target=self;folderMoreButton.action=#selector(showFolderMenu)
+  folderMoreButton.toolTip=L("Další akce se složkou");folderMoreButton.setAccessibilityLabel(L("Další akce se složkou"));view.addSubview(folderMoreButton)
   let add=addShotButton;add.title=L("Přidat výřez");add.image=NSImage(systemSymbolName:"plus.viewfinder",accessibilityDescription:nil);add.imagePosition = .imageLeading;add.target=self;add.action=#selector(addScreenshot)
   let share=copyLinkButton;share.role = .quiet;share.target=self;share.action=#selector(copyLink);share.isHidden=true;view.addSubview(share);setCopyLinkState(copied:false)
   view.addSubview(captureGroup)
@@ -151,7 +152,10 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
   let expand=styledButton("",symbol:"line.3.horizontal",role:.quiet,frame:NSRect(x:702,y:4,width:34,height:32),target:self,action:#selector(expandComment));expand.toolTip=L("Otevřít Markdown editor");input.addSubview(expand)
   view.addSubview(DesignDivider(NSRect(x:28,y:78,width:744,height:1)))
   let cancel=styledButton(L("Zrušit"),role:.quiet,frame:NSRect(x:28,y:22,width:90,height:34),target:self,action:#selector(cancel));cancel.keyEquivalent="\u{1b}";view.addSubview(cancel)
-  let save=saveButton;save.title=L("Uložit");save.image=NSImage(systemSymbolName:"checkmark",accessibilityDescription:nil);save.imagePosition = .imageLeading;save.role = .primary;save.target=self;save.action=#selector(self.save);save.frame=NSRect(x:644,y:22,width:128,height:34);save.keyEquivalent="\r";view.addSubview(save)
+  let save=saveButton;save.title=L("Uložit");save.image=NSImage(systemSymbolName:"checkmark",accessibilityDescription:nil);save.imagePosition = .imageLeading;save.role = .primary;save.target=self;save.action=#selector(self.save);save.frame=NSRect(x:644,y:22,width:128,height:34);save.trailingInset=30;save.keyEquivalent="\r";view.addSubview(save)
+  // Uložit jako rozdělené tlačítko: šipka nabídne uložit a otevřít.
+  saveMenuButton.target=self;saveMenuButton.action=#selector(showSaveMenu)
+  saveMenuButton.frame=NSRect(x:742,y:22,width:30,height:34);saveMenuButton.toolTip=L("Další možnosti uložení");saveMenuButton.setAccessibilityLabel(L("Další možnosti uložení"));view.addSubview(saveMenuButton)
   reloadThumbnails();if present{presentScreenshotPanel(window)};window.makeFirstResponder(titleField)
   if present && !isExportingDesign{
    pointerScreenFrame=NSScreen.screens.first{$0.frame.contains(NSEvent.mouseLocation)}?.frame
@@ -283,12 +287,15 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
   let copyWidth=copyLinkButton.isHidden ? 0:copyLinkWidth(maximum:240)
   let showsSession=sessionLink.superview != nil && !sessionLink.isHidden
   let links=CGFloat(1+(subfolderLink.isHidden ? 0:1)+(showsSession ? 1:0))
-  let cap=max(0,(available-174-8-32-copyWidth)/links)
+  let moreWidth:CGFloat=folderMoreButton.isHidden ? 0:32
+  let cap=max(0,(available-174-8-32-copyWidth-moreWidth-4)/links)
   topicLink.frame=NSRect(x:28,y:430,width:topicLink.fittingWidth(maximum:cap),height:36)
   // Podsložka hned za složkou; skrytá nezabírá místo.
   subfolderLink.frame=NSRect(x:topicLink.frame.maxX+4,y:430,width:subfolderLink.isHidden ? 0:subfolderLink.fittingWidth(maximum:cap),height:36)
   let folderEnd=subfolderLink.isHidden ? topicLink.frame.maxX:subfolderLink.frame.maxX
-  let rowEnd=folderEnd
+  // Odkaz „otevřít složku“ hned za složkou, oddělený tečkou.
+  folderMoreButton.frame=NSRect(x:folderEnd+4,y:432,width:moreWidth,height:32)
+  let rowEnd=folderMoreButton.isHidden ? folderEnd:folderMoreButton.frame.maxX
   sessionLink.frame=NSRect(x:rowEnd+16,y:430,width:sessionLink.fittingWidth(maximum:cap),height:36)
   // Odkaz relace se v okně nezobrazuje; kdyby ano, tlačítko jde až za něj.
   let anchor=sessionLink.superview == nil || sessionLink.isHidden ? rowEnd:sessionLink.frame.maxX
@@ -566,7 +573,9 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
   switch alert.runModal(){case .alertFirstButtonReturn:return .later;case .alertSecondButtonReturn:return .discard;default:return .keep}
  }
  @objc func cancel(){if titleSuggestions.isVisible && isKeyEvent{titleSuggestions.hide();return};if let result=requestedCancel(confirm:Self.confirmDiscard){end(result)}};@objc func later(){end(1)}
- @objc func save(){
+ @objc func save(){openAfterSave=nil;performSave()}
+ @objc func saveAndOpen(_ sender:NSMenuItem){openAfterSave=app(for:sender);performSave()}
+ func performSave(){
   // Enter s vybraným návrhem vybere návrh; kliknutí na Uložit ukládá.
   if titleSuggestions.isVisible,isKeyEvent,let index=titleSuggestions.selected{pickSuggestion(index);return}
   titleSuggestions.hide()
@@ -580,7 +589,12 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
    while existingSession(titled:title) != nil{title=base+" (\(n))";n+=1}
    titleField.stringValue=title
   }
+  // Po uložení otevřít: cíl se zjistí před uložením, soubor nové relace až po něm.
+  let app=openAfterSave,openAfter=app == nil ? nil:openInTarget(),started=Date()
   end(2)
+  guard let app,let openAfter,window?.isVisible != true else{return}
+  let file=openAfter.file ?? newestMarkdown(in:openAfter.folder,since:started)
+  OpenIn.open(openAfter.folder,file:file,in:app){message in showError(message)}
  }
  func windowShouldClose(_ sender:NSWindow)->Bool{cancel();return false}
 }
@@ -623,11 +637,11 @@ extension Composer {
    guard !candidate.isEmpty,candidate.contains(key) else{continue}
    if candidate.hasPrefix(key){prefix.append(session)}else{other.append(session)}
   }
-  let sessions=Array((prefix+other).prefix(8))
+  let sessions=Array((prefix+other).prefix(SuggestionList.limit))
   // Přesná shoda jako jediný návrh nic nepřidá.
   if sessions.count==1,sessionTitleKey(sessions[0].title)==key{titleSuggestions.hide();return}
   suggestedSessions=sessions
-  titleSuggestions.show(sessions.map{($0.title,sessionPlace($0))},below:titleField)
+  titleSuggestions.show(sessions.map{($0.title,sessionPlace($0))},below:titleField,query:titleField.stringValue)
  }
  func pickSuggestion(_ index:Int) {
   guard suggestedSessions.indices.contains(index) else{return}
@@ -650,8 +664,8 @@ extension Composer {
  func controlTextDidEndEditing(_ notification:Notification) {
   guard notification.object as? NSTextField === titleField else{return}
   titleSuggestions.hide()
-  // Odchod z pole (ne programové uložení stavu) zkontroluje, jestli relace s názvem už existuje.
-  guard !snapshotting else{return}
+  // Odchod z pole (ne programové uložení stavu ani vlastní dialog) zkontroluje, jestli relace s názvem už existuje.
+  guard !snapshotting,!resolvingTitle,!childEditorOpen,!renamePending else{return}
   let title=titleField.stringValue
   DispatchQueue.main.async{[weak self] in guard let self,self.window?.isVisible==true,!self.isCompact,!self.childEditorOpen,self.titleField.stringValue==title else{return};_ = self.confirmUniqueTitle()}
  }
@@ -681,17 +695,20 @@ extension Composer {
   titleSuggestions.hide()
   childEditorOpen=true;defer{childEditorOpen=false}
   if draft.previous == nil {
+   // Jeden dialog: přidat k relaci, nebo zadat jiný název (pak jen fokus do pole).
    let alert=NSAlert();alert.messageText=LF("Relace „%@“ už existuje",match.title)
-   alert.informativeText=L("Přidat aktuální snímky k této relaci?")+"\n"+sessionPlace(match)
-   alert.addButton(withTitle:L("Přidat k relaci"));alert.addButton(withTitle:L("Ne"))
+   alert.informativeText=L("Přidat aktuální snímky k této relaci? Jinak zadej jiný název.")+"\n"+sessionPlace(match)
+   alert.addButton(withTitle:L("Přidat k relaci"));alert.addButton(withTitle:L("Zadat jiný název"))
    alert.window.level = .modalPanel
    if alert.runModal() == .alertFirstButtonReturn,let index=previousChoices.firstIndex(where:{$0.target.id==match.target.id}) {
     // Podle ID, popup slučuje stejné popisky.
     sessionPicker.selectItem(at:index+1);applyPreviousSession(index+1);window.makeKeyAndOrderFront(nil);return false
    }
+  } else {
+   // Přejmenování na název jiné relace: jediný dialog s vysvětlením.
+   let retry=NSAlert();retry.messageText=LF("Relace „%@“ už existuje",match.title);retry.informativeText=L("Zadej jiný název relace.")+"\n"+sessionPlace(match);retry.addButton(withTitle:L("OK"));retry.window.level = .modalPanel
+   retry.runModal()
   }
-  let retry=NSAlert();retry.messageText=L("Zadej jiný název relace");retry.informativeText=L("Relace s tímto názvem už ve složce je.");retry.addButton(withTitle:L("OK"));retry.window.level = .modalPanel
-  retry.runModal()
   window.makeKeyAndOrderFront(nil);window.makeFirstResponder(titleField);titleField.currentEditor()?.selectAll(nil)
   return false
  }
@@ -751,38 +768,83 @@ extension Composer {
   return (topic.destination,nil)
  }
  func refreshOpenIn() {
-  openInGroup.isHidden=openInTarget()==nil
-  layoutOpenIn()
-  let app=OpenIn.current
-  openInButton.image=app.icon;openInButton.title=LF("Otevřít v %@",app.name);openInButton.toolTip=LF("Otevřít složku v aplikaci %@",app.name);openInButton.setAccessibilityLabel(openInButton.toolTip);openInButton.needsDisplay=true
-  layoutOpenIn()
+  // Bez zobrazeného okna (testy mimo hlavní vlákno) se ovládání nemění.
+  guard window != nil else{return}
+  let hidden=openInTarget()==nil
+  folderMoreButton.isHidden=hidden;saveMenuButton.isEnabled=saveButton.isEnabled
  }
- /// Otevřít v je ve spodní liště vlevo od Uložit: ikona a název aplikace, šipka s nabídkou.
- func layoutOpenIn() {
-  let text=ceil((openInButton.title as NSString).size(withAttributes:[.font:NSFont.systemFont(ofSize:13,weight:.medium)]).width)
-  let buttonWidth=min(260,text+46),width=buttonWidth+1+30
-  openInGroup.frame=NSRect(x:saveButton.frame.minX-12-width,y:22,width:width,height:34)
-  openInButton.frame=NSRect(x:0,y:0,width:buttonWidth,height:34);openInMenuButton.frame=NSRect(x:buttonWidth+1,y:0,width:30,height:34)
-  openInDivider.frame=NSRect(x:buttonWidth,y:8,width:1,height:18)
+ /// Markdown, který uložení právě zapsalo (nová relace nemá známou cestu).
+ func newestMarkdown(in folder:URL,since:Date)->URL? {
+  let files=(try? fm.contentsOfDirectory(at:folder,includingPropertiesForKeys:[.contentModificationDateKey],options:[.skipsHiddenFiles])) ?? []
+  return files.filter{$0.pathExtension.lowercased()=="md"}.compactMap{url in (try? url.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate).map{(url,$0)}}.filter{$0.1>=since.addingTimeInterval(-2)}.max{$0.1<$1.1}?.0
  }
  @objc func openFolderInApp(){open(in:OpenIn.current)}
  func open(in app:FolderApp) {
   guard let target=openInTarget() else{return}
   OpenIn.open(target.folder,file:target.file,in:app){[weak self] message in showError(message);self?.window?.makeKeyAndOrderFront(nil)}
  }
- @objc func showOpenInMenu() {
+ /// Položka aplikace s ikonou; `action` rozhodne, jestli otevře hned, nebo jen po uložení.
+ func appItem(_ title:String,_ app:FolderApp,action:Selector,current:FolderApp?)->NSMenuItem {
+  let item=NSMenuItem(title:title,action:action,keyEquivalent:"");item.target=self;item.representedObject=app.bundleID;item.image=app.icon
+  if let current{item.state=app==current ? .on:.off};return item
+ }
+ /// Seznam aplikací: editory, AI nástroje ve vlastní sekci, Finder poslední.
+ /// Podnabídka aplikací (editory, Finder poslední) nebo AI nástrojů; ✓ u poslední volby.
+ func appsMenu(ai:Bool,action:Selector)->NSMenu {
   let menu=NSMenu();menu.autoenablesItems=false
-  let header=NSMenuItem(title:L("Otevřít složku v"),action:nil,keyEquivalent:"");header.isEnabled=false;menu.addItem(header)
-  let current=OpenIn.current
-  for app in OpenIn.installed {
-   if app==OpenIn.finder{menu.addItem(.separator())}
-   let item=NSMenuItem(title:app.name,action:#selector(pickOpenInApp(_:)),keyEquivalent:"");item.target=self;item.representedObject=app.bundleID;item.image=app.icon;item.state=app==current ? .on:.off;menu.addItem(item)
+  if ai {
+   let current=OpenIn.currentAI
+   for app in OpenIn.installedAI{menu.addItem(appItem(app.name,app,action:action,current:current))}
+  } else {
+   let current=OpenIn.current
+   for app in OpenIn.installed where app != OpenIn.finder{menu.addItem(appItem(app.name,app,action:action,current:current))}
+   menu.addItem(.separator());menu.addItem(appItem(OpenIn.finder.name,OpenIn.finder,action:action,current:current))
   }
-  menu.popUp(positioning:nil,at:NSPoint(x:0,y:openInMenuButton.isFlipped ? openInMenuButton.bounds.maxY+4:openInMenuButton.bounds.minY-4),in:openInMenuButton)
+  return menu
+ }
+ func app(for item:NSMenuItem)->FolderApp?{(item.representedObject as? String).flatMap{id in (OpenIn.known+OpenIn.ai).first{$0.bundleID==id}}}
+ /// ⋯ u složky: popover s řádky Otevřít v / Zeptat se v; klik otevře v poslední volbě, › nabídne jinou (otevře a zapamatuje).
+ @objc func showFolderMenu() {
+  if folderPopover?.isShown==true{folderPopover?.close();return}
+  var rows:[(String,FolderApp,Bool)]=[(LF("Otevřít v %@",OpenIn.current.name),OpenIn.current,false)]
+  if let tool=OpenIn.currentAI{rows.append((LF("Zeptat se v %@",tool.name),tool,true))}
+  let width:CGFloat=300,rowHeight:CGFloat=34,view=NSView(frame:NSRect(x:0,y:0,width:width,height:CGFloat(rows.count)*rowHeight+12))
+  for (i,row) in rows.enumerated() {
+   let y=view.bounds.height-6-CGFloat(i+1)*rowHeight
+   let main=AppIconButton(frame:NSRect(x:6,y:y,width:width-48,height:rowHeight));main.role = .quiet;main.title=row.0;main.image=row.1.icon;main.target=self;main.action=#selector(openFromPopover(_:));main.tag=row.2 ? 1:0
+   main.setAccessibilityLabel(row.0);view.addSubview(main)
+   let more=styledButton("",symbol:"chevron.right",role:.quiet,frame:NSRect(x:width-40,y:y,width:34,height:rowHeight),target:self,action:#selector(showAppChoices(_:)));more.tag=row.2 ? 1:0
+   more.toolTip=row.2 ? L("Vybrat jiný AI nástroj"):L("Vybrat jinou aplikaci");more.setAccessibilityLabel(more.toolTip);view.addSubview(more)
+  }
+  let controller=NSViewController();controller.view=view
+  let popover=NSPopover();popover.behavior = .transient;popover.contentViewController=controller;popover.contentSize=view.frame.size
+  folderPopover=popover;popover.show(relativeTo:folderMoreButton.bounds,of:folderMoreButton,preferredEdge:.maxY)
+ }
+ @objc func openFromPopover(_ sender:NSButton) {
+  folderPopover?.close()
+  if let app=sender.tag==1 ? OpenIn.currentAI:OpenIn.current{open(in:app)}
+ }
+ /// › u řádku: seznam aplikací nebo AI s ✓ u poslední volby.
+ @objc func showAppChoices(_ sender:NSButton) {
+  let menu=appsMenu(ai:sender.tag==1,action:#selector(pickOpenInApp(_:)))
+  menu.popUp(positioning:nil,at:NSPoint(x:sender.bounds.maxX,y:sender.isFlipped ? 0:sender.bounds.maxY),in:sender)
+ }
+ /// Šipka u Uložit: uložit, uložit a otevřít, uložit a zeptat se (poslední volby).
+ @objc func showSaveMenu() {
+  let menu=NSMenu();menu.autoenablesItems=false;let local=openInTarget() != nil
+  let plain=NSMenuItem(title:L("Uložit"),action:#selector(save),keyEquivalent:"");plain.target=self;menu.addItem(plain)
+  var options=[(LF("Uložit a otevřít v %@",OpenIn.current.name),OpenIn.current)]
+  if let tool=OpenIn.currentAI{options.append((LF("Uložit a zeptat se v %@",tool.name),tool))}
+  for (title,app) in options {
+   let item=appItem(title,app,action:#selector(saveAndOpen(_:)),current:nil);item.isEnabled=local
+   if !local{item.toolTip=L("Složka se ukládá jen do cloudu, na Macu není co otevřít.")};menu.addItem(item)
+  }
+  menu.popUp(positioning:nil,at:NSPoint(x:0,y:saveMenuButton.isFlipped ? saveMenuButton.bounds.maxY+4:saveMenuButton.bounds.minY-4),in:saveMenuButton)
  }
  @objc func pickOpenInApp(_ sender:NSMenuItem) {
-  guard let id=sender.representedObject as? String,let app=OpenIn.known.first(where:{$0.bundleID==id}) else{return}
-  OpenIn.remember(app);refreshOpenIn();open(in:app)
+  guard let app=app(for:sender) else{return}
+  // Otevře hned a volbu zapamatuje pro příště (i pro Uložit a otevřít).
+  folderPopover?.close();OpenIn.remember(app);open(in:app)
  }
 }
 

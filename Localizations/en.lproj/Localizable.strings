@@ -848,5 +848,5 @@
 "Screenshot Note právě snímá, nahrává nebo vybírá relaci." = "Screenshot Note is already capturing, recording or choosing a session.";
 "Snímek byl zrušen." = "The screenshot was cancelled.";
 "Snímek se nepodařilo pořídit." = "The screenshot could not be taken.";
-"Vyfotí hlavní obrazovku a přidá snímek do rozpracované relace. Složka platí jen pro novou relaci." = "Captures the main display and adds the screenshot to the current session. The folder applies only to a new session.";
 "Záznam obrazovky se nepodařilo spustit." = "Screen recording could not start.";
+"Vyfotí celou obrazovku stejně jako položka v menu a přidá snímek do rozpracované relace. Složka platí jen pro novou relaci." = "Captures the full screen like the menu item and adds the screenshot to the current session. The folder applies only to a new session.";

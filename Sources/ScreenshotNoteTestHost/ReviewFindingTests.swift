@@ -70,6 +70,8 @@ import AppKit
  print("PASS: a failing job no longer blocks later jobs, permanent failures back off and park after 3 tries, parked items save locally / retry / discard")
  // 413 je kvóta účtu: celá fronta stojí s dlouhým odstupem, nic se neodkládá a po uvolnění místa se nahraje samo.
  let quota=library("quota");var quotaMessages=0;quota.onQuotaFailure={_ in quotaMessages+=1}
+ // Upozornění na pozastavení: drain jen po čistém průchodu, /me před uploady hlásí účet a čas dotazu.
+ var drained=0,accessSeen:[(UUID,Date)]=[];quota.onDrained={drained+=1};quota.onAccess={id,_,at in accessSeen.append((id,at))}
  let quotaFirst=UUID(uuidString:"00000000-0000-4000-8000-000000000001")!,quotaLater=UUID(uuidString:"ffffffff-ffff-4fff-8fff-ffffffffffff")!
  try quota.enqueue(Draft(images:["old.png"],comment:"",title:"Plno 1",topic:topic),root:shots,sessionID:quotaFirst,folders:[topic])
  try quota.enqueue(Draft(images:["old.png"],comment:"",title:"Plno 2",topic:topic),root:shots,sessionID:quotaLater,folders:[topic])
@@ -78,9 +80,9 @@ import AppKit
   clock=clock.addingTimeInterval(1000);ReviewStub.log=[];await quota.sync()
   assert(!ReviewStub.log.contains{$0.1.contains(quotaLater.uuidString.lowercased())} && quota.retryAt>=clock.addingTimeInterval(890) && quota.parkedItems.isEmpty && quota.pendingCount==2)
  }
- assert(quotaMessages==4)
+ assert(quotaMessages==4 && drained==0 && accessSeen.count==4 && accessSeen.allSatisfy{$0.0==owner})
  refuse[quotaFirst.uuidString.lowercased()]=nil;clock=clock.addingTimeInterval(1000);await quota.sync()
- assert(quota.pendingCount==0 && committed[quotaFirst.uuidString.lowercased()] != nil && committed[quotaLater.uuidString.lowercased()] != nil)
+ assert(quota.pendingCount==0 && committed[quotaFirst.uuidString.lowercased()] != nil && committed[quotaLater.uuidString.lowercased()] != nil && drained==1)
  print("PASS: 413 account quota stops the whole queue with a long backoff, never parks, and uploads automatically once space is freed")
  // 413 resource_limit: příliš velký požadavek se odloží hned, ostatní úlohy pokračují, žádné hlášení o plném úložišti.
  let tooBig=UUID(uuidString:"00000000-0000-4000-8000-000000000002")!,afterBig=UUID(uuidString:"ffffffff-ffff-4fff-8fff-fffffffffffe")!

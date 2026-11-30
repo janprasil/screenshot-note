@@ -70,8 +70,10 @@ final class SyncBlockNotice {
   if failure.status == 402 { planDeniedAt = Date() } else if failure.isQuota { storageFullAt = Date() }
  }
  func clear() { planDeniedAt = nil; storageFullAt = nil }
- /// Čerstvé /me po chybě: povolené nahrávání ruší zamítnutí tarifem.
- func accessUpdated(_ access: CloudAccess?) { if access?.upload_allowed == true { planDeniedAt = nil } }
+ /// /me spuštěné až po chybě: povolené nahrávání ruší zamítnutí tarifem; starší odpověď ne.
+ func accessUpdated(_ access: CloudAccess?, requestedAt: Date) {
+  if access?.upload_allowed == true, let denied = planDeniedAt, requestedAt > denied { planDeniedAt = nil }
+ }
  func current(library: CloudLibrary = .shared, folders: CloudFolders = .shared) -> SyncBlock? {
   guard let owner = library.connection?.ownerID else { return nil }
   if library.needsRepair { return .revoked }

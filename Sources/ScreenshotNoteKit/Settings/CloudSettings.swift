@@ -117,7 +117,7 @@ final class CloudSettings: NSObject, NSWindowDelegate {
    footnote.stringValue=L("Odpojení odebere přístup jen z tohoto Macu. Zařízení můžeš odvolat na webu.")
   }
   if let block {
-   subtitle.stringValue=teams ? L("Nahrávání do osobních složek je pozastavené, týmové složky fungují dál.") : L("Synchronizace s cloudem je pozastavená.")
+   subtitle.stringValue=teams ? L("Nahrávání do osobních složek je pozastavené.") : L("Synchronizace s cloudem je pozastavená.")
    hero.image=symbol("exclamationmark.icloud.fill",.systemOrange,34)
    heroTitle.stringValue=block.title
    footnote.stringValue=SyncBlockNotice.shared.offersLocalOnly(block) ? L("Odpojením zůstanou cloudové složky na Macu jako lokální, nic se nesmaže.") : ""
@@ -162,7 +162,8 @@ final class CloudSettings: NSObject, NSWindowDelegate {
   forget.isHidden=phase != .connected && phase != .expired;forget.frame=left;forget.isEnabled = !busy
   // Týmové úlohy a plné úložiště jde zkusit znovu i při pozastavení.
   let canRetry=phase == .connected && library.pendingCount > 0 && (block == nil || block == .storageFull || teams)
-  retry.isHidden = !canRetry;retry.frame=right;retry.isEnabled = !busy && Date() >= library.retryAt
+  // Ruční pokus při pozastavení nečeká na 15minutový odstup po chybě tarifu.
+  retry.isHidden = !canRetry;retry.frame=right;retry.isEnabled = !busy && (Date() >= library.retryAt || block != nil)
   browser.role=phase == .pending ? .primary : .secondary;browser.needsDisplay=true;browser.isEnabled = !busy
   // Volná místa vpravo a uprostřed dostanou podle priority: zmizelé relace, odložené položky, web.
   held.isHidden=true;parked.isHidden=true;browser.isHidden=true
@@ -171,8 +172,10 @@ final class CloudSettings: NSObject, NSWindowDelegate {
   var slots:[NSRect]=[]
   if phase == .connected { slots=canRetry ? [middle] : [right,middle] } else if phase == .pending { slots=[right] } else { slots=[middle] }
   var extras:[AppButton]=[]
+  // Při pozastavení má přednost Odložené… (Uložit lokálně funguje bez cloudu).
+  if block != nil && parkedCount > 0 { extras.append(parked) }
   if phase == .connected && !CloudFolders.shared.heldFolders.isEmpty { extras.append(held) }
-  if parkedCount > 0 { extras.append(parked) }
+  if block == nil && parkedCount > 0 { extras.append(parked) }
   if phase == .connected || phase == .pending { extras.append(browser) }
   for (button,frame) in zip(extras,slots) { button.isHidden=false;button.frame=frame }
 

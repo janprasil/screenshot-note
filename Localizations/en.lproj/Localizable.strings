@@ -862,4 +862,4 @@
 "Relace se do zbývajícího místa v cloudu nevejde. Poznámky čekají ve frontě na tomto Macu a nahrají se, až uvolníš místo nebo zvýšíš tarif." = "This session doesn’t fit in your remaining cloud storage. Notes wait in the queue on this Mac and upload once you free up space or upgrade.";
 "málo místa v cloudu" = "low cloud storage";
 "Cloud právě přenáší data. Zkus odpojení za chvíli znovu." = "The cloud is transferring data right now. Try disconnecting again in a moment.";
-"Nahrávání do osobních složek je pozastavené, týmové složky fungují dál." = "Uploads to personal folders are paused; team folders keep working.";
+"Nahrávání do osobních složek je pozastavené." = "Uploads to personal folders are paused.";

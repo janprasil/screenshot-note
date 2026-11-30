@@ -42,13 +42,13 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
      if let shown=teamQuotaShown,shown.0==failure.message,Date().timeIntervalSince(shown.1)<3600{return}
      teamQuotaShown=(failure.message,Date());showError(failure.message);return
     }
-    // Jen záznam; dialog ukáže až obnova složek, když se nesnímá ani needituje.
+    // Jen záznam; dialog ukáže takt obnovy, když se nesnímá ani needituje.
     SyncBlockNotice.shared.record(failure);_ = self
    }
   }
   CloudLibrary.shared.onDrained={DispatchQueue.main.async{SyncBlockNotice.shared.clear()}}
-  CloudLibrary.shared.onAccess={owner,cloud in DispatchQueue.main.async{CloudFolders.shared.noteAccess(owner:owner,cloud:cloud)}}
-  CloudFolders.shared.onAccess={cloud in SyncBlockNotice.shared.accessUpdated(cloud)}
+  CloudLibrary.shared.onAccess={owner,cloud,at in DispatchQueue.main.async{CloudFolders.shared.noteAccess(owner:owner,cloud:cloud,requestedAt:at)}}
+  CloudFolders.shared.onAccess={cloud,at in SyncBlockNotice.shared.accessUpdated(cloud,requestedAt:at)}
   SyncBlockNotice.shared.onReconnect={[weak self] in self?.cloudSettings.show()}
   SyncBlockNotice.shared.onLocalOnly={[weak self] in self?.cloudSettings.disconnectMac()}
   folderTimer=Timer.scheduledTimer(withTimeInterval:5,repeats:true){[weak self] _ in self?.refreshCloudFolders()}
@@ -128,16 +128,18 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
  }()
  /// Dialogy synchronizace složek se neukazují přes jiné modální okno ani během průvodce.
  /// Upozornění na pozastavenou synchronizaci nepřeruší snímání, editaci ani záznam.
- var canNotifySyncBlock:Bool{dialogsAllowed && composer==nil && !capturing && recording.state == .idle}
+ var canNotifySyncBlock:Bool{dialogsAllowed && composer==nil && !capturing && !deliveringRecording && recording.state == .idle}
  var dialogsAllowed:Bool{NSApp.modalWindow==nil && !onboarding.isVisible}
  func refreshCloudFolders(){
+  // Pětisekundový takt; nečeká na stahování složek, odložení drží dialog jednou denně.
+  if canNotifySyncBlock{SyncBlockNotice.shared.present()}
   CloudFolders.shared.activate(CloudLibrary.shared.connection)
   guard Date()>=nextFolderRefresh,!CloudFolders.shared.syncing else{return};nextFolderRefresh=Date().addingTimeInterval(60)
   Task{@MainActor in
    let library=CloudLibrary.shared
    // Aktivní připojení se občas ověří; odvolané nebo vypršelé přejde do stavu nového párování.
    if library.connection?.ownerID != nil,!library.needsRepair{try? await library.refreshConnection()}
-   if library.needsRepair{if self.canNotifySyncBlock{SyncBlockNotice.shared.present()};return}
+   if library.needsRepair{return}
    if library.pendingCount>0{await library.sync()}
    await FolderTransfers.shared.resume()
    // Po chybě složky počkají na Retry-After nebo rostoucí odstup.
@@ -149,7 +151,6 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
    if self.composer==nil,self.dialogsAllowed{FolderDialogs.resolveDeleted()}
    if self.composer==nil,self.dialogsAllowed,CloudFolders.shared.lastError==nil{await FolderDialogs.offerRepair()}
    if self.composer==nil,self.dialogsAllowed,CloudFolders.shared.lastError==nil{await FolderDialogs.mapUnmapped()}
-   if self.canNotifySyncBlock{SyncBlockNotice.shared.present()}
    // Po každém připojení Macu nabídne nahrání lokálních složek; bez tarifu počká, až bude aktivní.
    if self.composer==nil,self.dialogsAllowed,CloudFolders.shared.lastError==nil,!FolderTransfers.shared.busy,CloudFolders.shared.canMoveToCloud,let c=CloudLibrary.shared.connection,let owner=c.ownerID,!Topics.local.isEmpty {
     let key="folder-transfer-offer:"+sessionFingerprint(Data((c.endpoint+owner.uuidString+c.id.uuidString).utf8))

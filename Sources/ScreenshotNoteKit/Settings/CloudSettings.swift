@@ -212,6 +212,8 @@ final class CloudSettings: NSObject, NSWindowDelegate {
   Task { @MainActor in
    // Rozběhnuté načítání katalogu se nejdřív dokončí, jinak by výběr vycházel ze starých složek.
    for _ in 0..<300 where CloudFolders.shared.syncing { try? await Task.sleep(nanoseconds:100_000_000) }
+   // Bez dokončeného katalogu zůstanou dosavadní dialogy složek.
+   if CloudFolders.shared.syncing { if setup?.id == current.id { setup=nil;refresh() };return }
    await CloudFolders.shared.refresh(library.connection)
    // Výsledek patří jen tomuto výběru a párování; chyba katalogu nechá výběr na pozdější dialogy.
    guard setup?.id == current.id, library.connection?.id == c.id, library.connection?.ownerID == owner else { return }
@@ -318,13 +320,15 @@ final class CloudSettings: NSObject, NSWindowDelegate {
  @objc private func skipSetup() { MainActor.assumeIsolated { finishSetup(answered:false) } }
  @objc private func applySetup() {
   guard let current=setup, !current.loading else { return }
-  let chosen=current.local.filter { current.checked.contains($0.id) }
+  // Složka změněná mezitím v nastavení se nenahraje ze staré cesty.
+  let live=Dictionary(Topics.local.map { ($0.id,$0.folder) },uniquingKeysWith:{ a,_ in a })
+  let chosen=current.local.filter { current.checked.contains($0.id) && live[$0.id] == $0.folder }
   // Výběr platí jen pro párování, ve kterém vznikl.
   guard let pairing=library.connection, pairing.ownerID != nil else { return }
   let samePairing={ [weak self] in self?.library.connection?.id == pairing.id && self?.library.connection?.ownerID == pairing.ownerID }
   setup?.loading=true;refresh()
-  // Odpověď se uloží hned, aby ji zavření okna během stahování neztratilo.
-  if !current.local.isEmpty { UserDefaults.standard.set(true,forKey:FolderDialogs.transferOfferKey(pairing,owner:pairing.ownerID!)) }
+  // Odpověď se uloží po namapování, aby ji zavření okna během stahování neztratilo.
+  let answer={ if !current.local.isEmpty { UserDefaults.standard.set(true,forKey:FolderDialogs.transferOfferKey(pairing,owner:pairing.ownerID!)) } }
   Task { @MainActor in
    let folders=CloudFolders.shared
    if let root=current.root {
@@ -333,11 +337,12 @@ final class CloudSettings: NSObject, NSWindowDelegate {
     let unmapped=current.unmapped.filter { $0.cloudFolderID.map(eligible.contains) ?? false }
     do { if !unmapped.isEmpty { try FolderDialogs.assign(unmapped,root:root,folders:folders) };FolderDialogs.cloudRoot=root }
     catch { setup?.loading=false;setup?.error=error.localizedDescription;refresh();return }
+    answer()
     NotificationCenter.default.post(name:.cloudFoldersChanged,object:nil)
     await folders.refresh(library.connection)
    }
-   finishSetup(answered:true)
-   if !chosen.isEmpty, samePairing() { await FolderDialogs.move(chosen,confirm:false) }
+   answer();finishSetup(answered:true)
+   if !chosen.isEmpty, samePairing() { await FolderDialogs.move(chosen,confirm:false,pairing:pairing.id) }
   }
  }
  private func celebrate() {

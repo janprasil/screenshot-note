@@ -145,7 +145,8 @@ enum FolderDialogs {
   if CloudFolders.shared.canMoveToCloud{return true}
   planRequired();return false
  }
- @MainActor static func move(_ sources:[Topic],confirm:Bool=true)async {
+ /// pairing omezí dávku na párování, ve kterém ji uživatel potvrdil.
+ @MainActor static func move(_ sources:[Topic],confirm:Bool=true,pairing:UUID?=nil)async {
   guard await cloudReady() else{return}
   if confirm {
    let preview=NSAlert();preview.messageText=L("Přesun lokálních složek do cloudu")
@@ -155,6 +156,7 @@ enum FolderDialogs {
   // Rozpracovaný přesun na pozadí se nejdřív dokončí; přesunuté složky se přeskočí.
   for _ in 0..<600 where FolderTransfers.shared.busy{try? await Task.sleep(nanoseconds:100_000_000)}
   for source in sources where Topics.local.contains(where:{$0.id==source.id}) {
+   if let pairing,CloudLibrary.shared.connection?.id != pairing{return}
    do {
     guard let target=try await destination(source.name) else{continue}
     let different = try !target.folder.isEmpty && !Topics.sameDestination(Topics.checkedDestination(target.folder),Topics.checkedDestination(source.folder))

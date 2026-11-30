@@ -870,7 +870,6 @@
 "Aplikace %@ není nainstalovaná." = "%@ is not installed.";
 "Obsidian se nepodařilo otevřít." = "Could not open Obsidian.";
 "Složka není v žádném trezoru Obsidianu" = "The folder is not in any Obsidian vault";
-"V Obsidianu zvol „Open folder as vault“ a vyber složku:\n%@\n\nCestu zkopírujeme do schránky." = "In Obsidian, choose “Open folder as vault” and select the folder:\n%@\n\nThe path will be copied to the clipboard.";
 "Otevřít Obsidian" = "Open Obsidian";
 "Relace „%@“ už existuje" = "Session “%@” already exists";
 "Přidat aktuální snímky k této relaci?" = "Add the current screenshots to this session?";
@@ -931,3 +930,6 @@
 "Složka se ukládá jen do cloudu, na Macu není co otevřít." = "This folder saves to the cloud only; there is nothing to open on this Mac.";
 "Vybrat jiný AI nástroj" = "Choose another AI tool";
 "Vybrat jinou aplikaci" = "Choose another app";
+"V Obsidianu zvol „Open folder as vault“ a vyber tuto složku:" = "In Obsidian, choose “Open folder as vault” and select this folder:";
+"Zkopírovat" = "Copy";
+"Zkopírováno" = "Copied";

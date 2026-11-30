@@ -870,7 +870,6 @@
 "Aplikace %@ není nainstalovaná." = "Aplikace %@ není nainstalovaná.";
 "Obsidian se nepodařilo otevřít." = "Obsidian se nepodařilo otevřít.";
 "Složka není v žádném trezoru Obsidianu" = "Složka není v žádném trezoru Obsidianu";
-"V Obsidianu zvol „Open folder as vault“ a vyber složku:\n%@\n\nCestu zkopírujeme do schránky." = "V Obsidianu zvol „Open folder as vault“ a vyber složku:\n%@\n\nCestu zkopírujeme do schránky.";
 "Otevřít Obsidian" = "Otevřít Obsidian";
 "Relace „%@“ už existuje" = "Relace „%@“ už existuje";
 "Přidat aktuální snímky k této relaci?" = "Přidat aktuální snímky k této relaci?";
@@ -931,3 +930,6 @@
 "Složka se ukládá jen do cloudu, na Macu není co otevřít." = "Složka se ukládá jen do cloudu, na Macu není co otevřít.";
 "Vybrat jiný AI nástroj" = "Vybrat jiný AI nástroj";
 "Vybrat jinou aplikaci" = "Vybrat jinou aplikaci";
+"V Obsidianu zvol „Open folder as vault“ a vyber tuto složku:" = "V Obsidianu zvol „Open folder as vault“ a vyber tuto složku:";
+"Zkopírovat" = "Zkopírovat";
+"Zkopírováno" = "Zkopírováno";

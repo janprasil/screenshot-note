@@ -153,15 +153,31 @@ enum OpenIn {
   guard let url=obsidianURL(vault:vault,file:file),NSWorkspace.shared.open(url) else{fail(L("Obsidian se nepodařilo otevřít."));return}
  }
  /// Složka mimo trezor: Obsidian ji neotevře odkazem, uživatel ji přidá jako trezor sám.
+ /// Složka mimo trezor: Obsidian ji neotevře odkazem, uživatel ji přidá jako trezor sám (API na to není).
  static func askObsidianVault(_ folder:URL) {
   let alert=NSAlert();alert.messageText=L("Složka není v žádném trezoru Obsidianu")
-  alert.informativeText=LF("V Obsidianu zvol „Open folder as vault“ a vyber složku:\n%@\n\nCestu zkopírujeme do schránky.",(folder.path as NSString).abbreviatingWithTildeInPath)
-  alert.addButton(withTitle:L("Otevřít Obsidian"));alert.addButton(withTitle:L("Zrušit"))
+  alert.informativeText=L("V Obsidianu zvol „Open folder as vault“ a vyber tuto složku:")
+  // Cesta ke zkopírování; tlačítko dialog nezavře.
+  let box=NSView(frame:NSRect(x:0,y:0,width:300,height:28))
+  let path=NSTextField(string:folder.path);path.isEditable=false;path.isSelectable=true;path.lineBreakMode = .byTruncatingMiddle;path.toolTip=folder.path;path.frame=NSRect(x:0,y:2,width:196,height:24);box.addSubview(path)
+  let copy=CopyPathButton(title:L("Zkopírovat"),target:nil,action:nil);copy.path=folder.path;copy.target=copy;copy.action=#selector(CopyPathButton.copyPath);copy.bezelStyle = .rounded;copy.frame=NSRect(x:202,y:0,width:98,height:28);box.addSubview(copy)
+  alert.accessoryView=box
+  alert.addButton(withTitle:L("Otevřít Obsidian"));alert.addButton(withTitle:L("Zavřít"))
   alert.window.level = .modalPanel
   guard alert.runModal() == .alertFirstButtonReturn else{return}
-  NSPasteboard.general.clearContents();NSPasteboard.general.setString(folder.path,forType:.string)
   if let app=NSWorkspace.shared.urlForApplication(withBundleIdentifier:obsidian){NSWorkspace.shared.openApplication(at:app,configuration:NSWorkspace.OpenConfiguration())}
  }
+}
+
+/// Zkopíruje cestu a na chvíli ukáže potvrzení.
+final class CopyPathButton:NSButton {
+ var path=""
+ @objc func copyPath() {
+  NSPasteboard.general.clearContents();NSPasteboard.general.setString(path,forType:.string)
+  let original=L("Zkopírovat");title=L("Zkopírováno")
+  DispatchQueue.main.asyncAfter(deadline:.now()+1.5){[weak self] in self?.title=original}
+ }
+
 }
 
 /// Tlačítko s barevnou ikonou aplikace a názvem (AppButton by ikonu přebarvil).

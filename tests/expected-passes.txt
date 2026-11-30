@@ -4,8 +4,9 @@ PASS: _cloud/_template copies are rewritten only when unchanged since the app wr
 PASS: {comments} rendering for 0/1/N comments in local time, default template without trailing junk, parsing with and without comments
 PASS: 12 screenshots, per-image notes, draft remapping, custom template roundtrip, literal tokens and mixed legacy/new sessions
 PASS: 401 or revoked/expired credentials switch to a re-pair state and stop requests; folder refresh honours Retry-After and backs off
-PASS: 413 account quota stops the whole queue with a long backoff, never parks, and uploads automatically once space is freed
+PASS: 413 account quota stops its library with a long backoff, never parks, and uploads automatically once space is freed
 PASS: 413 resource_limit parks only that job at once with a too-large reason, other jobs proceed, no storage-full alert
+PASS: a quota failure blocks only its own library: personal 402 and team storage limit let the other library upload in the same pass, unknown folders never count as personal, Upload now resets all cooldowns, drained only when nothing is blocked
 PASS: a failing job no longer blocks later jobs, permanent failures back off and park after 3 tries, parked items save locally / retry / discard
 PASS: a second offline edit merges onto the queued edit and reopened cloud sessions show the queued text
 PASS: account default templates sync with revision conflict reload, logout keeps last values as local defaults

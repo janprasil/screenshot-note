@@ -70,6 +70,7 @@ import AppKit
  print("PASS: a failing job no longer blocks later jobs, permanent failures back off and park after 3 tries, parked items save locally / retry / discard")
  // 413 je kvóta účtu: celá fronta stojí s dlouhým odstupem, nic se neodkládá a po uvolnění místa se nahraje samo.
  let quota=library("quota");var quotaMessages=0;quota.onQuotaFailure={_ in quotaMessages+=1}
+ quota.folderInfo={_ in ("Cloud",false,owner)}
  // Upozornění na pozastavení: drain jen po čistém průchodu, /me před uploady hlásí účet a čas dotazu.
  var drained=0,accessSeen:[(UUID,Date)]=[];quota.onDrained={drained+=1};quota.onAccess={id,_,at in accessSeen.append((id,at))}
  let quotaFirst=UUID(uuidString:"00000000-0000-4000-8000-000000000001")!,quotaLater=UUID(uuidString:"ffffffff-ffff-4fff-8fff-ffffffffffff")!
@@ -78,12 +79,12 @@ import AppKit
  refuse[quotaFirst.uuidString.lowercased()]=(413,"billing_storage_limit")
  for _ in 0..<4 {
   clock=clock.addingTimeInterval(1000);ReviewStub.log=[];await quota.sync()
-  assert(!ReviewStub.log.contains{$0.1.contains(quotaLater.uuidString.lowercased())} && quota.retryAt>=clock.addingTimeInterval(890) && quota.parkedItems.isEmpty && quota.pendingCount==2)
+  assert(!ReviewStub.log.contains{$0.1.contains(quotaLater.uuidString.lowercased())} && quota.cooldown(.personal).map{$0>=clock.addingTimeInterval(890)}==true && quota.parkedItems.isEmpty && quota.pendingCount==2)
  }
  assert(quotaMessages==4 && drained==0 && accessSeen.count==4 && accessSeen.allSatisfy{$0.0==owner})
  refuse[quotaFirst.uuidString.lowercased()]=nil;clock=clock.addingTimeInterval(1000);await quota.sync()
  assert(quota.pendingCount==0 && committed[quotaFirst.uuidString.lowercased()] != nil && committed[quotaLater.uuidString.lowercased()] != nil && drained==1)
- print("PASS: 413 account quota stops the whole queue with a long backoff, never parks, and uploads automatically once space is freed")
+ print("PASS: 413 account quota stops its library with a long backoff, never parks, and uploads automatically once space is freed")
  // 413 resource_limit: příliš velký požadavek se odloží hned, ostatní úlohy pokračují, žádné hlášení o plném úložišti.
  let tooBig=UUID(uuidString:"00000000-0000-4000-8000-000000000002")!,afterBig=UUID(uuidString:"ffffffff-ffff-4fff-8fff-fffffffffffe")!
  try quota.enqueue(Draft(images:["old.png"],comment:"",title:"Příliš velká",topic:topic),root:shots,sessionID:tooBig,folders:[topic])
@@ -93,6 +94,41 @@ import AppKit
  assert(quotaMessages==4 && committed[afterBig.uuidString.lowercased()] != nil && quota.pendingCount==0 && bigParked.count==1 && bigParked[0].sessionID==tooBig && bigParked[0].reason?.contains("Příliš velká")==true && bigParked[0].reason?.contains(L("Požadavek je pro cloud příliš velký (překračuje limit serveru). Opakování nepomůže; poznámka zůstává uložená lokálně."))==true && quota.lastError?.contains("nezbývá místo") != true)
  try quota.discardParked(bigParked[0])
  print("PASS: 413 resource_limit parks only that job at once with a too-large reason, other jobs proceed, no storage-full alert")
+ // Kvóta blokuje jen knihovnu úlohy: osobní 402 nezastaví týmovou úlohu a naopak.
+ let team=UUID(),teamTopic=Topic(id:"team",name:"Tým",detail:"",folder:"",combined:false,combinedFile:"T.md",cloudFolderID:UUID(),cloudOwnerID:owner,cloudOrigin:c.endpoint)
+ let lostTopic=Topic(id:"lost",name:"Neznámá",detail:"",folder:"",combined:false,combinedFile:"L.md",cloudFolderID:UUID(),cloudOwnerID:owner,cloudOrigin:c.endpoint)
+ let mixed=library("mixed");var reports:[CloudFailure]=[],mixedDrained=0
+ mixed.onQuotaFailure={reports.append($0)};mixed.onDrained={mixedDrained+=1}
+ mixed.folderInfo={id in id==topic.cloudFolderID ? ("Cloud",false,owner):id==teamTopic.cloudFolderID ? ("Tým",true,team):nil}
+ let personalFirst=UUID(uuidString:"00000000-0000-4000-8000-000000000010")!,teamLater=UUID(uuidString:"ffffffff-ffff-4fff-8fff-fffffffffff0")!
+ try mixed.enqueue(Draft(images:["old.png"],comment:"",title:"Osobní",topic:topic),root:shots,sessionID:personalFirst,folders:[topic])
+ try mixed.enqueue(Draft(images:["old.png"],comment:"",title:"Týmová",topic:teamTopic),root:shots,sessionID:teamLater,folders:[teamTopic])
+ refuse[personalFirst.uuidString.lowercased()]=(402,"billing_required");clock=clock.addingTimeInterval(1000);await mixed.sync()
+ assert(committed[teamLater.uuidString.lowercased()] != nil && mixed.pendingCount==1 && reports.count==1 && !reports[0].team && reports[0].status==402)
+ assert(mixed.cooldown(.personal).map{$0>=clock.addingTimeInterval(890)}==true && mixed.cooldown(.team(team))==nil && mixed.retryAt<clock && mixedDrained==0 && mixed.parkedItems.isEmpty)
+ // Další průchod s blokovanou osobní knihovnou nic neposílá a nehlásí znovu.
+ ReviewStub.log=[];clock=clock.addingTimeInterval(60);await mixed.sync()
+ assert(ReviewStub.log.isEmpty && reports.count==1 && mixedDrained==0)
+ // Ruční Nahrát teď zruší odstup všech knihoven.
+ refuse[personalFirst.uuidString.lowercased()]=nil;mixed.retryNow();await mixed.sync()
+ assert(mixed.pendingCount==0 && committed[personalFirst.uuidString.lowercased()] != nil && mixed.cooldown(.personal)==nil && mixedDrained==1)
+ // Opačný směr: plné týmové úložiště nezastaví osobní úlohu; hláška je týmová a jmenuje složku.
+ let teamFirst=UUID(uuidString:"00000000-0000-4000-8000-000000000011")!,personalLater=UUID(uuidString:"ffffffff-ffff-4fff-8fff-fffffffffff1")!
+ try mixed.enqueue(Draft(images:["old.png"],comment:"",title:"Týmová plná",topic:teamTopic),root:shots,sessionID:teamFirst,folders:[teamTopic])
+ try mixed.enqueue(Draft(images:["old.png"],comment:"",title:"Osobní další",topic:topic),root:shots,sessionID:personalLater,folders:[topic])
+ refuse[teamFirst.uuidString.lowercased()]=(413,"billing_storage_limit");clock=clock.addingTimeInterval(1000);await mixed.sync()
+ assert(committed[personalLater.uuidString.lowercased()] != nil && mixed.pendingCount==1 && reports.count==2 && reports[1].team && reports[1].message.contains("Tým:"))
+ assert(mixed.cooldown(.team(team)) != nil && mixed.cooldown(.personal)==nil && mixedDrained==1 && mixed.lastError==reports[1].message)
+ // Úloha bez záznamu složky se nehlásí jako osobní a blokuje jen sebe.
+ let lostFirst=UUID(uuidString:"00000000-0000-4000-8000-000000000012")!,personalLast=UUID(uuidString:"ffffffff-ffff-4fff-8fff-fffffffffff2")!
+ try mixed.enqueue(Draft(images:["old.png"],comment:"",title:"Neznámá",topic:lostTopic),root:shots,sessionID:lostFirst,folders:[lostTopic])
+ try mixed.enqueue(Draft(images:["old.png"],comment:"",title:"Osobní poslední",topic:topic),root:shots,sessionID:personalLast,folders:[topic])
+ refuse[lostFirst.uuidString.lowercased()]=(402,"billing_required");mixed.retryNow();refuse[teamFirst.uuidString.lowercased()]=nil;await mixed.sync()
+ assert(committed[personalLast.uuidString.lowercased()] != nil && committed[teamFirst.uuidString.lowercased()] != nil && mixed.pendingCount==1 && reports.count==3 && reports[2].team)
+ assert(mixed.cooldown(.unknown(lostTopic.cloudFolderID!)) != nil && mixed.cooldown(.personal)==nil && mixedDrained==1)
+ refuse[lostFirst.uuidString.lowercased()]=nil;clock=clock.addingTimeInterval(1000);await mixed.sync()
+ assert(mixed.pendingCount==0 && mixedDrained==2)
+ print("PASS: a quota failure blocks only its own library: personal 402 and team storage limit let the other library upload in the same pass, unknown folders never count as personal, Upload now resets all cooldowns, drained only when nothing is blocked")
  // Po odpojení nebo pod jiným účtem fronta nezmizí: položky jsou viditelné jako osiřelé a jdou uložit lokálně.
  let waiting=try queue.enqueue(Draft(images:["old.png"],comment:"",title:"Čeká",topic:topic),root:shots,folders:[topic])
  let otherVault=CloudMemoryVault();otherVault.value=cloudFixtureConnection()

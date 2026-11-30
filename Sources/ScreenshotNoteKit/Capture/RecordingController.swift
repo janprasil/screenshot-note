@@ -220,7 +220,7 @@ final class RecordingController {
     if let region{source=displaySourceRect(region,screen:screen.frame);points=region.size}
    }
    let size=recordingSize(width:points.width*scale,height:points.height*scale)
-   let recorder=try ScreenRecorder(output:output,width:size.width,height:size.height)
+   let recorder=try ScreenRecorder(output:output,width:size.width,height:size.height,limit:durationLimit)
    recorder.onFailure={[weak self] _ in Task{@MainActor in self?.stop()}}
    try await recorder.begin(filter:filter,sourceRect:source)
    guard live() else{recorder.cancel();return}

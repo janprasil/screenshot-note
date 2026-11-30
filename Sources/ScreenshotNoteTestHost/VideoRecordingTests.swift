@@ -28,11 +28,9 @@ import AVFoundation
  let settings=recordingVideoSettings(width:1920,height:1200)["AVVideoCompressionPropertiesKey"] as! [String:Any]
  assert((settings[kVTCompressionPropertyKey_DataRateLimits as String] as? [Int])==[RecordingLimits.peakBytesPerSecond,1] && (settings[AVVideoMaxKeyFrameIntervalKey] as? Int)==60)
  let probe=fm.temporaryDirectory.appendingPathComponent("recorder-\(UUID().uuidString).mp4");defer{try? fm.removeItem(at:probe)}
- assert(try ScreenRecorder(output:probe,width:1920,height:1200).limit==RecordingLimits.maxDuration)
  // Délka z akce Zkratek: kratší platí, delší i nulová se srovná do 1…60 s.
- assert(try ScreenRecorder(output:probe,width:1920,height:1200,limit:15).limit==15)
- assert(try ScreenRecorder(output:probe,width:1920,height:1200,limit:500).limit==RecordingLimits.maxDuration)
- assert(try ScreenRecorder(output:probe,width:1920,height:1200,limit:0).limit==1)
+ let limits=try [nil,15,500,0].map{(seconds:TimeInterval?) in try seconds.map{try ScreenRecorder(output:probe,width:1920,height:1200,limit:$0)} ?? ScreenRecorder(output:probe,width:1920,height:1200)}.map(\.limit)
+ assert(limits==[RecordingLimits.maxDuration,15,RecordingLimits.maxDuration,1])
  let motion=try encodedMotionBytes(seconds:3);assert(motion <= RecordingLimits.peakBytesPerSecond*3)
  print("PASS: recording size, duration format, limits, countdown setting and region coordinates")
  

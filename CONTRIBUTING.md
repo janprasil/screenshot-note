@@ -11,5 +11,20 @@ are generated from these titles: a release candidate (`vX.Y.Z-rc.N`) is publishe
 when `main` has new `feat`/`fix`/`perf` changes, and every Monday the newest RC that is at
 least 7 days old is promoted to the stable `vX.Y.Z` release with the same binaries.
 
+Hotfix when `main` holds unreleased work: merge the fix to `main` first, then
+
+```sh
+git switch -c release/4.5 v4.5.0
+git cherry-pick -x <fix commit>
+git push origin release/4.5
+gh workflow run release.yml --ref release/4.5 -f mode=hotfix
+```
+
+This publishes `v4.5.1` as the latest stable release right away. Hotfixes only patch the
+newest stable line and cannot contain breaking changes. Every commit on the branch must be
+cherry-picked with `-x` from `main`; the weekly promotion then skips RCs that lack the fix. The branch must also carry the
+hotfix mode of `release.yml` and `scripts/release.py`, so for tags older than it, cherry-pick
+that change too. Delete the branch after the next stable release from `main`.
+
 Keep PRs focused. For larger changes, open an issue first.
 Security issues: see [SECURITY.md](SECURITY.md).

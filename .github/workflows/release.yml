@@ -8,9 +8,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: rc = nový release candidate, staging = jen staging DMG, promote = povýšit RC na stabilní verzi
+        description: rc = nový release candidate, staging = jen staging DMG, promote = povýšit RC na stabilní verzi, hotfix = patch z větve release/*
         type: choice
-        options: [rc, staging, promote]
+        options: [rc, staging, promote, hotfix]
         default: rc
       min_age_days:
         description: Minimální stáří RC pro promote (0 = hotfix hned)
@@ -26,8 +26,8 @@ concurrency:
 
 jobs:
   plan:
-    # Vydává se jen z main, i při ručním spuštění.
-    if: github.ref == 'refs/heads/main'
+    # Běžná vydání jen z main, hotfix jen z release/*.
+    if: (github.ref == 'refs/heads/main' && inputs.mode != 'hotfix') || (inputs.mode == 'hotfix' && startsWith(github.ref, 'refs/heads/release/'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -70,7 +70,7 @@ jobs:
 
   build:
     needs: plan
-    if: needs.plan.outputs.release == 'true' && needs.plan.outputs.mode == 'rc'
+    if: needs.plan.outputs.release == 'true' && (needs.plan.outputs.mode == 'rc' || needs.plan.outputs.mode == 'hotfix')
     runs-on: macos-15
     # Notarizace u Applu může trvat i hodiny; 360 minut je strop GitHub runnerů.
     timeout-minutes: 360
@@ -130,6 +130,7 @@ jobs:
 
   publish-rc:
     needs: [plan, build]
+    if: needs.plan.outputs.mode == 'rc'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -142,6 +143,26 @@ jobs:
           TAG: ${{ needs.plan.outputs.tag }}
           SHA: ${{ needs.plan.outputs.sha }}
         run: gh release create "$TAG" dist/* -R "$REPO" --target "$SHA" --prerelease --title "Screenshot Note ${TAG#v}" --notes-file release-notes/release-notes.md
+
+  # Hotfix jde rovnou jako stabilní verze, bez týdne v RC.
+  publish-hotfix:
+    needs: [plan, build]
+    if: needs.plan.outputs.mode == 'hotfix'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          SHA: ${{ needs.plan.outputs.sha }}
+        run: |
+          cp dist/Screenshot-Note-*.dmg dist/Screenshot-Note.dmg
+          (cd dist && shasum -a 256 Screenshot-Note.dmg > Screenshot-Note.dmg.sha256)
+          gh release create "$TAG" dist/* -R "$REPO" --target "$SHA" --latest --title "Screenshot Note ${TAG#v}" --notes-file release-notes/release-notes.md
 
   # Staging je samostatný režim: vlastní build s testovacím originem, bez update feedu.
   staging:
@@ -198,8 +219,8 @@ jobs:
 
   # Po RC i povýšení se appcast sestaví znovu ze všech vydání.
   appcast:
-    needs: [publish-rc, promote]
-    if: always() && (needs.publish-rc.result == 'success' || needs.promote.result == 'success')
+    needs: [publish-rc, publish-hotfix, promote]
+    if: always() && (needs.publish-rc.result == 'success' || needs.publish-hotfix.result == 'success' || needs.promote.result == 'success')
     uses: ./.github/workflows/appcast.yml
     permissions:
       contents: read

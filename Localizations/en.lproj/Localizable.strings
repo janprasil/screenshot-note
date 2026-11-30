@@ -872,11 +872,7 @@
 "Složka není v žádném trezoru Obsidianu" = "The folder is not in any Obsidian vault";
 "Otevřít Obsidian" = "Open Obsidian";
 "Relace „%@“ už existuje" = "Session “%@” already exists";
-"Přidat aktuální snímky k této relaci?" = "Add the current screenshots to this session?";
 "Přidat k relaci" = "Add to Session";
-"Ne" = "No";
-"Zadej jiný název relace" = "Enter a different session name";
-"Relace s tímto názvem už ve složce je." = "A session with this name already exists in the folder.";
 "OK" = "OK";
 "Změnit název vybrané relace?" = "Change the name of the selected session?";
 "Můžeš přejmenovat vybranou relaci. Novou relaci nejde založit, žádný nový snímek tu není." = "You can rename the selected session. A new session can’t be created because there are no new screenshots.";
@@ -933,3 +929,6 @@
 "V Obsidianu zvol „Open folder as vault“ a vyber tuto složku:" = "In Obsidian, choose “Open folder as vault” and select this folder:";
 "Zkopírovat" = "Copy";
 "Zkopírováno" = "Copied";
+"Přidat aktuální snímky k této relaci? Jinak zadej jiný název." = "Add the current screenshots to this session? Otherwise enter a different name.";
+"Zadat jiný název" = "Enter Another Name";
+"Zadej jiný název relace." = "Enter a different session name.";

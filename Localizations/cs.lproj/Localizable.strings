@@ -872,11 +872,7 @@
 "Složka není v žádném trezoru Obsidianu" = "Složka není v žádném trezoru Obsidianu";
 "Otevřít Obsidian" = "Otevřít Obsidian";
 "Relace „%@“ už existuje" = "Relace „%@“ už existuje";
-"Přidat aktuální snímky k této relaci?" = "Přidat aktuální snímky k této relaci?";
 "Přidat k relaci" = "Přidat k relaci";
-"Ne" = "Ne";
-"Zadej jiný název relace" = "Zadej jiný název relace";
-"Relace s tímto názvem už ve složce je." = "Relace s tímto názvem už ve složce je.";
 "OK" = "OK";
 "Změnit název vybrané relace?" = "Změnit název vybrané relace?";
 "Můžeš přejmenovat vybranou relaci. Novou relaci nejde založit, žádný nový snímek tu není." = "Můžeš přejmenovat vybranou relaci. Novou relaci nejde založit, žádný nový snímek tu není.";
@@ -933,3 +929,6 @@
 "V Obsidianu zvol „Open folder as vault“ a vyber tuto složku:" = "V Obsidianu zvol „Open folder as vault“ a vyber tuto složku:";
 "Zkopírovat" = "Zkopírovat";
 "Zkopírováno" = "Zkopírováno";
+"Přidat aktuální snímky k této relaci? Jinak zadej jiný název." = "Přidat aktuální snímky k této relaci? Jinak zadej jiný název.";
+"Zadat jiný název" = "Zadat jiný název";
+"Zadej jiný název relace." = "Zadej jiný název relace.";

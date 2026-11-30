@@ -695,17 +695,20 @@ extension Composer {
   titleSuggestions.hide()
   childEditorOpen=true;defer{childEditorOpen=false}
   if draft.previous == nil {
+   // Jeden dialog: přidat k relaci, nebo zadat jiný název (pak jen fokus do pole).
    let alert=NSAlert();alert.messageText=LF("Relace „%@“ už existuje",match.title)
-   alert.informativeText=L("Přidat aktuální snímky k této relaci?")+"\n"+sessionPlace(match)
-   alert.addButton(withTitle:L("Přidat k relaci"));alert.addButton(withTitle:L("Ne"))
+   alert.informativeText=L("Přidat aktuální snímky k této relaci? Jinak zadej jiný název.")+"\n"+sessionPlace(match)
+   alert.addButton(withTitle:L("Přidat k relaci"));alert.addButton(withTitle:L("Zadat jiný název"))
    alert.window.level = .modalPanel
    if alert.runModal() == .alertFirstButtonReturn,let index=previousChoices.firstIndex(where:{$0.target.id==match.target.id}) {
     // Podle ID, popup slučuje stejné popisky.
     sessionPicker.selectItem(at:index+1);applyPreviousSession(index+1);window.makeKeyAndOrderFront(nil);return false
    }
+  } else {
+   // Přejmenování na název jiné relace: jediný dialog s vysvětlením.
+   let retry=NSAlert();retry.messageText=LF("Relace „%@“ už existuje",match.title);retry.informativeText=L("Zadej jiný název relace.")+"\n"+sessionPlace(match);retry.addButton(withTitle:L("OK"));retry.window.level = .modalPanel
+   retry.runModal()
   }
-  let retry=NSAlert();retry.messageText=L("Zadej jiný název relace");retry.informativeText=L("Relace s tímto názvem už ve složce je.");retry.addButton(withTitle:L("OK"));retry.window.level = .modalPanel
-  retry.runModal()
   window.makeKeyAndOrderFront(nil);window.makeFirstResponder(titleField);titleField.currentEditor()?.selectAll(nil)
   return false
  }

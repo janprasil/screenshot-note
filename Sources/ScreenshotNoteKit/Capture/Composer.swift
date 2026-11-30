@@ -566,8 +566,8 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
   if titleSuggestions.isVisible,isKeyEvent,let index=titleSuggestions.selected{pickSuggestion(index);return}
   titleSuggestions.hide()
   guard !renamePending else{return}
-  // Čerstvý seznam relací, mezitím mohla přibýt relace se stejným názvem.
-  refreshPreviousSessions()
+  // Čerstvý seznam relací jen u nové relace nebo změněného názvu; běžné uložení knihovnu neprochází.
+  if draft.previous == nil || sessionTitleKey(titleField.stringValue) != sessionTitleKey(loadedSessionTitle ?? ""){refreshPreviousSessions()}
   guard confirmUniqueTitle() else{return}
   // Nová relace bez názvu dostane čas, ať se relace stejného výchozího názvu nepletou; AI název nechá prázdný.
   if draft.previous == nil,titleField.stringValue.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,draft.topic?.aiTitle != true{
@@ -584,10 +584,24 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
 extension Composer {
  /// Uložené relace aktuální složky podle názvu, nejnovější první.
  var sessionsByTitle:[PreviousSession]{previousChoices.sorted{$0.modified>$1.modified}}
- /// Jiná uložená relace se stejným názvem (aktuálně vybraná se nepočítá).
+ /// Jiná uložená relace se stejným názvem ve stejném cílovém adresáři (aktuálně vybraná se nepočítá).
  func existingSession(titled value:String)->PreviousSession? {
   let key=sessionTitleKey(value);guard !key.isEmpty else{return nil}
-  return sessionsByTitle.first{sessionTitleKey($0.title)==key && $0.target.id != draft.previous?.id}
+  let destination=(draft.previous.map{URL(fileURLWithPath:$0.path).deletingLastPathComponent()} ?? openInTarget()?.folder)?.standardizedFileURL.path
+  return sessionsByTitle.first{sessionTitleKey($0.title)==key && $0.target.id != draft.previous?.id && URL(fileURLWithPath:$0.target.path).deletingLastPathComponent().standardizedFileURL.path==destination}
+ }
+ /// Název vybrané relace, jak je uložený.
+ var loadedSessionTitle:String?{draft.previous.flatMap{target in previousChoices.first{$0.target.id==target.id}?.title}}
+ /// Převzaté snímky s neuloženými úpravami (obsah, anotace nebo poznámka se liší od relace).
+ func editedCopies(_ copies:Set<String>)->[String] {
+  let origins=draft.imageOrigins,session=draft.previous.flatMap{target in previousChoices.first{$0.target.id==target.id}}
+  return draft.images.filter{name in
+   guard copies.contains(name),let origin=origins[name] else{return false}
+   let copy=root.appendingPathComponent(name),source=URL(fileURLWithPath:origin)
+   if (try? Data(contentsOf:copy)) != (try? Data(contentsOf:source)){return true}
+   if (try? Data(contentsOf:annotationSidecar(copy))) != (try? Data(contentsOf:annotationSidecar(source))){return true}
+   return (draft.imageNotes?[name] ?? "") != (session?.imageNotes[source.lastPathComponent] ?? "")
+  }
  }
  var isKeyEvent:Bool{NSApp.currentEvent?.type == .keyDown}
  func sessionPlace(_ session:PreviousSession)->String {
@@ -685,6 +699,9 @@ extension Composer {
   let fresh=draft.images.filter{!copies.contains($0)}
   let alert=NSAlert();alert.messageText=L("Změnit název vybrané relace?")
   alert.informativeText=fresh.isEmpty ? L("Můžeš přejmenovat vybranou relaci. Novou relaci nejde založit, žádný nový snímek tu není."):L("Můžeš přejmenovat vybranou relaci, nebo s tímto názvem založit novou relaci jen s novými snímky.")
+  // Úpravy snímků původní relace se při založení nové zahodí; uživatel to musí vědět předem.
+  let edited=fresh.isEmpty ? []:editedCopies(copies)
+  if !edited.isEmpty{alert.informativeText+="\n\n"+LF("Neuložené úpravy %ld snímků vybrané relace se při založení nové relace zahodí.",edited.count)}
   alert.addButton(withTitle:L("Přejmenovat relaci"))
   if !fresh.isEmpty{alert.addButton(withTitle:L("Vytvořit novou relaci"))}
   let cancel=alert.addButton(withTitle:L("Zrušit"));cancel.keyEquivalent="\u{1b}"

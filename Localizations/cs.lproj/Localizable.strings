@@ -858,3 +858,4 @@
 "Můžeš přejmenovat vybranou relaci, nebo s tímto názvem založit novou relaci jen s novými snímky." = "Můžeš přejmenovat vybranou relaci, nebo s tímto názvem založit novou relaci jen s novými snímky.";
 "Přejmenovat relaci" = "Přejmenovat relaci";
 "Vytvořit novou relaci" = "Vytvořit novou relaci";
+"Neuložené úpravy %ld snímků vybrané relace se při založení nové relace zahodí." = "Neuložené úpravy %ld snímků vybrané relace se při založení nové relace zahodí.";

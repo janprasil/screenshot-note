@@ -29,7 +29,7 @@ final class CloudSettings: NSObject, NSWindowDelegate {
  private var timer: Timer?
  private var lastPhase: Phase?
  // Výběr synchronizace po prvním připojení je krok tohoto okna, ne samostatný dialog.
- private struct SyncSetup { var loading = true; var local: [Topic] = []; var unmapped: [Topic] = []; var root: URL?; var error: String?; var checked = Set<String>(); var id = UUID() }
+ private struct SyncSetup { var loading = true; var local: [Topic] = []; var unmapped: [Topic] = []; var root: URL?; var error: String?; var checked = Set<String>(); var id = UUID(); var applying = false }
  private var setup: SyncSetup?
  private let setupView = NSView()
  private var setupBoxes: [NSButton] = []
@@ -216,14 +216,16 @@ final class CloudSettings: NSObject, NSWindowDelegate {
    if CloudFolders.shared.syncing { if setup?.id == current.id { setup=nil;refresh() };return }
    await CloudFolders.shared.refresh(library.connection)
    // Výsledek patří jen tomuto výběru a párování; chyba katalogu nechá výběr na pozdější dialogy.
-   guard setup?.id == current.id, library.connection?.id == c.id, library.connection?.ownerID == owner else { return }
+   guard setup?.id == current.id else { return }
+   guard library.connection?.id == c.id, library.connection?.ownerID == owner else { setup=nil;refresh();return }
    if CloudFolders.shared.lastError != nil { setup=nil;refresh();return }
    let offered=UserDefaults.standard.bool(forKey:FolderDialogs.transferOfferKey(c,owner:owner))
    // Dřívější cloudové složky jdou přes znovupropojení, ne jako nové nahrání.
    let repairing=Set(CloudFolders.shared.repairCandidates.map(\.id))
    let local = !offered && CloudFolders.shared.canMoveToCloud ? Topics.local.filter { !repairing.contains($0.id) } : []
    // S nastavenou nadřazenou složkou se podsložky vytvoří bez dotazu jako dřív.
-   let root=FolderDialogs.cloudRoot.flatMap { fm.fileExists(atPath:$0.path) ? $0 : nil }
+   // Stejná kontrola jako mapUnmapped, aby po kroku nevyskočil starý dialog.
+   let root=FolderDialogs.cloudRoot.flatMap { url in fm.fileExists(atPath:url.path) && (try? Topics.validateParent(url,among:CloudFolders.shared.allTopics.filter { !$0.folder.isEmpty }+Topics.local)) != nil ? url : nil }
    let unmapped=root == nil ? FolderDialogs.unmappedFolders() : []
    presentSyncSetup(local:local,unmapped:unmapped)
   }
@@ -249,13 +251,15 @@ final class CloudSettings: NSObject, NSWindowDelegate {
    let document=NSView(frame:NSRect(x:0,y:0,width:width-2,height:rows))
    for (i,topic) in setup.local.enumerated() {
     let y=rows-CGFloat(i+1)*row
+    // Zaškrtávátko pokrývá celý řádek, aby šlo přepnout kliknutím na název.
     let box=NSButton(checkboxWithTitle:"",target:self,action:#selector(setupChanged(_:)));box.state=setup.checked.contains(topic.id) ? .on : .off;box.tag=i
-    box.frame=NSRect(x:12,y:y+12,width:20,height:20);box.setAccessibilityLabel(topic.displayName);document.addSubview(box);setupBoxes.append(box)
+    box.frame=NSRect(x:12,y:y,width:width-26,height:row);box.setAccessibilityLabel(topic.displayName);setupBoxes.append(box)
     let badge=DesignSurface(frame:NSRect(x:40,y:y+8,width:28,height:28),fill:AppPalette.accent.withAlphaComponent(0.1),radius:8);document.addSubview(badge)
     let icon=NSImageView(frame:NSRect(x:6,y:6,width:16,height:16));icon.image=NSImage(systemSymbolName:topic.storageSymbol,accessibilityDescription:topic.storageKind);icon.contentTintColor=AppPalette.accent;badge.addSubview(icon)
     document.addSubview(designLabel(topic.name,NSRect(x:80,y:y+22,width:width-100,height:18),size:13,weight:.medium))
     document.addSubview(designLabel((topic.folder as NSString).abbreviatingWithTildeInPath,NSRect(x:80,y:y+5,width:width-100,height:16),size:11,color:AppPalette.secondary))
     if i < setup.local.count-1 { document.addSubview(DesignDivider(NSRect(x:80,y:y,width:width-96,height:1))) }
+    document.addSubview(box)
    }
    let scroll=NSScrollView(frame:NSRect(x:1,y:1,width:width-2,height:listHeight-2))
    scroll.drawsBackground=false;scroll.hasVerticalScroller=rows+2 > listHeight;scroll.autohidesScrollers=true;scroll.scrollerStyle = .overlay
@@ -270,7 +274,7 @@ final class CloudSettings: NSObject, NSWindowDelegate {
    let badge=DesignSurface(frame:NSRect(x:14,y:18,width:28,height:28),fill:AppPalette.accent.withAlphaComponent(0.1),radius:8);box.addSubview(badge)
    let icon=NSImageView(frame:NSRect(x:6,y:6,width:16,height:16));icon.image=NSImage(systemSymbolName:"icloud",accessibilityDescription:nil);icon.contentTintColor=AppPalette.accent;badge.addSubview(icon)
    let names=setup.unmapped.map(\.displayName).joined(separator:", ")
-   let heading=designLabel(LF("Cloudové složky z účtu (%ld) uložit do",setup.unmapped.count),NSRect(x:54,y:34,width:300,height:18),size:13,weight:.medium);heading.toolTip=names;box.addSubview(heading)
+   let heading=designLabel(LF("Cloudové složky z účtu (%ld) uložit do",setup.unmapped.count),NSRect(x:54,y:34,width:300,height:18),size:13,weight:.medium);heading.toolTip=names;heading.setAccessibilityLabel(LF("Cloudové složky z účtu (%ld) uložit do",setup.unmapped.count)+": "+names);box.addSubview(heading)
    let path=setup.root.map { ($0.path as NSString).abbreviatingWithTildeInPath } ?? L("Složka zatím není vybraná.")
    let detail=designLabel(path,NSRect(x:54,y:14,width:300,height:16),size:11,color:setup.root == nil ? .tertiaryLabelColor : AppPalette.secondary);detail.lineBreakMode = .byTruncatingMiddle;box.addSubview(detail)
    let choose=styledButton(setup.root == nil ? L("Vybrat složku…") : L("Změnit…"),frame:NSRect(x:width-14-150,y:15,width:150,height:32),target:self,action:#selector(chooseRoot))
@@ -291,11 +295,13 @@ final class CloudSettings: NSObject, NSWindowDelegate {
    status.isHidden=false;status.stringValue=error;status.textColor = .systemOrange;status.frame=NSRect(x:164,y:20,width:190,height:32);spinner.stopAnimation(nil)
   } else { status.isHidden=true;spinner.stopAnimation(nil) }
   // Během uplatnění výběru se volby nemění.
-  setupLater.isEnabled = !setup.loading;setupRoot?.isEnabled = !setup.loading
+  // Teď ne jde i během úvodního načítání; zakázané je jen při uplatnění výběru.
+  setupLater.isEnabled = !setup.applying;setupRoot?.isEnabled = !setup.loading
   for box in setupBoxes { box.isEnabled = !setup.loading }
   let local = !setup.checked.isEmpty
   // Bez vybrané nadřazené složky se nahrají jen zaškrtnuté lokální složky.
-  setupApply.isEnabled = !setup.loading && (local || setup.root != nil)
+  // S cloudovými složkami bez adresáře je nadřazená složka povinná.
+  setupApply.isEnabled = !setup.loading && (setup.unmapped.isEmpty ? local : setup.root != nil)
  }
  @objc private func setupChanged(_ sender:NSButton) {
   guard let local=setup?.local, local.indices.contains(sender.tag) else { return }
@@ -318,7 +324,7 @@ final class CloudSettings: NSObject, NSWindowDelegate {
   if !answered || setup.root == nil { FolderDialogs.dismissMapping(setup.unmapped) }
   self.setup=nil;refresh()
  }
- @objc private func skipSetup() { MainActor.assumeIsolated { finishSetup(answered:false) } }
+ @objc private func skipSetup() { MainActor.assumeIsolated { if setup?.loading == true { setup=nil;refresh() } else { finishSetup(answered:false) } } }
  @objc private func applySetup() {
   guard let current=setup, !current.loading else { return }
   // Složka změněná mezitím v nastavení se nenahraje ze staré cesty.
@@ -327,7 +333,7 @@ final class CloudSettings: NSObject, NSWindowDelegate {
   // Výběr platí jen pro párování, ve kterém vznikl.
   guard let pairing=library.connection, pairing.ownerID != nil else { return }
   let samePairing={ [weak self] in self?.library.connection?.id == pairing.id && self?.library.connection?.ownerID == pairing.ownerID }
-  setup?.loading=true;refresh()
+  setup?.loading=true;setup?.applying=true;refresh()
   // Odpověď se uloží po namapování, aby ji zavření okna během stahování neztratilo.
   let answer={ if !current.local.isEmpty { UserDefaults.standard.set(true,forKey:FolderDialogs.transferOfferKey(pairing,owner:pairing.ownerID!)) } }
   Task { @MainActor in
@@ -337,7 +343,11 @@ final class CloudSettings: NSObject, NSWindowDelegate {
     let eligible=Set(FolderDialogs.unmappedFolders(folders).compactMap(\.cloudFolderID))
     let unmapped=current.unmapped.filter { $0.cloudFolderID.map(eligible.contains) ?? false }
     do { if !unmapped.isEmpty { try FolderDialogs.assign(unmapped,root:root,folders:folders) };FolderDialogs.cloudRoot=root }
-    catch { setup?.loading=false;setup?.error=error.localizedDescription;refresh();return }
+    catch {
+     // Okno zavřené během uplatnění chybu jinak nezobrazí.
+     if setup == nil { showError(error.localizedDescription);return }
+     setup?.loading=false;setup?.applying=false;setup?.error=error.localizedDescription;refresh();return
+    }
     answer()
     NotificationCenter.default.post(name:.cloudFoldersChanged,object:nil)
     await folders.refresh(library.connection)

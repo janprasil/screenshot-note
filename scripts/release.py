@@ -4,6 +4,7 @@
   release.py rc                       -> next vX.Y.Z-rc.N if HEAD has releasable changes
   release.py promote --min-age-days 7 -> oldest-enough newest RC to promote to vX.Y.Z
   release.py staging [--if-changed]   -> staging build of HEAD, versioned after the nearest tag
+  release.py hotfix                   -> patch release of a release/* branch cut from the latest stable tag
 
 Results are printed as key=value lines (and appended to $GITHUB_OUTPUT when set).
 Release notes are written to the file given by --notes.
@@ -132,6 +133,30 @@ def plan_promote(min_age_days, now=None):
             "notes_body": notes(commits_between(stable_tag, sha), title)}
 
 
+def plan_hotfix(head, main_ref="origin/main"):
+    """Patch release from a hotfix branch; only on top of the newest stable line."""
+    if any(t for t in git("tag", "--points-at", head).split() if STABLE.match(t) or RC.match(t)):
+        return {"release": "false", "reason": "HEAD is already tagged"}
+    stable_version, stable_tag = latest_stable(tags())
+    base_version, base_tag = latest_stable(git("tag", "--merged", head, "--list", "v*").split())
+    if base_tag is None or base_tag != stable_tag:
+        return {"release": "false", "reason": f"hotfix must build on the latest stable {stable_tag}, branch has {base_tag}"}
+    commits = commits_between(base_tag, head)
+    if any(c[3] for c in commits):
+        return {"release": "false", "reason": "breaking change cannot ship as a hotfix"}
+    if not bump((0, 0, 0), commits):
+        return {"release": "false", "reason": f"no feat/fix/perf/revert since {base_tag}"}
+    version = (base_version[0], base_version[1], base_version[2] + 1)
+    build = build_number(head)
+    # Sparkle porovnává build; další vydání z main musí mít vyšší číslo.
+    if int(build) >= int(build_number(main_ref)):
+        return {"release": "false", "reason": f"hotfix build {build} is not below {main_ref} build {build_number(main_ref)}"}
+    return {
+        "release": "true", "tag": f"v{fmt(version)}", "version": fmt(version), "build": build, "sha": git("rev-parse", head).strip(),
+        "notes_body": notes(commits, f"Hotfix since {base_tag}"),
+    }
+
+
 def plan_staging(head, if_changed=False):
     sha = git("rev-parse", head).strip()
     if if_changed:
@@ -153,14 +178,17 @@ def plan_staging(head, if_changed=False):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["rc", "staging", "promote"])
+    parser.add_argument("mode", choices=["rc", "staging", "promote", "hotfix"])
     parser.add_argument("--if-changed", action="store_true")
     parser.add_argument("--head", default="HEAD")
+    parser.add_argument("--main-ref", default="origin/main")
     parser.add_argument("--min-age-days", type=float, default=7)
     parser.add_argument("--notes", default="release-notes.md")
     args = parser.parse_args()
     if args.mode == "rc":
         result = plan_rc(args.head)
+    elif args.mode == "hotfix":
+        result = plan_hotfix(args.head, args.main_ref)
     elif args.mode == "staging":
         result = plan_staging(args.head, args.if_changed)
     else:

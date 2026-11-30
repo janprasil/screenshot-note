@@ -76,6 +76,43 @@ class Planning(unittest.TestCase):
         self.commit("fix: more")
         self.assertEqual(release.plan_staging("HEAD")["version"], "4.5.0")
 
+    def test_hotfix_patches_latest_stable_from_branch(self):
+        subprocess.run(["git", "tag", "v4.5.0"], check=True)
+        for message in ("feat: unfinished", "feat: another", "fix: bug"):
+            self.commit(message)
+        fix = subprocess.run(["git", "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+        subprocess.run(["git", "switch", "-q", "-c", "release/4.5", "v4.5.0"], check=True)
+        self.assertEqual(release.plan_hotfix("HEAD", "main")["release"], "false")
+        subprocess.run(["git", "cherry-pick", "-x", "--allow-empty", "--keep-redundant-commits", fix], check=True, capture_output=True)
+        plan = release.plan_hotfix("HEAD", "main")
+        self.assertEqual((plan["release"], plan["tag"], plan["version"], plan["build"]), ("true", "v4.5.1", "4.5.1", "2"))
+        self.assertIn("bug", plan["notes_body"])
+        self.assertNotIn("unfinished", plan["notes_body"])
+        subprocess.run(["git", "tag", plan["tag"]], check=True)
+        self.assertEqual(release.plan_hotfix("HEAD", "main")["release"], "false")
+        # Další RC z main navazuje na hotfix verzi.
+        subprocess.run(["git", "switch", "-q", "main"], check=True)
+        self.assertEqual(release.plan_rc("HEAD")["tag"], "v4.6.0-rc.1")
+
+    def test_hotfix_rejects_older_line_and_breaking(self):
+        subprocess.run(["git", "switch", "-q", "-c", "release/4.4"], check=True)
+        subprocess.run(["git", "switch", "-q", "main"], check=True)
+        self.commit("feat: next")
+        subprocess.run(["git", "tag", "v4.5.0"], check=True)
+        self.commit("feat: more")
+        subprocess.run(["git", "switch", "-q", "release/4.4"], check=True)
+        self.commit("fix: old line")
+        self.assertIn("latest stable", release.plan_hotfix("HEAD", "main")["reason"])
+        subprocess.run(["git", "switch", "-q", "-c", "release/4.5", "v4.5.0"], check=True)
+        self.commit("fix!: breaking")
+        self.assertIn("breaking", release.plan_hotfix("HEAD", "main")["reason"])
+
+    def test_hotfix_build_must_stay_below_main(self):
+        subprocess.run(["git", "tag", "v4.5.0"], check=True)
+        subprocess.run(["git", "switch", "-q", "-c", "release/4.5"], check=True)
+        self.commit("fix: bug")
+        self.assertIn("not below", release.plan_hotfix("HEAD", "main")["reason"])
+
     def test_only_notarized_tags_can_be_promoted(self):
         self.assertFalse(release.notarized("v4.4.0"))
         os.mkdir("scripts")

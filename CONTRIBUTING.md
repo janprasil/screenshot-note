@@ -1,7 +1,7 @@
 # Contributing
 
 1. Fork the repo and create a branch from `main`.
-2. Build and run self-tests: `./build.sh` (macOS 13+, Xcode command line tools; Swift Package Manager builds the app and a separate test host).
+2. Build and run self-tests: `./build.sh` (macOS 13+, Xcode command line tools; Swift Package Manager builds the app and a separate test host). Shortcuts actions need full Xcode selected (`xcode-select -s /Applications/Xcode.app`); with command line tools only they are left out of the build. They also run only in a build signed with a team identity (Apple Development or Developer ID), not ad-hoc.
 3. Open a pull request. All changes go through PRs; CI (build + CodeQL) must pass.
 
 PR titles must follow [Conventional Commits](https://www.conventionalcommits.org/)

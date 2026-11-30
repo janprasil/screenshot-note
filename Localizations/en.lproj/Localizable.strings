@@ -863,3 +863,6 @@
 "málo místa v cloudu" = "low cloud storage";
 "Cloud právě přenáší data. Zkus odpojení za chvíli znovu." = "The cloud is transferring data right now. Try disconnecting again in a moment.";
 "Nahrávání do osobních složek je pozastavené." = "Uploads to personal folders are paused.";
+"Používat Screenshot Note jen lokálně?" = "Use Screenshot Note locally only?";
+"Mac se odpojí od cloudu. Cloudové složky zůstanou na Macu jako lokální, nic se nesmaže. Poznámky ve frontě zůstanou uložené na Macu. Cloud můžeš kdykoli znovu připojit v Cloudové knihovně." = "This Mac will disconnect from the cloud. Cloud folders stay on this Mac as local folders and nothing is deleted. Queued notes stay saved on this Mac. You can reconnect any time in Cloud Library.";
+"Odpojit a používat lokálně" = "Disconnect and use locally";

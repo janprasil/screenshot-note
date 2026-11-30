@@ -104,6 +104,16 @@ final class SyncBlockNotice {
   alert.window.level = .modalPanel
   return alert
  }
+ /// Potvrzení odpojení: Odpojit a používat lokálně / Zrušit.
+ static func localOnlyConfirmation() -> NSAlert {
+  let alert = NSAlert(); alert.alertStyle = .warning
+  alert.messageText = L("Používat Screenshot Note jen lokálně?")
+  alert.informativeText = L("Mac se odpojí od cloudu. Cloudové složky zůstanou na Macu jako lokální, nic se nesmaže. Poznámky ve frontě zůstanou uložené na Macu. Cloud můžeš kdykoli znovu připojit v Cloudové knihovně.")
+  alert.addButton(withTitle: L("Odpojit a používat lokálně"))
+  let cancel = alert.addButton(withTitle: L("Zrušit")); cancel.keyEquivalent = "\u{1b}"
+  alert.window.level = .modalPanel
+  return alert
+ }
  static func planURL(_ library: CloudLibrary = .shared) -> URL? {
   library.connection.flatMap { CloudEndpoint($0.endpoint) }?.path("/settings/plan")
  }
@@ -125,6 +135,9 @@ final class SyncBlockNotice {
    if block == .revoked { onReconnect?() } else if let url = Self.planURL(library) { NSWorkspace.shared.open(url) }
   case .alertSecondButtonReturn where localOnly:
    // Během přenosu odpojit nejde; chyba se ukáže hned, dialog se vrátí při dalším pokusu.
+   if library.syncing || library.connecting { showError(L("Cloud právě přenáší data. Zkus odpojení za chvíli znovu.")); return }
+   // Zrušení vrátí uživatele k rozhodnutí příště, bez odložení.
+   guard Self.localOnlyConfirmation().runModal() == .alertFirstButtonReturn else { return }
    if library.syncing || library.connecting { showError(L("Cloud právě přenáší data. Zkus odpojení za chvíli znovu.")); return }
    if let error = onLocalOnly?() { showError(error) }
    return

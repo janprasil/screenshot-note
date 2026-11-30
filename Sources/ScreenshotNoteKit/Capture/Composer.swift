@@ -361,8 +361,9 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
   let text=selectionText["new"] ?? (draft.title ?? "",draft.comment);draft.title=text.0;draft.comment=text.1;titleField.stringValue=text.0;comment.markdownText=text.1
   sessionPicker.selectItem(at:0);reloadThumbnails()
  }
- @objc func changePreviousSession(){
-  let selected=sessionPicker.indexOfSelectedItem
+ @objc func changePreviousSession(){applyPreviousSession(sessionPicker.indexOfSelectedItem)}
+ /// Index 0 je nová relace, další odpovídají `previousChoices`.
+ func applyPreviousSession(_ selected:Int){
   if selected==0{if draft.previous != nil{switchToNewSession()};return}
   guard previousChoices.indices.contains(selected-1) else{return}
   let chosen=previousChoices[selected-1]
@@ -560,7 +561,10 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
   // Enter s vybraným návrhem vybere návrh; kliknutí na Uložit ukládá.
   if titleSuggestions.isVisible,isKeyEvent,let index=titleSuggestions.selected{pickSuggestion(index);return}
   titleSuggestions.hide()
-  guard !renamePending,confirmUniqueTitle() else{return}
+  guard !renamePending else{return}
+  // Čerstvý seznam relací, mezitím mohla přibýt relace se stejným názvem.
+  refreshPreviousSessions()
+  guard confirmUniqueTitle() else{return}
   // Nová relace bez názvu dostane čas, ať se relace stejného výchozího názvu nepletou; AI název nechá prázdný.
   if draft.previous == nil,titleField.stringValue.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,draft.topic?.aiTitle != true{
    let base=timestampedSessionTitle(DefaultTitle.resolve(draft.topic));var title=base,n=2
@@ -582,7 +586,11 @@ extension Composer {
   return sessionsByTitle.first{sessionTitleKey($0.title)==key && $0.target.id != draft.previous?.id}
  }
  var isKeyEvent:Bool{NSApp.currentEvent?.type == .keyDown}
- func sessionPlace(_ session:PreviousSession)->String{[session.place,URL(fileURLWithPath:session.target.path).lastPathComponent].compactMap{$0}.joined(separator:" · ")}
+ func sessionPlace(_ session:PreviousSession)->String {
+  // Ve společném MD souboru rozliší relace číslo části.
+  let shared=previousChoices.filter{$0.target.path==session.target.path}.count>1
+  return [session.place,URL(fileURLWithPath:session.target.path).lastPathComponent,shared ? LF("Část %ld",session.section):nil].compactMap{$0}.joined(separator:" · ")
+ }
  func updateTitleSuggestions() {
   let key=sessionTitleKey(titleField.stringValue)
   guard draft.previous == nil,!key.isEmpty else{titleSuggestions.hide();return}
@@ -637,7 +645,15 @@ extension Composer {
 
  /// Název se shoduje s jinou uloženou relací. Nová relace se k ní může přidat, přejmenování musí zvolit jiný název. False zastaví uložení.
  @discardableResult func confirmUniqueTitle(_ chosen:PreviousSession?=nil)->Bool {
-  guard !resolvingTitle,let match=chosen ?? existingSession(titled:titleField.stringValue) else{return true}
+  guard !resolvingTitle else{return true}
+  var typed=titleField.stringValue
+  if let target=draft.previous {
+   // Uložená relace: kontrola jen při změně názvu; prázdný název zapíše výchozí.
+   if typed.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{typed=DefaultTitle.resolve(draft.topic)}
+   let loaded=previousChoices.first{$0.target.id==target.id}?.title ?? ""
+   if sessionTitleKey(typed)==sessionTitleKey(loaded){return true}
+  }
+  guard let match=chosen ?? existingSession(titled:typed) else{return true}
   resolvingTitle=true;defer{resolvingTitle=false}
   titleSuggestions.hide()
   childEditorOpen=true;defer{childEditorOpen=false}
@@ -647,7 +663,8 @@ extension Composer {
    alert.addButton(withTitle:L("Přidat k relaci"));alert.addButton(withTitle:L("Ne"))
    alert.window.level = .modalPanel
    if alert.runModal() == .alertFirstButtonReturn,let index=previousChoices.firstIndex(where:{$0.target.id==match.target.id}) {
-    sessionPicker.selectItem(at:index+1);changePreviousSession();window.makeKeyAndOrderFront(nil);return false
+    // Podle ID, popup slučuje stejné popisky.
+    sessionPicker.selectItem(at:index+1);applyPreviousSession(index+1);window.makeKeyAndOrderFront(nil);return false
    }
   }
   let retry=NSAlert();retry.messageText=L("Zadej jiný název relace");retry.informativeText=L("Relace s tímto názvem už ve složce je.");retry.addButton(withTitle:L("OK"));retry.window.level = .modalPanel
@@ -660,7 +677,8 @@ extension Composer {
  func askRenameOrNew(_ target:PreviousSessionTarget) {
   let typed=titleField.stringValue,caret=titleField.currentEditor()?.selectedRange
   let original=draft.title ?? ""
-  let copies=sessionCopies ?? Set(target.imported.keys)
+  // Neznámý původ (obnovený koncept): nic se nemaže, nová relace dostane všechny snímky.
+  let copies=sessionCopies ?? []
   let fresh=draft.images.filter{!copies.contains($0)}
   let alert=NSAlert();alert.messageText=L("Změnit název vybrané relace?")
   alert.informativeText=fresh.isEmpty ? L("Můžeš přejmenovat vybranou relaci. Novou relaci nejde založit, žádný nový snímek tu není."):L("Můžeš přejmenovat vybranou relaci, nebo s tímto názvem založit novou relaci jen s novými snímky.")
@@ -699,7 +717,7 @@ extension Composer {
   if let previous=draft.previous{let file=URL(fileURLWithPath:previous.path);return (file.deletingLastPathComponent(),file)}
   if let key=draft.subfolder {
    if topic.cloudFolderID != nil,let id=UUID(uuidString:key),let directory=CloudFolders.shared.subfolderDirectory(topic,id){return (directory,nil)}
-   if topic.cloudFolderID == nil,validLocalSubfolderPath(key){let directory=topic.destination.appendingPathComponent(key,isDirectory:true);if fm.fileExists(atPath:directory.path){return (directory,nil)}}
+   if topic.cloudFolderID == nil,validLocalSubfolderPath(key){return (topic.destination.appendingPathComponent(key,isDirectory:true),nil)}
   }
   return (topic.destination,nil)
  }

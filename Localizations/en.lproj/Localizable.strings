@@ -921,3 +921,15 @@
 "Otevřít v %@" = "Open in %@";
 "Průchod" = "Checkout";
 "Průchod registrací" = "Checkout sign-up";
+"Claude Code (terminál)" = "Claude Code (Terminal)";
+"Claude (desktop)" = "Claude (desktop)";
+"Codex (desktop)" = "Codex (desktop)";
+"Codex CLI (terminál)" = "Codex CLI (Terminal)";
+"%@ se nepodařilo otevřít." = "Could not open %@.";
+"Po uložení otevřít v" = "Open after saving in";
+"Vybrat aplikaci" = "Choose app";
+"Aplikace: %@" = "App: %@";
+"Nová konverzace v %@ nad touto složkou" = "New %@ conversation in this folder";
+"Po uložení otevře novou konverzaci v %@ nad složkou relace." = "After saving, starts a new %@ conversation in the session folder.";
+"Po uložení otevře relaci v aplikaci %@." = "After saving, opens the session in %@.";
+"Zeptat se AI" = "Ask AI";

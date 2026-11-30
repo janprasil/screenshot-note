@@ -921,3 +921,15 @@
 "Otevřít v %@" = "Otevřít v %@";
 "Průchod" = "Průchod";
 "Průchod registrací" = "Průchod registrací";
+"Claude Code (terminál)" = "Claude Code (terminál)";
+"Claude (desktop)" = "Claude (desktop)";
+"Codex (desktop)" = "Codex (desktop)";
+"Codex CLI (terminál)" = "Codex CLI (terminál)";
+"%@ se nepodařilo otevřít." = "%@ se nepodařilo otevřít.";
+"Po uložení otevřít v" = "Po uložení otevřít v";
+"Vybrat aplikaci" = "Vybrat aplikaci";
+"Aplikace: %@" = "Aplikace: %@";
+"Nová konverzace v %@ nad touto složkou" = "Nová konverzace v %@ nad touto složkou";
+"Po uložení otevře novou konverzaci v %@ nad složkou relace." = "Po uložení otevře novou konverzaci v %@ nad složkou relace.";
+"Po uložení otevře relaci v aplikaci %@." = "Po uložení otevře relaci v aplikaci %@.";
+"Zeptat se AI" = "Zeptat se AI";

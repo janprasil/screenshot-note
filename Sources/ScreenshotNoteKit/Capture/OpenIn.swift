@@ -91,11 +91,18 @@ enum OpenIn {
  }
 }
 
-/// Tlačítko s barevnou ikonou aplikace (AppButton by ikonu přebarvil).
+/// Tlačítko s barevnou ikonou aplikace a názvem (AppButton by ikonu přebarvil).
 final class AppIconButton:AppButton {
  override func draw(_ dirtyRect:NSRect){
-  if hovered || isHighlighted{AppPalette.raised.withAlphaComponent(isHighlighted ? 0.6:1).setFill();NSBezierPath(roundedRect:bounds.insetBy(dx:0.5,dy:0.5),xRadius:8,yRadius:8).fill()}
-  image?.draw(in:NSRect(x:bounds.midX-8,y:bounds.midY-8,width:16,height:16),from:.zero,operation:.sourceOver,fraction:isEnabled ? 1:0.4,respectFlipped:true,hints:nil)
+  if hovered || isHighlighted{NSColor.labelColor.withAlphaComponent(isHighlighted ? 0.12:0.06).setFill();NSBezierPath(roundedRect:bounds.insetBy(dx:0.5,dy:0.5),xRadius:8,yRadius:8).fill()}
+  let x=title.isEmpty ? bounds.midX-8:14
+  image?.draw(in:NSRect(x:x,y:bounds.midY-8,width:16,height:16),from:.zero,operation:.sourceOver,fraction:isEnabled ? 1:0.4,respectFlipped:true,hints:nil)
+  if !title.isEmpty {
+   let paragraph=NSMutableParagraphStyle();paragraph.lineBreakMode = .byTruncatingTail
+   let attrs:[NSAttributedString.Key:Any]=[.font:NSFont.systemFont(ofSize:13,weight:.medium),.foregroundColor:isEnabled ? AppPalette.text:NSColor.tertiaryLabelColor,.paragraphStyle:paragraph]
+   let height=(title as NSString).size(withAttributes:attrs).height
+   (title as NSString).draw(in:NSRect(x:x+23,y:bounds.midY-height/2,width:max(0,bounds.width-x-23-8),height:height),withAttributes:attrs)
+  }
   if window?.firstResponder === self{AppPalette.accent.setStroke();let focus=NSBezierPath(roundedRect:bounds.insetBy(dx:2,dy:2),xRadius:6,yRadius:6);focus.lineWidth=1.5;focus.stroke()}
  }
 }
@@ -106,6 +113,7 @@ final class SuggestionList:NSObject,NSTableViewDataSource,NSTableViewDelegate {
  private(set) var items:[(title:String,detail:String?)]=[]
  var onPick:((Int)->Void)?
  var isVisible:Bool{panel?.isVisible==true}
+ var window:NSWindow?{panel}
  var selected:Int?{items.indices.contains(table.selectedRow) ? table.selectedRow:nil}
  static let rowHeight:CGFloat=26
 
@@ -116,7 +124,12 @@ final class SuggestionList:NSObject,NSTableViewDataSource,NSTableViewDelegate {
   table.reloadData();table.deselectAll(nil)
   let height=CGFloat(min(items.count,6))*Self.rowHeight+8
   let frame=parent.convertToScreen(field.convert(field.bounds,to:nil))
-  panel.setFrame(NSRect(x:frame.minX,y:frame.minY-height-2,width:min(frame.width,480),height:height),display:true)
+  panel.setFrame(NSRect(x:frame.minX,y:frame.minY-height-2,width:min(frame.width,480),height:height),display:false)
+  // Sloupec přes celou šířku, jinak má nulovou šířku a řádky jsou prázdné.
+  panel.appearance=parent.effectiveAppearance
+  scroll.frame=panel.contentView!.bounds.insetBy(dx:4,dy:4)
+  let width=scroll.contentSize.width;table.tableColumns.first?.width=width;table.frame.size.width=width
+  table.reloadData();panel.displayIfNeeded()
   if panel.parent == nil{parent.addChildWindow(panel,ordered:.above)}
   panel.level=parent.level;panel.orderFront(nil)
  }
@@ -130,7 +143,7 @@ final class SuggestionList:NSObject,NSTableViewDataSource,NSTableViewDelegate {
   let panel=NSPanel(contentRect:.zero,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
   panel.isFloatingPanel=true;panel.hasShadow=true;panel.backgroundColor = .clear;panel.isOpaque=false;panel.becomesKeyOnlyIfNeeded=true
   let surface=DesignSurface(frame:.zero,fill:AppPalette.paper,radius:8);surface.autoresizingMask=[.width,.height];panel.contentView=surface
-  table.addTableColumn(NSTableColumn(identifier:.init("title")));table.headerView=nil;table.rowHeight=Self.rowHeight;table.backgroundColor = .clear
+  let column=NSTableColumn(identifier:.init("title"));column.resizingMask = .autoresizingMask;table.addTableColumn(column);table.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle;table.headerView=nil;table.rowHeight=Self.rowHeight;table.backgroundColor = .clear
   table.intercellSpacing=NSSize(width:0,height:0);table.style = .plain;table.dataSource=self;table.delegate=self;table.target=self;table.action=#selector(clicked);table.refusesFirstResponder=true
   scroll.documentView=table;scroll.drawsBackground=false;scroll.hasVerticalScroller=true;scroll.autohidesScrollers=true;scroll.frame=surface.bounds.insetBy(dx:4,dy:4);scroll.autoresizingMask=[.width,.height];surface.addSubview(scroll)
   return panel

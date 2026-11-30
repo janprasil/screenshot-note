@@ -236,24 +236,25 @@ final class CloudSettings: NSObject, NSWindowDelegate {
  private func buildSetup() {
   setupView.subviews.forEach { $0.removeFromSuperview() };setupBoxes=[];setupRoot=nil
   guard let setup, !setup.loading else { return }
-  let width:CGFloat=528, top:CGFloat=setupView.bounds.height-16
+  let width:CGFloat=528, top:CGFloat=setupView.bounds.height-12, row:CGFloat=44
   // Karta adresáře je dole nad dělící čarou, seznam složek vyplní zbytek.
   var mappingY:CGFloat=14
   if !setup.local.isEmpty {
    setupView.addSubview(designLabel(L("Nahrát lokální složky do cloudu"),NSRect(x:26,y:top-20,width:width,height:20),size:13,weight:.semibold))
-   let listTop=top-28, listBottom=setup.unmapped.isEmpty ? 14 : 92 as CGFloat, rows=CGFloat(setup.local.count)*46
-   let listHeight=min(rows+2,listTop-listBottom)
+   let listTop=top-28, listBottom=setup.unmapped.isEmpty ? 14 : 88 as CGFloat, rows=CGFloat(setup.local.count)*row
+   // Seznam ukazuje jen celé řádky; další složky se posouvají.
+   let listHeight=min(rows,max(row,floor((listTop-listBottom-2)/row)*row))+2
    let card=DesignSurface(frame:NSRect(x:26,y:listTop-listHeight,width:width,height:listHeight),fill:AppPalette.paper,radius:10)
    card.border=AppPalette.stroke;card.wantsLayer=true;card.layer?.cornerRadius=10;card.layer?.masksToBounds=true;setupView.addSubview(card)
    let document=NSView(frame:NSRect(x:0,y:0,width:width-2,height:rows))
    for (i,topic) in setup.local.enumerated() {
-    let y=rows-CGFloat(i+1)*46
+    let y=rows-CGFloat(i+1)*row
     let box=NSButton(checkboxWithTitle:"",target:self,action:#selector(setupChanged(_:)));box.state=setup.checked.contains(topic.id) ? .on : .off;box.tag=i
-    box.frame=NSRect(x:12,y:y+13,width:20,height:20);box.setAccessibilityLabel(topic.displayName);document.addSubview(box);setupBoxes.append(box)
-    let badge=DesignSurface(frame:NSRect(x:40,y:y+9,width:28,height:28),fill:AppPalette.accent.withAlphaComponent(0.1),radius:8);document.addSubview(badge)
+    box.frame=NSRect(x:12,y:y+12,width:20,height:20);box.setAccessibilityLabel(topic.displayName);document.addSubview(box);setupBoxes.append(box)
+    let badge=DesignSurface(frame:NSRect(x:40,y:y+8,width:28,height:28),fill:AppPalette.accent.withAlphaComponent(0.1),radius:8);document.addSubview(badge)
     let icon=NSImageView(frame:NSRect(x:6,y:6,width:16,height:16));icon.image=NSImage(systemSymbolName:topic.storageSymbol,accessibilityDescription:topic.storageKind);icon.contentTintColor=AppPalette.accent;badge.addSubview(icon)
-    document.addSubview(designLabel(topic.name,NSRect(x:80,y:y+23,width:width-100,height:18),size:13,weight:.medium))
-    document.addSubview(designLabel((topic.folder as NSString).abbreviatingWithTildeInPath,NSRect(x:80,y:y+6,width:width-100,height:16),size:11,color:AppPalette.secondary))
+    document.addSubview(designLabel(topic.name,NSRect(x:80,y:y+22,width:width-100,height:18),size:13,weight:.medium))
+    document.addSubview(designLabel((topic.folder as NSString).abbreviatingWithTildeInPath,NSRect(x:80,y:y+5,width:width-100,height:16),size:11,color:AppPalette.secondary))
     if i < setup.local.count-1 { document.addSubview(DesignDivider(NSRect(x:80,y:y,width:width-96,height:1))) }
    }
    let scroll=NSScrollView(frame:NSRect(x:1,y:1,width:width-2,height:listHeight-2))

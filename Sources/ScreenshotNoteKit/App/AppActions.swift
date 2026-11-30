@@ -12,11 +12,12 @@ enum CaptureOutcome{case captured,cancelled,busy,failed}
 /// Akce appky pro App Intents (executable target); stejné cesty jako menu a zkratky.
 @MainActor public enum AppActions {
  public enum Failure:Error,CustomLocalizedStringResourceConvertible {
-  case notReady,unknownFolder,busy,cancelled,captureFailed
+  case notReady,unknownFolder,busy,cancelled,captureFailed,recordingFailed
   public var localizedStringResource:LocalizedStringResource{
    switch self {
    case .busy:return LocalizedStringResource(stringLiteral:L("Screenshot Note právě snímá, nahrává nebo vybírá relaci."))
    case .cancelled:return LocalizedStringResource(stringLiteral:L("Snímek byl zrušen."))
+   case .recordingFailed:return LocalizedStringResource(stringLiteral:L("Záznam obrazovky se nepodařilo spustit."))
    case .captureFailed:return LocalizedStringResource(stringLiteral:L("Snímek se nepodařilo pořídit."))
    case .notReady:return LocalizedStringResource(stringLiteral:L("Screenshot Note se ještě spouští, zkus to znovu."))
    case .unknownFolder:return LocalizedStringResource(stringLiteral:L("Složka už neexistuje nebo nemá místní adresář."))
@@ -37,8 +38,18 @@ enum CaptureOutcome{case captured,cancelled,busy,failed}
   case .failed:throw Failure.captureFailed
   }
  }
- public static func record()throws{try delegate().startRecording()}
- public static func resume()throws{try delegate().resume()}
+ public static func record()throws{
+  let app=try delegate()
+  guard !app.isBusy else{throw Failure.busy}
+  app.startRecording()
+  // Bez oprávnění k záznamu obrazovky zůstane stav idle a appka ukáže vlastní chybu.
+  guard app.recording.state != .idle else{throw Failure.recordingFailed}
+ }
+ public static func resume()throws{
+  let app=try delegate()
+  guard app.composer != nil || !app.isBusy else{throw Failure.busy}
+  app.resume()
+ }
  public static func openFolder(_ id:String)throws{let app=try delegate();try app.openFolderPath(try topic(id).folder)}
 
  private static func delegate()throws->AppDelegate{

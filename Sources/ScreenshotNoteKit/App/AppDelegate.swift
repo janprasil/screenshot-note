@@ -16,6 +16,8 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
  private var recordingBrowser:[String:Any]?
  /// Hotové video čeká na kontext a doručení do konceptu; snímek ani nový záznam zatím ne.
  private var deliveringRecording=false
+ /// Snímek, výběr relace nebo záznam právě běží; nová akce by se tiše nespustila.
+ var isBusy:Bool{capturing || browsingSavedSessions || recording.state != .idle || deliveringRecording}
  func applicationDidFinishLaunching(_ notification:Notification){
   // Průvodce se rozhoduje před zafixováním staré složky, ta by jinak vypadala jako stávající instalace.
   let automated=CommandLine.arguments.dropFirst().contains(where:{$0.hasPrefix("--")})
@@ -383,7 +385,9 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
      self.capturing=false
      if active == nil {try? fm.removeItem(at:root)}
      restoreWindows();restoreComposerSize()
-     if full && p.terminationStatus != 0{showError(L("Screenshot se nepodařilo pořídit. Zkontroluj oprávnění pro záznam obrazovky."));finish(.failed)}else{finish(.cancelled)}
+     if full && p.terminationStatus != 0{showError(L("Screenshot se nepodařilo pořídit. Zkontroluj oprávnění pro záznam obrazovky."))}
+     // Výběr oblasti už skončil (Escape řeší selektor), chybějící soubor je selhání.
+     finish(.failed)
      return
     }
     // Na kontext se po snímku čeká nejvýš 1 s, pak se pokračuje bez něj.
@@ -414,6 +418,8 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
     }
    }
    if display != nil{run()}
+   // Bez displeje selektor nevytvoří panel a nikdy nezavolá dokončení.
+   else if NSScreen.screens.isEmpty{capturing=false;restoreWindows();restoreComposerSize();if active == nil{try? fm.removeItem(at:root)};finish(.failed)}
    else {
     RegionSelector.choose(minimum:4){rect in
      // Escape: stejné chování jako zrušený screencapture -i (soubor nevznikne).

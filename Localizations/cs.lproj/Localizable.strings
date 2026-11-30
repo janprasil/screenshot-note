@@ -840,7 +840,6 @@
 "Nenahrávat" = "Nenahrávat";
 "Otevřít složku ve Finderu" = "Otevřít složku ve Finderu";
 "Vybere oblast obrazovky a přidá snímek do rozpracované relace. Složka platí jen pro novou relaci." = "Vybere oblast obrazovky a přidá snímek do rozpracované relace. Složka platí jen pro novou relaci.";
-"Vyfotí obrazovku s kurzorem a přidá snímek do rozpracované relace. Složka platí jen pro novou relaci." = "Vyfotí obrazovku s kurzorem a přidá snímek do rozpracované relace. Složka platí jen pro novou relaci.";
 "Otevře nastavení záznamu obrazovky." = "Otevře nastavení záznamu obrazovky.";
 "Otevře rozpracovanou relaci nebo výběr uložených relací." = "Otevře rozpracovanou relaci nebo výběr uložených relací.";
 "Otevře místní adresář složky ve Finderu." = "Otevře místní adresář složky ve Finderu.";
@@ -849,3 +848,5 @@
 "Screenshot Note právě snímá, nahrává nebo vybírá relaci." = "Screenshot Note právě snímá, nahrává nebo vybírá relaci.";
 "Snímek byl zrušen." = "Snímek byl zrušen.";
 "Snímek se nepodařilo pořídit." = "Snímek se nepodařilo pořídit.";
+"Vyfotí hlavní obrazovku a přidá snímek do rozpracované relace. Složka platí jen pro novou relaci." = "Vyfotí hlavní obrazovku a přidá snímek do rozpracované relace. Složka platí jen pro novou relaci.";
+"Záznam obrazovky se nepodařilo spustit." = "Záznam obrazovky se nepodařilo spustit.";

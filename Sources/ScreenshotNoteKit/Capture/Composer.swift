@@ -637,11 +637,11 @@ extension Composer {
    guard !candidate.isEmpty,candidate.contains(key) else{continue}
    if candidate.hasPrefix(key){prefix.append(session)}else{other.append(session)}
   }
-  let sessions=Array((prefix+other).prefix(8))
+  let sessions=Array((prefix+other).prefix(SuggestionList.limit))
   // Přesná shoda jako jediný návrh nic nepřidá.
   if sessions.count==1,sessionTitleKey(sessions[0].title)==key{titleSuggestions.hide();return}
   suggestedSessions=sessions
-  titleSuggestions.show(sessions.map{($0.title,sessionPlace($0))},below:titleField)
+  titleSuggestions.show(sessions.map{($0.title,sessionPlace($0))},below:titleField,query:titleField.stringValue)
  }
  func pickSuggestion(_ index:Int) {
   guard suggestedSessions.indices.contains(index) else{return}
@@ -664,8 +664,8 @@ extension Composer {
  func controlTextDidEndEditing(_ notification:Notification) {
   guard notification.object as? NSTextField === titleField else{return}
   titleSuggestions.hide()
-  // Odchod z pole (ne programové uložení stavu) zkontroluje, jestli relace s názvem už existuje.
-  guard !snapshotting else{return}
+  // Odchod z pole (ne programové uložení stavu ani vlastní dialog) zkontroluje, jestli relace s názvem už existuje.
+  guard !snapshotting,!resolvingTitle,!childEditorOpen,!renamePending else{return}
   let title=titleField.stringValue
   DispatchQueue.main.async{[weak self] in guard let self,self.window?.isVisible==true,!self.isCompact,!self.childEditorOpen,self.titleField.stringValue==title else{return};_ = self.confirmUniqueTitle()}
  }

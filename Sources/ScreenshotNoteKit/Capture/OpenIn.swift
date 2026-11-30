@@ -183,55 +183,72 @@ final class AppIconButton:AppButton {
  }
 }
 
+/// Řádek návrhu: název (shoda tučně) a pod ním šedě umístění; zvýraznění přes celou šířku.
+final class SuggestionRow:NSView {
+ var selected=false{didSet{needsDisplay=true}}
+ var onHover:(()->Void)?;var onClick:(()->Void)?
+ private let title=NSTextField(labelWithString:""),detail=NSTextField(labelWithString:"")
+ init(frame:NSRect,item:(title:String,detail:String?),query:String) {
+  super.init(frame:frame)
+  for (label,y,h) in [(title,frame.height/2-1,18),(detail,frame.height/2-16,15)] as [(NSTextField,CGFloat,CGFloat)] {
+   label.frame=NSRect(x:12,y:y,width:frame.width-24,height:h);label.lineBreakMode = .byTruncatingTail;label.maximumNumberOfLines=1;addSubview(label)
+  }
+  let text=NSMutableAttributedString(string:item.title,attributes:[.font:NSFont.systemFont(ofSize:13),.foregroundColor:NSColor.labelColor])
+  // Napsaná část názvu tučně, bez ohledu na velikost písmen a diakritiku.
+  let range=(item.title as NSString).range(of:query.trimmingCharacters(in:.whitespaces),options:[.caseInsensitive,.diacriticInsensitive])
+  if range.location != NSNotFound,!query.isEmpty{text.addAttribute(.font,value:NSFont.systemFont(ofSize:13,weight:.semibold),range:range)}
+  title.attributedStringValue=text
+  detail.stringValue=item.detail ?? "";detail.font = .systemFont(ofSize:11);detail.textColor=AppPalette.secondary;detail.isHidden=(item.detail ?? "").isEmpty
+  if detail.isHidden{title.frame.origin.y=(frame.height-18)/2}
+  setAccessibilityElement(true);setAccessibilityRole(.button);setAccessibilityLabel([item.title,item.detail].compactMap{$0}.joined(separator:", "))
+ }
+ required init?(coder:NSCoder){nil}
+ override func updateTrackingAreas(){super.updateTrackingAreas();trackingAreas.forEach(removeTrackingArea);addTrackingArea(NSTrackingArea(rect:.zero,options:[.mouseEnteredAndExited,.mouseMoved,.activeAlways,.inVisibleRect],owner:self,userInfo:nil))}
+ override func mouseEntered(with event:NSEvent){onHover?()}
+ override func mouseMoved(with event:NSEvent){if !selected{onHover?()}}
+ override func mouseUp(with event:NSEvent){if bounds.contains(convert(event.locationInWindow,from:nil)){onClick?()}}
+ override func draw(_ dirtyRect:NSRect){if selected{AppPalette.accent.withAlphaComponent(0.18).setFill();NSBezierPath(roundedRect:bounds,xRadius:6,yRadius:6).fill()}}
+}
+
 /// Seznam návrhů pod polem názvu; okno nepřebírá fokus, psaní zůstává v poli.
-final class SuggestionList:NSObject,NSTableViewDataSource,NSTableViewDelegate {
- private var panel:NSPanel?;private let table=NSTableView();private let scroll=NSScrollView()
+final class SuggestionList:NSObject {
+ private var panel:NSPanel?;private var rows:[SuggestionRow]=[]
  private(set) var items:[(title:String,detail:String?)]=[]
+ private var selectedIndex:Int?{didSet{for (i,row) in rows.enumerated(){row.selected=i==selectedIndex}}}
  var onPick:((Int)->Void)?
  var isVisible:Bool{panel?.isVisible==true}
  var window:NSWindow?{panel}
- var selected:Int?{items.indices.contains(table.selectedRow) ? table.selectedRow:nil}
- static let rowHeight:CGFloat=26
+ var selected:Int?{selectedIndex.flatMap{items.indices.contains($0) ? $0:nil}}
+ // Víc než 6 návrhů se v malém panelu špatně čte; další písmeno je rychlejší než šipky.
+ static let limit=6,rowHeight:CGFloat=40,padding:CGFloat=6
 
- func show(_ items:[(title:String,detail:String?)],below field:NSView) {
+ func show(_ items:[(title:String,detail:String?)],below field:NSView,query:String="") {
   guard !items.isEmpty,let parent=field.window else{hide();return}
-  self.items=items
+  self.items=Array(items.prefix(Self.limit))
   let panel=self.panel ?? makePanel();self.panel=panel
-  table.reloadData();table.deselectAll(nil)
-  let height=CGFloat(min(items.count,6))*Self.rowHeight+8
+  let width=min(field.bounds.width,480),height=CGFloat(self.items.count)*Self.rowHeight+Self.padding*2
   let frame=parent.convertToScreen(field.convert(field.bounds,to:nil))
-  panel.setFrame(NSRect(x:frame.minX,y:frame.minY-height-2,width:min(frame.width,480),height:height),display:false)
-  // Sloupec přes celou šířku, jinak má nulovou šířku a řádky jsou prázdné.
+  panel.setFrame(NSRect(x:frame.minX,y:frame.minY-height-4,width:width,height:height),display:false)
   panel.appearance=parent.effectiveAppearance
-  scroll.frame=panel.contentView!.bounds.insetBy(dx:4,dy:4)
-  let width=scroll.contentSize.width;table.tableColumns.first?.width=width;table.frame.size.width=width
-  table.reloadData();panel.displayIfNeeded()
+  let surface=panel.contentView!;rows.forEach{$0.removeFromSuperview()}
+  rows=self.items.enumerated().map{i,item in
+   let row=SuggestionRow(frame:NSRect(x:Self.padding,y:height-Self.padding-CGFloat(i+1)*Self.rowHeight,width:width-Self.padding*2,height:Self.rowHeight),item:item,query:query)
+   row.onHover={[weak self] in self?.selectedIndex=i};row.onClick={[weak self] in self?.onPick?(i)};surface.addSubview(row);return row
+  }
+  selectedIndex=nil;panel.displayIfNeeded()
   if panel.parent == nil{parent.addChildWindow(panel,ordered:.above)}
   panel.level=parent.level;panel.orderFront(nil)
  }
- func hide(){if let panel{panel.parent?.removeChildWindow(panel);panel.orderOut(nil)};items=[]}
+ func hide(){if let panel{panel.parent?.removeChildWindow(panel);panel.orderOut(nil)};items=[];rows.forEach{$0.removeFromSuperview()};rows=[];selectedIndex=nil}
  func move(_ delta:Int) {
   guard !items.isEmpty else{return}
-  let row=table.selectedRow<0 ? (delta>0 ? 0:items.count-1):max(0,min(items.count-1,table.selectedRow+delta))
-  table.selectRowIndexes(IndexSet(integer:row),byExtendingSelection:false);table.scrollRowToVisible(row)
+  selectedIndex=selectedIndex.map{max(0,min(items.count-1,$0+delta))} ?? (delta>0 ? 0:items.count-1)
  }
  private func makePanel()->NSPanel {
   let panel=NSPanel(contentRect:.zero,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
-  panel.isFloatingPanel=true;panel.hasShadow=true;panel.backgroundColor = .clear;panel.isOpaque=false;panel.becomesKeyOnlyIfNeeded=true
-  let surface=DesignSurface(frame:.zero,fill:AppPalette.paper,radius:8);surface.autoresizingMask=[.width,.height];panel.contentView=surface
-  let column=NSTableColumn(identifier:.init("title"));column.resizingMask = .autoresizingMask;table.addTableColumn(column);table.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle;table.headerView=nil;table.rowHeight=Self.rowHeight;table.backgroundColor = .clear
-  table.intercellSpacing=NSSize(width:0,height:0);table.style = .plain;table.dataSource=self;table.delegate=self;table.target=self;table.action=#selector(clicked);table.refusesFirstResponder=true
-  scroll.documentView=table;scroll.drawsBackground=false;scroll.hasVerticalScroller=true;scroll.autohidesScrollers=true;scroll.frame=surface.bounds.insetBy(dx:4,dy:4);scroll.autoresizingMask=[.width,.height];surface.addSubview(scroll)
+  panel.isFloatingPanel=true;panel.hasShadow=true;panel.backgroundColor = .clear;panel.isOpaque=false;panel.becomesKeyOnlyIfNeeded=true;panel.acceptsMouseMovedEvents=true
+  let surface=DesignSurface(frame:.zero,fill:AppPalette.paper,radius:10);surface.autoresizingMask=[.width,.height];panel.contentView=surface
   return panel
- }
- @objc private func clicked(){if items.indices.contains(table.clickedRow){onPick?(table.clickedRow)}}
- func numberOfRows(in tableView:NSTableView)->Int{items.count}
- func tableView(_ tableView:NSTableView,viewFor tableColumn:NSTableColumn?,row:Int)->NSView? {
-  // Název a šedě umístění, ať jdou rozlišit stejnojmenné relace v různých podsložkách.
-  let item=items[row],text=NSMutableAttributedString(string:item.title,attributes:[.font:NSFont.systemFont(ofSize:13),.foregroundColor:NSColor.labelColor])
-  if let detail=item.detail,!detail.isEmpty{text.append(NSAttributedString(string:"  "+detail,attributes:[.font:NSFont.systemFont(ofSize:11),.foregroundColor:AppPalette.secondary]))}
-  let label=designLabel(item.title,NSRect(x:0,y:0,width:tableView.bounds.width,height:Self.rowHeight),size:13);label.attributedStringValue=text
-  label.setAccessibilityLabel([item.title,item.detail].compactMap{$0}.joined(separator:", "));return label
  }
 }
 

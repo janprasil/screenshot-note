@@ -20,6 +20,9 @@ func applyCaptureTexts(_ request:CaptureRequest?,image:String,to draft:inout Dra
  if let note=request.note{var notes=draft.imageNotes ?? [:];notes[image]=note;draft.imageNotes=notes}
 }
 
+/// Neuložené relace z „hned uložit“; mimo dočasné soubory, aby je systém nesmazal.
+let unsavedQuickRoot=draftRoot.deletingLastPathComponent().appendingPathComponent("Unsaved",isDirectory:true)
+
 extension AppDelegate {
  /// Složka z akce Zkratek, jen s místním adresářem.
  func requestedTopic(_ request:CaptureRequest?)->Topic?{
@@ -31,16 +34,25 @@ extension AppDelegate {
   guard let topic=requestedTopic(request) else{throw CloudFailure(L("Složka už neexistuje nebo nemá místní adresář."))}
   return topic
  }
- /// Neuložená samostatná relace se neztratí: bez konceptu se otevře v okně, jinak zůstane ve Finderu.
+ /// Neuložená samostatná relace se neztratí: přesune se i s draft.json do „Unsaved“ mimo koncept.
+ /// Bez konceptu se otevře v okně (složka ověřená, záloha konceptu), jinak ji ukáže Finder.
  func keepUnsavedQuickSession(_ draft:Draft,root:URL,error:Error){
+  var draft=draft
+  var kept=root
+  let target=unsavedQuickRoot.appendingPathComponent(DateFormatter.localizedString(from:Date(),dateStyle:.short,timeStyle:.medium).replacingOccurrences(of:"/",with:"-").replacingOccurrences(of:":",with:".")+" "+UUID().uuidString.prefix(8),isDirectory:true)
+  do{try fm.createDirectory(at:unsavedQuickRoot,withIntermediateDirectories:true);try fm.moveItem(at:root,to:target);kept=target}catch{NSLog("Quick session move failed: %@",error.localizedDescription)}
+  try? stage(draft,root:kept)
   let parked=(try? readDraft(draftRoot)).map{!$0.images.isEmpty || !$0.comment.isEmpty || !($0.title ?? "").isEmpty} ?? false
   if composer == nil && !parked {
-   showError(L("Uložení se nepodařilo: ")+error.localizedDescription+L("\nOkno zůstává otevřené, můžeš to zkusit znovu."))
+   // Zmizelá nebo nepoužitelná složka se nenabídne znovu; uživatel cíl potvrdí v okně.
+   if draft.topic.flatMap({saved in Topics.all.first{$0.id==saved.id && !Topics.hasNoLocalDirectory($0) && !FolderDialogs.isMissing($0)}}) == nil{draft.topic=Topics.initialTopic}
+   autosave(draft,root:kept)
    // Ukončení appky pak relaci odloží jako koncept (applicationShouldTerminate čte session).
-   session=root;present(draft,root:root,baseline:Draft(images:[],comment:""))
+   session=kept;present(draft,root:kept,baseline:Draft(images:[],comment:""))
+   showError(L("Uložení se nepodařilo: ")+error.localizedDescription+L("\nOkno zůstává otevřené, můžeš to zkusit znovu."))
   } else {
-   showError(L("Uložení se nepodařilo: ")+error.localizedDescription+"\n"+LF("Snímky zůstaly ve složce %@.",root.path))
-   NSWorkspace.shared.activateFileViewerSelecting([root])
+   showError(L("Uložení se nepodařilo: ")+error.localizedDescription+"\n"+LF("Snímky zůstaly ve složce %@.",kept.path))
+   NSWorkspace.shared.activateFileViewerSelecting([kept])
   }
  }
  /// Pracovní adresář samostatné relace pro „hned uložit“; koncept v draftRoot se nepoužije.

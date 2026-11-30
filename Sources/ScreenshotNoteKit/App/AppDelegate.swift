@@ -214,16 +214,14 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
    self.deliveringRecording=false
    defer{try? fm.removeItem(at:holding)}
    let attached=files.map{(try? $0.write(besides:poster)) != nil} ?? false
-   // Zmizelá zvolená složka: video nepřijde nazmar, skončí v konceptu jako bez „hned uložit“.
-   let chosen=quick ? try? self.quickTopic(request):nil
-   if quick && chosen == nil{showError(L("Složka už neexistuje nebo nemá místní adresář.")+" "+L("Video je v rozpracované poznámce."))}
-   let saveNow=chosen != nil
+   let saveNow=quick
    do {
     let active=saveNow ? nil:self.composer
     var draft:Draft;let root:URL
     if let active{active.snapshotFields();draft=active.draft;root=active.root}
-    else if let chosen{root=try self.quickSessionRoot();draft=Draft(images:[],comment:"",topic:chosen)}
-    else{let copy=try self.workingCopy();draft=copy.0;root=copy.1;if request?.saveNow != true{self.applyRequestedTopic(request?.folderID,to:&draft)}}
+    // Zmizelá zvolená složka nezmění cíl potichu: relace skončí mezi neuloženými.
+    else if saveNow{root=try self.quickSessionRoot();draft=Draft(images:[],comment:"",topic:try? self.quickTopic(request))}
+    else{let copy=try self.workingCopy();draft=copy.0;root=copy.1;self.applyRequestedTopic(request?.folderID,to:&draft)}
     let target=root.appendingPathComponent(poster.lastPathComponent)
     do{for (source,side) in zip([poster]+contextSidecars(poster)+videoSidecars(poster),[target]+contextSidecars(target)+videoSidecars(target)) where fm.fileExists(atPath:source.path){try fm.moveItem(at:source,to:side)}}
     catch{removeAnnotatedImage(target);if active == nil{try? fm.removeItem(at:root)};throw error}
@@ -234,7 +232,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
      let before=draft;draft.images.append(target.lastPathComponent);if attached{draft.contexts=(draft.contexts ?? [:]).merging([target.lastPathComponent:target.lastPathComponent+".context.json"]){$1}}
      applyCaptureTexts(request,image:target.lastPathComponent,to:&draft)
      if saveNow {
-      do{try self.saveNewSession(draft,root:root);try? fm.removeItem(at:root)}catch{self.keepUnsavedQuickSession(draft,root:root,error:error)}
+      do{_ = try self.quickTopic(request);try self.saveNewSession(draft,root:root);try? fm.removeItem(at:root)}catch{self.keepUnsavedQuickSession(draft,root:root,error:error)}
      }
      else{self.autosave(draft,root:root);self.present(draft,root:root,baseline:before)}
     }

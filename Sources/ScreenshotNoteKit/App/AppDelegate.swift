@@ -7,6 +7,8 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
  var parkedEntry:NSMenuItem?
  // Složky se zmizelým místním adresářem; skryté, dokud žádná nechybí.
  var missingEntry:NSMenuItem?
+ /// Neuložené relace z „hned uložit“; skryté, dokud žádná není.
+ var unsavedEntry:NSMenuItem?
  var updateEntry:NSMenuItem?
  let cloudSettings=CloudSettings()
  var item:NSStatusItem!;var statusMenu:NSMenu?;let hotkeys=Hotkeys();var settings:SettingsController!;var composer:Composer?;var capturing=false;var browsingSavedSessions=false;var session:URL?
@@ -86,6 +88,9 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
     let missing=NSMenuItem(title:L("Chybí adresář složky…"),action:#selector(openMissing),keyEquivalent:"");missing.target=self
     let warning=NSImage(systemSymbolName:"folder.badge.questionmark",accessibilityDescription:nil)?.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize:16,weight:.regular))
     warning?.size=NSSize(width:18,height:18);warning?.isTemplate=true;missing.image=warning;missing.isHidden=true;missingEntry=missing;menu.addItem(missing)
+    let unsaved=NSMenuItem(title:L("Neuložené relace…"),action:#selector(openUnsaved),keyEquivalent:"");unsaved.target=self
+    let tray=NSImage(systemSymbolName:"tray.and.arrow.down",accessibilityDescription:nil)?.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize:16,weight:.regular))
+    tray?.size=NSSize(width:18,height:18);tray?.isTemplate=true;unsaved.image=tray;unsaved.isHidden=true;unsavedEntry=unsaved;menu.addItem(unsaved)
    }
   }
   updateFolderMenu();item.menu=menu;statusMenu=menu;hotkeys.callback={[weak self] id in
@@ -251,6 +256,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
   updateFolderMenu();parkedEntry?.isHidden=CloudLibrary.shared.parkedItems.isEmpty
   let missing=FolderDialogs.missingFolders();missingEntry?.isHidden=missing.isEmpty
   missingEntry?.title=missing.count==1 ? LF("Místní adresář složky %@ chybí.",missing[0].displayName):L("Chybí adresář složky…")
+  let unsaved=unsavedQuickSessions().count;unsavedEntry?.isHidden=unsaved == 0;unsavedEntry?.title=LF("Neuložené relace (%d)…",unsaved)
   updateEntry?.title=Updates.shared.updateWaiting ? L("Nainstalovat aktualizaci…"):L("Zkontrolovat aktualizace…")
  }
  /// Ukončení aplikace (i odhlášení systému) odloží otevřenou poznámku jako rozpracovanou.

@@ -862,3 +862,8 @@
 "60 s" = "60 s";
 "Snímky zůstaly ve složce %@." = "Snímky zůstaly ve složce %@.";
 "Snímky se nepodařilo bezpečně odložit (%@). Zkopíruj si je ze složky %@." = "Snímky se nepodařilo bezpečně odložit (%@). Zkopíruj si je ze složky %@.";
+"Neuložené relace…" = "Neuložené relace…";
+"Neuložené relace (%d)…" = "Neuložené relace (%d)…";
+"Neuložené relace" = "Neuložené relace";
+"Nejdřív ulož nebo zahoď rozpracovanou poznámku." = "Nejdřív ulož nebo zahoď rozpracovanou poznámku.";
+"Bez názvu" = "Bez názvu";

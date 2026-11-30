@@ -86,4 +86,28 @@ extension AppDelegate {
    Task{@MainActor in await CloudLibrary.shared.sync();await CloudFolders.shared.refresh(CloudLibrary.shared.connection)}
   }
  }
+ /// Odložené neuložené relace, nejnovější první; složka bez čitelného draft.json nebo bez snímků se přeskočí.
+ func unsavedQuickSessions()->[(root:URL,draft:Draft,modified:Date)]{
+  let dirs=(try? fm.contentsOfDirectory(at:unsavedQuickRoot,includingPropertiesForKeys:[.contentModificationDateKey],options:[.skipsHiddenFiles])) ?? []
+  return dirs.compactMap{dir in
+   guard let draft=try? readDraft(dir),!draft.images.isEmpty else{return nil}
+   return (dir,draft,(try? dir.resourceValues(forKeys:[.contentModificationDateKey]))?.contentModificationDate ?? .distantPast)
+  }.sorted{$0.modified>$1.modified}
+ }
+ /// Menu „Neuložené relace“: vybraná relace se otevře v okně, jen když jiný koncept není (appka má jedno místo pro koncept).
+ @objc func openUnsaved(){
+  let list=unsavedQuickSessions();guard !list.isEmpty else{return}
+  let parked=(try? readDraft(draftRoot)).map{!$0.images.isEmpty || !$0.comment.isEmpty || !($0.title ?? "").isEmpty} ?? false
+  guard composer == nil,!parked,!capturing,!browsingSavedSessions,recording.state == .idle else{showError(L("Nejdřív ulož nebo zahoď rozpracovanou poznámku."));return}
+  let rows=list.map{item in SessionChoice(title:(item.draft.title ?? "").isEmpty ? L("Bez názvu"):item.draft.title!,detail:DateFormatter.localizedString(from:item.modified,dateStyle:.medium,timeStyle:.short)+(item.draft.topic.map{" · "+$0.displayName} ?? ""),images:item.draft.images.map{item.root.appendingPathComponent($0)})}
+  browsingSavedSessions=true
+  let index=SessionChoiceDialog().run(title:L("Neuložené relace"),choices:rows)
+  browsingSavedSessions=false
+  guard let index else{return}
+  var (root,draft,_)=list[index]
+  if draft.topic.flatMap({saved in Topics.all.first{$0.id==saved.id && !Topics.hasNoLocalDirectory($0) && !FolderDialogs.isMissing($0)}}) == nil{draft.topic=Topics.initialTopic}
+  // Okno pracuje přímo ve složce relace; uložení nebo zrušení ji smaže. Po pádu zůstane i v seznamu (raději dvakrát než vůbec).
+  autosave(draft,root:root);session=root
+  present(draft,root:root,baseline:Draft(images:[],comment:""))
+ }
 }

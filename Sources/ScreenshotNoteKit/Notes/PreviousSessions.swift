@@ -4,8 +4,6 @@ import CryptoKit
 struct PreviousSessionTarget:Codable,Equatable {
  var path:String;var start:Int;var length:Int;var original:String;var fingerprint:String
  var imported:[String:String] = [:]
- // Snímky pořízené v okně, které se shodují se snímkem relace; v `imported` jsou, ale zůstávají nové.
- var matched:[String]? = nil
  // ID relace z indexu nebo ze starého komentáře.
  var session:String? = nil
  var id:String{path+"#"+String(start)}
@@ -270,18 +268,18 @@ private func extractTemplateValues(_ template:String,from body:String,comments:B
 func workingDraft(from session:PreviousSession,topic:Topic,root:URL,queuedEdit:(UUID)->CloudLibrary.CloudEdit.Fields? = {CloudLibrary.shared.queuedEdit($0)})throws->Draft{
  _ = try checkedPreviousFile(session.target)
  let assets=URL(fileURLWithPath:session.target.path).deletingLastPathComponent().appendingPathComponent("assets")
- var target=session.target;target.imported=[:];var images:[String]=[];var notes:[String:String]=[:];var contexts:[String:String]=[:]
+ var target=session.target;target.imported=[:];var images:[String]=[];var notes:[String:String]=[:];var contexts:[String:String]=[:];var origins:[String:String]=[:]
  do{
   for image in session.images{
    let name=UUID().uuidString+".png"
    let destination=root.appendingPathComponent(name);try fm.copyItem(at:assets.appendingPathComponent(image),to:destination);images.append(name)
-   try copyAnnotationSidecar(from:assets.appendingPathComponent(image),to:destination);target.imported[name]=image;notes[name]=session.imageNotes[image]
+   try copyAnnotationSidecar(from:assets.appendingPathComponent(image),to:destination);target.imported[name]=image;origins[name]=assets.appendingPathComponent(image).path;notes[name]=session.imageNotes[image]
    if try importAssetContext(assets:assets,image:image,to:destination){contexts[name]=name+".context.json"}
    try importAssetVideo(assets:assets,image:image,to:destination)
   }
  }catch{for name in images{removeAnnotatedImage(root.appendingPathComponent(name))};throw error}
  var draft=Draft(images:images,comment:session.comment,title:session.title,topic:topic,previous:target,imageNotes:notes)
- if !contexts.isEmpty{draft.contexts=contexts}
+ if !contexts.isEmpty{draft.contexts=contexts};draft.origins=origins
  if topic.cloudFolderID != nil {
   // Cloudová relace: escapovaný text ze serveru se vrátí do původní podoby.
   draft.title=unescapeServerMarkdown(session.title);draft.comment=unescapeServerMarkdown(session.comment);draft.imageNotes=notes.mapValues(unescapeServerMarkdown)

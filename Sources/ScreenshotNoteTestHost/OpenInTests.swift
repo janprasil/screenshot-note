@@ -15,16 +15,19 @@ import AppKit
  assert(sessionTitleKey("  Chyba Přihlášení ")==sessionTitleKey("chyba prihlaseni") && sessionTitleKey("   ").isEmpty)
  let stamped=timestampedSessionTitle("Bug",at:Date(timeIntervalSince1970:1_700_000_000))
  assert(stamped.hasPrefix("Bug · ") && stamped.count>"Bug · ".count && stamped != timestampedSessionTitle("Bug",at:Date(timeIntervalSince1970:1_700_000_060)))
- // Nová relace z vybrané: odejdou jen snímky převzaté z relace, pořízené v okně zůstanou (i shodné s relací).
+ // Nová relace z vybrané: odejdou snímky převzaté z relace (podle původu), pořízené v okně zůstanou i se stejným obsahem.
  let root=fm.temporaryDirectory.appendingPathComponent(UUID().uuidString);try fm.createDirectory(at:root,withIntermediateDirectories:true);defer{try? fm.removeItem(at:root)}
- for name in ["old.png","same.png","new.png"]{try Data(name.utf8).write(to:root.appendingPathComponent(name))}
- var target=PreviousSessionTarget(path:"/x/S.md",start:0,length:1,original:"",fingerprint:"f",imported:["old.png":"1.png","same.png":"2.png"]);target.matched=["same.png"]
- let composer=Composer(draft:Draft(images:["old.png","same.png","new.png"],comment:"",title:"Stará",previous:target),root:root)
+ for name in ["old.png","same.png","new.png"]{try Data((name=="same.png" ? "old.png":name).utf8).write(to:root.appendingPathComponent(name))}
+ let target=PreviousSessionTarget(path:"/x/S.md",start:0,length:1,original:"",fingerprint:"f",imported:["old.png":"1.png"])
+ var draft=Draft(images:["old.png","same.png","new.png"],comment:"",title:"Stará",previous:target);draft.origins=["old.png":"/x/assets/1.png"]
+ let composer=Composer(draft:draft,root:root)
  assert(composer.copiedFromSession==["old.png"])
  composer.startNewSessionWithFreshImages(title:"Nová",copies:composer.copiedFromSession)
- assert(composer.draft.previous==nil && composer.draft.images==["same.png","new.png"] && composer.draft.title=="Nová")
+ assert(composer.draft.previous==nil && composer.draft.images==["same.png","new.png"] && composer.draft.title=="Nová" && composer.draft.origins==[:])
  assert(!fm.fileExists(atPath:root.appendingPathComponent("old.png").path) && fm.fileExists(atPath:root.appendingPathComponent("same.png").path))
- // Starý koncept bez pole `matched` se načte.
- let legacy=try JSONDecoder().decode(PreviousSessionTarget.self,from:Data(#"{"path":"/x.md","start":0,"length":1,"original":"","fingerprint":"f","imported":{"a.png":"1.png"}}"#.utf8))
- assert(legacy.matched==nil && legacy.imported==["a.png":"1.png"])
+ // Starší koncept bez mapy původu: původ z převzatých snímků vybrané relace.
+ let legacy=Draft(images:["a.png","b.png"],comment:"",previous:PreviousSessionTarget(path:"/x/S.md",start:0,length:1,original:"",fingerprint:"f",imported:["a.png":"1.png"]))
+ assert(legacy.origins==nil && legacy.imageOrigins==["a.png":"/x/assets/1.png"])
+ let decoded=try JSONDecoder().decode(Draft.self,from:Data(#"{"images":["a.png"],"comment":""}"#.utf8))
+ assert(decoded.origins==nil && decoded.imageOrigins==[:])
 }

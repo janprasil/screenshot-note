@@ -368,22 +368,24 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
   if chosen.target.id==draft.previous?.id && chosen.target.fingerprint==draft.previous?.fingerprint{return}
   snapshotFields();selectionText[draft.previous?.cacheKey ?? "new"]=(draft.title ?? "",draft.comment)
   let fresh=draft.images;var notes=draft.imageNotes ?? [:];var reused=Set<String>();var contexts=draft.contexts ?? [:]
-  var imported:[String:String]=[:];var importedNames:[String]=[]
+  var imported:[String:String]=[:];var importedNames:[String]=[];var origins=draft.imageOrigins
   do{
    _ = try checkedPreviousFile(chosen.target)
    let assets=URL(fileURLWithPath:chosen.target.path).deletingLastPathComponent().appendingPathComponent("assets")
    for image in chosen.images{
-    let source=assets.appendingPathComponent(image);let data=try Data(contentsOf:source)
-    if let existing=fresh.first(where:{!reused.contains($0) && (try? Data(contentsOf:root.appendingPathComponent($0)))==data}){
+    // Snímek této relace už v konceptu je (podle původu, ne obsahu): použije se, i s úpravami.
+    let source=assets.appendingPathComponent(image)
+    if let existing=fresh.first(where:{!reused.contains($0) && origins[$0]==source.path}){
      reused.insert(existing);imported[existing]=image;if notes[existing]==nil{notes[existing]=chosen.imageNotes[image]};continue
     }
-    let name=UUID().uuidString+".png";let target=root.appendingPathComponent(name);try data.write(to:target,options:.withoutOverwriting);importedNames.append(name);try copyAnnotationSidecar(from:source,to:target);imported[name]=image;notes[name]=chosen.imageNotes[image]
+    let data=try Data(contentsOf:source)
+    let name=UUID().uuidString+".png";let target=root.appendingPathComponent(name);try data.write(to:target,options:.withoutOverwriting);importedNames.append(name);origins[name]=source.path;try copyAnnotationSidecar(from:source,to:target);imported[name]=image;notes[name]=chosen.imageNotes[image]
     if try importAssetContext(assets:assets,image:image,to:target){contexts[name]=name+".context.json"}
     // Video zůstane u položky i po úpravě posteru.
     try importAssetVideo(assets:assets,image:image,to:target)
    }
   }catch{for name in importedNames{removeAnnotatedImage(root.appendingPathComponent(name))};showError(error.localizedDescription);restorePreviousSelection();return}
-  draft.images=importedNames+fresh;draft.imageNotes=notes;draft.contexts=contexts.isEmpty ? nil:contexts;var target=chosen.target;target.imported=imported;target.matched=reused.isEmpty ? nil:Array(reused);draft.previous=target;draft.removedContexts=nil
+  draft.images=importedNames+fresh;draft.imageNotes=notes;draft.contexts=contexts.isEmpty ? nil:contexts;var target=chosen.target;target.imported=imported;draft.previous=target;draft.origins=origins;draft.removedContexts=nil
   let addedComment=draft.comment
   let text=selectionText[target.cacheKey] ?? (chosen.title,chosen.comment+(addedComment.isEmpty || addedComment==chosen.comment ? "":"\n\n"+addedComment))
   draft.title=text.0;draft.comment=text.1;titleField.stringValue=text.0;comment.markdownText=text.1
@@ -488,7 +490,7 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
   guard !draft.images.contains(filename),!filename.contains("/"),fm.fileExists(atPath:root.appendingPathComponent(filename).path) else{return false}
   draft.images.append(filename);if context{draft.contexts=(draft.contexts ?? [:]).merging([filename:filename+".context.json"]){$1}};reloadThumbnails();thumbnails.scroll(NSPoint(x:max(0,thumbnails.bounds.width-thumbnailScroll.contentSize.width),y:0));return true
  }
- @objc func removeImage(_ sender:NSButton){guard draft.images.indices.contains(sender.tag) else{return};let name=draft.images.remove(at:sender.tag);draft.previous?.imported.removeValue(forKey:name);draft.imageNotes?.removeValue(forKey:name);draft.contexts?.removeValue(forKey:name);contextSummaries[name]=nil;removeAnnotatedImage(root.appendingPathComponent(name));reloadThumbnails()}
+ @objc func removeImage(_ sender:NSButton){guard draft.images.indices.contains(sender.tag) else{return};let name=draft.images.remove(at:sender.tag);draft.previous?.imported.removeValue(forKey:name);draft.origins?.removeValue(forKey:name);draft.imageNotes?.removeValue(forKey:name);draft.contexts?.removeValue(forKey:name);contextSummaries[name]=nil;removeAnnotatedImage(root.appendingPathComponent(name));reloadThumbnails()}
  /// Odznak kontextu z prohlížeče: jen „Kontext“, počty chyb v tooltipu, kliknutím nabídka s odebráním.
  @objc func playVideo(_ sender:NSButton){guard draft.images.indices.contains(sender.tag) else{return};NSWorkspace.shared.open(videoSidecars(root.appendingPathComponent(draft.images[sender.tag]))[0])}
  private func contextBadge(_ image:String,index:Int,maxWidth:CGFloat=188)->AppButton {
@@ -693,16 +695,18 @@ extension Composer {
   default:restoreCaret(original)
   }
  }
- /// Snímky převzaté z uložené relace; pořízené v okně (i shodné se snímkem relace) mezi ně nepatří.
- var copiedFromSession:Set<String>{draft.previous.map{Set($0.imported.keys).subtracting($0.matched ?? [])} ?? []}
+ /// Snímky převzaté z uložených relací; pořízené v okně mezi ně nepatří.
+ var copiedFromSession:Set<String>{let origins=draft.imageOrigins;return Set(draft.images.filter{origins[$0] != nil})}
  /// Nová relace jen se snímky pořízenými teď; převzaté snímky uložené relace odejdou.
  func startNewSessionWithFreshImages(title:String,copies:Set<String>) {
   guard let target=draft.previous else{return}
+  // Původ se čte před přepnutím, starší koncept ho odvozuje z vybrané relace.
+  let origins=draft.imageOrigins
   switchToNewSession()
   for name in draft.images where copies.contains(name) {
    draft.imageNotes?.removeValue(forKey:name);draft.contexts?.removeValue(forKey:name);contextSummaries[name]=nil;removeAnnotatedImage(root.appendingPathComponent(name))
   }
-  draft.images.removeAll{copies.contains($0)}
+  draft.images.removeAll{copies.contains($0)};draft.origins=origins.filter{!copies.contains($0.key)}
   if draft.contexts?.isEmpty==true{draft.contexts=nil}
   // Opuštěná relace si nepamatuje název napsaný pro novou.
   draft.title=title;titleField.stringValue=title;selectionText["new"]=nil;selectionText[target.cacheKey]=nil

@@ -42,9 +42,12 @@ struct CaptureFullScreenIntent:AppIntent {
 
 struct RecordScreenIntent:AppIntent {
  static var title:LocalizedStringResource="Nahrát video"
- static var description=IntentDescription("Otevře nastavení záznamu obrazovky.")
+ static var description=IntentDescription("Otevře nastavení záznamu obrazovky. Bez délky záznam ukončíš sám, nejdéle po 60 sekundách. Složka platí jen pro novou relaci.")
  static var openAppWhenRun=true
- @MainActor func perform()async throws->some IntentResult{try AppActions.record();return .result()}
+ @Parameter(title:"Složka") var folder:FolderEntity?
+ // Horní mez odpovídá RecordingLimits.maxDuration; delší hodnotu appka stejně zkrátí.
+ @Parameter(title:"Maximální délka (s)",inclusiveRange:(1,60)) var seconds:Int?
+ @MainActor func perform()async throws->some IntentResult{try AppActions.record(folderID:folder?.id,maxSeconds:seconds);return .result()}
 }
 
 struct ResumeDraftIntent:AppIntent {

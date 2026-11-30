@@ -173,11 +173,14 @@ final class RecordingController {
  var escapeAvailable:()->Bool={false}
  /// Hotové video: výsledek, nebo chyba (zrušení = nil).
  var onFinish:((Result<RecordingResult,Error>?)->Void)?
+ private var durationLimit=RecordingLimits.maxDuration
  var elapsed:TimeInterval{startedAt.map{Date().timeIntervalSince($0)} ?? 0}
 
  /// Zobrazí nastavení záznamu (cíl a odpočet); po potvrzení odpočítá a začne nahrávat.
- func start(output:URL) {
+ /// maxDuration (akce Zkratek) zkrátí záznam pod pevný strop RecordingLimits.maxDuration.
+ func start(output:URL,maxDuration:TimeInterval?=nil) {
   guard state == .idle else{return}
+  durationLimit=min(maxDuration ?? RecordingLimits.maxDuration,RecordingLimits.maxDuration)
   if !CGPreflightScreenCaptureAccess(){_ = CGRequestScreenCaptureAccess();onFinish?(.failure(NSError(domain:"ScreenshotNote",code:44,userInfo:[NSLocalizedDescriptionKey:L("Povol Screenshot Note v Nastavení systému → Soukromí a zabezpečení → Záznam obrazovky a spusť záznam znovu.")])));return}
   attempt+=1;let current=attempt
   state = .preparing;onChange?()
@@ -223,7 +226,7 @@ final class RecordingController {
    guard live() else{recorder.cancel();return}
    self.recorder=recorder;state = .recording;startedAt=Date();onChange?()
    // Běžné režimy run loopu: časovače běží i při otevřeném menu baru.
-   let limit=Timer(timeInterval:RecordingLimits.maxDuration,repeats:false){[weak self] _ in Task{@MainActor in self?.stop()}}
+   let limit=Timer(timeInterval:durationLimit,repeats:false){[weak self] _ in Task{@MainActor in self?.stop()}}
    let ticker=Timer(timeInterval:1,repeats:true){[weak self] _ in Task{@MainActor in self?.onChange?()}}
    for timer in [limit,ticker]{RunLoop.main.add(timer,forMode:.common)}
    self.limit=limit;self.ticker=ticker

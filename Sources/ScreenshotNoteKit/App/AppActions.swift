@@ -38,10 +38,11 @@ enum CaptureOutcome{case captured,cancelled,busy,failed}
   case .failed:throw Failure.captureFailed
   }
  }
- public static func record()throws{
+ public static func record(folderID:String?,maxSeconds:Int?)throws{
   let app=try delegate()
   guard !app.isBusy else{throw Failure.busy}
-  app.startRecording()
+  if let folderID{_ = try topic(folderID)}
+  app.startRecording(topicID:folderID,maxDuration:maxSeconds.map{TimeInterval(max(1,$0))})
   // Bez oprávnění k záznamu obrazovky zůstane stav idle a appka ukáže vlastní chybu.
   guard app.recording.state != .idle else{throw Failure.recordingFailed}
  }

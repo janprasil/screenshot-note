@@ -14,6 +14,8 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
  let recording=RecordingController();var stopEntry:NSMenuItem?;var recordEntry:NSMenuItem?
  /// Okno prohlížeče v popředí při startu záznamu; kontext se po stopu žádá od něj.
  private var recordingBrowser:[String:Any]?
+ /// Složka z akce Zkratek pro video; platí jako u snímku jen pro novou relaci.
+ private var recordingTopicID:String?
  /// Hotové video čeká na kontext a doručení do konceptu; snímek ani nový záznam zatím ne.
  private var deliveringRecording=false
  /// Snímek, výběr relace nebo záznam právě běží; nová akce by se tiše nespustila.
@@ -159,11 +161,11 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
  @objc func stopRecording(){recording.stop()}
  /// Zkratka záznamu: otevře nastavení záznamu; během nastavení, odpočtu nebo záznamu ho zastaví.
  func toggleRecording(){if recording.state != .idle{recording.stop()}else{startRecording()}}
- func startRecording() {
+ func startRecording(topicID:String?=nil,maxDuration:TimeInterval?=nil) {
   guard !capturing,!browsingSavedSessions,recording.state == .idle,!deliveringRecording else{return}
   composer?.collapseCompact()
-  recordingBrowser=browserCaptureTarget()
-  recording.start(output:fm.temporaryDirectory.appendingPathComponent("ScreenshotNote-\(UUID().uuidString).mp4"))
+  recordingBrowser=browserCaptureTarget();recordingTopicID=topicID
+  recording.start(output:fm.temporaryDirectory.appendingPathComponent("ScreenshotNote-\(UUID().uuidString).mp4"),maxDuration:maxDuration)
  }
  func updateRecordingState() {
   let active=recording.state != .idle
@@ -196,7 +198,11 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
   let poster=holding.appendingPathComponent(UUID().uuidString+".png")
   do{try fm.createDirectory(at:holding,withIntermediateDirectories:true);try storeRecording(recorded,poster:poster)}
   catch{try? fm.removeItem(at:recorded.video);try? fm.removeItem(at:holding);composer?.expandCompact();showError(error.localizedDescription);return}
-  let topic=composer?.draft.topic ?? (try? readDraft(draftRoot))?.topic
+  let requested=recordingTopicID;recordingTopicID=nil
+  var stored=try? readDraft(draftRoot)
+  if composer == nil,var draft=stored{applyRequestedTopic(requested,to:&draft);stored=draft}
+  // Bez uloženého konceptu vznikne nová relace, tu složka z akce určí také.
+  let topic=composer?.draft.topic ?? stored?.topic ?? (composer == nil ? requested.flatMap{id in Topics.all.first{$0.id==id}}:nil)
   let folder=topic.flatMap{saved in Topics.all.first{$0.id==saved.id}}
   let window=recorded.durationMs+(recording.countdownSeconds+5)*1000
   let browser=recordingBrowser;recordingBrowser=nil
@@ -209,7 +215,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
    do {
     let active=self.composer
     var draft:Draft;let root:URL
-    if let active{active.snapshotFields();draft=active.draft;root=active.root}else{let copy=try self.workingCopy();draft=copy.0;root=copy.1}
+    if let active{active.snapshotFields();draft=active.draft;root=active.root}else{let copy=try self.workingCopy();draft=copy.0;root=copy.1;self.applyRequestedTopic(requested,to:&draft)}
     let target=root.appendingPathComponent(poster.lastPathComponent)
     do{for (source,side) in zip([poster]+contextSidecars(poster)+videoSidecars(poster),[target]+contextSidecars(target)+videoSidecars(target)) where fm.fileExists(atPath:source.path){try fm.moveItem(at:source,to:side)}}
     catch{removeAnnotatedImage(target);if active == nil{try? fm.removeItem(at:root)};throw error}
@@ -341,6 +347,11 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
   return try workingDraft(from:saved[index-1].1,topic:saved[index-1].0,root:root)
  }
 
+ /// Složka z akce Zkratek platí jen pro novou prázdnou relaci; rozpracovaná si svou ponechá.
+ func applyRequestedTopic(_ id:String?,to draft:inout Draft){
+  guard let id,draft.images.isEmpty,draft.comment.isEmpty,(draft.title ?? "").isEmpty,draft.previous == nil,let chosen=Topics.all.first(where:{$0.id==id}),!Topics.hasNoLocalDirectory(chosen) else{return}
+  draft.topic=chosen
+ }
  /// topicID (akce Zkratek) určí složku jen nové prázdné relace; rozpracovaná relace si svou ponechá.
  func capture(full:Bool,fromComposer:Bool=false,topicID:String?=nil,completion:((CaptureOutcome)->Void)?=nil){
   // Každá větev níže končí právě jedním finish, akce Zkratek na něj čeká.
@@ -362,7 +373,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
    if let active=active {active.snapshotFields();draft=active.draft;root=active.root}
    else {
     let copy=try workingCopy();draft=copy.0;root=copy.1
-    if let topicID,draft.images.isEmpty,draft.comment.isEmpty,(draft.title ?? "").isEmpty,draft.previous == nil,let chosen=Topics.all.first(where:{$0.id==topicID}),!Topics.hasNoLocalDirectory(chosen){draft.topic=chosen}
+    applyRequestedTopic(topicID,to:&draft)
    }
    let file=root.appendingPathComponent(UUID().uuidString+".png")
    let process=Process();process.executableURL=URL(fileURLWithPath:"/usr/sbin/screencapture")

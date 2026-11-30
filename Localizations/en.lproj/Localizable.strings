@@ -839,7 +839,6 @@
 "Složka %@ přikládá kontext z prohlížeče." = "Folder %@ attaches browser context.";
 "Nenahrávat" = "Don’t upload";
 "Otevřít složku ve Finderu" = "Open folder in Finder";
-"Vybere oblast obrazovky a přidá snímek do rozpracované relace. Složka platí jen pro novou relaci." = "Selects an area of the screen and adds the screenshot to the current session. The folder applies only to a new session.";
 "Otevře rozpracovanou relaci nebo výběr uložených relací." = "Opens the current session or a list of saved sessions.";
 "Otevře místní adresář složky ve Finderu." = "Opens the folder’s local directory in Finder.";
 "Screenshot Note se ještě spouští, zkus to znovu." = "Screenshot Note is still starting, try again.";
@@ -848,6 +847,16 @@
 "Snímek byl zrušen." = "The screenshot was cancelled.";
 "Snímek se nepodařilo pořídit." = "The screenshot could not be taken.";
 "Záznam obrazovky se nepodařilo spustit." = "Screen recording could not start.";
-"Vyfotí celou obrazovku stejně jako položka v menu a přidá snímek do rozpracované relace. Složka platí jen pro novou relaci." = "Captures the full screen like the menu item and adds the screenshot to the current session. The folder applies only to a new session.";
-"Otevře nastavení záznamu obrazovky. Bez délky záznam ukončíš sám, nejdéle po 60 sekundách. Složka platí jen pro novou relaci." = "Opens screen recording setup. Without a length you stop the recording yourself, at most after 60 seconds. The folder applies only to a new session.";
-"Maximální délka (s)" = "Maximum length (s)";
+"Vybere oblast obrazovky a přidá snímek do rozpracované relace, nebo ho hned uloží jako novou relaci. Složka platí jen pro novou relaci, nadpis jen pro relaci bez nadpisu." = "Selects an area of the screen and adds the screenshot to the current session, or saves it right away as a new session. The folder applies only to a new session, the heading only to a session without one.";
+"Vyfotí celou obrazovku stejně jako položka v menu a přidá snímek do rozpracované relace, nebo ho hned uloží jako novou relaci. Složka platí jen pro novou relaci, nadpis jen pro relaci bez nadpisu." = "Captures the full screen like the menu item and adds the screenshot to the current session, or saves it right away as a new session. The folder applies only to a new session, the heading only to a session without one.";
+"Nahraje obrazovku. Bez délky záznam ukončíš sám, nejdéle po 60 sekundách. Spustit hned přeskočí nastavení a použije poslední volbu (obrazovka nebo oblast, odpočet)." = "Records the screen. Without a length you stop the recording yourself, at most after 60 seconds. Start immediately skips the setup and uses the last choice (screen or area, countdown).";
+"Hned uložit jako novou relaci" = "Save right away as a new session";
+"Délka záznamu" = "Recording length";
+"Maximální délka" = "Maximum length";
+"Spustit hned" = "Start immediately";
+"5 s" = "5 s";
+"10 s" = "10 s";
+"15 s" = "15 s";
+"30 s" = "30 s";
+"45 s" = "45 s";
+"60 s" = "60 s";

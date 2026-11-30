@@ -839,7 +839,6 @@
 "Složka %@ přikládá kontext z prohlížeče." = "Složka %@ přikládá kontext z prohlížeče.";
 "Nenahrávat" = "Nenahrávat";
 "Otevřít složku ve Finderu" = "Otevřít složku ve Finderu";
-"Vybere oblast obrazovky a přidá snímek do rozpracované relace. Složka platí jen pro novou relaci." = "Vybere oblast obrazovky a přidá snímek do rozpracované relace. Složka platí jen pro novou relaci.";
 "Otevře rozpracovanou relaci nebo výběr uložených relací." = "Otevře rozpracovanou relaci nebo výběr uložených relací.";
 "Otevře místní adresář složky ve Finderu." = "Otevře místní adresář složky ve Finderu.";
 "Screenshot Note se ještě spouští, zkus to znovu." = "Screenshot Note se ještě spouští, zkus to znovu.";
@@ -848,6 +847,16 @@
 "Snímek byl zrušen." = "Snímek byl zrušen.";
 "Snímek se nepodařilo pořídit." = "Snímek se nepodařilo pořídit.";
 "Záznam obrazovky se nepodařilo spustit." = "Záznam obrazovky se nepodařilo spustit.";
-"Vyfotí celou obrazovku stejně jako položka v menu a přidá snímek do rozpracované relace. Složka platí jen pro novou relaci." = "Vyfotí celou obrazovku stejně jako položka v menu a přidá snímek do rozpracované relace. Složka platí jen pro novou relaci.";
-"Otevře nastavení záznamu obrazovky. Bez délky záznam ukončíš sám, nejdéle po 60 sekundách. Složka platí jen pro novou relaci." = "Otevře nastavení záznamu obrazovky. Bez délky záznam ukončíš sám, nejdéle po 60 sekundách. Složka platí jen pro novou relaci.";
-"Maximální délka (s)" = "Maximální délka (s)";
+"Vybere oblast obrazovky a přidá snímek do rozpracované relace, nebo ho hned uloží jako novou relaci. Složka platí jen pro novou relaci, nadpis jen pro relaci bez nadpisu." = "Vybere oblast obrazovky a přidá snímek do rozpracované relace, nebo ho hned uloží jako novou relaci. Složka platí jen pro novou relaci, nadpis jen pro relaci bez nadpisu.";
+"Vyfotí celou obrazovku stejně jako položka v menu a přidá snímek do rozpracované relace, nebo ho hned uloží jako novou relaci. Složka platí jen pro novou relaci, nadpis jen pro relaci bez nadpisu." = "Vyfotí celou obrazovku stejně jako položka v menu a přidá snímek do rozpracované relace, nebo ho hned uloží jako novou relaci. Složka platí jen pro novou relaci, nadpis jen pro relaci bez nadpisu.";
+"Nahraje obrazovku. Bez délky záznam ukončíš sám, nejdéle po 60 sekundách. Spustit hned přeskočí nastavení a použije poslední volbu (obrazovka nebo oblast, odpočet)." = "Nahraje obrazovku. Bez délky záznam ukončíš sám, nejdéle po 60 sekundách. Spustit hned přeskočí nastavení a použije poslední volbu (obrazovka nebo oblast, odpočet).";
+"Hned uložit jako novou relaci" = "Hned uložit jako novou relaci";
+"Délka záznamu" = "Délka záznamu";
+"Maximální délka" = "Maximální délka";
+"Spustit hned" = "Spustit hned";
+"5 s" = "5 s";
+"10 s" = "10 s";
+"15 s" = "15 s";
+"30 s" = "30 s";
+"45 s" = "45 s";
+"60 s" = "60 s";

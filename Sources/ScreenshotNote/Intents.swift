@@ -26,28 +26,52 @@ extension FolderEntity {
 
 struct CaptureAreaIntent:AppIntent {
  static var title:LocalizedStringResource="Vyfotit oblast"
- static var description=IntentDescription("Vybere oblast obrazovky a přidá snímek do rozpracované relace. Složka platí jen pro novou relaci.")
+ static var description=IntentDescription("Vybere oblast obrazovky a přidá snímek do rozpracované relace, nebo ho hned uloží jako novou relaci. Složka platí jen pro novou relaci, nadpis jen pro relaci bez nadpisu.")
  static var openAppWhenRun=true
  @Parameter(title:"Složka") var folder:FolderEntity?
- @MainActor func perform()async throws->some IntentResult{try await AppActions.capture(full:false,folderID:folder?.id);return .result()}
+ @Parameter(title:"Nadpis") var heading:String?
+ @Parameter(title:"Poznámka ke snímku") var note:String?
+ @Parameter(title:"Hned uložit jako novou relaci",default:false) var saveNow:Bool
+ @MainActor func perform()async throws->some IntentResult{
+  try await AppActions.capture(full:false,request:CaptureRequest(folderID:folder?.id,title:heading,note:note,saveNow:saveNow));return .result()
+ }
 }
 
 struct CaptureFullScreenIntent:AppIntent {
  static var title:LocalizedStringResource="Vyfotit celou obrazovku"
- static var description=IntentDescription("Vyfotí celou obrazovku stejně jako položka v menu a přidá snímek do rozpracované relace. Složka platí jen pro novou relaci.")
+ static var description=IntentDescription("Vyfotí celou obrazovku stejně jako položka v menu a přidá snímek do rozpracované relace, nebo ho hned uloží jako novou relaci. Složka platí jen pro novou relaci, nadpis jen pro relaci bez nadpisu.")
  static var openAppWhenRun=true
  @Parameter(title:"Složka") var folder:FolderEntity?
- @MainActor func perform()async throws->some IntentResult{try await AppActions.capture(full:true,folderID:folder?.id);return .result()}
+ @Parameter(title:"Nadpis") var heading:String?
+ @Parameter(title:"Poznámka ke snímku") var note:String?
+ @Parameter(title:"Hned uložit jako novou relaci",default:false) var saveNow:Bool
+ @MainActor func perform()async throws->some IntentResult{
+  try await AppActions.capture(full:true,request:CaptureRequest(folderID:folder?.id,title:heading,note:note,saveNow:saveNow));return .result()
+ }
+}
+
+/// Délky záznamu; horní mez odpovídá RecordingLimits.maxDuration.
+enum RecordingLength:Int,AppEnum {
+ case s5=5,s10=10,s15=15,s30=30,s45=45,s60=60
+ static var typeDisplayRepresentation:TypeDisplayRepresentation="Délka záznamu"
+ static var caseDisplayRepresentations:[RecordingLength:DisplayRepresentation]=[
+  .s5:"5 s",.s10:"10 s",.s15:"15 s",.s30:"30 s",.s45:"45 s",.s60:"60 s"
+ ]
 }
 
 struct RecordScreenIntent:AppIntent {
  static var title:LocalizedStringResource="Nahrát video"
- static var description=IntentDescription("Otevře nastavení záznamu obrazovky. Bez délky záznam ukončíš sám, nejdéle po 60 sekundách. Složka platí jen pro novou relaci.")
+ static var description=IntentDescription("Nahraje obrazovku. Bez délky záznam ukončíš sám, nejdéle po 60 sekundách. Spustit hned přeskočí nastavení a použije poslední volbu (obrazovka nebo oblast, odpočet).")
  static var openAppWhenRun=true
  @Parameter(title:"Složka") var folder:FolderEntity?
- // Horní mez odpovídá RecordingLimits.maxDuration; delší hodnotu appka stejně zkrátí.
- @Parameter(title:"Maximální délka (s)",inclusiveRange:(1,60)) var seconds:Int?
- @MainActor func perform()async throws->some IntentResult{try AppActions.record(folderID:folder?.id,maxSeconds:seconds);return .result()}
+ @Parameter(title:"Maximální délka") var length:RecordingLength?
+ @Parameter(title:"Spustit hned",default:false) var immediate:Bool
+ @Parameter(title:"Nadpis") var heading:String?
+ @Parameter(title:"Poznámka ke snímku") var note:String?
+ @Parameter(title:"Hned uložit jako novou relaci",default:false) var saveNow:Bool
+ @MainActor func perform()async throws->some IntentResult{
+  try AppActions.record(request:CaptureRequest(folderID:folder?.id,title:heading,note:note,saveNow:saveNow),maxSeconds:length?.rawValue,immediate:immediate);return .result()
+ }
 }
 
 struct ResumeDraftIntent:AppIntent {

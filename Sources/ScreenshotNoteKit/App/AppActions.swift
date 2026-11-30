@@ -27,10 +27,10 @@ enum CaptureOutcome{case captured,cancelled,busy,failed}
 
  public static var folders:[AppFolder]{Topics.all.filter{!Topics.hasNoLocalDirectory($0)}.map{AppFolder(id:$0.id,name:$0.displayName)}}
 
- public static func capture(full:Bool,folderID:String?)async throws{
+ public static func capture(full:Bool,request:CaptureRequest)async throws{
   let app=try delegate()
-  if let folderID{_ = try topic(folderID)}
-  let outcome=await withCheckedContinuation{continuation in app.capture(full:full,topicID:folderID){continuation.resume(returning:$0)}}
+  if let folderID=request.folderID{_ = try topic(folderID)}
+  let outcome=await withCheckedContinuation{continuation in app.capture(full:full,request:request){continuation.resume(returning:$0)}}
   switch outcome {
   case .captured:return
   case .cancelled:throw Failure.cancelled
@@ -38,11 +38,11 @@ enum CaptureOutcome{case captured,cancelled,busy,failed}
   case .failed:throw Failure.captureFailed
   }
  }
- public static func record(folderID:String?,maxSeconds:Int?)throws{
+ public static func record(request:CaptureRequest,maxSeconds:Int?,immediate:Bool)throws{
   let app=try delegate()
   guard !app.isBusy else{throw Failure.busy}
-  if let folderID{_ = try topic(folderID)}
-  app.startRecording(topicID:folderID,maxDuration:maxSeconds.map{TimeInterval(max(1,$0))})
+  if let folderID=request.folderID{_ = try topic(folderID)}
+  app.startRecording(request:request,maxDuration:maxSeconds.map{TimeInterval(max(1,$0))},immediate:immediate)
   // Bez oprávnění k záznamu obrazovky zůstane stav idle a appka ukáže vlastní chybu.
   guard app.recording.state != .idle else{throw Failure.recordingFailed}
  }

@@ -459,8 +459,11 @@ final class Composer:NSObject,NSWindowDelegate {
  }
  func expandCompact(){guard isCompact,let content=expandedContent,let frame=expandedFrame else{return};window.sharingType = .readOnly;let visible=window.isVisible;let current=window.frame;let destination=NSRect(x:current.maxX-frame.width,y:current.maxY-frame.height,width:frame.width,height:frame.height);window.contentView=content;window.setFrame(destination,display:true,animate:visible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion && !isExportingDesign);isCompact=false;expandedContent=nil;expandedFrame=nil;if visible{window.makeKeyAndOrderFront(nil)}}
  func reveal(){expandCompact();presentScreenshotPanel(window)}
- @discardableResult func appendCapturedImage(_ filename:String,context:Bool=false)->Bool{
+ @discardableResult func appendCapturedImage(_ filename:String,context:Bool=false,request:CaptureRequest?=nil)->Bool{
   guard !draft.images.contains(filename),!filename.contains("/"),fm.fileExists(atPath:root.appendingPathComponent(filename).path) else{return false}
+  // Nadpis z akce Zkratek jen do prázdného pole; volající pak čte pole přes snapshotFields.
+  if let title=request?.title,titleField.stringValue.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{titleField.stringValue=title;draft.title=title}
+  if let note=request?.note{var notes=draft.imageNotes ?? [:];notes[filename]=note;draft.imageNotes=notes}
   draft.images.append(filename);if context{draft.contexts=(draft.contexts ?? [:]).merging([filename:filename+".context.json"]){$1}};reloadThumbnails();thumbnails.scroll(NSPoint(x:max(0,thumbnails.bounds.width-thumbnailScroll.contentSize.width),y:0));return true
  }
  @objc func removeImage(_ sender:NSButton){guard draft.images.indices.contains(sender.tag) else{return};let name=draft.images.remove(at:sender.tag);draft.previous?.imported.removeValue(forKey:name);draft.imageNotes?.removeValue(forKey:name);draft.contexts?.removeValue(forKey:name);contextSummaries[name]=nil;removeAnnotatedImage(root.appendingPathComponent(name));reloadThumbnails()}

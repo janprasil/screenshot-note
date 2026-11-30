@@ -37,19 +37,28 @@ Podmínky běhu (zjištěno ve spiku):
 
 | Akce | Parametry | Chování |
 | --- | --- | --- |
-| `CaptureAreaIntent` | složka (volitelně) | výběr oblasti, snímek do rozpracované relace |
-| `CaptureFullScreenIntent` | složka (volitelně) | snímek obrazovky s kurzorem |
-| `RecordScreenIntent` | — | nastavení záznamu obrazovky |
+| `CaptureAreaIntent` | složka, nadpis, poznámka, hned uložit | výběr oblasti, snímek do relace |
+| `CaptureFullScreenIntent` | složka, nadpis, poznámka, hned uložit | celá obrazovka jako v menu |
+| `RecordScreenIntent` | složka, délka (5–60 s), spustit hned, nadpis, poznámka, hned uložit | záznam obrazovky |
 | `ResumeDraftIntent` | — | rozpracovaná relace nebo výběr uložených |
 | `OpenFolderIntent` | složka | místní adresář ve Finderu |
 
-- Složka u snímku platí jen pro novou prázdnou relaci; rozpracovaná relace si svou složku ponechá.
-- `FolderEntity` nabízí složky s místním adresářem (`Topics.all` bez cloudových složek bez adresáře).
+- Složka platí jen pro novou prázdnou relaci; rozpracovaná relace si svou složku ponechá.
+- Nadpis se doplní jen relaci bez nadpisu, poznámka patří k přidanému snímku (`imageNotes`).
+- **Hned uložit:** snímek nebo video vznikne v samostatném pracovním adresáři a uloží se jako nová
+  relace stejnou cestou jako tlačítko Uložit (`saveNewSession`, lokálně i do cloudu). Rozpracovaný
+  koncept ani otevřené okno se nemění. Dotazy dialogu (chybějící adresář, cloudová složka bez
+  adresáře) nahradí chyba. Název relace se tvoří stejně jako z dialogu.
+- **Délka videa:** výběr 5 / 10 / 15 / 30 / 45 / 60 s, bez výběru ukončí uživatel, nejdéle po
+  `RecordingLimits.maxDuration`. Limit hlídá časovač i zápis videa (`ScreenRecorder.limit`).
+- **Spustit hned:** bez okna nastavení podle `RecordingPreferences.remembered()`: uložená oblast,
+  pokud leží na připojeném displeji, jinak celá obrazovka pod kurzorem; odpočet podle nastavení.
+- Akce snímku čekají na výsledek a hlásí obsazeno, zrušeno a selhání. Záznam hlásí obsazeno a
+  nespuštění; konec záznamu nečeká.
+- `FolderEntity` nabízí složky s místním adresářem.
 - `AppShortcutsProvider`: snímek oblasti, celé obrazovky, video a rozpracovaná poznámka; anglické
   fráze ve zdroji, české v `Localizations/cs.lproj/AppShortcuts.strings`.
-- Názvy a popisy akcí jsou klíče z `Localizable.strings` (český originál = klíč), systém je
-  překládá z bundlu podle jazyka.
-- Akce před dokončením startu appky vrátí chybu „ještě se spouští“.
+- Texty akcí jsou klíče z `Localizable.strings`; `tests/localization-keys.py` je kontroluje.
 
 ## Další kroky
 

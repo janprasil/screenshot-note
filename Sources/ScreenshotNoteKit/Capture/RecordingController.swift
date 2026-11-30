@@ -178,13 +178,14 @@ final class RecordingController {
 
  /// Zobrazí nastavení záznamu (cíl a odpočet); po potvrzení odpočítá a začne nahrávat.
  /// maxDuration (akce Zkratek) zkrátí záznam pod pevný strop RecordingLimits.maxDuration.
- func start(output:URL,maxDuration:TimeInterval?=nil) {
+ /// immediate (akce Zkratek) přeskočí nastavení a použije RecordingPreferences.remembered().
+ func start(output:URL,maxDuration:TimeInterval?=nil,immediate:Bool=false) {
   guard state == .idle else{return}
   durationLimit=min(maxDuration ?? RecordingLimits.maxDuration,RecordingLimits.maxDuration)
   if !CGPreflightScreenCaptureAccess(){_ = CGRequestScreenCaptureAccess();onFinish?(.failure(NSError(domain:"ScreenshotNote",code:44,userInfo:[NSLocalizedDescriptionKey:L("Povol Screenshot Note v Nastavení systému → Soukromí a zabezpečení → Záznam obrazovky a spusť záznam znovu.")])));return}
   attempt+=1;let current=attempt
   state = .preparing;onChange?()
-  let setup=RecordingSetup{[weak self] choice in
+  let proceed={[weak self] (choice:RecordingSetup.Choice?) in
    // Zastavení během nastavení už stav vrátilo.
    guard let self,self.state == .preparing,self.attempt == current else{return}
    self.setup=nil
@@ -196,6 +197,11 @@ final class RecordingController {
    let overlay=CountdownOverlay();self.countdown=overlay
    overlay.run(seconds:choice.countdown,on:choice.screen,escape:self.escapeAvailable()){_ = begin()}
   }
+  if immediate {
+   guard let choice=RecordingPreferences.remembered() else{reset();onFinish?(.failure(recordingError(L("Obrazovku se nepodařilo najít."))));return}
+   proceed(choice);return
+  }
+  let setup=RecordingSetup(completion:proceed)
   self.setup=setup;setup.show()
  }
 

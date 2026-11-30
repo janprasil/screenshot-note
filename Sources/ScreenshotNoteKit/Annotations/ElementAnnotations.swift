@@ -249,6 +249,40 @@ extension DrawingView:NSTextFieldDelegate {
   let label="\(number)" as NSString,attributes:[NSAttributedString.Key:Any]=[.font:NSFont.systemFont(ofSize:size*0.55,weight:.bold),.foregroundColor:NSColor.white]
   let text=label.size(withAttributes:attributes);label.draw(at:NSPoint(x:badge.midX-text.width/2,y:badge.midY-text.height/2),withAttributes:attributes)
  }
+ /// Střed a velikost čísla v kroužku v souřadnicích obrázku (stejně jako paintBadge, před otočením).
+ func badgeCircle(_ mark:Mark)->(center:NSPoint,size:CGFloat)? {
+  guard let number=mark.noteNumber,number>0 else{return nil}
+  let anchor:NSPoint
+  if mark.tool == .element{let rect=mark.bounds.intersection(viewport);guard !rect.isNull else{return nil};anchor=NSPoint(x:rect.minX,y:rect.maxY)}else{anchor=mark.badgeAnchor}
+  let size=badgeSize(mark)
+  return (NSPoint(x:max(viewport.minX+size/2,min(viewport.maxX-size/2,anchor.x)),y:max(viewport.minY+size/2,min(viewport.maxY-size/2,anchor.y))),size)
+ }
+ /// Anotace, jejíž číslo v kroužku leží pod bodem (horní první).
+ func badgeHit(_ p:NSPoint)->Int? {
+  let tolerance=max(4/scale,2)
+  return marks.indices.reversed().first{i in
+   guard i != editingIndex,let circle=badgeCircle(marks[i]) else{return false}
+   let local=marks[i].unrotatedPoint(p);return hypot(local.x-circle.center.x,local.y-circle.center.y)<=circle.size/2+tolerance
+  }
+ }
+ func updateBadgeHover(_ event:NSEvent) {
+  let p=convert(event.locationInWindow,from:nil)
+  setBadgeHover(tool != .element && editingIndex == nil && imageRect.contains(p) ? badgeHit(imagePoint(p)):nil)
+ }
+ /// Zvýraznění, ruka a komentář v tooltipu.
+ func setBadgeHover(_ index:Int?) {
+  guard index != hoverBadge else{return}
+  hoverBadge=index;needsDisplay=true
+  if let index{NSCursor.pointingHand.set();let text=marks[index].noteText;toolTip=text.isEmpty ? nil:text}else{toolTip=nil;window?.invalidateCursorRects(for:self)}
+ }
+ /// Prstenec kolem čísla pod kurzorem; jen v editoru, do exportu se nekreslí.
+ func paintBadgeHalo(_ mark:Mark) {
+  guard let circle=badgeCircle(mark) else{return}
+  NSGraphicsContext.saveGraphicsState();defer{NSGraphicsContext.restoreGraphicsState()}
+  if mark.rotation != 0{let center=mark.bounds;let transform=NSAffineTransform();transform.translateX(by:center.midX,yBy:center.midY);transform.rotate(byRadians:mark.rotation);transform.translateX(by:-center.midX,yBy:-center.midY);transform.concat()}
+  let radius=circle.size*0.5+circle.size*0.22,ring=NSBezierPath(ovalIn:NSRect(x:circle.center.x-radius,y:circle.center.y-radius,width:radius*2,height:radius*2))
+  mark.color.withAlphaComponent(0.25).setFill();ring.fill();ring.lineWidth=max(2,circle.size*0.08);mark.color.setStroke();ring.stroke()
+ }
  func drawElementHover(){
   guard tool == .element,let index=hoverElement,let target=visibleElements.first(where:{$0.index==index}) else{return}
   let rect=displayRect(target.rect);AppPalette.accent.withAlphaComponent(0.14).setFill();rect.fill()

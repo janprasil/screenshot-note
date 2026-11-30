@@ -41,6 +41,8 @@ final class DrawingView:NSView,NSTextViewDelegate {
  var marks:[Mark]=[];var pending:Mark?;var selected:Int?;var viewport:NSRect
  /// Měřítko podkladu (2 = Retina); uložené PNG ho nese v DPI.
  var density:CGFloat=1
+ // Číslo v kroužku pod kurzorem: zvýrazní se, ukáže komentář a klik anotaci vybere.
+ var hoverBadge:Int?
  var tool:Tool = .select{didSet{updateNoteButton();if tool != .element{hoverElement=nil;activeElement=nil};window?.invalidateCursorRects(for:self);needsDisplay=true}};var color:NSColor = .systemRed;var thickness:CGFloat=4
  var bold=false;var italic=false;var underline=false;var fontSize:CGFloat=28
  var changed:(()->Void)?;var dragStart:NSPoint?;var dragOriginal:[NSPoint]?;var cropStart:NSPoint?;var cropPreview:NSRect?
@@ -96,11 +98,11 @@ final class DrawingView:NSView,NSTextViewDelegate {
  override func draw(_ dirtyRect:NSRect){AppPalette.canvas.setFill();bounds.fill();let r=imageRect
   // U videa je pod plátnem přehrávač; oblast obrazu zůstane průhledná.
   if !drawsImage{NSColor.clear.setFill();r.fill(using:.copy)}
-  NSGraphicsContext.saveGraphicsState();r.clip();let t=NSAffineTransform();t.translateX(by:r.minX,yBy:r.minY);t.scale(by:scale);t.translateX(by:-viewport.minX,yBy:-viewport.minY);t.concat();if drawsImage{image.draw(in:NSRect(origin:.zero,size:image.size))};for(i,mark) in marks.enumerated(){if i != editingIndex{paint(mark)}};if let mark=pending{paint(mark)};NSGraphicsContext.restoreGraphicsState()
+  NSGraphicsContext.saveGraphicsState();r.clip();let t=NSAffineTransform();t.translateX(by:r.minX,yBy:r.minY);t.scale(by:scale);t.translateX(by:-viewport.minX,yBy:-viewport.minY);t.concat();if drawsImage{image.draw(in:NSRect(origin:.zero,size:image.size))};for(i,mark) in marks.enumerated(){if i != editingIndex{paint(mark)}};if let mark=pending{paint(mark)};if let i=hoverBadge,marks.indices.contains(i){paintBadgeHalo(marks[i])};NSGraphicsContext.restoreGraphicsState()
   drawElementHover();drawSelectionHandles()
   if let rect=cropPreview{AppPalette.accent.setStroke();let p=NSBezierPath(rect:displayRect(rect));p.lineWidth=2;p.stroke()}
  }
- func hit(_ p:NSPoint)->Int?{let tolerance=max(6/scale,3);return marks.indices.reversed().first{index in let mark=marks[index],r=mark.bounds;let p=mark.unrotatedPoint(p);if mark.tool == .text{return r.insetBy(dx:-tolerance,dy:-tolerance).contains(p)}
+ func hit(_ p:NSPoint)->Int?{if let badge=badgeHit(p){return badge};let tolerance=max(6/scale,3);return marks.indices.reversed().first{index in let mark=marks[index],r=mark.bounds;let p=mark.unrotatedPoint(p);if mark.tool == .text{return r.insetBy(dx:-tolerance,dy:-tolerance).contains(p)}
    if mark.tool == .ellipse {let rx=max(1,r.width/2),ry=max(1,r.height/2);let value=pow((p.x-r.midX)/rx,2)+pow((p.y-r.midY)/ry,2);return abs(sqrt(value)-1)<=max(tolerance,mark.width)/min(rx,ry)}
    if mark.tool == .element {return elementHit(mark,at:p,tolerance:tolerance)}
    if mark.tool == .rectangle {return r.insetBy(dx:-tolerance,dy:-tolerance).contains(p) && !r.insetBy(dx:tolerance,dy:tolerance).contains(p)}
@@ -109,6 +111,8 @@ final class DrawingView:NSView,NSTextViewDelegate {
   }}
  func choose(_ index:Int?){defer{updateNoteButton()};selected=index;if let i=index{let m=marks[i];color=m.color;thickness=m.width;fontSize=m.fontSize;bold=m.bold;italic=m.italic;underline=m.underline};needsDisplay=true;window?.invalidateCursorRects(for:self);changed?()}
  override func mouseDown(with event:NSEvent){finishText();window?.makeFirstResponder(self);if tool == .select && beginTransform(with:event){return};guard imageRect.contains(convert(event.locationInWindow,from:nil)) else{choose(nil);return};let p=point(event)
+  // Klik na číslo v kroužku vybere anotaci a panel ukáže její komentář (v kterémkoli nástroji kromě Elementu).
+  if tool != .element,let badge=badgeHit(p){if tool != .select{tool = .select};choose(badge);return}
   if tool == .element {elementClick(p,parent:event.modifierFlags.contains(.option));return}
   if tool == .select {let index=hit(p);choose(index);if let i=index{if event.clickCount==2 && marks[i].tool == .text{startText(i);return};if marks[i].tool == .element{if event.clickCount==2{startElementNote(i)};return};if event.clickCount==2{startElementNote(i);return};dragStart=p;dragOriginal=marks[i].points;snapshot()};return}
   if tool == .crop {cropStart=p;return}
@@ -135,8 +139,8 @@ final class DrawingView:NSView,NSTextViewDelegate {
  @objc func delete(_ sender:Any?){finishText();if let index=selected,marks.indices.contains(index){snapshot();marks.remove(at:index);activeElement=nil;renumberElements();choose(nil)}}
  override func keyDown(with event:NSEvent){if event.keyCode==51 || event.keyCode==117{delete(nil)}else if event.keyCode==53 && tool == .element{cancelActiveElement()}else{super.keyDown(with:event)}}
  override func updateTrackingAreas(){super.updateTrackingAreas();if let trackingArea{removeTrackingArea(trackingArea)};let area=NSTrackingArea(rect:.zero,options:[.mouseMoved,.mouseEnteredAndExited,.activeAlways,.inVisibleRect],owner:self,userInfo:nil);addTrackingArea(area);trackingArea=area}
- override func mouseMoved(with event:NSEvent){guard tool == .element else{return};let p=convert(event.locationInWindow,from:nil);let hovered=imageRect.contains(p) ? smallestElement(at:imagePoint(p),in:visibleElements)?.index:nil;if hovered != hoverElement{hoverElement=hovered;needsDisplay=true}}
- override func mouseExited(with event:NSEvent){if hoverElement != nil{hoverElement=nil;needsDisplay=true}}
+ override func mouseMoved(with event:NSEvent){updateBadgeHover(event);guard tool == .element else{return};let p=convert(event.locationInWindow,from:nil);let hovered=imageRect.contains(p) ? smallestElement(at:imagePoint(p),in:visibleElements)?.index:nil;if hovered != hoverElement{hoverElement=hovered;needsDisplay=true}}
+ override func mouseExited(with event:NSEvent){if hoverElement != nil{hoverElement=nil;needsDisplay=true};setBadgeHover(nil)}
  func updateSelected(){if let i=selected,marks.indices.contains(i){snapshot();marks[i].color=color;marks[i].width=thickness;marks[i].fontSize=fontSize;marks[i].bold=bold;marks[i].italic=italic;marks[i].underline=underline;fitTextToImage(i);updateInline()};needsDisplay=true}
  func startText(_ index:Int){
   guard marks.indices.contains(index),marks[index].tool == .text else{return}

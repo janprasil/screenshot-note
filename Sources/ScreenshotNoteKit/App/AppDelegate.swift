@@ -5,6 +5,7 @@ import CoreGraphics
 final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
  var folderEntry:NSMenuItem?
  var parkedEntry:NSMenuItem?
+ var pausedEntry:NSMenuItem?
  // Složky se zmizelým místním adresářem; skryté, dokud žádná nechybí.
  var missingEntry:NSMenuItem?
  /// Neuložené relace z „hned uložit“; skryté, dokud žádná není.
@@ -36,16 +37,31 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
   CloudLibrary.shared.onEditConflict={id,fields in CloudFolders.shared.keepLocalEdit(id,fields)}
   // 401 při synchronizaci složek přepne Mac do stavu nového párování.
   CloudFolders.shared.onUnauthorized={token in CloudLibrary.shared.markRevoked(token:token)}
+  // 403 device_forbidden: hned ověřit stav zařízení, odebraný Mac přejde do stavu odpojeno.
+  let verify:(String)->Void={[weak self] token in DispatchQueue.main.async{if CloudLibrary.shared.verifySoon(token:token){self?.nextFolderRefresh = .distantPast}}}
+  CloudFolders.shared.onDeviceForbidden=verify;CloudLibrary.shared.onDeviceForbidden=verify
   SessionIndex.onWriteFailure={message in DispatchQueue.main.async{showError(message)}}
   // Záloha konceptu z minulého běhu (pád, vynucené ukončení) se vrátí jako rozpracovaná poznámka.
   do{if try restoreRecoveredDraft(){DispatchQueue.main.async{showError(L("Neuložená poznámka z minulého spuštění byla obnovena. Otevřeš ji v menu Otevřít relaci."))}}}catch{NSLog("Draft recovery failed: %@",error.localizedDescription)}
   TrashNotifier.shared.install()
-  // Plné úložiště ohlásíme jednou za hodinu, ne při každém dalším pokusu.
-  var quotaShown:(String,Date)?
-  CloudLibrary.shared.onQuotaFailure={message in
-   if let shown=quotaShown,shown.0==message,Date().timeIntervalSince(shown.1)<3600{return}
-   quotaShown=(message,Date());DispatchQueue.main.async{showError(message)}
+  // Osobní tarif nebo úložiště: dialog s odkazem na plán, nejvýš jednou denně.
+  // Týmová složka: hláška se jménem týmu, jednou za hodinu.
+  var teamQuotaShown:(String,Date)?
+  CloudLibrary.shared.onQuotaFailure={failure in
+   DispatchQueue.main.async{[weak self] in
+    if failure.team {
+     if let shown=teamQuotaShown,shown.0==failure.message,Date().timeIntervalSince(shown.1)<3600{return}
+     teamQuotaShown=(failure.message,Date());showError(failure.message);return
+    }
+    // Jen záznam; dialog ukáže takt obnovy, když se nesnímá ani needituje.
+    SyncBlockNotice.shared.record(failure);_ = self
+   }
   }
+  CloudLibrary.shared.onDrained={DispatchQueue.main.async{SyncBlockNotice.shared.clear()}}
+  CloudLibrary.shared.onAccess={owner,cloud,at in DispatchQueue.main.async{CloudFolders.shared.noteAccess(owner:owner,cloud:cloud,requestedAt:at)}}
+  CloudFolders.shared.onAccess={cloud,at in SyncBlockNotice.shared.accessUpdated(cloud,requestedAt:at)}
+  SyncBlockNotice.shared.onReconnect={[weak self] in self?.cloudSettings.show()}
+  SyncBlockNotice.shared.onLocalOnly={[weak self] in self?.cloudSettings.disconnectMac()}
   folderTimer=Timer.scheduledTimer(withTimeInterval:5,repeats:true){[weak self] _ in self?.refreshCloudFolders()}
   NotificationCenter.default.addObserver(forName:.cloudConnectionActivated,object:nil,queue:.main){[weak self] _ in
    // Až po dokončení refreshConnection (connecting už je false).
@@ -87,6 +103,10 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
     let parked=NSMenuItem(title:L("Odložené cloudové položky…"),action:#selector(openParked),keyEquivalent:"");parked.target=self
     let mark=NSImage(systemSymbolName:"exclamationmark.icloud",accessibilityDescription:nil)?.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize:16,weight:.regular))
     mark?.size=NSSize(width:18,height:18);mark?.isTemplate=true;parked.image=mark;parkedEntry=parked;menu.addItem(parked)
+    // Pozastavená synchronizace s důvodem; klik ukáže dialog s řešením.
+    let paused=NSMenuItem(title:"",action:#selector(openSyncBlock),keyEquivalent:"");paused.target=self
+    let pausedIcon=NSImage(systemSymbolName:"exclamationmark.icloud.fill",accessibilityDescription:nil)?.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize:16,weight:.regular).applying(.init(hierarchicalColor:.systemOrange)))
+    pausedIcon?.size=NSSize(width:18,height:18);paused.image=pausedIcon;paused.isHidden=true;pausedEntry=paused;menu.addItem(paused)
     let missing=NSMenuItem(title:L("Chybí adresář složky…"),action:#selector(openMissing),keyEquivalent:"");missing.target=self
     let warning=NSImage(systemSymbolName:"folder.badge.questionmark",accessibilityDescription:nil)?.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize:16,weight:.regular))
     warning?.size=NSSize(width:18,height:18);warning?.isTemplate=true;missing.image=warning;missing.isHidden=true;missingEntry=missing;menu.addItem(missing)
@@ -121,8 +141,12 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
   return guide
  }()
  /// Dialogy synchronizace složek se neukazují přes jiné modální okno ani během průvodce.
+ /// Upozornění na pozastavenou synchronizaci nepřeruší snímání, editaci ani záznam.
+ var canNotifySyncBlock:Bool{dialogsAllowed && composer==nil && !capturing && !deliveringRecording && recording.state == .idle}
  var dialogsAllowed:Bool{NSApp.modalWindow==nil && !onboarding.isVisible}
  func refreshCloudFolders(){
+  // Pětisekundový takt; nečeká na stahování složek, odložení drží dialog jednou denně.
+  if canNotifySyncBlock{SyncBlockNotice.shared.present()}
   CloudFolders.shared.activate(CloudLibrary.shared.connection)
   guard Date()>=nextFolderRefresh,!CloudFolders.shared.syncing else{return};nextFolderRefresh=Date().addingTimeInterval(60)
   Task{@MainActor in
@@ -250,6 +274,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
   if let context{context.wait(upTo:1,deliver)}else{deliver(nil)}
  }
  @objc func openCloudSettings(){cloudSettings.show()}
+ @objc func openSyncBlock(){SyncBlockNotice.shared.present(force:true)}
  @objc func openParked(){Task{@MainActor in FolderDialogs.resolveParked()}}
  @objc func openMissing(){Task{@MainActor in await FolderDialogs.resolveMissing(manual:true)}}
  @objc func preferences(){settings.show()}
@@ -257,6 +282,8 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
  func menuNeedsUpdate(_ menu:NSMenu) {
   guard menu === item?.menu else{return}
   updateFolderMenu();parkedEntry?.isHidden=CloudLibrary.shared.parkedItems.isEmpty
+  let block=SyncBlockNotice.shared.current();pausedEntry?.isHidden=block==nil
+  if let block{pausedEntry?.title=LF("Synchronizace pozastavena: %@",block.reason)}
   let missing=FolderDialogs.missingFolders();missingEntry?.isHidden=missing.isEmpty
   missingEntry?.title=missing.count==1 ? LF("Místní adresář složky %@ chybí.",missing[0].displayName):L("Chybí adresář složky…")
   let unsaved=unsavedQuickSessions().count;unsavedEntry?.isHidden=unsaved == 0;unsavedEntry?.title=LF("Neuložené relace (%d)…",unsaved)

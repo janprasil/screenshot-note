@@ -120,4 +120,7 @@ PASS: upload manifest carries subfolder_id only for a new session in a cloud fol
 PASS: combined-file folder writes one combined file per subfolder; a web move moves the block and its images
 PASS: local-only folder: subfolders are plain directories up to depth 2, a new session saves into the chosen one and the picker finds it
 PASS: first-run guide shows only on a fresh install or an unfinished guide; existing installs are marked done
+PASS: sync paused reasons follow /me upload_allowed and plan state; billing off, active plans and team-only users get no notice
+PASS: 402/413 notices are personal only, survive an older /me, clear on a newer allowed /me, a drained queue, expiry or account switch
+PASS: local-only offer rules, per-account snooze for every dialog outcome (no 5 s re-pop), copy for all reasons and the plan link
 PASS: Shortcuts capture request texts, heading only for untitled sessions and remembered recording choice

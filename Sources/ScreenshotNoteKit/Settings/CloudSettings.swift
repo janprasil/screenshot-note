@@ -23,6 +23,9 @@ final class CloudSettings: NSObject, NSWindowDelegate {
  private var cancel: AppButton!
  private var held: AppButton!
  private var parked: AppButton!
+ private var plan: AppButton!
+ /// Důvod pozastavené synchronizace; náhled designu ho podstrčí.
+ var syncBlock: () -> SyncBlock? = { SyncBlockNotice.shared.current() }
  private var timer: Timer?
  private var lastPhase: Phase?
  private let suppliedLibrary: CloudLibrary?
@@ -57,7 +60,8 @@ final class CloudSettings: NSObject, NSWindowDelegate {
   cancel=styledButton(L("Zrušit párování"),role:.quiet,frame:.zero,target:self,action:#selector(cancelPending))
   held=styledButton(L("Zmizelé relace…"),role:.primary,frame:.zero,target:self,action:#selector(resolveHeld))
   parked=styledButton(L("Odložené…"),role:.primary,frame:.zero,target:self,action:#selector(resolveParked))
-  for b in [connectButton!,forget!,retry!,browser!,cancel!,held!,parked!] { view.addSubview(b) }
+  plan=styledButton("",role:.primary,frame:.zero,target:self,action:#selector(openPlan))
+  for b in [connectButton!,forget!,retry!,browser!,cancel!,held!,parked!,plan!] { view.addSubview(b) }
   library.didChange={ [weak self] in self?.refresh() }
   refresh();startPolling();presentAppWindow(panel)
  }
@@ -83,6 +87,9 @@ final class CloudSettings: NSObject, NSWindowDelegate {
   let c=library.connection, busy=library.syncing || library.connecting
   let phase:Phase = c == nil ? .disconnected : c?.ownerID == nil ? .pending : library.needsRepair ? .expired : .connected
   let parkedCount=library.parkedItems.count
+  // Odvolání má vlastní fázi; tady jen tarif a úložiště připojeného Macu.
+  let block=phase == .connected ? syncBlock().flatMap { $0 == .revoked ? nil : $0 } : nil
+  let teams=SyncBlockNotice.shared.hasTeamFolders()
   switch phase {
   case .disconnected:
    subtitle.stringValue=L("Zálohuj poznámky do cloudu a měj je i na webu.")
@@ -109,6 +116,12 @@ final class CloudSettings: NSObject, NSWindowDelegate {
    heroDetail.stringValue=library.signedInEmail ?? ""
    footnote.stringValue=L("Odpojení odebere přístup jen z tohoto Macu. Zařízení můžeš odvolat na webu.")
   }
+  if let block {
+   subtitle.stringValue=teams ? L("Nahrávání do osobních složek je pozastavené.") : L("Synchronizace s cloudem je pozastavená.")
+   hero.image=symbol("exclamationmark.icloud.fill",.systemOrange,34)
+   heroTitle.stringValue=block.title
+   footnote.stringValue=SyncBlockNotice.shared.offersLocalOnly(block) ? L("Odpojením zůstanou cloudové složky na Macu jako lokální, nic se nesmaže.") : ""
+  }
   codeBox.isHidden=phase != .pending
   let raw=phase == .pending ? c?.comparisonCode ?? "" : ""
   code.stringValue=raw.count == 8 ? raw.prefix(4) + "–" + raw.suffix(4) : raw
@@ -119,9 +132,12 @@ final class CloudSettings: NSObject, NSWindowDelegate {
   statusIcon.frame=phase == .pending ? NSRect(x:26,y:83,width:15,height:15) : NSRect(x:84,y:144,width:15,height:15)
   spinner.frame=statusIcon.frame.insetBy(dx:-0.5,dy:-0.5)
   status.frame=phase == .pending ? NSRect(x:50,y:78,width:504,height:20) : NSRect(x:106,y:84,width:448,height:76)
+  // Při pozastavení je tlačítko tarifu pod textem stavu; lišta dole zůstává pro ostatní akce.
+  if block != nil { statusIcon.frame.origin.y=169;status.frame=NSRect(x:106,y:118,width:448,height:66) }
 
   var text:String, icon:String, tint:NSColor, working=false
-  if let error=library.lastError { text=error;icon="exclamationmark.triangle.fill";tint = .systemOrange }
+  if let block { text=block.message+(library.pendingCount > 0 ? "\n"+LF("Čeká na nahrání: %ld",library.pendingCount) : "");icon="exclamationmark.triangle.fill";tint = .systemOrange }
+  else if let error=library.lastError { text=error;icon="exclamationmark.triangle.fill";tint = .systemOrange }
   else if phase == .pending { text=L("Čekám na potvrzení v prohlížeči…");icon="";tint=AppPalette.secondary;working=true }
   else if library.connecting { text=L("Ověřuji připojení…");icon="";tint=AppPalette.secondary;working=true }
   else if phase == .connected && library.syncing { text=L("Nahrávám poznámky…");icon="";tint=AppPalette.secondary;working=true }
@@ -144,16 +160,22 @@ final class CloudSettings: NSObject, NSWindowDelegate {
   connectButton.isEnabled = !busy && (phase == .expired || Date() >= library.retryAt)
   cancel.isHidden=phase != .pending;cancel.frame=left;cancel.isEnabled = !busy
   forget.isHidden=phase != .connected && phase != .expired;forget.frame=left;forget.isEnabled = !busy
-  let canRetry=phase == .connected && library.pendingCount > 0
-  retry.isHidden = !canRetry;retry.frame=right;retry.isEnabled = !busy && Date() >= library.retryAt
+  // Týmové úlohy a plné úložiště jde zkusit znovu i při pozastavení.
+  let canRetry=phase == .connected && library.pendingCount > 0 && (block == nil || block == .storageFull || teams)
+  // Ruční pokus při pozastavení nečeká na 15minutový odstup po chybě tarifu.
+  retry.isHidden = !canRetry;retry.frame=right;retry.isEnabled = !busy && (Date() >= library.retryAt || block != nil)
   browser.role=phase == .pending ? .primary : .secondary;browser.needsDisplay=true;browser.isEnabled = !busy
   // Volná místa vpravo a uprostřed dostanou podle priority: zmizelé relace, odložené položky, web.
   held.isHidden=true;parked.isHidden=true;browser.isHidden=true
+  plan.isHidden=block == nil;plan.frame=NSRect(x:106,y:80,width:220,height:30)
+  if let block { plan.title=block.primary }
   var slots:[NSRect]=[]
   if phase == .connected { slots=canRetry ? [middle] : [right,middle] } else if phase == .pending { slots=[right] } else { slots=[middle] }
   var extras:[AppButton]=[]
+  // Při pozastavení má přednost Odložené… (Uložit lokálně funguje bez cloudu).
+  if block != nil && parkedCount > 0 { extras.append(parked) }
   if phase == .connected && !CloudFolders.shared.heldFolders.isEmpty { extras.append(held) }
-  if parkedCount > 0 { extras.append(parked) }
+  if block == nil && parkedCount > 0 { extras.append(parked) }
   if phase == .connected || phase == .pending { extras.append(browser) }
   for (button,frame) in zip(extras,slots) { button.isHidden=false;button.frame=frame }
 
@@ -198,14 +220,17 @@ final class CloudSettings: NSObject, NSWindowDelegate {
   let url=c.ownerID == nil ? CloudLibrary.browserURL(c) : endpoint.path("/library")
   if let url { NSWorkspace.shared.open(url) }
  }
- @objc private func disconnect() {
+ @objc private func openPlan() { if let url=SyncBlockNotice.planURL(library) { NSWorkspace.shared.open(url) } }
+ @objc private func disconnect() { _ = disconnectMac() }
+ /// Odpojí Mac a cloudové složky převede na lokální; volá i dialog Používat jen lokálně. Vrací chybu.
+ @discardableResult func disconnectMac() -> String? {
   let previous=library.connection
   do {
    try library.forgetConnection();TemplateDefaults.shared.forgetAccount()
    // Cloudové složky po odhlášení zůstávají jako lokální, nic se nemaže.
    if let owner=previous?.ownerID,let origin=previous?.endpoint{rememberMoved(try CloudFolders.shared.convertToLocal(owner:owner,origin:origin))}
-  } catch { library.lastError=error.localizedDescription }
-  refresh()
+  } catch { library.lastError=error.localizedDescription;refresh();return error.localizedDescription }
+  refresh();return nil
  }
  @objc private func cancelPending() {
   Task { @MainActor in
@@ -215,6 +240,6 @@ final class CloudSettings: NSObject, NSWindowDelegate {
  }
  @objc private func resolveParked() { Task { @MainActor in FolderDialogs.resolveParked(library:library);refresh() } }
  @objc private func resolveHeld() {Task { @MainActor in await FolderDialogs.resolveHeld(manual:true);refresh() }}
- @objc private func sync() { Task { @MainActor in await library.sync() } }
+ @objc private func sync() { library.retryNow();Task { @MainActor in await library.sync() } }
  func windowWillClose(_ notification:Notification) { timer?.invalidate();timer=nil;spinner.stopAnimation(nil) }
 }

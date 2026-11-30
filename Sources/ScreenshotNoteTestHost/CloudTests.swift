@@ -334,6 +334,7 @@ func cloudFolderUnitTests()throws {
  try await cloudMaterializationTests()
  try await cloudRetentionTests()
  try await reviewFindingTests()
+ try syncBlockTests()
  try await aiTitleFolderTests()
  try await defaultTitleTests()
  try await aiTitleUploadTests()

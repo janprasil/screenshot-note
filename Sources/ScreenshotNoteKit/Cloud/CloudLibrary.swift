@@ -103,7 +103,15 @@ final class CloudLibrary {
  private var nextPoll = Date.distantPast
  var lastError: String?
  // Chyby tarifu (402, 413 billing_storage_limit) hlásíme hned po uložení, ne jen v okně cloudu.
- var onQuotaFailure: ((String) -> Void)?
+ var onQuotaFailure: ((CloudFailure) -> Void)?
+ // Fronta prošla bez chyby; upozornění na tarif nebo úložiště zmizí.
+ var onDrained: (() -> Void)?
+ // 403 device_forbidden při nahrávání; aplikace naplánuje ověření stavu zařízení.
+ var onDeviceForbidden: ((String) -> Void)?
+ // Čerstvý stav tarifu z /me při každém průchodu fronty.
+ var onAccess: ((UUID, CloudAccess?, Date) -> Void)?
+ /// Ruční Nahrát teď nečeká na odstup po chybě tarifu nebo úložiště.
+ func retryNow() { retryAt = .distantPast }
  var didChange: (() -> Void)?
 
  private let recycle: (URL) throws -> Void
@@ -122,6 +130,14 @@ final class CloudLibrary {
   guard let c = connection, c.ownerID != nil else { return false }
   return c.revoked == true || (Self.date(c.expiresAt).map { $0 <= now() } ?? true)
  }
+ /// Po 403 device_forbidden se připojení ověří hned, ne až za 15 minut; true = ověření naplánováno.
+ /// Nejvýš jednou za 5 minut, zařízení bez práva zápisu dostává 403 opakovaně.
+ @discardableResult func verifySoon(token: String) -> Bool {
+  guard let c = connection, c.ownerID != nil, c.token == token, c.revoked != true,
+        lastForcedVerify.map({ now().timeIntervalSince($0) >= 300 }) ?? true else { return false }
+  lastForcedVerify = now(); nextPoll = .distantPast; return true
+ }
+ private var lastForcedVerify: Date?
  /// Po 401 nebo zjištěném odvolání se připojení přepne do stavu nového párování.
  func markRevoked(token: String) {
   // Pozdní 401 požadavku se starým pověřením nesmí označit nové připojení.
@@ -554,8 +570,11 @@ final class CloudLibrary {
   guard !syncing, !connecting, now() >= retryAt, !needsRepair, let c = connection, let owner = c.ownerID, let endpoint = CloudEndpoint(c.endpoint) else { return }
   syncing = true; lastError = nil; drainFailure = nil; didChange?(); defer { syncing = false; didChange?() }
   do {
+   let requestedAt = Date()
    let me = try await CloudTransport.shared.request(endpoint,"/api/v1/me",token:c.token)
-   guard try JSONDecoder().decode(Envelope<CloudOwner>.self,from:me).data.id == owner else { throw CloudFailure.invalid }
+   let current = try JSONDecoder().decode(Envelope<CloudOwner>.self,from:me).data
+   guard current.id == owner else { throw CloudFailure.invalid }
+   onAccess?(owner, current.cloud, requestedAt)
    var rebased:[UUID:Int]=[:],tried=Set<String>()
    // Fronta se po každé úloze čte znovu; neúspěšná a odložená úloha se v tomto průchodu přeskočí.
    while let (directory, original) = jobs().first(where:{!tried.contains($0.0.lastPathComponent) && !deferred("job:"+$0.0.lastPathComponent)}) {
@@ -603,7 +622,7 @@ final class CloudLibrary {
      // Tarif a kapacita týmové složky patří týmu; hláška ho jmenuje.
      var error=error
      if let failure=error as? CloudFailure,[402,413].contains(failure.status),let name=teamFolder(original) {
-      error=CloudFailure(LF("Týmová složka %@: %@",name,failure.message),status:failure.status,retryAfter:failure.retryAfter,code:failure.code)
+      var team=CloudFailure(LF("Týmová složka %@: %@",name,failure.message),status:failure.status,retryAfter:failure.retryAfter,code:failure.code);team.team=true;error=team
      }
      tried.insert(directory.lastPathComponent);if try jobFailed(error,key:key,directory:directory,job:original){throw error}
     }
@@ -616,13 +635,14 @@ final class CloudLibrary {
     lastError = failure
     let soonest = failures().values.map(\.next).min() ?? 0
     retryAt = max(now().addingTimeInterval(5), Date(timeIntervalSince1970: soonest))
-   }
+   } else { onDrained?() }
   } catch {
    if (error as? CloudFailure)?.status == 401 { markRevoked(token: c.token);return }
+   if (error as? CloudFailure)?.isDeviceForbidden == true { onDeviceForbidden?(c.token) }
    lastError = (error as? CloudFailure)?.message ?? L("Přenos se nezdařil. Lokální fronta zůstává zachovaná pro další pokus.")
    // Tarif nebo plné úložiště: celá fronta počká déle a pak to zkusí sama znovu.
    let quota = (error as? CloudFailure)?.isQuota ?? false
-   if quota, let failure = error as? CloudFailure { onQuotaFailure?(failure.message) }
+   if quota, let failure = error as? CloudFailure { onQuotaFailure?(failure) }
    let delay = max(quota ? 900 : 5, (error as? CloudFailure)?.retryAfter ?? 15)
    retryAt = now().addingTimeInterval(delay + Double.random(in:0...2))
   }

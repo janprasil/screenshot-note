@@ -103,7 +103,7 @@ final class CloudLibrary {
  private var nextPoll = Date.distantPast
  var lastError: String?
  // Chyby tarifu (402, 413 billing_storage_limit) hlásíme hned po uložení, ne jen v okně cloudu.
- var onQuotaFailure: ((String) -> Void)?
+ var onQuotaFailure: ((CloudFailure) -> Void)?
  var didChange: (() -> Void)?
 
  private let recycle: (URL) throws -> Void
@@ -622,7 +622,7 @@ final class CloudLibrary {
    lastError = (error as? CloudFailure)?.message ?? L("Přenos se nezdařil. Lokální fronta zůstává zachovaná pro další pokus.")
    // Tarif nebo plné úložiště: celá fronta počká déle a pak to zkusí sama znovu.
    let quota = (error as? CloudFailure)?.isQuota ?? false
-   if quota, let failure = error as? CloudFailure { onQuotaFailure?(failure.message) }
+   if quota, let failure = error as? CloudFailure { onQuotaFailure?(failure) }
    let delay = max(quota ? 900 : 5, (error as? CloudFailure)?.retryAfter ?? 15)
    retryAt = now().addingTimeInterval(delay + Double.random(in:0...2))
   }

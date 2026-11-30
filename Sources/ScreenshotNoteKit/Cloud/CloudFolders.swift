@@ -616,6 +616,8 @@ final class CloudFolders {
  private var access:(owner:UUID,cloud:CloudAccess?,teams:[CloudLibraryRef])?
  /// Nahrávat do osobního cloudu jde s tarifem nebo trialem; neznámý stav nic neblokuje.
  var personalCloudAllowed:Bool{guard let access,access.owner==currentConnection()?.ownerID,let cloud=access.cloud else{return true};return cloud.upload_allowed}
+ /// Stav osobního tarifu z /me pro aktivní účet; nil = neznámý nebo starší server.
+ var personalCloudState:String?{guard let access,access.owner==currentConnection()?.ownerID else{return nil};return access.cloud?.state}
  /// Přesun do cloudu má smysl s osobním tarifem nebo spravovaným týmem.
  var canMoveToCloud:Bool{personalCloudAllowed || (access.map{$0.owner==currentConnection()?.ownerID && !$0.teams.isEmpty} ?? false)}
  /// Týmy z /me, ve kterých smí uživatel zakládat složky (owner/admin).

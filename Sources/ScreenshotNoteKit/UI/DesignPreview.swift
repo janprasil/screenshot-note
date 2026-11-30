@@ -62,6 +62,9 @@ func exportDesignPreviews(to directory:URL)throws{
   // Připojený stav: ikona stavu v okraji, text a poznámka na stejné hraně.
   let connectedVault=CloudMemoryVault();var connected=cloudVault.value!;connected.ownerID=UUID();connected.email="ukazka@example.com";connectedVault.value=connected
   let linked=CloudSettings(library:CloudLibrary(queue:root.appendingPathComponent("preview-cloud-connected"),vault:connectedVault,endpoint:CloudEndpoint("https://screenshotnote.com")!));linked.show();exportDesignWindow(linked.window!,name:"cloud-connected")
+  // Pozastavená synchronizace: okno cloudu se skončeným trialem a dialog pro každý důvod.
+  let paused=CloudSettings(library:CloudLibrary(queue:root.appendingPathComponent("preview-cloud-paused"),vault:connectedVault,endpoint:CloudEndpoint("https://screenshotnote.com")!));paused.syncBlock={.trialEnded};paused.show();exportDesignWindow(paused.window!,name:"cloud-sync-paused");paused.window?.orderOut(nil)
+  for block in SyncBlock.allCases{let alert=SyncBlockNotice.alert(block,localOnly:block.offersLocalOnly);alert.window.appearance=NSAppearance(named:appearance);alert.layout();alert.window.orderFront(nil);alert.window.displayIfNeeded();exportDesignWindow(alert.window,name:"sync-paused-\(block.rawValue)");alert.window.orderOut(nil)}
   // Dialogy synchronizace složek: stejná šířka pro zaškrtávání i výpis.
   MainActor.assumeIsolated{_ = FolderListDialog().run(title:L("Synchronizovat lokální složky s cloudem?"),message:L("Vybrané složky se nahrají do cloudu a budou dostupné na webu i dalších zařízeních. U shodných názvů vybereš sloučení nebo přejmenování. Místní soubory zůstanou zachované."),folders:[demo,second],checkboxes:true,buttons:[L("Synchronizovat"),L("Teď ne")])}
   var research=demo;research.id="preview-research";research.name=L("Výzkum uživatelů");research.cloudFolderID=UUID()

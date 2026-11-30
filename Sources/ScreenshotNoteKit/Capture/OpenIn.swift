@@ -42,8 +42,10 @@ enum OpenIn {
 
  /// Otevře složku; Obsidian umí jen trezory, `file` je Markdown vybrané relace.
  static func open(_ folder:URL,file:URL?,in app:FolderApp,fail:@escaping(String)->Void) {
-  do{try fm.createDirectory(at:folder,withIntermediateDirectories:true)}catch{fail(error.localizedDescription);return}
-  if app.bundleID==obsidian{openInObsidian(folder,file:file,fail:fail);return}
+  // Chybějící složku nevytváříme, uložení ji pak řeší vlastním dialogem.
+  var isDirectory:ObjCBool=false
+  guard fm.fileExists(atPath:folder.path,isDirectory:&isDirectory),isDirectory.boolValue else{fail(L("Složku se nepodařilo otevřít: ")+folder.path);return}
+  if app.bundleID==obsidian{openInObsidian(folder,file:file.flatMap{fm.fileExists(atPath:$0.path) ? $0:nil},fail:fail);return}
   guard let appURL=app.url else{fail(LF("Aplikace %@ není nainstalovaná.",app.name));return}
   NSWorkspace.shared.open([folder],withApplicationAt:appURL,configuration:NSWorkspace.OpenConfiguration()){_,error in
    if let error{DispatchQueue.main.async{fail(error.localizedDescription)}}
@@ -57,19 +59,25 @@ enum OpenIn {
   return vaults.compactMap{id,value in ((value as? [String:Any])?["path"] as? String).map{(id,$0)}}
  }
  /// Nejbližší trezor, ve kterém složka leží.
- static func obsidianVault(containing folder:URL,vaults:[(id:String,path:String)]=obsidianVaults())->String? {
-  let target=folder.standardizedFileURL.resolvingSymlinksInPath().path
-  return vaults.compactMap{vault->(String,Int)? in
-   let root=URL(fileURLWithPath:vault.path).standardizedFileURL.resolvingSymlinksInPath().path
-   return target==root || target.hasPrefix(root+"/") ? (vault.id,root.count):nil
-  }.max{$0.1<$1.1}?.0
+ static func obsidianVault(containing folder:URL,vaults:[(id:String,path:String)]=obsidianVaults())->(id:String,root:String)? {
+  let target=resolvedPath(folder)
+  return vaults.compactMap{vault->(id:String,root:String)? in
+   let root=resolvedPath(URL(fileURLWithPath:vault.path))
+   return target==root || target.hasPrefix(root+"/") ? (vault.id,root):nil
+  }.max{$0.root.count<$1.root.count}
+ }
+ static func resolvedPath(_ url:URL)->String{url.standardizedFileURL.resolvingSymlinksInPath().path}
+ /// Hodnota parametru odkazu Obsidianu v NFC: kóduje se vše kromě nevyhrazených znaků, i lomítko.
+ static func uriValue(_ value:String)->String{value.precomposedStringWithCanonicalMapping.addingPercentEncoding(withAllowedCharacters:CharacterSet(charactersIn:"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")) ?? value}
+ /// Odkaz na trezor; se souborem uvnitř trezoru otevře rovnou ten soubor.
+ static func obsidianURL(vault:(id:String,root:String),file:URL?)->URL? {
+  var query="vault="+uriValue(vault.id)
+  if let file{let path=resolvedPath(file);if path.hasPrefix(vault.root+"/"){query+="&file="+uriValue(String(path.dropFirst(vault.root.count+1)))}}
+  return URL(string:"obsidian://open?"+query)
  }
  static func openInObsidian(_ folder:URL,file:URL?,fail:@escaping(String)->Void) {
   guard let vault=obsidianVault(containing:folder) else{askObsidianVault(folder);return}
-  var components=URLComponents();components.scheme="obsidian";components.host="open"
-  // Vybraná relace otevře rovnou svůj soubor, jinak se otevře trezor.
-  components.queryItems=file.map{[URLQueryItem(name:"path",value:$0.path)]} ?? [URLQueryItem(name:"vault",value:vault)]
-  guard let url=components.url,NSWorkspace.shared.open(url) else{fail(L("Obsidian se nepodařilo otevřít."));return}
+  guard let url=obsidianURL(vault:vault,file:file),NSWorkspace.shared.open(url) else{fail(L("Obsidian se nepodařilo otevřít."));return}
  }
  /// Složka mimo trezor: Obsidian ji neotevře odkazem, uživatel ji přidá jako trezor sám.
  static func askObsidianVault(_ folder:URL) {
@@ -95,20 +103,20 @@ final class AppIconButton:AppButton {
 /// Seznam návrhů pod polem názvu; okno nepřebírá fokus, psaní zůstává v poli.
 final class SuggestionList:NSObject,NSTableViewDataSource,NSTableViewDelegate {
  private var panel:NSPanel?;private let table=NSTableView();private let scroll=NSScrollView()
- private(set) var items:[String]=[]
- var onPick:((String)->Void)?
+ private(set) var items:[(title:String,detail:String?)]=[]
+ var onPick:((Int)->Void)?
  var isVisible:Bool{panel?.isVisible==true}
- var selected:String?{items.indices.contains(table.selectedRow) ? items[table.selectedRow]:nil}
+ var selected:Int?{items.indices.contains(table.selectedRow) ? table.selectedRow:nil}
  static let rowHeight:CGFloat=26
 
- func show(_ items:[String],below field:NSView) {
+ func show(_ items:[(title:String,detail:String?)],below field:NSView) {
   guard !items.isEmpty,let parent=field.window else{hide();return}
   self.items=items
   let panel=self.panel ?? makePanel();self.panel=panel
   table.reloadData();table.deselectAll(nil)
   let height=CGFloat(min(items.count,6))*Self.rowHeight+8
   let frame=parent.convertToScreen(field.convert(field.bounds,to:nil))
-  panel.setFrame(NSRect(x:frame.minX,y:frame.minY-height-2,width:min(frame.width,420),height:height),display:true)
+  panel.setFrame(NSRect(x:frame.minX,y:frame.minY-height-2,width:min(frame.width,480),height:height),display:true)
   if panel.parent == nil{parent.addChildWindow(panel,ordered:.above)}
   panel.level=parent.level;panel.orderFront(nil)
  }
@@ -127,11 +135,14 @@ final class SuggestionList:NSObject,NSTableViewDataSource,NSTableViewDelegate {
   scroll.documentView=table;scroll.drawsBackground=false;scroll.hasVerticalScroller=true;scroll.autohidesScrollers=true;scroll.frame=surface.bounds.insetBy(dx:4,dy:4);scroll.autoresizingMask=[.width,.height];surface.addSubview(scroll)
   return panel
  }
- @objc private func clicked(){if let title=items.indices.contains(table.clickedRow) ? items[table.clickedRow]:nil{onPick?(title)}}
+ @objc private func clicked(){if items.indices.contains(table.clickedRow){onPick?(table.clickedRow)}}
  func numberOfRows(in tableView:NSTableView)->Int{items.count}
  func tableView(_ tableView:NSTableView,viewFor tableColumn:NSTableColumn?,row:Int)->NSView? {
-  let label=designLabel(items[row],NSRect(x:0,y:0,width:tableView.bounds.width,height:Self.rowHeight),size:13)
-  label.setAccessibilityLabel(items[row]);return label
+  // Název a šedě umístění, ať jdou rozlišit stejnojmenné relace v různých podsložkách.
+  let item=items[row],text=NSMutableAttributedString(string:item.title,attributes:[.font:NSFont.systemFont(ofSize:13),.foregroundColor:NSColor.labelColor])
+  if let detail=item.detail,!detail.isEmpty{text.append(NSAttributedString(string:"  "+detail,attributes:[.font:NSFont.systemFont(ofSize:11),.foregroundColor:AppPalette.secondary]))}
+  let label=designLabel(item.title,NSRect(x:0,y:0,width:tableView.bounds.width,height:Self.rowHeight),size:13);label.attributedStringValue=text
+  label.setAccessibilityLabel([item.title,item.detail].compactMap{$0}.joined(separator:", "));return label
  }
 }
 

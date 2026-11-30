@@ -103,7 +103,11 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
  let openInGroup=DesignSurface(frame:.zero,fill:AppPalette.raised,radius:8);let openInButton=AppIconButton();let openInMenuButton=AppButton()
  // Návrhy existujících názvů pod polem názvu.
  let titleSuggestions=SuggestionList()
- private var snapshotting=false,resolvingTitle=false
+ private var snapshotting=false,resolvingTitle=false,renamePending=false
+ // Relace za návrhy v seznamu, ve stejném pořadí.
+ private var suggestedSessions:[PreviousSession]=[]
+ // Snímky, které výběr relace v tomto okně opravdu zkopíroval (shodné čerstvé snímky sem nepatří); nil = neznámé.
+ private var sessionCopies:Set<String>?
  // Relace, u kterých uživatel potvrdil přejmenování.
  private var renameAllowed=Set<String>()
 
@@ -113,7 +117,7 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
   window=ScreenshotPanel(contentRect:NSRect(x:0,y:0,width:800,height:586),styleMask:[.titled,.closable,.nonactivatingPanel],backing:.buffered,defer:false);window.title="";window.titleVisibility = .hidden;window.isReleasedWhenClosed=false;window.delegate=self
   let view=installDesignRoot(window,headerHeight:108,showClose:false)
   titleField.frame=NSRect(x:26,y:500,width:692,height:44);titleField.isBordered=false;titleField.drawsBackground=false;titleField.font = .systemFont(ofSize:27,weight:.semibold);titleField.textColor = .labelColor;titleField.placeholderString=L("Nadpis poznámky");titleField.stringValue=draft.title ?? "";titleField.delegate=self;view.addSubview(titleField)
-  titleSuggestions.onPick={[weak self] title in self?.pickSuggestion(title)}
+  titleSuggestions.onPick={[weak self] index in self?.pickSuggestion(index)}
   let collapse=styledButton("",symbol:"arrow.down.right.and.arrow.up.left",role:.quiet,frame:NSRect(x:736,y:506,width:36,height:34),target:self,action:#selector(toggleCompact));collapse.toolTip=L("Sbalit poznámku a prohlédnout si okno pod ní");view.addSubview(collapse)
   for (button,symbol,x,width,action) in [(topicLink,"folder",CGFloat(28),CGFloat(400),#selector(chooseConfiguration)),(subfolderLink,"arrow.turn.down.right",CGFloat(0),CGFloat(200),#selector(chooseSubfolder))]{
    button.role = .quiet;button.image=NSImage(systemSymbolName:symbol,accessibilityDescription:nil);button.imagePosition = .imageLeading;button.target=self;button.action=action;button.frame=NSRect(x:x,y:430,width:width,height:36);view.addSubview(button)
@@ -380,6 +384,7 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
     try importAssetVideo(assets:assets,image:image,to:target)
    }
   }catch{for name in importedNames{removeAnnotatedImage(root.appendingPathComponent(name))};showError(error.localizedDescription);restorePreviousSelection();return}
+  sessionCopies=Set(importedNames)
   draft.images=importedNames+fresh;draft.imageNotes=notes;draft.contexts=contexts.isEmpty ? nil:contexts;var target=chosen.target;target.imported=imported;draft.previous=target;draft.removedContexts=nil
   let addedComment=draft.comment
   let text=selectionText[target.cacheKey] ?? (chosen.title,chosen.comment+(addedComment.isEmpty || addedComment==chosen.comment ? "":"\n\n"+addedComment))
@@ -550,13 +555,18 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
   alert.window.level = .modalPanel
   switch alert.runModal(){case .alertFirstButtonReturn:return .later;case .alertSecondButtonReturn:return .discard;default:return .keep}
  }
- @objc func cancel(){if titleSuggestions.isVisible{titleSuggestions.hide();return};if let result=requestedCancel(confirm:Self.confirmDiscard){end(result)}};@objc func later(){end(1)}
+ @objc func cancel(){if titleSuggestions.isVisible && isKeyEvent{titleSuggestions.hide();return};if let result=requestedCancel(confirm:Self.confirmDiscard){end(result)}};@objc func later(){end(1)}
  @objc func save(){
-  // Enter s vybraným návrhem vybere návrh, neukládá.
-  if titleSuggestions.isVisible,let title=titleSuggestions.selected{pickSuggestion(title);return}
-  guard confirmUniqueTitle() else{return}
+  // Enter s vybraným návrhem vybere návrh; kliknutí na Uložit ukládá.
+  if titleSuggestions.isVisible,isKeyEvent,let index=titleSuggestions.selected{pickSuggestion(index);return}
+  titleSuggestions.hide()
+  guard !renamePending,confirmUniqueTitle() else{return}
   // Nová relace bez názvu dostane čas, ať se relace stejného výchozího názvu nepletou; AI název nechá prázdný.
-  if draft.previous == nil,titleField.stringValue.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,draft.topic?.aiTitle != true{titleField.stringValue=timestampedSessionTitle(DefaultTitle.resolve(draft.topic))}
+  if draft.previous == nil,titleField.stringValue.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,draft.topic?.aiTitle != true{
+   let base=timestampedSessionTitle(DefaultTitle.resolve(draft.topic));var title=base,n=2
+   while existingSession(titled:title) != nil{title=base+" (\(n))";n+=1}
+   titleField.stringValue=title
+  }
   end(2)
  }
  func windowShouldClose(_ sender:NSWindow)->Bool{cancel();return false}
@@ -566,33 +576,44 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
 extension Composer {
  /// Uložené relace aktuální složky podle názvu, nejnovější první.
  var sessionsByTitle:[PreviousSession]{previousChoices.sorted{$0.modified>$1.modified}}
+ /// Jiná uložená relace se stejným názvem (aktuálně vybraná se nepočítá).
  func existingSession(titled value:String)->PreviousSession? {
   let key=sessionTitleKey(value);guard !key.isEmpty else{return nil}
-  return sessionsByTitle.first{sessionTitleKey($0.title)==key}
+  return sessionsByTitle.first{sessionTitleKey($0.title)==key && $0.target.id != draft.previous?.id}
  }
+ var isKeyEvent:Bool{NSApp.currentEvent?.type == .keyDown}
+ func sessionPlace(_ session:PreviousSession)->String{[session.place,URL(fileURLWithPath:session.target.path).lastPathComponent].compactMap{$0}.joined(separator:" · ")}
  func updateTitleSuggestions() {
   let key=sessionTitleKey(titleField.stringValue)
   guard draft.previous == nil,!key.isEmpty else{titleSuggestions.hide();return}
-  var seen=Set<String>(),prefix:[String]=[],other:[String]=[]
+  var prefix:[PreviousSession]=[],other:[PreviousSession]=[]
   for session in sessionsByTitle {
    let candidate=sessionTitleKey(session.title)
-   guard !candidate.isEmpty,seen.insert(candidate).inserted,candidate.contains(key) else{continue}
-   if candidate.hasPrefix(key){prefix.append(session.title)}else{other.append(session.title)}
+   guard !candidate.isEmpty,candidate.contains(key) else{continue}
+   if candidate.hasPrefix(key){prefix.append(session)}else{other.append(session)}
   }
-  let items=Array((prefix+other).prefix(8))
+  let sessions=Array((prefix+other).prefix(8))
   // Přesná shoda jako jediný návrh nic nepřidá.
-  if items.count==1,sessionTitleKey(items[0])==key{titleSuggestions.hide();return}
-  titleSuggestions.show(items,below:titleField)
+  if sessions.count==1,sessionTitleKey(sessions[0].title)==key{titleSuggestions.hide();return}
+  suggestedSessions=sessions
+  titleSuggestions.show(sessions.map{($0.title,sessionPlace($0))},below:titleField)
  }
- func pickSuggestion(_ title:String) {
-  titleSuggestions.hide();titleField.stringValue=title
-  if let editor=titleField.currentEditor(){editor.selectedRange=NSRange(location:(title as NSString).length,length:0)}
-  _ = confirmUniqueTitle()
+ func pickSuggestion(_ index:Int) {
+  guard suggestedSessions.indices.contains(index) else{return}
+  let session=suggestedSessions[index]
+  titleSuggestions.hide();titleField.stringValue=session.title
+  if let editor=titleField.currentEditor(){editor.selectedRange=NSRange(location:(session.title as NSString).length,length:0)}
+  _ = confirmUniqueTitle(session)
  }
 
  func controlTextDidChange(_ notification:Notification) {
   guard notification.object as? NSTextField === titleField else{return}
-  if let target=draft.previous,!renameAllowed.contains(target.id){askRenameOrNew(target);return}
+  if let target=draft.previous,!renameAllowed.contains(target.id) {
+   // Dialog až po dokončení úpravy textu, ne uvnitř zpětného volání pole.
+   guard !renamePending else{return};renamePending=true
+   DispatchQueue.main.async{[weak self] in guard let self else{return};defer{self.renamePending=false};guard self.window?.isVisible==true,self.draft.previous?.id==target.id else{return};self.askRenameOrNew(target)}
+   return
+  }
   updateTitleSuggestions()
  }
  func controlTextDidEndEditing(_ notification:Notification) {
@@ -600,7 +621,8 @@ extension Composer {
   titleSuggestions.hide()
   // Odchod z pole (ne programové uložení stavu) zkontroluje, jestli relace s názvem už existuje.
   guard !snapshotting else{return}
-  DispatchQueue.main.async{[weak self] in guard let self,self.window?.isVisible==true else{return};_ = self.confirmUniqueTitle()}
+  let title=titleField.stringValue
+  DispatchQueue.main.async{[weak self] in guard let self,self.window?.isVisible==true,!self.isCompact,!self.childEditorOpen,self.titleField.stringValue==title else{return};_ = self.confirmUniqueTitle()}
  }
  func control(_ control:NSControl,textView:NSTextView,doCommandBy selector:Selector)->Bool {
   guard control === titleField,titleSuggestions.isVisible else{return false}
@@ -613,18 +635,20 @@ extension Composer {
   }
  }
 
- /// Název nové relace se shoduje s uloženou relací: přidat k ní, nebo zadat jiný název. False zastaví uložení.
- @discardableResult func confirmUniqueTitle()->Bool {
-  guard !resolvingTitle,draft.previous == nil,let match=existingSession(titled:titleField.stringValue) else{return true}
+ /// Název se shoduje s jinou uloženou relací. Nová relace se k ní může přidat, přejmenování musí zvolit jiný název. False zastaví uložení.
+ @discardableResult func confirmUniqueTitle(_ chosen:PreviousSession?=nil)->Bool {
+  guard !resolvingTitle,let match=chosen ?? existingSession(titled:titleField.stringValue) else{return true}
   resolvingTitle=true;defer{resolvingTitle=false}
   titleSuggestions.hide()
-  let alert=NSAlert();alert.messageText=LF("Relace „%@“ už existuje",match.title)
-  alert.informativeText=L("Přidat aktuální snímky k této relaci?")
-  alert.addButton(withTitle:L("Přidat k relaci"));alert.addButton(withTitle:L("Ne"))
-  alert.window.level = .modalPanel
   childEditorOpen=true;defer{childEditorOpen=false}
-  if alert.runModal() == .alertFirstButtonReturn,let index=previousChoices.firstIndex(where:{$0.target.id==match.target.id}) {
-   sessionPicker.selectItem(at:index+1);changePreviousSession();window.makeKeyAndOrderFront(nil);return false
+  if draft.previous == nil {
+   let alert=NSAlert();alert.messageText=LF("Relace „%@“ už existuje",match.title)
+   alert.informativeText=L("Přidat aktuální snímky k této relaci?")+"\n"+sessionPlace(match)
+   alert.addButton(withTitle:L("Přidat k relaci"));alert.addButton(withTitle:L("Ne"))
+   alert.window.level = .modalPanel
+   if alert.runModal() == .alertFirstButtonReturn,let index=previousChoices.firstIndex(where:{$0.target.id==match.target.id}) {
+    sessionPicker.selectItem(at:index+1);changePreviousSession();window.makeKeyAndOrderFront(nil);return false
+   }
   }
   let retry=NSAlert();retry.messageText=L("Zadej jiný název relace");retry.informativeText=L("Relace s tímto názvem už ve složce je.");retry.addButton(withTitle:L("OK"));retry.window.level = .modalPanel
   retry.runModal()
@@ -636,7 +660,8 @@ extension Composer {
  func askRenameOrNew(_ target:PreviousSessionTarget) {
   let typed=titleField.stringValue,caret=titleField.currentEditor()?.selectedRange
   let original=draft.title ?? ""
-  let fresh=draft.images.filter{target.imported[$0]==nil}
+  let copies=sessionCopies ?? Set(target.imported.keys)
+  let fresh=draft.images.filter{!copies.contains($0)}
   let alert=NSAlert();alert.messageText=L("Změnit název vybrané relace?")
   alert.informativeText=fresh.isEmpty ? L("Můžeš přejmenovat vybranou relaci. Novou relaci nejde založit, žádný nový snímek tu není."):L("Můžeš přejmenovat vybranou relaci, nebo s tímto názvem založit novou relaci jen s novými snímky.")
   alert.addButton(withTitle:L("Přejmenovat relaci"))
@@ -650,18 +675,18 @@ extension Composer {
   func restoreCaret(_ text:String){titleField.stringValue=text;window.makeFirstResponder(titleField);titleField.currentEditor()?.selectedRange=caret.map{NSRange(location:min($0.location,(text as NSString).length),length:0)} ?? NSRange(location:(text as NSString).length,length:0)}
   switch choice {
   case .alertFirstButtonReturn:renameAllowed.insert(target.id);restoreCaret(typed)
-  case .alertSecondButtonReturn where !fresh.isEmpty:startNewSessionWithFreshImages(title:typed);restoreCaret(typed);updateTitleSuggestions()
+  case .alertSecondButtonReturn where !fresh.isEmpty:startNewSessionWithFreshImages(title:typed,copies:copies);restoreCaret(typed);updateTitleSuggestions()
   default:restoreCaret(original)
   }
  }
  /// Nová relace jen se snímky pořízenými teď; převzaté snímky uložené relace odejdou.
- func startNewSessionWithFreshImages(title:String) {
+ func startNewSessionWithFreshImages(title:String,copies:Set<String>) {
   guard let target=draft.previous else{return}
-  switchToNewSession()
-  for name in draft.images where target.imported[name] != nil {
-   draft.imageNotes?.removeValue(forKey:name);draft.contexts?.removeValue(forKey:name);removeAnnotatedImage(root.appendingPathComponent(name))
+  switchToNewSession();sessionCopies=nil
+  for name in draft.images where copies.contains(name) {
+   draft.imageNotes?.removeValue(forKey:name);draft.contexts?.removeValue(forKey:name);contextSummaries[name]=nil;removeAnnotatedImage(root.appendingPathComponent(name))
   }
-  draft.images.removeAll{target.imported[$0] != nil}
+  draft.images.removeAll{copies.contains($0)}
   if draft.contexts?.isEmpty==true{draft.contexts=nil}
   // Opuštěná relace si nepamatuje název napsaný pro novou.
   draft.title=title;titleField.stringValue=title;selectionText["new"]=nil;selectionText[target.cacheKey]=nil
@@ -674,7 +699,7 @@ extension Composer {
   if let previous=draft.previous{let file=URL(fileURLWithPath:previous.path);return (file.deletingLastPathComponent(),file)}
   if let key=draft.subfolder {
    if topic.cloudFolderID != nil,let id=UUID(uuidString:key),let directory=CloudFolders.shared.subfolderDirectory(topic,id){return (directory,nil)}
-   if topic.cloudFolderID == nil,validLocalSubfolderPath(key){return (topic.destination.appendingPathComponent(key,isDirectory:true),nil)}
+   if topic.cloudFolderID == nil,validLocalSubfolderPath(key){let directory=topic.destination.appendingPathComponent(key,isDirectory:true);if fm.fileExists(atPath:directory.path){return (directory,nil)}}
   }
   return (topic.destination,nil)
  }

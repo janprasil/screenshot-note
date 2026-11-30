@@ -314,6 +314,13 @@ func resolveDraftTarget(_ draft:Draft,folders:CloudFolders = .shared)->DraftTarg
  var mapping:[String:String]=[:];for (name,next) in zip(old,found.images){mapping[name]=next}
  var target=found.target;target.imported=previous.imported.mapValues{mapping[$0] ?? $0}
  var next=draft;next.previous=target;next.topic=current
+ // Původ snímků ze starého assets/ ukáže na přesunuté soubory.
+ let oldAssets=URL(fileURLWithPath:previous.path).deletingLastPathComponent().appendingPathComponent("assets").standardizedFileURL.path
+ let newAssets=URL(fileURLWithPath:found.target.path).deletingLastPathComponent().appendingPathComponent("assets")
+ next.origins=draft.origins?.mapValues{path in
+  let url=URL(fileURLWithPath:path);guard url.deletingLastPathComponent().standardizedFileURL.path==oldAssets else{return path}
+  return newAssets.appendingPathComponent(mapping[url.lastPathComponent] ?? url.lastPathComponent).path
+ }
  return .current(next)
 }
 /// Rozpracovaná relace ve skryté týmové složce (ztráta přístupu) přejde do výchozí složky s upozorněním.

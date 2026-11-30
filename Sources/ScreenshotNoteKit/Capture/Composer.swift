@@ -800,16 +800,12 @@ extension Composer {
   return menu
  }
  func app(for item:NSMenuItem)->FolderApp?{(item.representedObject as? String).flatMap{id in (OpenIn.known+OpenIn.ai).first{$0.bundleID==id}}}
- /// ⋯ u složky: Otevřít v a Zeptat se v, každé s poslední volbou a podnabídkou pro změnu (otevře a zapamatuje).
+ /// ⋯ u složky: Otevřít v a Zeptat se v, obě jako podnabídka s ✓ u poslední volby (výběr otevře a zapamatuje).
  @objc func showFolderMenu() {
   let menu=NSMenu();menu.autoenablesItems=false;let pick=#selector(pickOpenInApp(_:))
-  let app=OpenIn.current
-  menu.addItem(appItem(LF("Otevřít v %@",app.name),app,action:pick,current:nil))
-  let apps=NSMenuItem(title:L("Otevřít v"),action:nil,keyEquivalent:"");apps.submenu=appsMenu(ai:false,action:pick);menu.addItem(apps)
+  let apps=NSMenuItem(title:L("Otevřít v"),action:nil,keyEquivalent:"");apps.image=OpenIn.current.icon;apps.submenu=appsMenu(ai:false,action:pick);menu.addItem(apps)
   if let tool=OpenIn.currentAI {
-   menu.addItem(.separator())
-   menu.addItem(appItem(LF("Zeptat se v %@",tool.name),tool,action:pick,current:nil))
-   let tools=NSMenuItem(title:L("Zeptat se v"),action:nil,keyEquivalent:"");tools.submenu=appsMenu(ai:true,action:pick);menu.addItem(tools)
+   let tools=NSMenuItem(title:L("Zeptat se v"),action:nil,keyEquivalent:"");tools.image=tool.icon;tools.submenu=appsMenu(ai:true,action:pick);menu.addItem(tools)
   }
   menu.popUp(positioning:nil,at:NSPoint(x:0,y:folderMoreButton.isFlipped ? folderMoreButton.bounds.maxY+4:folderMoreButton.bounds.minY-4),in:folderMoreButton)
  }

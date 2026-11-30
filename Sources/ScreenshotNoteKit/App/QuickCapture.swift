@@ -42,7 +42,8 @@ extension AppDelegate {
   let message=L("Uložení se nepodařilo: ")+error.localizedDescription
   if composer == nil && !parked {
    // Zmizelá nebo nepoužitelná složka se nenabídne znovu; uživatel cíl potvrdí v okně.
-   if draft.topic.flatMap({saved in Topics.all.first{$0.id==saved.id && !Topics.hasNoLocalDirectory($0) && !FolderDialogs.isMissing($0)}}) == nil{draft.topic=Topics.initialTopic;stripContexts(&draft,root:root)}
+   if let live=draft.topic.flatMap({saved in Topics.all.first{$0.id==saved.id && !Topics.hasNoLocalDirectory($0) && !FolderDialogs.isMissing($0)}}){draft.topic=live}
+   else{draft.topic=Topics.initialTopic;stripContexts(&draft,root:root)}
    autosave(draft,root:root)
    // Ukončení appky pak relaci odloží jako koncept (applicationShouldTerminate čte session).
    session=root;present(draft,root:root,baseline:Draft(images:[],comment:""))
@@ -106,14 +107,16 @@ extension AppDelegate {
  @objc func openUnsaved(){
   let list=unsavedQuickSessions();guard !list.isEmpty else{return}
   let parked=(try? readDraft(draftRoot)).map{!$0.images.isEmpty || !$0.comment.isEmpty || !($0.title ?? "").isEmpty} ?? false
-  guard composer == nil,!parked,!capturing,!browsingSavedSessions,recording.state == .idle else{showError(L("Nejdřív ulož nebo zahoď rozpracovanou poznámku."));return}
+  guard composer == nil,!parked,!isBusy else{showError(L("Nejdřív ulož nebo zahoď rozpracovanou poznámku."));return}
   let rows=list.map{item in SessionChoice(title:(item.draft.title ?? "").isEmpty ? L("Bez názvu"):item.draft.title!,detail:DateFormatter.localizedString(from:item.modified,dateStyle:.medium,timeStyle:.short)+(item.draft.topic.map{" · "+$0.displayName} ?? ""),images:item.draft.images.map{item.root.appendingPathComponent($0)})}
   browsingSavedSessions=true
   let index=SessionChoiceDialog().run(title:L("Neuložené relace"),choices:rows)
   browsingSavedSessions=false
   guard let index else{return}
   var (root,draft,_)=list[index]
-  if draft.topic.flatMap({saved in Topics.all.first{$0.id==saved.id && !Topics.hasNoLocalDirectory($0) && !FolderDialogs.isMissing($0)}}) == nil{draft.topic=Topics.initialTopic;stripContexts(&draft,root:root)}
+  // Aktuální podoba složky (adresář se mohl změnit); zmizelá složka se nahradí výchozí.
+  if let live=draft.topic.flatMap({saved in Topics.all.first{$0.id==saved.id && !Topics.hasNoLocalDirectory($0) && !FolderDialogs.isMissing($0)}}){draft.topic=live}
+  else{draft.topic=Topics.initialTopic;stripContexts(&draft,root:root)}
   // Okno pracuje přímo ve složce relace; uložení nebo zrušení ji smaže. Po pádu zůstane i v seznamu (raději dvakrát než vůbec).
   autosave(draft,root:root);session=root
   present(draft,root:root,baseline:Draft(images:[],comment:""))

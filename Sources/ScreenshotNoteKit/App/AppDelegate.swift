@@ -167,7 +167,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
  /// Zkratka záznamu: otevře nastavení záznamu; během nastavení, odpočtu nebo záznamu ho zastaví.
  func toggleRecording(){if recording.state != .idle{recording.stop()}else{startRecording()}}
  /// immediate přeskočí nastavení záznamu a použije zapamatovanou volbu (akce Zkratek).
- func startRecording(request:CaptureRequest?=nil,maxDuration:TimeInterval?=nil,immediate:Bool=false,started:((Bool)->Void)?=nil) {
+ func startRecording(request:CaptureRequest?=nil,maxDuration:TimeInterval?=nil,immediate:Bool=false,started:((RecordingController.StartOutcome)->Void)?=nil) {
   guard !capturing,!browsingSavedSessions,recording.state == .idle,!deliveringRecording else{return}
   if request?.saveNow != true{composer?.collapseCompact()}
   recordingBrowser=browserCaptureTarget();recordingRequest=request

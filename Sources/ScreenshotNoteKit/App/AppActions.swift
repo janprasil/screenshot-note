@@ -12,11 +12,12 @@ enum CaptureOutcome{case captured,cancelled,busy,failed}
 /// Akce appky pro App Intents (executable target); stejné cesty jako menu a zkratky.
 @MainActor public enum AppActions {
  public enum Failure:Error,CustomLocalizedStringResourceConvertible {
-  case notReady,unknownFolder,busy,cancelled,captureFailed,recordingFailed
+  case notReady,unknownFolder,busy,cancelled,captureFailed,recordingFailed,recordingCancelled
   public var localizedStringResource:LocalizedStringResource{
    switch self {
    case .busy:return LocalizedStringResource(stringLiteral:L("Screenshot Note právě snímá, nahrává nebo vybírá relaci."))
    case .cancelled:return LocalizedStringResource(stringLiteral:L("Snímek byl zrušen."))
+   case .recordingCancelled:return LocalizedStringResource(stringLiteral:L("Záznam obrazovky byl zrušen."))
    case .recordingFailed:return LocalizedStringResource(stringLiteral:L("Záznam obrazovky se nepodařilo spustit."))
    case .captureFailed:return LocalizedStringResource(stringLiteral:L("Snímek se nepodařilo pořídit."))
    case .notReady:return LocalizedStringResource(stringLiteral:L("Screenshot Note se ještě spouští, zkus to znovu."))
@@ -38,20 +39,30 @@ enum CaptureOutcome{case captured,cancelled,busy,failed}
   case .failed:throw Failure.captureFailed
   }
  }
- /// Čeká na začátek záznamu (po nastavení nebo odpočtu), ne na jeho konec.
+ /// Čeká na začátek záznamu (po nastavení nebo odpočtu), ne na jeho konec; zrušená zkratka čekající záznam zastaví.
  public static func record(request:CaptureRequest,maxSeconds:Int?,immediate:Bool)async throws{
   let app=try delegate()
   guard !app.isBusy else{throw Failure.busy}
   if let folderID=request.folderID{_ = try topic(folderID)}
-  let started:Bool=await withCheckedContinuation{continuation in
-   // Výsledek přijde právě jednou: ze záznamu, nebo hned, když se záznam vůbec nespustil.
-   var resumed=false
-   let finish={(value:Bool) in if !resumed{resumed=true;continuation.resume(returning:value)}}
-   app.startRecording(request:request,maxDuration:maxSeconds.map{TimeInterval(max(1,$0))},immediate:immediate,started:finish)
-   // Bez oprávnění k záznamu obrazovky zůstane stav idle a appka ukáže vlastní chybu.
-   if app.recording.state == .idle{finish(false)}
+  try Task.checkCancellation()
+  let outcome:RecordingController.StartOutcome=await withTaskCancellationHandler {
+   await withCheckedContinuation{continuation in
+    // Výsledek přijde právě jednou: ze záznamu, nebo hned, když se záznam vůbec nespustil.
+    var resumed=false
+    let finish={(value:RecordingController.StartOutcome) in if !resumed{resumed=true;continuation.resume(returning:value)}}
+    app.startRecording(request:request,maxDuration:maxSeconds.map{TimeInterval(max(1,$0))},immediate:immediate,started:finish)
+    // Bez oprávnění k záznamu obrazovky zůstane stav idle a appka ukáže vlastní chybu.
+    if app.recording.state == .idle{finish(.failed)}
+   }
+  } onCancel: {
+   // Jen nastavení nebo odpočet; běžící záznam už zkratce nepatří.
+   Task{@MainActor in if [.preparing,.counting].contains(app.recording.state){app.recording.stop()}}
   }
-  guard started else{throw Failure.recordingFailed}
+  switch outcome {
+  case .started:return
+  case .cancelled:throw Failure.recordingCancelled
+  case .failed:throw Failure.recordingFailed
+  }
  }
  public static func resume()throws{
   let app=try delegate()

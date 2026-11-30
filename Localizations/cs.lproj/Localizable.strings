@@ -58,7 +58,7 @@
 "Odstranit vybraný objekt · Delete" = "Odstranit vybraný objekt · Delete";
 "Otevřený formát Markdown" = "Otevřený formát Markdown";
 "Otevřít Markdown editor" = "Otevřít Markdown editor";
-"Otevřít rozpracovanou poznámku" = "Otevřít rozpracovanou poznámku";
+"Otevřít relaci" = "Otevřít relaci";
 "Otevřít složku screenshotů" = "Otevřít složku screenshotů";
 "Oříznout · tažením označ zachovanou oblast" = "Oříznout · tažením označ zachovanou oblast";
 "Podtržení" = "Podtržení";
@@ -450,7 +450,7 @@
 "Index relací nejde uložit (%@). Synchronizace může relace zpracovat znovu." = "Index relací nejde uložit (%@). Synchronizace může relace zpracovat znovu.";
 "Nahraje se po připojení stejného účtu. Mezitím ji můžeš uložit lokálně." = "Nahraje se po připojení stejného účtu. Mezitím ji můžeš uložit lokálně.";
 "Nahrání relace „%@“ opakovaně selhalo: %@" = "Nahrání relace „%@“ opakovaně selhalo: %@";
-"Neuložená poznámka z minulého spuštění byla obnovena. Otevřeš ji v menu Otevřít rozpracovanou poznámku." = "Neuložená poznámka z minulého spuštění byla obnovena. Otevřeš ji v menu Otevřít rozpracovanou poznámku.";
+"Neuložená poznámka z minulého spuštění byla obnovena. Otevřeš ji v menu Otevřít relaci." = "Neuložená poznámka z minulého spuštění byla obnovena. Otevřeš ji v menu Otevřít relaci.";
 "Neuložené snímky a text se ztratí. Můžeš je odložit a později otevřít z menu." = "Neuložené snímky a text se ztratí. Můžeš je odložit a později otevřít z menu.";
 "Nová relace se snímky." = "Nová relace se snímky.";
 "Odložené…" = "Odložené…";

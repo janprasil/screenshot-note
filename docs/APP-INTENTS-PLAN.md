@@ -40,7 +40,7 @@ Podmínky běhu (zjištěno ve spiku):
 | `CaptureAreaIntent` | složka, nadpis, poznámka, hned uložit | výběr oblasti, snímek do relace |
 | `CaptureFullScreenIntent` | složka, nadpis, poznámka, hned uložit | celá obrazovka jako v menu |
 | `RecordScreenIntent` | složka, délka (5–60 s), spustit hned, nadpis, poznámka, hned uložit | záznam obrazovky |
-| `ResumeDraftIntent` | — | rozpracovaná relace nebo výběr uložených |
+| `ResumeDraftIntent` („Otevřít relaci“) | — | rozpracovaná relace nebo výběr uložených |
 | `OpenFolderIntent` | složka | místní adresář ve Finderu |
 
 - Složka platí jen pro novou prázdnou relaci; rozpracovaná relace si svou složku ponechá.
@@ -63,7 +63,7 @@ Podmínky běhu (zjištěno ve spiku):
   začátek (po nastavení nebo odpočtu) a hlásí obsazeno, zrušení i selhání startu; konec záznamu nečeká.
 - „Hned uložit“ použije zapamatovanou podsložku cílové složky stejně jako okno.
 - `FolderEntity` nabízí složky s místním adresářem.
-- `AppShortcutsProvider`: snímek oblasti, celé obrazovky, video a rozpracovaná poznámka; anglické
+- `AppShortcutsProvider`: snímek oblasti, celé obrazovky, video a otevření relace; anglické
   fráze ve zdroji, české v `Localizations/cs.lproj/AppShortcuts.strings`.
 - Texty akcí jsou klíče z `Localizable.strings`; `tests/localization-keys.py` je kontroluje.
 

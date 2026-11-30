@@ -2,4 +2,4 @@
 "Screenshot an area with ${applicationName}" = "Udělej snímek oblasti v ${applicationName}";
 "Capture full screen with ${applicationName}" = "Vyfoť celou obrazovku v ${applicationName}";
 "Record video with ${applicationName}" = "Nahraj video v ${applicationName}";
-"Resume draft in ${applicationName}" = "Otevři rozpracovanou poznámku v ${applicationName}";
+"Open a session in ${applicationName}" = "Otevři relaci v ${applicationName}";

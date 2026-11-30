@@ -58,7 +58,7 @@
 "Odstranit vybraný objekt · Delete" = "Delete selected object · Delete";
 "Otevřený formát Markdown" = "Open Markdown format";
 "Otevřít Markdown editor" = "Open Markdown editor";
-"Otevřít rozpracovanou poznámku" = "Resume draft";
+"Otevřít relaci" = "Open a session";
 "Otevřít složku screenshotů" = "Open screenshots folder";
 "Oříznout · tažením označ zachovanou oblast" = "Crop · drag to select the area to keep";
 "Podtržení" = "Underline";
@@ -450,7 +450,7 @@
 "Index relací nejde uložit (%@). Synchronizace může relace zpracovat znovu." = "The session index cannot be saved (%@). Sync may process sessions again.";
 "Nahraje se po připojení stejného účtu. Mezitím ji můžeš uložit lokálně." = "It will upload once the same account is connected. Meanwhile you can save it locally.";
 "Nahrání relace „%@“ opakovaně selhalo: %@" = "Uploading the session “%@” failed repeatedly: %@";
-"Neuložená poznámka z minulého spuštění byla obnovena. Otevřeš ji v menu Otevřít rozpracovanou poznámku." = "An unsaved note from the previous run was recovered. Open it from the menu with Open Draft Note.";
+"Neuložená poznámka z minulého spuštění byla obnovena. Otevřeš ji v menu Otevřít relaci." = "An unsaved note from the previous run was recovered. Open it from the menu with Open a session.";
 "Neuložené snímky a text se ztratí. Můžeš je odložit a později otevřít z menu." = "Unsaved screenshots and text will be lost. You can keep them for later and reopen them from the menu.";
 "Nová relace se snímky." = "New session with screenshots.";
 "Odložené…" = "Set Aside…";

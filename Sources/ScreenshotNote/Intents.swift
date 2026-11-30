@@ -75,7 +75,7 @@ struct RecordScreenIntent:AppIntent {
 }
 
 struct ResumeDraftIntent:AppIntent {
- static var title:LocalizedStringResource="Otevřít rozpracovanou poznámku"
+ static var title:LocalizedStringResource="Otevřít relaci"
  static var description=IntentDescription("Otevře rozpracovanou relaci nebo výběr uložených relací.")
  static var openAppWhenRun=true
  @MainActor func perform()async throws->some IntentResult{try AppActions.resume();return .result()}
@@ -93,6 +93,6 @@ struct ScreenshotNoteShortcuts:AppShortcutsProvider {
   AppShortcut(intent:CaptureAreaIntent(),phrases:["Capture area with \(.applicationName)","Screenshot an area with \(.applicationName)"],shortTitle:"Vyfotit oblast",systemImageName:"viewfinder")
   AppShortcut(intent:CaptureFullScreenIntent(),phrases:["Capture full screen with \(.applicationName)"],shortTitle:"Vyfotit celou obrazovku",systemImageName:"display")
   AppShortcut(intent:RecordScreenIntent(),phrases:["Record video with \(.applicationName)"],shortTitle:"Nahrát video",systemImageName:"record.circle")
-  AppShortcut(intent:ResumeDraftIntent(),phrases:["Resume draft in \(.applicationName)"],shortTitle:"Otevřít rozpracovanou poznámku",systemImageName:"square.and.pencil")
+  AppShortcut(intent:ResumeDraftIntent(),phrases:["Open a session in \(.applicationName)"],shortTitle:"Otevřít relaci",systemImageName:"square.and.pencil")
  }
 }

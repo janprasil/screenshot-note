@@ -36,7 +36,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
   CloudFolders.shared.onUnauthorized={token in CloudLibrary.shared.markRevoked(token:token)}
   SessionIndex.onWriteFailure={message in DispatchQueue.main.async{showError(message)}}
   // Záloha konceptu z minulého běhu (pád, vynucené ukončení) se vrátí jako rozpracovaná poznámka.
-  do{if try restoreRecoveredDraft(){DispatchQueue.main.async{showError(L("Neuložená poznámka z minulého spuštění byla obnovena. Otevřeš ji v menu Otevřít rozpracovanou poznámku."))}}}catch{NSLog("Draft recovery failed: %@",error.localizedDescription)}
+  do{if try restoreRecoveredDraft(){DispatchQueue.main.async{showError(L("Neuložená poznámka z minulého spuštění byla obnovena. Otevřeš ji v menu Otevřít relaci."))}}}catch{NSLog("Draft recovery failed: %@",error.localizedDescription)}
   TrashNotifier.shared.install()
   // Plné úložiště ohlásíme jednou za hodinu, ne při každém dalším pokusu.
   var quotaShown:(String,Date)?
@@ -61,7 +61,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
   for (title,symbol,action) in [
    (L("Vyfotit oblast"),"viewfinder",#selector(area)),
    (L("Vyfotit celou obrazovku"),"display",#selector(full)),
-   (L("Otevřít rozpracovanou poznámku"),"square.and.pencil",#selector(resume)),
+   (L("Otevřít relaci"),"square.and.pencil",#selector(resume)),
    (L("Otevřít složku screenshotů"),"folder",#selector(openFolder)),
    (L("Cloudová knihovna…"),"icloud",#selector(openCloudSettings)),
    (L("Nastavení…"),"gearshape",#selector(preferences)),

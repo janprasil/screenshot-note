@@ -25,6 +25,24 @@ extension AppDelegate {
  func requestedTopic(_ request:CaptureRequest?)->Topic?{
   request?.folderID.flatMap{id in Topics.all.first{$0.id==id && !Topics.hasNoLocalDirectory($0)}}
  }
+ /// Složka samostatné relace: zvolená, jinak výchozí; zmizelá zvolená složka je chyba, ne tichá záměna.
+ func quickTopic(_ request:CaptureRequest?)throws->Topic{
+  guard request?.folderID != nil else{return Topics.initialTopic}
+  guard let topic=requestedTopic(request) else{throw CloudFailure(L("Složka už neexistuje nebo nemá místní adresář."))}
+  return topic
+ }
+ /// Neuložená samostatná relace se neztratí: bez konceptu se otevře v okně, jinak zůstane ve Finderu.
+ func keepUnsavedQuickSession(_ draft:Draft,root:URL,error:Error){
+  let parked=(try? readDraft(draftRoot)).map{!$0.images.isEmpty || !$0.comment.isEmpty || !($0.title ?? "").isEmpty} ?? false
+  if composer == nil && !parked {
+   showError(L("Uložení se nepodařilo: ")+error.localizedDescription+L("\nOkno zůstává otevřené, můžeš to zkusit znovu."))
+   // Ukončení appky pak relaci odloží jako koncept (applicationShouldTerminate čte session).
+   session=root;present(draft,root:root,baseline:Draft(images:[],comment:""))
+  } else {
+   showError(L("Uložení se nepodařilo: ")+error.localizedDescription+"\n"+LF("Snímky zůstaly ve složce %@.",root.path))
+   NSWorkspace.shared.activateFileViewerSelecting([root])
+  }
+ }
  /// Pracovní adresář samostatné relace pro „hned uložit“; koncept v draftRoot se nepoužije.
  func quickSessionRoot()throws->URL{
   let root=fm.temporaryDirectory.appendingPathComponent("ScreenshotNote-Quick-"+UUID().uuidString,isDirectory:true)

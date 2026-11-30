@@ -860,3 +860,5 @@
 "30 s" = "30 s";
 "45 s" = "45 s";
 "60 s" = "60 s";
+"Snímky zůstaly ve složce %@." = "Screenshots stayed in the folder %@.";
+"Video je v rozpracované poznámce." = "The video is in the draft.";

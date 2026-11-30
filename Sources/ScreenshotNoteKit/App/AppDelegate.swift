@@ -204,7 +204,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
   var stored=quick ? nil:try? readDraft(draftRoot)
   if !quick,composer == nil,var draft=stored{applyRequestedTopic(request?.folderID,to:&draft);stored=draft}
   // Bez uloženého konceptu (i u „hned uložit“) vznikne nová relace, tu složka z akce určí také.
-  let topic=quick ? requestedTopic(request) ?? Topics.initialTopic:composer?.draft.topic ?? stored?.topic ?? (composer == nil ? requestedTopic(request):nil)
+  let topic=quick ? try? quickTopic(request):composer?.draft.topic ?? stored?.topic ?? (composer == nil ? requestedTopic(request):nil)
   let folder=topic.flatMap{saved in Topics.all.first{$0.id==saved.id}}
   let window=recorded.durationMs+(recording.countdownSeconds+5)*1000
   let browser=recordingBrowser;recordingBrowser=nil
@@ -214,12 +214,16 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
    self.deliveringRecording=false
    defer{try? fm.removeItem(at:holding)}
    let attached=files.map{(try? $0.write(besides:poster)) != nil} ?? false
+   // Zmizelá zvolená složka: video nepřijde nazmar, skončí v konceptu jako bez „hned uložit“.
+   let chosen=quick ? try? self.quickTopic(request):nil
+   if quick && chosen == nil{showError(L("Složka už neexistuje nebo nemá místní adresář.")+" "+L("Video je v rozpracované poznámce."))}
+   let saveNow=chosen != nil
    do {
-    let active=quick ? nil:self.composer
+    let active=saveNow ? nil:self.composer
     var draft:Draft;let root:URL
     if let active{active.snapshotFields();draft=active.draft;root=active.root}
-    else if quick{root=try self.quickSessionRoot();draft=Draft(images:[],comment:"",topic:topic)}
-    else{let copy=try self.workingCopy();draft=copy.0;root=copy.1;self.applyRequestedTopic(request?.folderID,to:&draft)}
+    else if let chosen{root=try self.quickSessionRoot();draft=Draft(images:[],comment:"",topic:chosen)}
+    else{let copy=try self.workingCopy();draft=copy.0;root=copy.1;if request?.saveNow != true{self.applyRequestedTopic(request?.folderID,to:&draft)}}
     let target=root.appendingPathComponent(poster.lastPathComponent)
     do{for (source,side) in zip([poster]+contextSidecars(poster)+videoSidecars(poster),[target]+contextSidecars(target)+videoSidecars(target)) where fm.fileExists(atPath:source.path){try fm.moveItem(at:source,to:side)}}
     catch{removeAnnotatedImage(target);if active == nil{try? fm.removeItem(at:root)};throw error}
@@ -229,10 +233,12 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
     }else{
      let before=draft;draft.images.append(target.lastPathComponent);if attached{draft.contexts=(draft.contexts ?? [:]).merging([target.lastPathComponent:target.lastPathComponent+".context.json"]){$1}}
      applyCaptureTexts(request,image:target.lastPathComponent,to:&draft)
-     if quick{defer{try? fm.removeItem(at:root)};try self.saveNewSession(draft,root:root)}
+     if saveNow {
+      do{try self.saveNewSession(draft,root:root);try? fm.removeItem(at:root)}catch{self.keepUnsavedQuickSession(draft,root:root,error:error)}
+     }
      else{self.autosave(draft,root:root);self.present(draft,root:root,baseline:before)}
     }
-   }catch{if !quick{self.composer?.expandCompact()};showError((quick ? L("Uložení se nepodařilo: "):"")+error.localizedDescription)}
+   }catch{if !saveNow{self.composer?.expandCompact()};showError((saveNow ? L("Uložení se nepodařilo: "):"")+error.localizedDescription)}
   }
   if let context{context.wait(upTo:1,deliver)}else{deliver(nil)}
  }
@@ -382,14 +388,15 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
   do {
    var draft:Draft;let root:URL
    if let active=active {active.snapshotFields();draft=active.draft;root=active.root}
-   else if quick {root=try quickSessionRoot();draft=Draft(images:[],comment:"",topic:requestedTopic(request) ?? Topics.initialTopic)}
+   else if quick {let chosen=try quickTopic(request);root=try quickSessionRoot();draft=Draft(images:[],comment:"",topic:chosen)}
    else {
     let copy=try workingCopy();draft=copy.0;root=copy.1
     applyRequestedTopic(request?.folderID,to:&draft)
    }
    let file=root.appendingPathComponent(UUID().uuidString+".png")
    let process=Process();process.executableURL=URL(fileURLWithPath:"/usr/sbin/screencapture")
-   let display=full ? DisplayCaptureTarget.current(main:!fromOpenComposer):nil
+   // Displej podle otevřeného okna, ne podle toho, zda snímek jde do něj („hned uložit“).
+   let display=full ? DisplayCaptureTarget.current(main:!(fromComposer || composer != nil)):nil
    // Výřez vybírá appka sama (RegionSelector), aby znala jeho polohu pro mapu elementů.
    process.arguments=["-x"]+(display?.arguments ?? [])+[file.path]
    var region:CGRect?
@@ -431,8 +438,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
      restoreWindows();let before=draft;draft.images.append(file.lastPathComponent);if attached{draft.contexts=(draft.contexts ?? [:]).merging([file.lastPathComponent:file.lastPathComponent+".context.json"]){$1}}
      applyCaptureTexts(request,image:file.lastPathComponent,to:&draft)
      if quick {
-      defer{try? fm.removeItem(at:root)}
-      do{try self.saveNewSession(draft,root:root)}catch{showError(L("Uložení se nepodařilo: ")+error.localizedDescription);finish(.failed);return}
+      do{try self.saveNewSession(draft,root:root);try? fm.removeItem(at:root)}catch{self.keepUnsavedQuickSession(draft,root:root,error:error);finish(.failed);return}
      } else {self.autosave(draft,root:root);self.present(draft,root:root,baseline:before)}
     }
     finish(.captured)

@@ -100,7 +100,7 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
  // Podsložka nové relace vedle výběru složky.
  let subfolderLink=ContextLinkButton();private var subfolderTopicID:String?
  // Otevřít složku v aplikaci: ikona otevře v poslední volbě, šipka nabídne další.
- let openInGroup=DesignSurface(frame:.zero,fill:AppPalette.raised,radius:8);let openInButton=AppIconButton();let openInMenuButton=AppButton()
+ let openInGroup=DesignSurface(frame:.zero,fill:AppPalette.raised,radius:8);let openInButton=AppIconButton();let openInMenuButton=AppButton();let openInDivider=DesignDivider(.zero)
  // Návrhy existujících názvů pod polem názvu.
  let titleSuggestions=SuggestionList()
  private var snapshotting=false,resolvingTitle=false,renamePending=false
@@ -125,7 +125,7 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
    button.role = .quiet;button.image=NSImage(systemSymbolName:symbol,accessibilityDescription:nil);button.imagePosition = .imageLeading;button.target=self;button.action=action;button.frame=NSRect(x:x,y:430,width:width,height:36);view.addSubview(button)
   }
   openInButton.role = .quiet;openInButton.imagePosition = .imageOnly;openInButton.target=self;openInButton.action=#selector(openFolderInApp);openInGroup.addSubview(openInButton)
-  openInGroup.addSubview(DesignDivider(NSRect(x:36,y:7,width:1,height:18)))
+  openInGroup.addSubview(openInDivider)
   openInMenuButton.role = .quiet;openInMenuButton.image=NSImage(systemSymbolName:"chevron.down",accessibilityDescription:nil);openInMenuButton.imagePosition = .imageOnly;openInMenuButton.target=self;openInMenuButton.action=#selector(showOpenInMenu)
   openInMenuButton.toolTip=L("Otevřít složku v…");openInMenuButton.setAccessibilityLabel(L("Otevřít složku v…"));openInGroup.addSubview(openInMenuButton);view.addSubview(openInGroup)
   let add=addShotButton;add.title=L("Přidat výřez");add.image=NSImage(systemSymbolName:"plus.viewfinder",accessibilityDescription:nil);add.imagePosition = .imageLeading;add.target=self;add.action=#selector(addScreenshot)
@@ -279,19 +279,16 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
  }
  func layoutContextRow(){
   let available=max(0,(topicLink.superview?.bounds.width ?? window?.contentView?.bounds.width ?? 800)-56)
-  let openWidth:CGFloat=openInGroup.isHidden ? 0:62
   // Sdílení má pevný text a dostane celou šířku; odkazy si rozdělí zbytek před snímáním.
   let copyWidth=copyLinkButton.isHidden ? 0:copyLinkWidth(maximum:240)
   let showsSession=sessionLink.superview != nil && !sessionLink.isHidden
   let links=CGFloat(1+(subfolderLink.isHidden ? 0:1)+(showsSession ? 1:0))
-  let cap=max(0,(available-174-8-32-openWidth-copyWidth)/links)
+  let cap=max(0,(available-174-8-32-copyWidth)/links)
   topicLink.frame=NSRect(x:28,y:430,width:topicLink.fittingWidth(maximum:cap),height:36)
   // Podsložka hned za složkou; skrytá nezabírá místo.
   subfolderLink.frame=NSRect(x:topicLink.frame.maxX+4,y:430,width:subfolderLink.isHidden ? 0:subfolderLink.fittingWidth(maximum:cap),height:36)
   let folderEnd=subfolderLink.isHidden ? topicLink.frame.maxX:subfolderLink.frame.maxX
-  openInGroup.frame=NSRect(x:folderEnd+4,y:432,width:openWidth,height:32)
-  openInButton.frame=NSRect(x:0,y:0,width:36,height:32);openInMenuButton.frame=NSRect(x:37,y:0,width:25,height:32)
-  let rowEnd=openInGroup.isHidden ? folderEnd:openInGroup.frame.maxX
+  let rowEnd=folderEnd
   sessionLink.frame=NSRect(x:rowEnd+16,y:430,width:sessionLink.fittingWidth(maximum:cap),height:36)
   // Odkaz relace se v okně nezobrazuje; kdyby ano, tlačítko jde až za něj.
   let anchor=sessionLink.superview == nil || sessionLink.isHidden ? rowEnd:sessionLink.frame.maxX
@@ -755,8 +752,18 @@ extension Composer {
  }
  func refreshOpenIn() {
   openInGroup.isHidden=openInTarget()==nil
+  layoutOpenIn()
   let app=OpenIn.current
-  openInButton.image=app.icon;openInButton.toolTip=LF("Otevřít složku v aplikaci %@",app.name);openInButton.setAccessibilityLabel(openInButton.toolTip);openInButton.needsDisplay=true
+  openInButton.image=app.icon;openInButton.title=LF("Otevřít v %@",app.name);openInButton.toolTip=LF("Otevřít složku v aplikaci %@",app.name);openInButton.setAccessibilityLabel(openInButton.toolTip);openInButton.needsDisplay=true
+  layoutOpenIn()
+ }
+ /// Otevřít v je ve spodní liště vlevo od Uložit: ikona a název aplikace, šipka s nabídkou.
+ func layoutOpenIn() {
+  let text=ceil((openInButton.title as NSString).size(withAttributes:[.font:NSFont.systemFont(ofSize:13,weight:.medium)]).width)
+  let buttonWidth=min(260,text+46),width=buttonWidth+1+30
+  openInGroup.frame=NSRect(x:saveButton.frame.minX-12-width,y:22,width:width,height:34)
+  openInButton.frame=NSRect(x:0,y:0,width:buttonWidth,height:34);openInMenuButton.frame=NSRect(x:buttonWidth+1,y:0,width:30,height:34)
+  openInDivider.frame=NSRect(x:buttonWidth,y:8,width:1,height:18)
  }
  @objc func openFolderInApp(){open(in:OpenIn.current)}
  func open(in app:FolderApp) {

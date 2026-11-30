@@ -918,3 +918,6 @@
 "Nejdřív ulož nebo zahoď rozpracovanou poznámku." = "Save or discard the current draft first.";
 "Bez názvu" = "Untitled";
 "Záznam obrazovky byl zrušen." = "Screen recording was cancelled.";
+"Otevřít v %@" = "Open in %@";
+"Průchod" = "Checkout";
+"Průchod registrací" = "Checkout sign-up";

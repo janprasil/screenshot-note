@@ -45,6 +45,9 @@ func exportDesignPreviews(to directory:URL)throws{
    exportDesignWindow(composer.window,name:"capture-hover")
    thumbnail.setHovered(false)
   }
+  // Návrhy existujících relací pod polem názvu.
+  composer.titleField.stringValue=L("Průchod");composer.titleSuggestions.show([(L("Průchod objednávkou"),"Produkt · Relace.md"),(L("Průchod registrací"),"Produkt › Onboarding · Relace.md")],below:composer.titleField)
+  if let panel=composer.titleSuggestions.window{exportDesignWindow(panel,name:"capture-suggestions")};composer.titleSuggestions.hide();composer.titleField.stringValue=L("Průchod objednávkou")
   // Podsložka nové relace vedle složky a dialog nové podsložky.
   var tree=demo;tree.id="preview-subfolders";tree.cloudFolderID=UUID();tree.cloudOwnerID=UUID();tree.cloudOrigin="https://screenshotnote.com";tree.name=L("Výzkum uživatelů")
   let interviews=UUID();tree.subfolders=[CloudSubfolder(id:interviews,parent:nil,name:L("Rozhovory"),revision:"1"),CloudSubfolder(id:UUID(),parent:interviews,name:L("Květen"),revision:"1"),CloudSubfolder(id:UUID(),parent:nil,name:L("Testování"),revision:"1")]

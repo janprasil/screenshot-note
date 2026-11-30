@@ -38,12 +38,13 @@ final class AnnotationTextView:NSTextView {
 }
 final class DrawingView:NSView,NSTextViewDelegate {
  let image:NSImage
- var marks:[Mark]=[];var pending:Mark?;var selected:Int?;var viewport:NSRect
+ // Změna anotací zruší zvýraznění čísla; další pohyb myši ho spočítá znovu.
+ var marks:[Mark]=[]{didSet{if hoverBadge != nil{hoverBadge=nil;toolTip=nil}}};var pending:Mark?;var selected:Int?;var viewport:NSRect
  /// Měřítko podkladu (2 = Retina); uložené PNG ho nese v DPI.
  var density:CGFloat=1
  // Číslo v kroužku pod kurzorem: zvýrazní se, ukáže komentář a klik anotaci vybere.
  var hoverBadge:Int?
- var tool:Tool = .select{didSet{updateNoteButton();if tool != .element{hoverElement=nil;activeElement=nil};window?.invalidateCursorRects(for:self);needsDisplay=true}};var color:NSColor = .systemRed;var thickness:CGFloat=4
+ var tool:Tool = .select{didSet{if hoverBadge != nil{hoverBadge=nil;toolTip=nil};updateNoteButton();if tool != .element{hoverElement=nil;activeElement=nil};window?.invalidateCursorRects(for:self);needsDisplay=true}};var color:NSColor = .systemRed;var thickness:CGFloat=4
  var bold=false;var italic=false;var underline=false;var fontSize:CGFloat=28
  var changed:(()->Void)?;var dragStart:NSPoint?;var dragOriginal:[NSPoint]?;var cropStart:NSPoint?;var cropPreview:NSRect?
  var history:[([Mark],NSRect)]=[];var inline:NSTextView?;var editingIndex:Int?;var closingText=false;var transformDrag:AnnotationTransformDrag?
@@ -102,7 +103,7 @@ final class DrawingView:NSView,NSTextViewDelegate {
   drawElementHover();drawSelectionHandles()
   if let rect=cropPreview{AppPalette.accent.setStroke();let p=NSBezierPath(rect:displayRect(rect));p.lineWidth=2;p.stroke()}
  }
- func hit(_ p:NSPoint)->Int?{if let badge=badgeHit(p){return badge};let tolerance=max(6/scale,3);return marks.indices.reversed().first{index in let mark=marks[index],r=mark.bounds;let p=mark.unrotatedPoint(p);if mark.tool == .text{return r.insetBy(dx:-tolerance,dy:-tolerance).contains(p)}
+ func hit(_ p:NSPoint)->Int?{let tolerance=max(6/scale,3);return marks.indices.reversed().first{index in let mark=marks[index],r=mark.bounds;let p=mark.unrotatedPoint(p);if mark.tool == .text{return r.insetBy(dx:-tolerance,dy:-tolerance).contains(p)}
    if mark.tool == .ellipse {let rx=max(1,r.width/2),ry=max(1,r.height/2);let value=pow((p.x-r.midX)/rx,2)+pow((p.y-r.midY)/ry,2);return abs(sqrt(value)-1)<=max(tolerance,mark.width)/min(rx,ry)}
    if mark.tool == .element {return elementHit(mark,at:p,tolerance:tolerance)}
    if mark.tool == .rectangle {return r.insetBy(dx:-tolerance,dy:-tolerance).contains(p) && !r.insetBy(dx:tolerance,dy:tolerance).contains(p)}
@@ -110,9 +111,12 @@ final class DrawingView:NSView,NSTextViewDelegate {
    for j in 1..<line.count{let a=line[j-1],b=line[j],dx=b.x-a.x,dy=b.y-a.y;let t=max(0,min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/max(0.001,dx*dx+dy*dy)));if hypot(p.x-a.x-t*dx,p.y-a.y-t*dy)<=max(tolerance,mark.width){return true}};return false
   }}
  func choose(_ index:Int?){defer{updateNoteButton()};selected=index;if let i=index{let m=marks[i];color=m.color;thickness=m.width;fontSize=m.fontSize;bold=m.bold;italic=m.italic;underline=m.underline};needsDisplay=true;window?.invalidateCursorRects(for:self);changed?()}
- override func mouseDown(with event:NSEvent){finishText();window?.makeFirstResponder(self);if tool == .select && beginTransform(with:event){return};guard imageRect.contains(convert(event.locationInWindow,from:nil)) else{choose(nil);return};let p=point(event)
-  // Klik na číslo v kroužku vybere anotaci a panel ukáže její komentář (v kterémkoli nástroji kromě Elementu).
-  if tool != .element,let badge=badgeHit(p){if tool != .select{tool = .select};choose(badge);return}
+ override func mouseDown(with event:NSEvent){
+  // Číslo se určí podle stavu před ukončením editace textu (editovaná anotace číslo nekreslí).
+  let badgeTarget=badgeTarget(for:event)
+  finishText();window?.makeFirstResponder(self);if tool == .select && beginTransform(with:event){return};guard imageRect.contains(convert(event.locationInWindow,from:nil)) else{choose(nil);return};let p=point(event)
+  // Klik na číslo v kroužku (nástroj Výběr) vybere anotaci a panel ukáže její komentář.
+  if let badge=badgeTarget,marks.indices.contains(badge){choose(badge);return}
   if tool == .element {elementClick(p,parent:event.modifierFlags.contains(.option));return}
   if tool == .select {let index=hit(p);choose(index);if let i=index{if event.clickCount==2 && marks[i].tool == .text{startText(i);return};if marks[i].tool == .element{if event.clickCount==2{startElementNote(i)};return};if event.clickCount==2{startElementNote(i);return};dragStart=p;dragOriginal=marks[i].points;snapshot()};return}
   if tool == .crop {cropStart=p;return}

@@ -257,23 +257,27 @@ extension DrawingView:NSTextFieldDelegate {
   let size=badgeSize(mark)
   return (NSPoint(x:max(viewport.minX+size/2,min(viewport.maxX-size/2,anchor.x)),y:max(viewport.minY+size/2,min(viewport.maxY-size/2,anchor.y))),size)
  }
- /// Anotace, jejíž číslo v kroužku leží pod bodem (horní první).
+ /// Anotace, jejíž číslo v kroužku leží pod bodem (horní první); jen viditelná čísla uvnitř ořezu.
  func badgeHit(_ p:NSPoint)->Int? {
-  let tolerance=max(4/scale,2)
   return marks.indices.reversed().first{i in
-   guard i != editingIndex,let circle=badgeCircle(marks[i]) else{return false}
-   let local=marks[i].unrotatedPoint(p);return hypot(local.x-circle.center.x,local.y-circle.center.y)<=circle.size/2+tolerance
+   guard i != editingIndex,let circle=badgeCircle(marks[i]),viewport.contains(marks[i].rotatedPoint(circle.center)) else{return false}
+   let local=marks[i].unrotatedPoint(p);return hypot(local.x-circle.center.x,local.y-circle.center.y)<=circle.size/2
   }
  }
- func updateBadgeHover(_ event:NSEvent) {
+ /// Cíl kliknutí nebo najetí na číslo: jen nástroj Výběr, mimo editaci textu a mimo úchyty transformace vybrané anotace.
+ func badgeTarget(for event:NSEvent)->Int? {
   let p=convert(event.locationInWindow,from:nil)
-  setBadgeHover(tool != .element && editingIndex == nil && imageRect.contains(p) ? badgeHit(imagePoint(p)):nil)
+  guard tool == .select,editingIndex == nil,noteBox == nil,imageRect.contains(p) else{return nil}
+  if let i=selected,marks.indices.contains(i),marks[i].tool != .element,transformHandle(at:p,for:marks[i]) != nil{return nil}
+  return badgeHit(imagePoint(p))
  }
+ func updateBadgeHover(_ event:NSEvent){setBadgeHover(badgeTarget(for:event))}
  /// Zvýraznění, ruka a komentář v tooltipu.
  func setBadgeHover(_ index:Int?) {
-  guard index != hoverBadge else{return}
+  let text=index.map{marks[$0].noteText}
+  guard index != hoverBadge || (text ?? "") != (toolTip ?? "") else{return}
   hoverBadge=index;needsDisplay=true
-  if let index{NSCursor.pointingHand.set();let text=marks[index].noteText;toolTip=text.isEmpty ? nil:text}else{toolTip=nil;window?.invalidateCursorRects(for:self)}
+  if index != nil{NSCursor.pointingHand.set();toolTip=(text ?? "").isEmpty ? nil:text}else{toolTip=nil;window?.invalidateCursorRects(for:self)}
  }
  /// Prstenec kolem čísla pod kurzorem; jen v editoru, do exportu se nekreslí.
  func paintBadgeHalo(_ mark:Mark) {

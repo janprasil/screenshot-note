@@ -138,6 +138,24 @@ class Planning(unittest.TestCase):
         self.assertEqual(release.missing_hotfixes("v4.5.1", "v4.6.0-rc.2"), [])
         self.assertEqual(release.missing_hotfixes("v4.5.0", "v4.6.0-rc.1"), [])
 
+    def test_rc_replanned_when_hotfix_takes_its_version(self):
+        subprocess.run(["git", "tag", "v4.5.0"], check=True)
+        self.commit("fix: shipped")
+        fix = self.head()
+        self.commit("fix: stranded")
+        subprocess.run(["git", "tag", "v4.5.1-rc.1"], check=True)
+        for _ in range(3):
+            self.commit("docs: noise")
+        subprocess.run(["git", "tag", "-d", "v4.5.1-rc.1"], check=True, capture_output=True)
+        subprocess.run(["git", "tag", "v4.5.1-rc.1"], check=True)
+        subprocess.run(["git", "switch", "-q", "-c", "release/4.5", "v4.5.0"], check=True)
+        self.pick(fix)
+        subprocess.run(["git", "tag", "v4.5.1"], check=True)
+        subprocess.run(["git", "switch", "-q", "main"], check=True)
+        plan = release.plan_rc("HEAD")
+        self.assertEqual(plan["tag"], "v4.5.2-rc.1")
+        self.assertIn("stranded", plan["notes_body"])
+
     def head(self):
         return subprocess.run(["git", "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
 

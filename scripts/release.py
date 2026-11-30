@@ -115,13 +115,17 @@ def missing_hotfixes(stable_tag, sha):
 
 def plan_rc(head):
     all_tags = tags()
-    if any(t for t in git("tag", "--points-at", head).split() if STABLE.match(t) or RC.match(t)):
-        return {"release": "false", "reason": "HEAD is already tagged"}
     stable_version, stable_tag = latest_stable(all_tags)
+    # RC, jehož verzi mezitím obsadil hotfix, už povýšit nejde; stejný commit dostane vyšší RC.
+    live = [t for t in git("tag", "--points-at", head).split() if STABLE.match(t) or ((m := RC.match(t)) and tuple(map(int, m.groups()[:3])) > stable_version)]
+    if live:
+        return {"release": "false", "reason": "HEAD is already tagged"}
     try:
         previous = git("describe", "--tags", "--abbrev=0", "--match", "v*", head).strip()
     except subprocess.CalledProcessError:
         previous = None
+    if (m := RC.match(previous or "")) and tuple(map(int, m.groups()[:3])) <= stable_version:
+        previous = stable_tag
     if not bump((0, 0, 0), commits_between(previous, head)):
         return {"release": "false", "reason": f"no feat/fix/perf/revert since {previous}"}
     version = bump(stable_version, commits_between(stable_tag, head))

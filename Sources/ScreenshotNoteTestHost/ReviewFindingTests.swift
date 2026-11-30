@@ -98,7 +98,7 @@ import AppKit
  let team=UUID(),teamTopic=Topic(id:"team",name:"Tým",detail:"",folder:"",combined:false,combinedFile:"T.md",cloudFolderID:UUID(),cloudOwnerID:owner,cloudOrigin:c.endpoint)
  let lostTopic=Topic(id:"lost",name:"Neznámá",detail:"",folder:"",combined:false,combinedFile:"L.md",cloudFolderID:UUID(),cloudOwnerID:owner,cloudOrigin:c.endpoint)
  let mixed=library("mixed");var reports:[CloudFailure]=[],mixedDrained=0
- mixed.onQuotaFailure={reports.append($0)};mixed.onDrained={mixedDrained+=1}
+ var recovered=0;mixed.onQuotaFailure={reports.append($0)};mixed.onDrained={mixedDrained+=1};mixed.onPersonalRecovered={recovered+=1}
  mixed.folderInfo={id in id==topic.cloudFolderID ? ("Cloud",false,owner):id==teamTopic.cloudFolderID ? ("Tým",true,team):nil}
  let personalFirst=UUID(uuidString:"00000000-0000-4000-8000-000000000010")!,teamLater=UUID(uuidString:"ffffffff-ffff-4fff-8fff-fffffffffff0")!
  try mixed.enqueue(Draft(images:["old.png"],comment:"",title:"Osobní",topic:topic),root:shots,sessionID:personalFirst,folders:[topic])
@@ -111,14 +111,14 @@ import AppKit
  assert(ReviewStub.log.isEmpty && reports.count==1 && mixedDrained==0)
  // Ruční Nahrát teď zruší odstup všech knihoven.
  refuse[personalFirst.uuidString.lowercased()]=nil;mixed.retryNow();await mixed.sync()
- assert(mixed.pendingCount==0 && committed[personalFirst.uuidString.lowercased()] != nil && mixed.cooldown(.personal)==nil && mixedDrained==1)
+ assert(mixed.pendingCount==0 && committed[personalFirst.uuidString.lowercased()] != nil && mixed.cooldown(.personal)==nil && mixedDrained==1 && recovered==1 && !mixed.teamBlocked)
  // Opačný směr: plné týmové úložiště nezastaví osobní úlohu; hláška je týmová a jmenuje složku.
  let teamFirst=UUID(uuidString:"00000000-0000-4000-8000-000000000011")!,personalLater=UUID(uuidString:"ffffffff-ffff-4fff-8fff-fffffffffff1")!
  try mixed.enqueue(Draft(images:["old.png"],comment:"",title:"Týmová plná",topic:teamTopic),root:shots,sessionID:teamFirst,folders:[teamTopic])
  try mixed.enqueue(Draft(images:["old.png"],comment:"",title:"Osobní další",topic:topic),root:shots,sessionID:personalLater,folders:[topic])
  refuse[teamFirst.uuidString.lowercased()]=(413,"billing_storage_limit");clock=clock.addingTimeInterval(1000);await mixed.sync()
  assert(committed[personalLater.uuidString.lowercased()] != nil && mixed.pendingCount==1 && reports.count==2 && reports[1].team && reports[1].message.contains("Tým:"))
- assert(mixed.cooldown(.team(team)) != nil && mixed.cooldown(.personal)==nil && mixedDrained==1 && mixed.lastError==reports[1].message)
+ assert(mixed.cooldown(.team(team)) != nil && mixed.cooldown(.personal)==nil && mixedDrained==1 && mixed.lastError==reports[1].message && recovered==2 && mixed.teamBlocked)
  // Úloha bez záznamu složky se nehlásí jako osobní a blokuje jen sebe.
  let lostFirst=UUID(uuidString:"00000000-0000-4000-8000-000000000012")!,personalLast=UUID(uuidString:"ffffffff-ffff-4fff-8fff-fffffffffff2")!
  try mixed.enqueue(Draft(images:["old.png"],comment:"",title:"Neznámá",topic:lostTopic),root:shots,sessionID:lostFirst,folders:[lostTopic])

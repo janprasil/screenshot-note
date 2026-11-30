@@ -106,6 +106,8 @@ final class CloudLibrary {
  var onQuotaFailure: ((CloudFailure) -> Void)?
  // Fronta prošla bez chyby; upozornění na tarif nebo úložiště zmizí.
  var onDrained: (() -> Void)?
+ // Osobní úloha se nahrála a osobní knihovna nečeká; osobní upozornění zmizí i při blokovaném týmu.
+ var onPersonalRecovered: (() -> Void)?
  // 403 device_forbidden při nahrávání; aplikace naplánuje ověření stavu zařízení.
  var onDeviceForbidden: ((String) -> Void)?
  // Čerstvý stav tarifu z /me při každém průchodu fronty.
@@ -114,8 +116,11 @@ final class CloudLibrary {
  func retryNow() { retryAt = .distantPast; cooldowns.removeAll() }
  /// Knihovna úlohy podle vlastníka složky; tarif a kapacita platí pro každou zvlášť.
  enum Library: Hashable { case personal, team(UUID), unknown(UUID) }
- // Odstup po chybě tarifu nebo úložiště pro jednotlivé knihovny.
+ // Odstup po chybě tarifu nebo úložiště pro jednotlivé knihovny; platí jen pro účet, který ho dostal.
  private var cooldowns: [Library: Date] = [:]
+ private var cooldownAccount: UUID?
+ /// Některá týmová (nebo neznámá) knihovna čeká po chybě tarifu nebo úložiště.
+ var teamBlocked: Bool { cooldowns.contains { $0.key != .personal && $0.value > now() } }
  /// Do kdy knihovna čeká po chybě tarifu nebo úložiště.
  func cooldown(_ library: Library) -> Date? { cooldowns[library].flatMap { $0 > now() ? $0 : nil } }
  private var anyLibraryBlocked: Bool { cooldowns.values.contains { $0 > now() } }
@@ -580,6 +585,7 @@ final class CloudLibrary {
  private var drainFailure:String?
  @MainActor func sync() async {
   guard !syncing, !connecting, now() >= retryAt, !needsRepair, let c = connection, let owner = c.ownerID, let endpoint = CloudEndpoint(c.endpoint) else { return }
+  if cooldownAccount != owner { cooldowns.removeAll();cooldownAccount=owner }
   // Všechny čekající úlohy patří knihovnám s odstupem: průchod by nic nenahrál.
   let waiting=jobs()
   if !waiting.isEmpty, waiting.count == pendingCount, waiting.allSatisfy({ cooldown(library($0.1)) != nil }) { return }
@@ -590,7 +596,7 @@ final class CloudLibrary {
    let current = try JSONDecoder().decode(Envelope<CloudOwner>.self,from:me).data
    guard current.id == owner else { throw CloudFailure.invalid }
    onAccess?(owner, current.cloud, requestedAt)
-   var rebased:[UUID:Int]=[:],tried=Set<String>(),quotaMessage:String?
+   var rebased:[UUID:Int]=[:],tried=Set<String>(),quotaMessage:String?,personalUploaded=false
    // Fronta se po každé úloze čte znovu; neúspěšná, odložená a blokovaná úloha se v tomto průchodu přeskočí.
    while let (directory, original) = jobs().first(where:{!tried.contains($0.0.lastPathComponent) && !deferred("job:"+$0.0.lastPathComponent) && cooldown(library($0.1)) == nil}) {
     let key="job:"+directory.lastPathComponent
@@ -598,7 +604,7 @@ final class CloudLibrary {
     if original.manifest.folder_id == nil && original.manifest.base_images == nil {
      let reason=L("Relace bez cloudové složky už nejde nahrát. Zůstala odložená ve frontě.");try park(directory,original,reason:reason);lastError=reason;continue
     }
-    do { try await upload(directory,original,endpoint:endpoint,connection:c,owner:owner);clearFailure(key) }
+    do { try await upload(directory,original,endpoint:endpoint,connection:c,owner:owner);clearFailure(key);if library(original) == .personal{personalUploaded=true} }
     catch let failure as CloudFailure where failure.status == 409 && failure.code == "session_changed" && original.manifest.base_images != nil && rebased[original.sessionID, default:0] < 3 {
      // Relace se mezitím změnila jinde: texty se sloučí a nové snímky přesunou za cizí.
      rebased[original.sessionID, default:0] += 1
@@ -662,6 +668,7 @@ final class CloudLibrary {
     let soonest = failures().values.map(\.next).min() ?? 0
     retryAt = max(now().addingTimeInterval(5), Date(timeIntervalSince1970: soonest))
    }
+   if personalUploaded && cooldown(.personal) == nil { onPersonalRecovered?() }
    if anyLibraryBlocked { lastError = quotaMessage ?? lastError ?? L("Nahrávání do některé knihovny čeká na tarif nebo volné místo.") }
    else if drainFailure == nil { onDrained?() }
   } catch {

@@ -117,7 +117,8 @@ final class CloudSettings: NSObject, NSWindowDelegate {
    footnote.stringValue=L("Odpojení odebere přístup jen z tohoto Macu. Zařízení můžeš odvolat na webu.")
   }
   if let block {
-   subtitle.stringValue=teams ? L("Nahrávání do osobních složek je pozastavené, týmové složky se nahrávají dál.") : L("Synchronizace s cloudem je pozastavená.")
+   // Týmové nahrávání běží dál, jen když žádný tým nečeká na tarif nebo místo.
+   subtitle.stringValue = !teams ? L("Synchronizace s cloudem je pozastavená.") : library.teamBlocked ? L("Nahrávání do osobních složek je pozastavené.") : L("Nahrávání do osobních složek je pozastavené, týmové složky se nahrávají dál.")
    hero.image=symbol("exclamationmark.icloud.fill",.systemOrange,34)
    heroTitle.stringValue=block.title
    footnote.stringValue=SyncBlockNotice.shared.offersLocalOnly(block) ? L("Odpojením zůstanou cloudové složky na Macu jako lokální, nic se nesmaže.") : ""

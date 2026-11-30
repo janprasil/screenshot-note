@@ -863,6 +863,7 @@
 "Relace se do zbývajícího místa v cloudu nevejde. Poznámky čekají ve frontě na tomto Macu a nahrají se, až uvolníš místo nebo zvýšíš tarif." = "This session doesn’t fit in your remaining cloud storage. Notes wait in the queue on this Mac and upload once you free up space or upgrade.";
 "málo místa v cloudu" = "low cloud storage";
 "Cloud právě přenáší data. Zkus odpojení za chvíli znovu." = "The cloud is transferring data right now. Try disconnecting again in a moment.";
+"Nahrávání do osobních složek je pozastavené." = "Uploads to personal folders are paused.";
 "Nahrávání do osobních složek je pozastavené, týmové složky se nahrávají dál." = "Uploads to personal folders are paused; team folders keep uploading.";
 "Nahrávání do některé knihovny čeká na tarif nebo volné místo." = "Uploads to one of your libraries are waiting for a plan or free storage.";
 "Používat Screenshot Note jen lokálně?" = "Use Screenshot Note locally only?";

@@ -20,6 +20,9 @@ func applyCaptureTexts(_ request:CaptureRequest?,image:String,to draft:inout Dra
  if let note=request.note{var notes=draft.imageNotes ?? [:];notes[image]=note;draft.imageNotes=notes}
 }
 
+/// Hláška bez blokování volajícího (alert je modální).
+func notifyLater(_ message:String){DispatchQueue.main.async{showError(message)}}
+
 /// Neuložené relace z „hned uložit“; mimo dočasné soubory, aby je systém nesmazal.
 let unsavedQuickRoot=draftRoot.deletingLastPathComponent().appendingPathComponent("Unsaved",isDirectory:true)
 
@@ -47,7 +50,8 @@ extension AppDelegate {
    autosave(draft,root:root)
    // Ukončení appky pak relaci odloží jako koncept (applicationShouldTerminate čte session).
    session=root;present(draft,root:root,baseline:Draft(images:[],comment:""))
-   showError(message+L("\nOkno zůstává otevřené, můžeš to zkusit znovu."))
+   // Asynchronně: zkratka dostane chybu hned, nečeká na zavření alertu.
+   notifyLater(message+L("\nOkno zůstává otevřené, můžeš to zkusit znovu."))
    return
   }
   let target=unsavedQuickRoot.appendingPathComponent(UUID().uuidString,isDirectory:true)
@@ -55,12 +59,12 @@ extension AppDelegate {
    try fm.createDirectory(at:unsavedQuickRoot,withIntermediateDirectories:true)
    try fm.moveItem(at:root,to:target)
    try stage(draft,root:target)
-   showError(message+"\n"+LF("Snímky zůstaly ve složce %@.",target.path))
+   notifyLater(message+"\n"+LF("Snímky zůstaly ve složce %@.",target.path))
    NSWorkspace.shared.activateFileViewerSelecting([target])
   } catch let keep {
    // Trvalá kopie selhala: soubory jsou jen v dočasné složce, kterou systém může smazat.
    let kept=fm.fileExists(atPath:target.path) ? target:root
-   showError(message+"\n"+LF("Snímky se nepodařilo bezpečně odložit (%@). Zkopíruj si je ze složky %@.",keep.localizedDescription,kept.path))
+   notifyLater(message+"\n"+LF("Snímky se nepodařilo bezpečně odložit (%@). Zkopíruj si je ze složky %@.",keep.localizedDescription,kept.path))
    NSWorkspace.shared.activateFileViewerSelecting([kept])
   }
  }

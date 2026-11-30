@@ -151,6 +151,11 @@ final class Composer:NSObject,NSWindowDelegate {
   if let i=availableTopics.firstIndex(where:{$0.id==draft.topic?.id}){topicPicker.selectItem(at:i)}
   changeTopic()
  }
+ /// Složka z akce Zkratek jen pro prázdnou novou relaci; vyplněná nebo uložená si svou ponechá.
+ func useRequestedTopic(_ topic:Topic){
+  guard draft.images.isEmpty,draft.comment.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,(draft.title ?? "").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,draft.previous == nil,draft.topic?.id != topic.id else{return}
+  draft.topic=topic;refreshTopics()
+ }
  @objc func changeTopic(){
   let i=topicPicker.indexOfSelectedItem;guard availableTopics.indices.contains(i) else{return}
   guard draft.previous == nil || draft.topic?.id == availableTopics[i].id else{return}

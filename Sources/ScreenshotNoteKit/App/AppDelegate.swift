@@ -21,6 +21,8 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
  /// Hotové video čeká na kontext a doručení do konceptu; snímek ani nový záznam zatím ne.
  private var deliveringRecording=false
  /// Snímek, výběr relace nebo záznam právě běží; nová akce by se tiše nespustila.
+ /// Zrušení probíhajícího výběru oblasti zvenku (zastavená zkratka); jen do výběru, pak už je snímek pořízený.
+ var cancelPendingCapture:(()->Void)?
  var isBusy:Bool{capturing || browsingSavedSessions || recording.state != .idle || deliveringRecording}
  func applicationDidFinishLaunching(_ notification:Notification){
   // Průvodce se rozhoduje před zafixováním staré složky, ta by jinak vypadala jako stávající instalace.
@@ -223,7 +225,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
    do {
     let active=saveNow ? nil:self.composer
     var draft:Draft;let root:URL
-    if let active{active.snapshotFields();draft=active.draft;root=active.root}
+    if let active{active.snapshotFields();if let topic=self.requestedTopic(request){active.useRequestedTopic(topic)};draft=active.draft;root=active.root}
     // Zmizelá zvolená složka nezmění cíl potichu: relace skončí mezi neuloženými.
     else if saveNow{root=holding;draft=Draft(images:[],comment:"",topic:try? self.quickTopic(request))}
     else{let copy=try self.workingCopy();draft=copy.0;root=copy.1;self.applyRequestedTopic(request?.folderID,to:&draft)}
@@ -393,7 +395,12 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
   func restoreWindows(){for window in hiddenWindows.reversed(){window.orderFront(nil)}}
   do {
    var draft:Draft;let root:URL
-   if let active=active {active.snapshotFields();draft=active.draft;root=active.root}
+   if let active=active {
+    active.snapshotFields()
+    // Prázdné okno (nová relace) převezme složku z akce stejně jako nový koncept.
+    if let topic=requestedTopic(request){active.useRequestedTopic(topic)}
+    draft=active.draft;root=active.root
+   }
    else if quick {let chosen=try quickTopic(request);root=try quickSessionRoot();draft=Draft(images:[],comment:"",topic:chosen)}
    else {
     let copy=try workingCopy();draft=copy.0;root=copy.1
@@ -421,9 +428,9 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
      self.capturing=false
      if active == nil {try? fm.removeItem(at:root)}
      restoreWindows();restoreComposerSize()
-     if full && p.terminationStatus != 0{showError(L("Screenshot se nepodařilo pořídit. Zkontroluj oprávnění pro záznam obrazovky."))}
      // Výběr oblasti už skončil (Escape řeší selektor), chybějící soubor je selhání.
      finish(.failed)
+     if full && p.terminationStatus != 0{showError(L("Screenshot se nepodařilo pořídit. Zkontroluj oprávnění pro záznam obrazovky."))}
      return
     }
     // Na kontext se po snímku čeká nejvýš 1 s, pak se pokračuje bez něj.
@@ -455,7 +462,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
    let run={
     DispatchQueue.main.asyncAfter(deadline:.now()+0.15){
      do {try process.run()}catch{
-      self.capturing=false;restoreWindows();restoreComposerSize();if active == nil{try? fm.removeItem(at:root)};showError(error.localizedDescription);finish(.failed)
+      self.capturing=false;restoreWindows();restoreComposerSize();if active == nil{try? fm.removeItem(at:root)};finish(.failed);showError(error.localizedDescription)
      }
     }
    }
@@ -463,15 +470,20 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
    // Bez displeje selektor nevytvoří panel a nikdy nezavolá dokončení.
    else if NSScreen.screens.isEmpty{capturing=false;restoreWindows();restoreComposerSize();if active == nil{try? fm.removeItem(at:root)};finish(.failed)}
    else {
-    RegionSelector.choose(minimum:4){rect in
+    let selection=RegionSelector.choose(minimum:4){rect in
+     self.cancelPendingCapture=nil
      // Escape: stejné chování jako zrušený screencapture -i (soubor nevznikne).
      guard let rect else{self.capturing=false;restoreWindows();restoreComposerSize();if active == nil{try? fm.removeItem(at:root)};finish(.cancelled);return}
      region=quartzRect(rect)
      process.arguments=["-x","-R",[region!.minX,region!.minY,region!.width,region!.height].map{String(Int($0.rounded()))}.joined(separator:","),file.path]
      run()
     }
+    cancelPendingCapture={[weak self] in
+     selection.cancel();self?.cancelPendingCapture=nil
+     self?.capturing=false;restoreWindows();restoreComposerSize();if active == nil{try? fm.removeItem(at:root)};finish(.cancelled)
+    }
    }
-  }catch{capturing=false;restoreWindows();restoreComposerSize();showError(error.localizedDescription);finish(.failed)}
+  }catch{capturing=false;restoreWindows();restoreComposerSize();finish(.failed);showError(error.localizedDescription)}
  }
  func persist(_ draft:Draft,root:URL,to storage:URL=draftRoot)throws{
   try fm.createDirectory(at:storage,withIntermediateDirectories:true)

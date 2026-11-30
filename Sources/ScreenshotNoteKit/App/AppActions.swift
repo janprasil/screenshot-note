@@ -31,7 +31,13 @@ enum CaptureOutcome{case captured,cancelled,busy,failed}
  public static func capture(full:Bool,request:CaptureRequest)async throws{
   let app=try delegate()
   if let folderID=request.folderID{_ = try topic(folderID)}
-  let outcome=await withCheckedContinuation{continuation in app.capture(full:full,request:request){continuation.resume(returning:$0)}}
+  try Task.checkCancellation()
+  // Zastavená zkratka zavře výběr oblasti; pořízený snímek už doručí.
+  let outcome=await withTaskCancellationHandler {
+   await withCheckedContinuation{continuation in app.capture(full:full,request:request){continuation.resume(returning:$0)}}
+  } onCancel: {
+   Task{@MainActor in app.cancelPendingCapture?()}
+  }
   switch outcome {
   case .captured:return
   case .cancelled:throw Failure.cancelled
@@ -69,7 +75,12 @@ enum CaptureOutcome{case captured,cancelled,busy,failed}
   guard app.composer != nil || !app.isBusy else{throw Failure.busy}
   app.resume()
  }
- public static func openFolder(_ id:String)throws{let app=try delegate();try app.openFolderPath(try topic(id).folder)}
+ public static func openFolder(_ id:String)throws{
+  let app=try delegate(),folder=try topic(id)
+  // Přesunutou složku znovu nevytvářet, jinak by zmizelo upozornění „Chybí adresář složky“.
+  guard !FolderDialogs.isMissing(folder) else{throw Failure.unknownFolder}
+  try app.openFolderPath(folder.folder)
+ }
 
  private static func delegate()throws->AppDelegate{
   // Bez dokončeného startu (nastavení, menu) by akce narazila na neinicializovaný stav.

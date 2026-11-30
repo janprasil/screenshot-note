@@ -6,12 +6,18 @@ public struct AppFolder:Equatable {
  public let name:String
 }
 
+/// Výsledek jednoho snímku; akce Zkratek čeká, až snímek dorazí do relace.
+enum CaptureOutcome{case captured,cancelled,busy,failed}
+
 /// Akce appky pro App Intents (executable target); stejné cesty jako menu a zkratky.
 @MainActor public enum AppActions {
  public enum Failure:Error,CustomLocalizedStringResourceConvertible {
-  case notReady,unknownFolder
+  case notReady,unknownFolder,busy,cancelled,captureFailed
   public var localizedStringResource:LocalizedStringResource{
    switch self {
+   case .busy:return LocalizedStringResource(stringLiteral:L("Screenshot Note právě snímá, nahrává nebo vybírá relaci."))
+   case .cancelled:return LocalizedStringResource(stringLiteral:L("Snímek byl zrušen."))
+   case .captureFailed:return LocalizedStringResource(stringLiteral:L("Snímek se nepodařilo pořídit."))
    case .notReady:return LocalizedStringResource(stringLiteral:L("Screenshot Note se ještě spouští, zkus to znovu."))
    case .unknownFolder:return LocalizedStringResource(stringLiteral:L("Složka už neexistuje nebo nemá místní adresář."))
    }
@@ -20,14 +26,20 @@ public struct AppFolder:Equatable {
 
  public static var folders:[AppFolder]{Topics.all.filter{!Topics.hasNoLocalDirectory($0)}.map{AppFolder(id:$0.id,name:$0.displayName)}}
 
- public static func capture(full:Bool,folderID:String?)throws{
+ public static func capture(full:Bool,folderID:String?)async throws{
   let app=try delegate()
   if let folderID{_ = try topic(folderID)}
-  app.capture(full:full,topicID:folderID)
+  let outcome=await withCheckedContinuation{continuation in app.capture(full:full,topicID:folderID){continuation.resume(returning:$0)}}
+  switch outcome {
+  case .captured:return
+  case .cancelled:throw Failure.cancelled
+  case .busy:throw Failure.busy
+  case .failed:throw Failure.captureFailed
+  }
  }
  public static func record()throws{try delegate().startRecording()}
  public static func resume()throws{try delegate().resume()}
- public static func openFolder(_ id:String)throws{let app=try delegate();app.openFolderPath(try topic(id).folder)}
+ public static func openFolder(_ id:String)throws{let app=try delegate();try app.openFolderPath(try topic(id).folder)}
 
  private static func delegate()throws->AppDelegate{
   // Bez dokončeného startu (nastavení, menu) by akce narazila na neinicializovaný stav.

@@ -846,3 +846,6 @@
 "Otevře místní adresář složky ve Finderu." = "Opens the folder’s local directory in Finder.";
 "Screenshot Note se ještě spouští, zkus to znovu." = "Screenshot Note is still starting, try again.";
 "Složka už neexistuje nebo nemá místní adresář." = "The folder no longer exists or has no local directory.";
+"Screenshot Note právě snímá, nahrává nebo vybírá relaci." = "Screenshot Note is already capturing, recording or choosing a session.";
+"Snímek byl zrušen." = "The screenshot was cancelled.";
+"Snímek se nepodařilo pořídit." = "The screenshot could not be taken.";

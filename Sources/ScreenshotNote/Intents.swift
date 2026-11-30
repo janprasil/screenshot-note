@@ -29,7 +29,7 @@ struct CaptureAreaIntent:AppIntent {
  static var description=IntentDescription("Vybere oblast obrazovky a přidá snímek do rozpracované relace. Složka platí jen pro novou relaci.")
  static var openAppWhenRun=true
  @Parameter(title:"Složka") var folder:FolderEntity?
- @MainActor func perform()async throws->some IntentResult{try AppActions.capture(full:false,folderID:folder?.id);return .result()}
+ @MainActor func perform()async throws->some IntentResult{try await AppActions.capture(full:false,folderID:folder?.id);return .result()}
 }
 
 struct CaptureFullScreenIntent:AppIntent {
@@ -37,7 +37,7 @@ struct CaptureFullScreenIntent:AppIntent {
  static var description=IntentDescription("Vyfotí obrazovku s kurzorem a přidá snímek do rozpracované relace. Složka platí jen pro novou relaci.")
  static var openAppWhenRun=true
  @Parameter(title:"Složka") var folder:FolderEntity?
- @MainActor func perform()async throws->some IntentResult{try AppActions.capture(full:true,folderID:folder?.id);return .result()}
+ @MainActor func perform()async throws->some IntentResult{try await AppActions.capture(full:true,folderID:folder?.id);return .result()}
 }
 
 struct RecordScreenIntent:AppIntent {

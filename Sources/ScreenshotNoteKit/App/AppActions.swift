@@ -38,13 +38,20 @@ enum CaptureOutcome{case captured,cancelled,busy,failed}
   case .failed:throw Failure.captureFailed
   }
  }
- public static func record(request:CaptureRequest,maxSeconds:Int?,immediate:Bool)throws{
+ /// Čeká na začátek záznamu (po nastavení nebo odpočtu), ne na jeho konec.
+ public static func record(request:CaptureRequest,maxSeconds:Int?,immediate:Bool)async throws{
   let app=try delegate()
   guard !app.isBusy else{throw Failure.busy}
   if let folderID=request.folderID{_ = try topic(folderID)}
-  app.startRecording(request:request,maxDuration:maxSeconds.map{TimeInterval(max(1,$0))},immediate:immediate)
-  // Bez oprávnění k záznamu obrazovky zůstane stav idle a appka ukáže vlastní chybu.
-  guard app.recording.state != .idle else{throw Failure.recordingFailed}
+  let started:Bool=await withCheckedContinuation{continuation in
+   // Výsledek přijde právě jednou: ze záznamu, nebo hned, když se záznam vůbec nespustil.
+   var resumed=false
+   let finish={(value:Bool) in if !resumed{resumed=true;continuation.resume(returning:value)}}
+   app.startRecording(request:request,maxDuration:maxSeconds.map{TimeInterval(max(1,$0))},immediate:immediate,started:finish)
+   // Bez oprávnění k záznamu obrazovky zůstane stav idle a appka ukáže vlastní chybu.
+   if app.recording.state == .idle{finish(false)}
+  }
+  guard started else{throw Failure.recordingFailed}
  }
  public static func resume()throws{
   let app=try delegate()

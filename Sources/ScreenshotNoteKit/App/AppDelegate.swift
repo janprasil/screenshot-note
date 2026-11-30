@@ -167,11 +167,11 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
  /// Zkratka záznamu: otevře nastavení záznamu; během nastavení, odpočtu nebo záznamu ho zastaví.
  func toggleRecording(){if recording.state != .idle{recording.stop()}else{startRecording()}}
  /// immediate přeskočí nastavení záznamu a použije zapamatovanou volbu (akce Zkratek).
- func startRecording(request:CaptureRequest?=nil,maxDuration:TimeInterval?=nil,immediate:Bool=false) {
+ func startRecording(request:CaptureRequest?=nil,maxDuration:TimeInterval?=nil,immediate:Bool=false,started:((Bool)->Void)?=nil) {
   guard !capturing,!browsingSavedSessions,recording.state == .idle,!deliveringRecording else{return}
   if request?.saveNow != true{composer?.collapseCompact()}
   recordingBrowser=browserCaptureTarget();recordingRequest=request
-  recording.start(output:fm.temporaryDirectory.appendingPathComponent("ScreenshotNote-\(UUID().uuidString).mp4"),maxDuration:maxDuration,immediate:immediate)
+  recording.start(output:fm.temporaryDirectory.appendingPathComponent("ScreenshotNote-\(UUID().uuidString).mp4"),maxDuration:maxDuration,immediate:immediate,started:started)
  }
  func updateRecordingState() {
   let active=recording.state != .idle
@@ -217,20 +217,21 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
   deliveringRecording=true
   let deliver={(files:CaptureContextFiles?) in
    self.deliveringRecording=false
-   defer{try? fm.removeItem(at:holding)}
    let saveNow=quick
+   // „Hned uložit“ pracuje přímo v holding (video tam už leží); úspěch nebo odložení ji odklidí samo.
+   defer{if !saveNow{try? fm.removeItem(at:holding)}}
    do {
     let active=saveNow ? nil:self.composer
     var draft:Draft;let root:URL
     if let active{active.snapshotFields();draft=active.draft;root=active.root}
     // Zmizelá zvolená složka nezmění cíl potichu: relace skončí mezi neuloženými.
-    else if saveNow{root=try self.quickSessionRoot();draft=Draft(images:[],comment:"",topic:try? self.quickTopic(request))}
+    else if saveNow{root=holding;draft=Draft(images:[],comment:"",topic:try? self.quickTopic(request))}
     else{let copy=try self.workingCopy();draft=copy.0;root=copy.1;self.applyRequestedTopic(request?.folderID,to:&draft)}
     // Kontext se sbíral podle pravidel složky „folder“; jiný cíl (zahozený koncept, změna složky) ho nedostane.
     let attached=draft.topic?.id == folder?.id ? files.map{(try? $0.write(besides:poster)) != nil} ?? false:false
     let target=root.appendingPathComponent(poster.lastPathComponent)
-    do{for (source,side) in zip([poster]+contextSidecars(poster)+videoSidecars(poster),[target]+contextSidecars(target)+videoSidecars(target)) where fm.fileExists(atPath:source.path){try fm.moveItem(at:source,to:side)}}
-    catch{removeAnnotatedImage(target);if active == nil{try? fm.removeItem(at:root)};throw error}
+    if target != poster{do{for (source,side) in zip([poster]+contextSidecars(poster)+videoSidecars(poster),[target]+contextSidecars(target)+videoSidecars(target)) where fm.fileExists(atPath:source.path){try fm.moveItem(at:source,to:side)}}
+    catch{removeAnnotatedImage(target);if active == nil{try? fm.removeItem(at:root)};throw error}}
     if let active {
      guard active.appendCapturedImage(target.lastPathComponent,context:attached,request:request) else{removeAnnotatedImage(target);active.expandCompact();return}
      active.snapshotFields();self.autosave(active.draft,root:root);active.expandCompact();active.window.makeKeyAndOrderFront(nil)

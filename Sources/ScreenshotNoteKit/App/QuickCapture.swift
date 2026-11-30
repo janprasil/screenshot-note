@@ -42,7 +42,7 @@ extension AppDelegate {
   let message=L("Uložení se nepodařilo: ")+error.localizedDescription
   if composer == nil && !parked {
    // Zmizelá nebo nepoužitelná složka se nenabídne znovu; uživatel cíl potvrdí v okně.
-   if draft.topic.flatMap({saved in Topics.all.first{$0.id==saved.id && !Topics.hasNoLocalDirectory($0) && !FolderDialogs.isMissing($0)}}) == nil{draft.topic=Topics.initialTopic}
+   if draft.topic.flatMap({saved in Topics.all.first{$0.id==saved.id && !Topics.hasNoLocalDirectory($0) && !FolderDialogs.isMissing($0)}}) == nil{draft.topic=Topics.initialTopic;stripContexts(&draft,root:root)}
    autosave(draft,root:root)
    // Ukončení appky pak relaci odloží jako koncept (applicationShouldTerminate čte session).
    session=root;present(draft,root:root,baseline:Draft(images:[],comment:""))
@@ -63,6 +63,11 @@ extension AppDelegate {
    NSWorkspace.shared.activateFileViewerSelecting([kept])
   }
  }
+ /// Kontext z prohlížeče se sbíral podle pravidel původní složky; při změně cíle se zahodí.
+ func stripContexts(_ draft:inout Draft,root:URL){
+  for image in draft.images{for file in contextSidecars(root.appendingPathComponent(image)){try? fm.removeItem(at:file)}}
+  draft.contexts=nil
+ }
  /// Pracovní adresář samostatné relace pro „hned uložit“; koncept v draftRoot se nepoužije.
  func quickSessionRoot()throws->URL{
   let root=fm.temporaryDirectory.appendingPathComponent("ScreenshotNote-Quick-"+UUID().uuidString,isDirectory:true)
@@ -76,6 +81,9 @@ extension AppDelegate {
   if FolderDialogs.isMissing(live){throw CloudFailure(LF("Místní adresář složky %@ chybí.",live.displayName))}
   if Topics.hasNoLocalDirectory(live){throw CloudFailure(L("Složka už neexistuje nebo nemá místní adresář."))}
   draft.topic=live
+  // Stejně jako okno: zapamatovaná podsložka složky, pokud pořád existuje.
+  let supported=live.cloudFolderID != nil ? live.subfolders != nil:live.savesLocally
+  if draft.subfolder == nil,supported,let key=LastSubfolder.get(live),subfolderChoices(live).contains(where:{$0.key==key}){draft.subfolder=key}
   let upload=live.savesToCloud == true
   let cloudOnly=upload && (live.cloudFolderID != nil || live.savesLocally == false)
   if upload{try CloudLibrary.shared.requireAccount()}
@@ -105,7 +113,7 @@ extension AppDelegate {
   browsingSavedSessions=false
   guard let index else{return}
   var (root,draft,_)=list[index]
-  if draft.topic.flatMap({saved in Topics.all.first{$0.id==saved.id && !Topics.hasNoLocalDirectory($0) && !FolderDialogs.isMissing($0)}}) == nil{draft.topic=Topics.initialTopic}
+  if draft.topic.flatMap({saved in Topics.all.first{$0.id==saved.id && !Topics.hasNoLocalDirectory($0) && !FolderDialogs.isMissing($0)}}) == nil{draft.topic=Topics.initialTopic;stripContexts(&draft,root:root)}
   // Okno pracuje přímo ve složce relace; uložení nebo zrušení ji smaže. Po pádu zůstane i v seznamu (raději dvakrát než vůbec).
   autosave(draft,root:root);session=root
   present(draft,root:root,baseline:Draft(images:[],comment:""))

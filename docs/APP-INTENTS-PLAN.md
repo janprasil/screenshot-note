@@ -59,8 +59,9 @@ Podmínky běhu (zjištěno ve spiku):
   `RecordingLimits.maxDuration`. Limit hlídá časovač i zápis videa (`ScreenRecorder.limit`).
 - **Spustit hned:** bez okna nastavení podle `RecordingPreferences.remembered()`: uložená oblast,
   pokud leží na připojeném displeji, jinak celá obrazovka pod kurzorem; odpočet podle nastavení.
-- Akce snímku čekají na výsledek a hlásí obsazeno, zrušeno a selhání. Záznam hlásí obsazeno a
-  nespuštění; konec záznamu nečeká.
+- Akce snímku čekají na výsledek a hlásí obsazeno, zrušeno a selhání. Záznam čeká na skutečný
+  začátek (po nastavení nebo odpočtu) a hlásí obsazeno, zrušení i selhání startu; konec záznamu nečeká.
+- „Hned uložit“ použije zapamatovanou podsložku cílové složky stejně jako okno.
 - `FolderEntity` nabízí složky s místním adresářem.
 - `AppShortcutsProvider`: snímek oblasti, celé obrazovky, video a rozpracovaná poznámka; anglické
   fráze ve zdroji, české v `Localizations/cs.lproj/AppShortcuts.strings`.

@@ -70,7 +70,7 @@ struct RecordScreenIntent:AppIntent {
  @Parameter(title:"Poznámka ke snímku") var note:String?
  @Parameter(title:"Hned uložit jako novou relaci",default:false) var saveNow:Bool
  @MainActor func perform()async throws->some IntentResult{
-  try AppActions.record(request:CaptureRequest(folderID:folder?.id,title:heading,note:note,saveNow:saveNow),maxSeconds:length?.rawValue,immediate:immediate);return .result()
+  try await AppActions.record(request:CaptureRequest(folderID:folder?.id,title:heading,note:note,saveNow:saveNow),maxSeconds:length?.rawValue,immediate:immediate);return .result()
  }
 }
 

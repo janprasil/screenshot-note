@@ -174,16 +174,20 @@ final class RecordingController {
  /// Hotové video: výsledek, nebo chyba (zrušení = nil).
  var onFinish:((Result<RecordingResult,Error>?)->Void)?
  private var durationLimit=RecordingLimits.maxDuration
+ /// Akce Zkratek čeká na skutečný začátek záznamu (true), nebo na jeho zrušení či selhání (false).
+ private var startObserver:((Bool)->Void)?
+ private func notifyStart(_ started:Bool){let observer=startObserver;startObserver=nil;observer?(started)}
  var elapsed:TimeInterval{startedAt.map{Date().timeIntervalSince($0)} ?? 0}
 
  /// Zobrazí nastavení záznamu (cíl a odpočet); po potvrzení odpočítá a začne nahrávat.
  /// maxDuration (akce Zkratek) zkrátí záznam pod pevný strop RecordingLimits.maxDuration.
  /// immediate (akce Zkratek) přeskočí nastavení a použije RecordingPreferences.remembered().
- func start(output:URL,maxDuration:TimeInterval?=nil,immediate:Bool=false) {
+ func start(output:URL,maxDuration:TimeInterval?=nil,immediate:Bool=false,started:((Bool)->Void)?=nil) {
   guard state == .idle else{return}
   durationLimit=min(maxDuration ?? RecordingLimits.maxDuration,RecordingLimits.maxDuration)
   if !CGPreflightScreenCaptureAccess(){_ = CGRequestScreenCaptureAccess();onFinish?(.failure(NSError(domain:"ScreenshotNote",code:44,userInfo:[NSLocalizedDescriptionKey:L("Povol Screenshot Note v Nastavení systému → Soukromí a zabezpečení → Záznam obrazovky a spusť záznam znovu.")])));return}
   attempt+=1;let current=attempt
+  startObserver=started
   state = .preparing;onChange?()
   let proceed={[weak self] (choice:RecordingSetup.Choice?) in
    // Zastavení během nastavení už stav vrátilo.
@@ -230,7 +234,7 @@ final class RecordingController {
    recorder.onFailure={[weak self] _ in Task{@MainActor in self?.stop()}}
    try await recorder.begin(filter:filter,sourceRect:source)
    guard live() else{recorder.cancel();return}
-   self.recorder=recorder;state = .recording;startedAt=Date();onChange?()
+   self.recorder=recorder;state = .recording;startedAt=Date();onChange?();notifyStart(true)
    // Běžné režimy run loopu: časovače běží i při otevřeném menu baru.
    let limit=Timer(timeInterval:durationLimit,repeats:false){[weak self] _ in Task{@MainActor in self?.stop()}}
    let ticker=Timer(timeInterval:1,repeats:true){[weak self] _ in Task{@MainActor in self?.onChange?()}}
@@ -254,7 +258,7 @@ final class RecordingController {
   case .idle,.finishing:break
   }
  }
- private func reset(){attempt+=1;state = .idle;startedAt=nil;limit?.invalidate();ticker?.invalidate();limit=nil;ticker=nil;onChange?()}
+ private func reset(){notifyStart(false);attempt+=1;state = .idle;startedAt=nil;limit?.invalidate();ticker?.invalidate();limit=nil;ticker=nil;onChange?()}
  private func recordingError(_ message:String)->NSError{NSError(domain:"ScreenshotNote",code:45,userInfo:[NSLocalizedDescriptionKey:message])}
 }
 

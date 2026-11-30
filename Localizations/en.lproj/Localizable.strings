@@ -225,6 +225,7 @@
 "Pro nahrávání aktivuj cloudový trial nebo tarif na webu." = "Activate a cloud trial or plan on the web before uploading.";
 "Relace překračuje limit nahrávání nebo kapacitu cloudového tarifu." = "This session exceeds an upload limit or your cloud plan capacity.";
 "Server nepřijal obrázek. Lokální relace zůstává ve frontě." = "The server did not accept the image. The local session remains queued.";
+"Byl překročen denní limit nahrávání do cloudu. Poznámky zůstávají na Macu a synchronizují se další den." = "The daily cloud upload limit was exceeded. Notes stay on your Mac and sync the next day.";
 "Příliš mnoho požadavků. Další pokus počká na povolený interval." = "Too many requests. The next attempt will wait for the allowed interval.";
 "Cloudová služba není dostupná nebo ještě není aktivovaná. Lokální poznámky fungují dál." = "The cloud service is unavailable or has not been activated yet. Local notes still work.";
 "Přenos zatím nelze dokončit. Zkus jej později znovu; lokální data zůstávají zachovaná." = "The transfer cannot finish yet. Try again later; local data is preserved.";

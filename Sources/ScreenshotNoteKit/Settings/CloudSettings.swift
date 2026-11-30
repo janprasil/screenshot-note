@@ -29,12 +29,13 @@ final class CloudSettings: NSObject, NSWindowDelegate {
  private var timer: Timer?
  private var lastPhase: Phase?
  // Výběr synchronizace po prvním připojení je krok tohoto okna, ne samostatný dialog.
- private struct SyncSetup { var loading = true; var local: [Topic] = []; var unmapped: [Topic] = []; var root: URL?; var error: String?; var checked = Set<String>() }
+ private struct SyncSetup { var loading = true; var local: [Topic] = []; var unmapped: [Topic] = []; var root: URL?; var error: String?; var checked = Set<String>(); var id = UUID() }
  private var setup: SyncSetup?
  private let setupView = NSView()
  private var setupBoxes: [NSButton] = []
  private var setupApply: AppButton!
  private var setupLater: AppButton!
+ private var setupRoot: AppButton?
  /// Okno právě nabízí výběr synchronizace; dialogy složek zatím počkají.
  var choosingSync: Bool { setup != nil && window?.isVisible == true }
  private let suppliedLibrary: CloudLibrary?
@@ -205,14 +206,16 @@ final class CloudSettings: NSObject, NSWindowDelegate {
  /// Po spárování: okno se ukáže na aktuální ploše a nabídne nahrání složek a adresář cloudových složek.
  private func beginSetup() {
   guard !isExportingDesign, let c=library.connection, let owner=c.ownerID else { return }
-  setup=SyncSetup()
+  let current=SyncSetup();setup=current
   // Okno se po návratu z prohlížeče ukáže na aktuální ploše; chování plochy nastaví presentAppWindow.
   if let window { presentAppWindow(window);window.makeKeyAndOrderFront(nil) }
   Task { @MainActor in
    // Rozběhnuté načítání katalogu se nejdřív dokončí, jinak by výběr vycházel ze starých složek.
    for _ in 0..<300 where CloudFolders.shared.syncing { try? await Task.sleep(nanoseconds:100_000_000) }
    await CloudFolders.shared.refresh(library.connection)
-   guard setup != nil, library.connection?.ownerID == owner else { return }
+   // Výsledek patří jen tomuto výběru a párování; chyba katalogu nechá výběr na pozdější dialogy.
+   guard setup?.id == current.id, library.connection?.id == c.id, library.connection?.ownerID == owner else { return }
+   if CloudFolders.shared.lastError != nil { setup=nil;refresh();return }
    let offered=UserDefaults.standard.bool(forKey:FolderDialogs.transferOfferKey(c,owner:owner))
    // Dřívější cloudové složky jdou přes znovupropojení, ne jako nové nahrání.
    let repairing=Set(CloudFolders.shared.repairCandidates.map(\.id))
@@ -226,10 +229,10 @@ final class CloudSettings: NSObject, NSWindowDelegate {
  /// Zobrazí krok výběru; prázdný výběr okno vrátí do běžného stavu.
  func presentSyncSetup(local:[Topic],unmapped:[Topic]) {
   guard !local.isEmpty || !unmapped.isEmpty else { setup=nil;refresh();return }
-  setup=SyncSetup(loading:false,local:local,unmapped:unmapped,checked:Set(local.map(\.id)));buildSetup();refresh()
+  setup=SyncSetup(loading:false,local:local,unmapped:unmapped,checked:Set(local.map(\.id)),id:setup?.id ?? UUID());buildSetup();refresh()
  }
  private func buildSetup() {
-  setupView.subviews.forEach { $0.removeFromSuperview() };setupBoxes=[]
+  setupView.subviews.forEach { $0.removeFromSuperview() };setupBoxes=[];setupRoot=nil
   guard let setup, !setup.loading else { return }
   let width:CGFloat=528, top:CGFloat=setupView.bounds.height-16
   // Karta adresáře je dole nad dělící čarou, seznam složek vyplní zbytek.
@@ -267,7 +270,8 @@ final class CloudSettings: NSObject, NSWindowDelegate {
    let heading=designLabel(LF("Cloudové složky z účtu (%ld) uložit do",setup.unmapped.count),NSRect(x:54,y:34,width:300,height:18),size:13,weight:.medium);heading.toolTip=names;box.addSubview(heading)
    let path=setup.root.map { ($0.path as NSString).abbreviatingWithTildeInPath } ?? L("Složka zatím není vybraná.")
    let detail=designLabel(path,NSRect(x:54,y:14,width:300,height:16),size:11,color:setup.root == nil ? .tertiaryLabelColor : AppPalette.secondary);detail.lineBreakMode = .byTruncatingMiddle;box.addSubview(detail)
-   box.addSubview(styledButton(setup.root == nil ? L("Vybrat složku…") : L("Změnit…"),frame:NSRect(x:width-14-150,y:15,width:150,height:32),target:self,action:#selector(chooseRoot)))
+   let choose=styledButton(setup.root == nil ? L("Vybrat složku…") : L("Změnit…"),frame:NSRect(x:width-14-150,y:15,width:150,height:32),target:self,action:#selector(chooseRoot))
+   box.addSubview(choose);setupRoot=choose
   }
  }
  private func renderSetup(_ phase:Phase) {
@@ -283,7 +287,9 @@ final class CloudSettings: NSObject, NSWindowDelegate {
   } else if let error=setup.error {
    status.isHidden=false;status.stringValue=error;status.textColor = .systemOrange;status.frame=NSRect(x:164,y:20,width:190,height:32);spinner.stopAnimation(nil)
   } else { status.isHidden=true;spinner.stopAnimation(nil) }
-  setupLater.isEnabled = !setup.loading
+  // Během uplatnění výběru se volby nemění.
+  setupLater.isEnabled = !setup.loading;setupRoot?.isEnabled = !setup.loading
+  for box in setupBoxes { box.isEnabled = !setup.loading }
   let local = !setup.checked.isEmpty
   // Bez vybrané nadřazené složky se nahrají jen zaškrtnuté lokální složky.
   setupApply.isEnabled = !setup.loading && (local || setup.root != nil)
@@ -317,6 +323,8 @@ final class CloudSettings: NSObject, NSWindowDelegate {
   guard let pairing=library.connection, pairing.ownerID != nil else { return }
   let samePairing={ [weak self] in self?.library.connection?.id == pairing.id && self?.library.connection?.ownerID == pairing.ownerID }
   setup?.loading=true;refresh()
+  // Odpověď se uloží hned, aby ji zavření okna během stahování neztratilo.
+  if !current.local.isEmpty { UserDefaults.standard.set(true,forKey:FolderDialogs.transferOfferKey(pairing,owner:pairing.ownerID!)) }
   Task { @MainActor in
    let folders=CloudFolders.shared
    if let root=current.root {

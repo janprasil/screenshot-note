@@ -115,15 +115,22 @@ final class CloudLibrary {
  /// Ruční Nahrát teď nečeká na odstup po chybě tarifu nebo úložiště.
  func retryNow() { retryAt = .distantPast; cooldowns.removeAll() }
  /// Knihovna úlohy podle vlastníka složky; tarif a kapacita platí pro každou zvlášť.
- enum Library: Hashable { case personal, team(UUID), unknown(UUID) }
+ enum Library: Hashable { case personal, team(UUID), unknown(UUID), edit(UUID) }
  // Odstup po chybě tarifu nebo úložiště pro jednotlivé knihovny; platí jen pro účet, který ho dostal.
  private var cooldowns: [Library: Date] = [:]
  private var cooldownAccount: UUID?
  /// Některá týmová (nebo neznámá) knihovna čeká po chybě tarifu nebo úložiště.
- var teamBlocked: Bool { cooldowns.contains { $0.key != .personal && $0.value > now() } }
+ var teamBlocked: Bool { activeCooldowns.contains { if case .team = $0.key { return true }; if case .unknown = $0.key { return true }; return false } }
+ // Odstupy jiného účtu neplatí ani pro zobrazení před dalším průchodem.
+ private var activeCooldowns: [Library: Date] { cooldownAccount == connection?.ownerID ? cooldowns.filter { $0.value > now() } : [:] }
  /// Do kdy knihovna čeká po chybě tarifu nebo úložiště.
- func cooldown(_ library: Library) -> Date? { cooldowns[library].flatMap { $0 > now() ? $0 : nil } }
- private var anyLibraryBlocked: Bool { cooldowns.values.contains { $0 > now() } }
+ func cooldown(_ library: Library) -> Date? { activeCooldowns[library] }
+ // Blokovaná je jen knihovna, která ještě má čekající úlohu nebo úpravu.
+ private var anyLibraryBlocked: Bool {
+  let active=activeCooldowns
+  guard !active.isEmpty else { return false }
+  return jobs().contains { active[library($0.1)] != nil } || edits().contains { active[.edit($0.1.sessionID)] != nil }
+ }
  var didChange: (() -> Void)?
 
  private let recycle: (URL) throws -> Void
@@ -457,7 +464,7 @@ final class CloudLibrary {
    // Commit doplnění by souběžný PATCH přepsal; úprava počká, až se doplnění nahraje.
    if jobs().contains(where:{$0.1.sessionID==original.sessionID}){continue}
    let key="edit:"+original.sessionID.uuidString.lowercased()
-   if deferred(key) || cooldown(.unknown(original.sessionID)) != nil{continue}
+   if deferred(key) || cooldown(.edit(original.sessionID)) != nil{continue}
    var edit=original
    let path="/api/v1/sessions/"+edit.sessionID.uuidString.lowercased()
    do {
@@ -484,7 +491,7 @@ final class CloudLibrary {
    }
    // Úprava nezná složku; tarif nebo úložiště odloží jen ji, ne celou frontu.
    catch let failure as CloudFailure where failure.isQuota {
-    cooldowns[.unknown(edit.sessionID)]=now().addingTimeInterval(max(900,failure.retryAfter)+Double.random(in:0...2));if passQuota==nil{passQuota=failure.message}
+    cooldowns[.edit(edit.sessionID)]=now().addingTimeInterval(max(900,failure.retryAfter)+Double.random(in:0...2));if passQuota==nil{passQuota=failure.message}
    }
    catch let failure as CloudFailure where failure.status==400 || (failure.status==413 && !failure.isQuota) {
     // Odmítnutý obsah se opakováním nespraví; úprava se odloží a zobrazí.
@@ -594,7 +601,8 @@ final class CloudLibrary {
   if cooldownAccount != owner { cooldowns.removeAll();cooldownAccount=owner }
   // Všechny čekající úlohy patří knihovnám s odstupem: průchod by nic nenahrál.
   let waiting=jobs()
-  if !waiting.isEmpty, waiting.count == pendingCount, waiting.allSatisfy({ cooldown(library($0.1)) != nil }) { return }
+  let waitingEdits=edits()
+  if !(waiting.isEmpty && waitingEdits.isEmpty), removals().isEmpty, waiting.allSatisfy({ cooldown(library($0.1)) != nil }), waitingEdits.allSatisfy({ cooldown(.edit($0.1.sessionID)) != nil }) { return }
   syncing = true; lastError = nil; drainFailure = nil; passQuota = nil; didChange?(); defer { syncing = false; didChange?() }
   // Hlášení tarifu přijdou až po průchodu, aby modální dialog nepozdržel ostatní knihovny.
   var reports:[CloudFailure]=[],personalUploaded=false,personalBlocked=false
@@ -660,12 +668,12 @@ final class CloudLibrary {
      case .personal:break
      // Tarif a kapacita týmové složky patří týmu; hláška ho jmenuje.
      case .team:reported=CloudFailure(LF("Týmová složka %@: %@",teamFolder(original) ?? "",failure.message),status:failure.status,retryAfter:failure.retryAfter,code:failure.code);reported.team=true
-     // Neznámý vlastník se nehlásí jako osobní pozastavení.
-     case .unknown:reported.team=true
+     // Neznámý vlastník se nehlásí dialogem; zůstane jen ve stavu okna.
+     case .unknown,.edit:reported.team=true
      }
      if passQuota==nil || owner == .personal{passQuota=reported.message}
      if owner == .personal{personalBlocked=true}
-     reports.append(reported)
+     if case .unknown = owner {} else { reports.append(reported) }
      tried.insert(directory.lastPathComponent)
     }
     catch {

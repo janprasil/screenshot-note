@@ -124,7 +124,7 @@ import AppKit
  try mixed.enqueue(Draft(images:["old.png"],comment:"",title:"Neznámá",topic:lostTopic),root:shots,sessionID:lostFirst,folders:[lostTopic])
  try mixed.enqueue(Draft(images:["old.png"],comment:"",title:"Osobní poslední",topic:topic),root:shots,sessionID:personalLast,folders:[topic])
  refuse[lostFirst.uuidString.lowercased()]=(402,"billing_required");mixed.retryNow();refuse[teamFirst.uuidString.lowercased()]=nil;await mixed.sync()
- assert(committed[personalLast.uuidString.lowercased()] != nil && committed[teamFirst.uuidString.lowercased()] != nil && mixed.pendingCount==1 && reports.count==3 && reports[2].team)
+ assert(committed[personalLast.uuidString.lowercased()] != nil && committed[teamFirst.uuidString.lowercased()] != nil && mixed.pendingCount==1 && reports.count==2)
  assert(mixed.cooldown(.unknown(lostTopic.cloudFolderID!)) != nil && mixed.cooldown(.personal)==nil && mixedDrained==1)
  refuse[lostFirst.uuidString.lowercased()]=nil;clock=clock.addingTimeInterval(1000);await mixed.sync()
  assert(mixed.pendingCount==0 && mixedDrained==2)
@@ -194,7 +194,7 @@ import AppKit
  patchStatus=413;patchCode="billing_storage_limit"
  try edits.enqueueEdit(Draft(images:["old.png"],comment:"C0",title:"T4"),root:shots,sessionID:edit,base:shas,original:Fields(title:"T3",comment:"C0",captions:[""]),revision:server["revision"] as? String)
  clock=clock.addingTimeInterval(4000);await edits.sync()
- assert(edits.pendingCount==1 && edits.parkedItems.isEmpty && edits.cooldown(.unknown(edit)).map{$0>=clock.addingTimeInterval(890)}==true && edits.retryAt<clock.addingTimeInterval(60))
+ assert(edits.pendingCount==1 && edits.parkedItems.isEmpty && edits.cooldown(.edit(edit)).map{$0>=clock.addingTimeInterval(890)}==true && edits.retryAt<clock.addingTimeInterval(60))
  patches=[];clock=clock.addingTimeInterval(60);await edits.sync();assert(patches.isEmpty && edits.pendingCount==1)
  patchStatus=nil;clock=clock.addingTimeInterval(1000);await edits.sync()
  assert(edits.pendingCount==0 && server["title"] as? String=="T4")

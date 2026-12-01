@@ -83,6 +83,13 @@ func exportDesignPreviews(to directory:URL)throws{
   var signed=cloudVault.value!;signed.ownerID=UUID()
   var cloudTopic=demo;cloudTopic.cloudFolderID=UUID();cloudTopic.cloudOwnerID=signed.ownerID;cloudTopic.cloudOrigin="https://screenshotnote.com";cloudTopic.id="preview-cloud";cloudTopic.name=L("Výzkum uživatelů");cloudTopic.detail=L("Rozhovory a testování s uživateli");cloudTopic.folder="/Users/example/Pictures/Cloud Notes";cloudTopic.combined=true;cloudTopic.combinedFile=language=="en" ? "Research.md":"Vyzkum.md";cloudTopic.subfolders=tree.subfolders
   var cloudSeparate=cloudTopic;cloudSeparate.id="preview-cloud-2";cloudSeparate.cloudFolderID=UUID();cloudSeparate.name=L("Sdílené podklady");cloudSeparate.detail="";cloudSeparate.combined=false;cloudSeparate.folder="/Users/example/Pictures/Shared"
+  // Výběr synchronizace po spárování: lokální složky a adresář cloudových složek ve stejném okně.
+  let setup=CloudSettings(library:CloudLibrary(queue:root.appendingPathComponent("preview-cloud-setup"),vault:connectedVault,endpoint:CloudEndpoint("https://screenshotnote.com")!));setup.show()
+  var unmappedFirst=cloudTopic,unmappedSecond=cloudSeparate;unmappedFirst.folder="";unmappedSecond.folder=""
+  var localFirst=demo,localSecond=second;localFirst.folder="/Users/example/Pictures/Screenshot Note/"+demo.name;localSecond.folder="/Users/example/Pictures/Screenshot Note/"+second.name
+  setup.presentSyncSetup(local:[localFirst,localSecond],unmapped:[unmappedFirst,unmappedSecond]);exportDesignWindow(setup.window!,name:"cloud-sync-setup")
+  setup.presentSyncSetup(local:[localFirst,localSecond],unmapped:[]);exportDesignWindow(setup.window!,name:"cloud-sync-setup-local")
+  setup.presentSyncSetup(local:[],unmapped:[unmappedFirst,unmappedSecond]);exportDesignWindow(setup.window!,name:"cloud-sync-setup-mapping");setup.window?.orderOut(nil)
   let topics=TopicSettings(connection:{signed});topics.previewDefaultID=demo.id;topics.list=[demo,second,cloudTopic,cloudSeparate];topics.show();topics.folder.stringValue=language=="en" ? "~/Pictures/Screenshot Note/Product":"~/Pictures/Screenshot Note/Produkt";exportDesignWindow(topics.window,name:"configurations")
   topics.editingID=cloudTopic.id;topics.reloadFolders();exportDesignWindow(topics.window,name:"cloud-folders")
   topics.editingID=second.id;topics.reloadFolders();topics.beginNameEdit();exportDesignWindow(topics.window,name:"folder-rename")

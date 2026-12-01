@@ -934,3 +934,9 @@
 "Přidat aktuální snímky k této relaci? Jinak zadej jiný název." = "Add the current screenshots to this session? Otherwise enter a different name.";
 "Zadat jiný název" = "Enter Another Name";
 "Zadej jiný název relace." = "Enter a different session name.";
+"Mac je připojený. Vyber, co se má synchronizovat." = "Your Mac is connected. Choose what to sync.";
+"Nahrát lokální složky do cloudu" = "Upload local folders to the cloud";
+"Každá cloudová složka se na tomto Macu ukládá do vlastního adresáře. Vyber nadřazenou složku, podsložky se v ní vytvoří samy." = "Each cloud folder is stored in its own directory on this Mac. Choose a parent folder; the subfolders are created automatically.";
+"Cloudové složky z účtu (%ld) uložit do" = "Save account cloud folders (%ld) to";
+"Složka zatím není vybraná." = "No folder selected yet.";
+"Načítám cloudové složky…" = "Loading cloud folders…";

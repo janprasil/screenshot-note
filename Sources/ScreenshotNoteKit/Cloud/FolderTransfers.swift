@@ -145,7 +145,8 @@ enum FolderDialogs {
   if CloudFolders.shared.canMoveToCloud{return true}
   planRequired();return false
  }
- @MainActor static func move(_ sources:[Topic],confirm:Bool=true)async {
+ /// pairing omezí dávku na párování, ve kterém ji uživatel potvrdil.
+ @MainActor static func move(_ sources:[Topic],confirm:Bool=true,pairing:UUID?=nil)async {
   guard await cloudReady() else{return}
   if confirm {
    let preview=NSAlert();preview.messageText=L("Přesun lokálních složek do cloudu")
@@ -155,6 +156,7 @@ enum FolderDialogs {
   // Rozpracovaný přesun na pozadí se nejdřív dokončí; přesunuté složky se přeskočí.
   for _ in 0..<600 where FolderTransfers.shared.busy{try? await Task.sleep(nanoseconds:100_000_000)}
   for source in sources where Topics.local.contains(where:{$0.id==source.id}) {
+   if let pairing,CloudLibrary.shared.connection?.id != pairing{return}
    do {
     guard let target=try await destination(source.name) else{continue}
     let different = try !target.folder.isEmpty && !Topics.sameDestination(Topics.checkedDestination(target.folder),Topics.checkedDestination(source.folder))
@@ -192,6 +194,17 @@ enum FolderDialogs {
   return alert.runModal() == .alertFirstButtonReturn
  }
  @MainActor private static var dismissed=Set<UUID>()
+ /// Cloudové složky bez místního adresáře.
+ @MainActor static func unmappedFolders(_ folders:CloudFolders = .shared)->[Topic] {
+  // Složky čekající na znovupropojení se neptají na nový adresář.
+  let repairing=Set(folders.repairCandidates.compactMap(\.formerCloudFolderID))
+  // Složky odpojené na tomto Macu zůstávají bez adresáře.
+  return folders.topics.filter{$0.folder.isEmpty && $0.cloudFolderID != nil && !repairing.contains($0.cloudFolderID!) && !folders.isDetached($0)}
+ }
+ /// Odložený výběr adresářů se v tomto běhu aplikace znovu nenabízí.
+ @MainActor static func dismissMapping(_ topics:[Topic]){dismissed.formUnion(topics.compactMap(\.cloudFolderID))}
+ /// Nabídka nahrání lokálních složek platí jednou pro každé párování.
+ static func transferOfferKey(_ c:CloudConnection,owner:UUID)->String{"folder-transfer-offer:"+sessionFingerprint(Data((c.endpoint+owner.uuidString+c.id.uuidString).utf8))}
  /// Výchozí nadřazená složka cloudu; nastavená = nové složky dostanou podsložku bez dotazu.
  static var cloudRoot:URL?{
   get{UserDefaults.standard.string(forKey:"cloudFolderRoot").map{URL(fileURLWithPath:$0,isDirectory:true)}}
@@ -284,10 +297,7 @@ enum FolderDialogs {
  }
  /// Cloudové složky bez místního adresáře dostanou adresář hned po připojení.
  @MainActor static func mapUnmapped(folders:CloudFolders = .shared)async {
-  // Složky čekající na znovupropojení se neptají na nový adresář.
-  let repairing=Set(folders.repairCandidates.compactMap(\.formerCloudFolderID))
-  // Složky odpojené na tomto Macu zůstávají bez adresáře.
-  let unmapped=folders.topics.filter{$0.folder.isEmpty && $0.cloudFolderID != nil && !repairing.contains($0.cloudFolderID!) && !folders.isDetached($0)}
+  let unmapped=unmappedFolders(folders)
   guard !unmapped.isEmpty else{return}
   // Nastavená nadřazená složka: podsložky bez dotazu; chybí-li adresář, zeptá se jako dřív.
   if let root=cloudRoot,fm.fileExists(atPath:root.path){

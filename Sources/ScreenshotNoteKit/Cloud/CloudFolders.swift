@@ -109,7 +109,7 @@ final class CloudFolders {
  /// Složka aktivního účtu skrytá po ztrátě přístupu k týmu.
  func isUnavailable(_ topic:Topic)->Bool{records.contains{matches($0,topic) && $0.unavailable==true}}
  /// Název a typ složky podle ID pro hlášky fronty.
- func folderInfo(_ id:UUID)->(name:String,team:Bool)?{records.first{mine($0) && $0.id==id}.map{($0.topic.displayName,$0.isTeam)}}
+ func folderInfo(_ id:UUID)->(name:String,team:Bool,owner:UUID)?{records.first{mine($0) && $0.id==id}.map{($0.topic.displayName,$0.isTeam,$0.owner)}}
  var allTopics:[Topic]{records.map(\.topic)}
  var migratedLocalIDs:Set<String>{Set(records.flatMap{$0.migratedLocalIDs ?? []})}
  init(file:URL=draftRoot.deletingLastPathComponent().appendingPathComponent("Cloud Folders.json"),connection:@escaping ()->CloudConnection? = {CloudLibrary.shared.connection},localTopics:@escaping ()->[Topic] = {Topics.local},request:@escaping (CloudEndpoint,String,String,Int) async throws->Data = {endpoint,path,token,limit in try await CloudTransport.shared.request(endpoint,path,token:token,limit:limit)},send:@escaping (CloudEndpoint,String,String,String,Data) async throws->Data = {endpoint,path,method,token,body in try await CloudTransport.shared.request(endpoint,path,method:method,token:token,body:body)},now:@escaping ()->Date = Date.init,pending:@escaping (UUID)->Bool = {CloudLibrary.shared.hasPending($0)},storedLocal:@escaping ()->[Topic] = {Topics.storedLocal},saveLocal:@escaping ([Topic])throws->Void = {try Topics.storeLocal($0)},recycle:@escaping (URL)throws->Void = {try fm.trashItem(at:$0,resultingItemURL:nil)}) {

@@ -864,6 +864,8 @@
 "málo místa v cloudu" = "málo místa v cloudu";
 "Cloud právě přenáší data. Zkus odpojení za chvíli znovu." = "Cloud právě přenáší data. Zkus odpojení za chvíli znovu.";
 "Nahrávání do osobních složek je pozastavené." = "Nahrávání do osobních složek je pozastavené.";
+"Nahrávání do osobních složek je pozastavené, týmové složky se nahrávají dál." = "Nahrávání do osobních složek je pozastavené, týmové složky se nahrávají dál.";
+"Nahrávání do některé knihovny čeká na tarif nebo volné místo." = "Nahrávání do některé knihovny čeká na tarif nebo volné místo.";
 "Používat Screenshot Note jen lokálně?" = "Používat Screenshot Note jen lokálně?";
 "Mac se odpojí od cloudu. Cloudové složky zůstanou na Macu jako lokální, nic se nesmaže. Poznámky ve frontě zůstanou uložené na Macu. Cloud můžeš kdykoli znovu připojit v Cloudové knihovně." = "Mac se odpojí od cloudu. Cloudové složky zůstanou na Macu jako lokální, nic se nesmaže. Poznámky ve frontě zůstanou uložené na Macu. Cloud můžeš kdykoli znovu připojit v Cloudové knihovně.";
 "Odpojit a používat lokálně" = "Odpojit a používat lokálně";

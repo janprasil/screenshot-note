@@ -64,7 +64,7 @@ final class SyncBlockNotice {
  /// Odpojí Mac; vrací chybu, když se odpojení nepovedlo.
  var onLocalOnly: (() -> String?)?
  init(defaults: UserDefaults = .standard, now: @escaping () -> Date = Date.init) { self.defaults = defaults; self.now = now }
- // Fronta po chybě tarifu čeká 15 minut; chyba platí, dokud další pokus neproběhne.
+ // Osobní knihovna po chybě tarifu čeká 15 minut; chyba platí, dokud další pokus neproběhne.
  private func recent(_ date: Date?) -> Bool { date.map { now().timeIntervalSince($0) < 1200 } ?? false }
 
  /// Jen osobní knihovna; týmová chyba má vlastní hlášku se jménem složky.

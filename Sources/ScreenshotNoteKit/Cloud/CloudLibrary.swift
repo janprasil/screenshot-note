@@ -106,12 +106,31 @@ final class CloudLibrary {
  var onQuotaFailure: ((CloudFailure) -> Void)?
  // Fronta prošla bez chyby; upozornění na tarif nebo úložiště zmizí.
  var onDrained: (() -> Void)?
+ // Osobní úloha se nahrála a osobní knihovna nečeká; osobní upozornění zmizí i při blokovaném týmu.
+ var onPersonalRecovered: (() -> Void)?
  // 403 device_forbidden při nahrávání; aplikace naplánuje ověření stavu zařízení.
  var onDeviceForbidden: ((String) -> Void)?
  // Čerstvý stav tarifu z /me při každém průchodu fronty.
  var onAccess: ((UUID, CloudAccess?, Date) -> Void)?
  /// Ruční Nahrát teď nečeká na odstup po chybě tarifu nebo úložiště.
- func retryNow() { retryAt = .distantPast }
+ func retryNow() { retryAt = .distantPast; cooldowns.removeAll() }
+ /// Knihovna úlohy podle vlastníka složky; tarif a kapacita platí pro každou zvlášť.
+ enum Library: Hashable { case personal, team(UUID), unknown(UUID), edit(UUID) }
+ // Odstup po chybě tarifu nebo úložiště pro jednotlivé knihovny; platí jen pro účet, který ho dostal.
+ private var cooldowns: [Library: Date] = [:]
+ private var cooldownAccount: UUID?
+ /// Některá týmová (nebo neznámá) knihovna čeká po chybě tarifu nebo úložiště.
+ var teamBlocked: Bool { activeCooldowns.contains { if case .team = $0.key { return true }; if case .unknown = $0.key { return true }; return false } }
+ // Odstupy jiného účtu neplatí ani pro zobrazení před dalším průchodem.
+ private var activeCooldowns: [Library: Date] { cooldownAccount == connection?.ownerID ? cooldowns.filter { $0.value > now() } : [:] }
+ /// Do kdy knihovna čeká po chybě tarifu nebo úložiště.
+ func cooldown(_ library: Library) -> Date? { activeCooldowns[library] }
+ // Blokovaná je jen knihovna, která ještě má čekající úlohu nebo úpravu.
+ private var anyLibraryBlocked: Bool {
+  let active=activeCooldowns
+  guard !active.isEmpty else { return false }
+  return jobs().contains { active[library($0.1)] != nil } || edits().contains { active[.edit($0.1.sessionID)] != nil }
+ }
  var didChange: (() -> Void)?
 
  private let recycle: (URL) throws -> Void
@@ -445,7 +464,7 @@ final class CloudLibrary {
    // Commit doplnění by souběžný PATCH přepsal; úprava počká, až se doplnění nahraje.
    if jobs().contains(where:{$0.1.sessionID==original.sessionID}){continue}
    let key="edit:"+original.sessionID.uuidString.lowercased()
-   if deferred(key){continue}
+   if deferred(key) || cooldown(.edit(original.sessionID)) != nil{continue}
    var edit=original
    let path="/api/v1/sessions/"+edit.sessionID.uuidString.lowercased()
    do {
@@ -469,6 +488,10 @@ final class CloudLibrary {
    }
    catch let failure as CloudFailure where failure.status==404 || failure.status==405 {
     let reason=L("Úpravu relace se nepodařilo nahrát: server ji nepodporuje nebo relace neexistuje. Úprava zůstala odložená ve frontě.");parkEdit(file,edit,reason:reason);lastError=reason
+   }
+   // Úprava nezná složku; tarif nebo úložiště odloží jen ji, ne celou frontu.
+   catch let failure as CloudFailure where failure.isQuota {
+    cooldowns[.edit(edit.sessionID)]=now().addingTimeInterval(max(900,failure.retryAfter)+Double.random(in:0...2));if passQuota==nil{passQuota=failure.message}
    }
    catch let failure as CloudFailure where failure.status==400 || (failure.status==413 && !failure.isQuota) {
     // Odmítnutý obsah se opakováním nespraví; úprava se odloží a zobrazí.
@@ -522,8 +545,13 @@ final class CloudLibrary {
  var onEditConflict:((UUID,CloudEdit.Fields)->Void)?
  func pendingExtension(_ id:UUID)->Bool{jobs().contains{$0.1.sessionID==id && $0.1.manifest.base_images != nil}}
  /// Název a typ složky pro hlášky; výchozí z katalogu cloudových složek.
- var folderInfo: (UUID) -> (name: String, team: Bool)? = { CloudFolders.shared.folderInfo($0) }
+ var folderInfo: (UUID) -> (name: String, team: Bool, owner: UUID)? = { CloudFolders.shared.folderInfo($0) }
  private func teamFolder(_ job:CloudJob)->String?{job.manifest.folder_id.flatMap{folderInfo($0)}.flatMap{$0.team ? $0.name:nil}}
+ // Bez záznamu složky vlastníka neznáme; úloha nesmí spadnout do osobní knihovny.
+ private func library(_ job:CloudJob)->Library {
+  guard let folder=job.manifest.folder_id,let info=folderInfo(folder) else{return .unknown(job.manifest.folder_id ?? job.sessionID)}
+  return info.team ? .team(info.owner):.personal
+ }
  // Počet chyb jednotlivých úloh a jejich odstup; jedna vadná úloha neblokuje ostatní.
  private struct Failure:Codable{var count=0;var permanent=0;var timeouts=0;var next:Double=0;var message=""}
  private var failuresFile:URL{queue.appendingPathComponent(".failures.json")}
@@ -539,7 +567,7 @@ final class CloudLibrary {
  enum FailureKind{case permanent,timeout,transient,stop}
  static func classify(_ error:Error)->FailureKind {
   if let failure=error as? CloudFailure {
-   // Přístup, tarif, plné úložiště účtu a rate limit platí pro celou frontu.
+   // Přístup, tarif, plné úložiště a rate limit zastaví úlohu; tarif a úložiště pak sync blokuje jen pro její knihovnu.
    if [401,403,429].contains(failure.status) || failure.isQuota{return .stop}
    if [400,413,415].contains(failure.status) || failure.code=="invalid_response"{return .permanent}
    return .transient
@@ -566,9 +594,22 @@ final class CloudLibrary {
   saveFailures(all);return (false,park)
  }
  private var drainFailure:String?
+ // Hláška tarifu nebo úložiště z tohoto průchodu; nezastaví frontu jako lastError.
+ private var passQuota:String?
  @MainActor func sync() async {
   guard !syncing, !connecting, now() >= retryAt, !needsRepair, let c = connection, let owner = c.ownerID, let endpoint = CloudEndpoint(c.endpoint) else { return }
-  syncing = true; lastError = nil; drainFailure = nil; didChange?(); defer { syncing = false; didChange?() }
+  if cooldownAccount != owner { cooldowns.removeAll();cooldownAccount=owner }
+  // Všechny čekající úlohy patří knihovnám s odstupem: průchod by nic nenahrál.
+  let waiting=jobs()
+  let waitingEdits=edits()
+  if !(waiting.isEmpty && waitingEdits.isEmpty), removals().isEmpty, waiting.allSatisfy({ cooldown(library($0.1)) != nil }), waitingEdits.allSatisfy({ cooldown(.edit($0.1.sessionID)) != nil }) { return }
+  syncing = true; lastError = nil; drainFailure = nil; passQuota = nil; didChange?(); defer { syncing = false; didChange?() }
+  // Hlášení tarifu přijdou až po průchodu, aby modální dialog nepozdržel ostatní knihovny.
+  var reports:[CloudFailure]=[],personalUploaded=false,personalBlocked=false
+  defer {
+   if personalUploaded && !personalBlocked && cooldown(.personal) == nil { onPersonalRecovered?() }
+   for report in reports { onQuotaFailure?(report) }
+  }
   do {
    let requestedAt = Date()
    let me = try await CloudTransport.shared.request(endpoint,"/api/v1/me",token:c.token)
@@ -576,14 +617,14 @@ final class CloudLibrary {
    guard current.id == owner else { throw CloudFailure.invalid }
    onAccess?(owner, current.cloud, requestedAt)
    var rebased:[UUID:Int]=[:],tried=Set<String>()
-   // Fronta se po každé úloze čte znovu; neúspěšná a odložená úloha se v tomto průchodu přeskočí.
-   while let (directory, original) = jobs().first(where:{!tried.contains($0.0.lastPathComponent) && !deferred("job:"+$0.0.lastPathComponent)}) {
+   // Fronta se po každé úloze čte znovu; neúspěšná, odložená a blokovaná úloha se v tomto průchodu přeskočí.
+   while let (directory, original) = jobs().first(where:{!tried.contains($0.0.lastPathComponent) && !deferred("job:"+$0.0.lastPathComponent) && cooldown(library($0.1)) == nil}) {
     let key="job:"+directory.lastPathComponent
     // Starší úloha bez složky by server odmítl, proto se odloží.
     if original.manifest.folder_id == nil && original.manifest.base_images == nil {
      let reason=L("Relace bez cloudové složky už nejde nahrát. Zůstala odložená ve frontě.");try park(directory,original,reason:reason);lastError=reason;continue
     }
-    do { try await upload(directory,original,endpoint:endpoint,connection:c,owner:owner);clearFailure(key) }
+    do { try await upload(directory,original,endpoint:endpoint,connection:c,owner:owner);clearFailure(key);if library(original) == .personal{personalUploaded=true} }
     catch let failure as CloudFailure where failure.status == 409 && failure.code == "session_changed" && original.manifest.base_images != nil && rebased[original.sessionID, default:0] < 3 {
      // Relace se mezitím změnila jinde: texty se sloučí a nové snímky přesunou za cizí.
      rebased[original.sessionID, default:0] += 1
@@ -618,12 +659,24 @@ final class CloudLibrary {
      let reason=original.manifest.base_images == nil ? L("Jedna relace už v cloudu existuje v jiné podobě. Místní kopie zůstala odložená ve frontě.") : L("Relaci nelze v cloudu doplnit. Nové snímky zůstaly odložené ve frontě.")
      try park(directory,original,reason:reason);lastError=reason
     }
-    catch {
+    catch let failure as CloudFailure where failure.isQuota {
+     // Tarif nebo kapacita zastaví jen knihovnu úlohy; ostatní knihovny pokračují ve stejném průchodu.
+     let owner=library(original)
+     cooldowns[owner]=now().addingTimeInterval(max(900,failure.retryAfter)+Double.random(in:0...2))
+     var reported=failure
+     switch owner {
+     case .personal:break
      // Tarif a kapacita týmové složky patří týmu; hláška ho jmenuje.
-     var error=error
-     if let failure=error as? CloudFailure,[402,413].contains(failure.status),let name=teamFolder(original) {
-      var team=CloudFailure(LF("Týmová složka %@: %@",name,failure.message),status:failure.status,retryAfter:failure.retryAfter,code:failure.code);team.team=true;error=team
+     case .team:reported=CloudFailure(LF("Týmová složka %@: %@",teamFolder(original) ?? "",failure.message),status:failure.status,retryAfter:failure.retryAfter,code:failure.code);reported.team=true
+     // Neznámý vlastník se nehlásí dialogem; zůstane jen ve stavu okna.
+     case .unknown,.edit:reported.team=true
      }
+     if passQuota==nil || owner == .personal{passQuota=reported.message}
+     if owner == .personal{personalBlocked=true}
+     if case .unknown = owner {} else { reports.append(reported) }
+     tried.insert(directory.lastPathComponent)
+    }
+    catch {
      tried.insert(directory.lastPathComponent);if try jobFailed(error,key:key,directory:directory,job:original){throw error}
     }
    }
@@ -635,14 +688,16 @@ final class CloudLibrary {
     lastError = failure
     let soonest = failures().values.map(\.next).min() ?? 0
     retryAt = max(now().addingTimeInterval(5), Date(timeIntervalSince1970: soonest))
-   } else { onDrained?() }
+   }
+   if anyLibraryBlocked { lastError = passQuota ?? lastError ?? L("Nahrávání do některé knihovny čeká na tarif nebo volné místo.") }
+   else if drainFailure == nil { onDrained?() }
   } catch {
    if (error as? CloudFailure)?.status == 401 { markRevoked(token: c.token);return }
    if (error as? CloudFailure)?.isDeviceForbidden == true { onDeviceForbidden?(c.token) }
    lastError = (error as? CloudFailure)?.message ?? L("Přenos se nezdařil. Lokální fronta zůstává zachovaná pro další pokus.")
-   // Tarif nebo plné úložiště: celá fronta počká déle a pak to zkusí sama znovu.
+   // Tarif nebo úložiště mimo úlohu (úpravy, mazání) zastaví celou frontu na delší dobu.
    let quota = (error as? CloudFailure)?.isQuota ?? false
-   if quota, let failure = error as? CloudFailure { onQuotaFailure?(failure) }
+   if quota, let failure = error as? CloudFailure { reports.append(failure) }
    let delay = max(quota ? 900 : 5, (error as? CloudFailure)?.retryAfter ?? 15)
    retryAt = now().addingTimeInterval(delay + Double.random(in:0...2))
   }

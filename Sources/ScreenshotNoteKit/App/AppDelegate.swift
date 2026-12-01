@@ -45,19 +45,20 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
   do{if try restoreRecoveredDraft(){DispatchQueue.main.async{showError(L("Neuložená poznámka z minulého spuštění byla obnovena. Otevřeš ji v menu Otevřít relaci."))}}}catch{NSLog("Draft recovery failed: %@",error.localizedDescription)}
   TrashNotifier.shared.install()
   // Osobní tarif nebo úložiště: dialog s odkazem na plán, nejvýš jednou denně.
-  // Týmová složka: hláška se jménem týmu, jednou za hodinu.
-  var teamQuotaShown:(String,Date)?
+  // Týmová složka: hláška se jménem týmu, každá nejvýš jednou za hodinu.
+  var teamQuotaShown:[String:Date]=[:]
   CloudLibrary.shared.onQuotaFailure={failure in
    DispatchQueue.main.async{[weak self] in
     if failure.team {
-     if let shown=teamQuotaShown,shown.0==failure.message,Date().timeIntervalSince(shown.1)<3600{return}
-     teamQuotaShown=(failure.message,Date());showError(failure.message);return
+     if let shown=teamQuotaShown[failure.message],Date().timeIntervalSince(shown)<3600{return}
+     teamQuotaShown[failure.message]=Date();showError(failure.message);return
     }
     // Jen záznam; dialog ukáže takt obnovy, když se nesnímá ani needituje.
     SyncBlockNotice.shared.record(failure);_ = self
    }
   }
   CloudLibrary.shared.onDrained={DispatchQueue.main.async{SyncBlockNotice.shared.clear()}}
+  CloudLibrary.shared.onPersonalRecovered={DispatchQueue.main.async{SyncBlockNotice.shared.clear()}}
   CloudLibrary.shared.onAccess={owner,cloud,at in DispatchQueue.main.async{CloudFolders.shared.noteAccess(owner:owner,cloud:cloud,requestedAt:at)}}
   CloudFolders.shared.onAccess={cloud,at in SyncBlockNotice.shared.accessUpdated(cloud,requestedAt:at)}
   SyncBlockNotice.shared.onReconnect={[weak self] in self?.cloudSettings.show()}

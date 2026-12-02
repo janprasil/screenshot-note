@@ -60,7 +60,7 @@ import AppKit
  }
  // Vypnutí verzi textu neposílá.
  putStatus=nil;_ = try await store.aiTitle(saved,enable:false)
- assert((try JSONSerialization.jsonObject(with:sent.last!.2) as! [String:Any]).count==1)
+ let off=try JSONSerialization.jsonObject(with:sent.last!.2) as! [String:Any];assert(off.count==1 && off["enabled"] as? Bool==false)
  // Člen týmu nastavení čte, ale nezmění; požadavek se vůbec nepošle.
  putStatus=nil;let count=sent.count
  let member=store.topics.first{$0.cloudFolderID==teamFolder}!

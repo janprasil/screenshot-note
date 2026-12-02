@@ -570,11 +570,11 @@ final class TopicSettings:NSObject,NSTableViewDataSource,NSTableViewDelegate,NST
    updateContext()
   }
  }
- /// Před zapnutím AI názvu: co se posílá, komu, že do USA a že jde vypnout.
+ /// Před zapnutím AI názvu: co se posílá, komu, že se zpracuje v EU a že jde vypnout; změna textu = nová verze `aiTitleNotice`.
  func confirmAITitle()->Bool {
   let alert=NSAlert();alert.alertStyle = .warning
   alert.messageText=L("Navrhovat názvy relací pomocí AI?")
-  alert.informativeText=L("U nové relace bez názvu pošleme komentář, popisky snímků, titulky a adresy stránek (bez parametrů, zkrácené asi na 2 000 znaků) a nejvýš 3 zmenšené náhledy společnosti Anthropic, PBC v USA, která navrhne název. Konzole, requesty ani HAR se neposílají. Anthropic data zpracovává jako náš zpracovatel podle standardních smluvních doložek a nepoužívá je k trénování. Platí pro celou složku a jde kdykoli vypnout.")
+  alert.informativeText=L("U nové relace bez názvu pošleme komentář, popisky snímků, titulky a adresy stránek (bez parametrů, celkem nejvýš 1 800 znaků) a nejvýš 3 zmenšené náhledy společnosti Google Cloud EMEA Limited. Google provozuje model Claude, který navrhne název, a data zpracovává v EU jako náš zpracovatel. K trénování se nepoužívají. Konzole, requesty ani HAR se neposílají. Snímky a adresy mohou obsahovat údaje jiných osob; zapni to, jen když je k tomuto účelu smíš předat. Platí pro celou složku a jde kdykoli vypnout.")
   alert.addButton(withTitle:L("Zapnout"));alert.addButton(withTitle:L("Zrušit"))
   return alert.runModal() == .alertFirstButtonReturn
  }

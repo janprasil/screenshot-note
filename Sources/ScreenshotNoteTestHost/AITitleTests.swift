@@ -36,14 +36,14 @@ import AppKit
  let old=store.topics.first{$0.cloudFolderID==personal}!
  assert(old.aiTitle==nil)
  do{_ = try await store.aiTitle(old);assertionFailure("Legacy server accepted")}catch let failure as CloudFailure{assert(failure.status==404 && failure.message==L("Server zatím AI názvy relací nepodporuje."))}
- // Nový server: výchozí vypnuto, zapnutí pošle jen {"enabled":true} a uloží se.
+ // Nový server: výchozí vypnuto, zapnutí pošle i verzi potvrzeného textu a uloží se.
  legacy=false;await store.refresh(c)
  var topic=store.topics.first{$0.cloudFolderID==personal}!
  assert(topic.aiTitle==false)
  let read=try await store.aiTitle(topic);assert(read==CloudFolders.AITitleSetting(enabled:false,can_change:true,plan:true,used:7,limit:1000) && sent.isEmpty)
  let on=try await store.aiTitle(topic,enable:true)
  let body=try JSONSerialization.jsonObject(with:sent[0].2) as! [String:Any]
- assert(on.enabled && sent[0].0=="/api/v1/folders/"+personal.uuidString.lowercased()+"/ai-title" && sent[0].1=="PUT" && body.count==1 && body["enabled"] as? Bool==true)
+ assert(on.enabled && sent[0].0=="/api/v1/folders/"+personal.uuidString.lowercased()+"/ai-title" && sent[0].1=="PUT" && body.count==2 && body["enabled"] as? Bool==true && body["notice"] as? String=="google-cloud-eu-1")
  assert(store.topics.first{$0.cloudFolderID==personal}!.aiTitle==true)
  let reloaded=CloudFolders(file:file,connection:{c},localTopics:{[]});reloaded.activate(c)
  assert(reloaded.topics.first{$0.cloudFolderID==personal}!.aiTitle==true)
@@ -54,11 +54,18 @@ import AppKit
  putStatus=CloudFailure("402",status:402,code:"plan_required")
  do{_ = try await store.aiTitle(saved,enable:false);assertionFailure("Plan error ignored")}catch let failure as CloudFailure{assert(failure.code=="plan_required" && failure.message==L("AI názvy relací potřebují aktivní cloudový tarif nebo zkušební období."))}
  assert(store.topics.first{$0.cloudFolderID==personal}!.aiTitle==true)
+ for code in ["ai_disabled","ai_notice_outdated"] {
+  putStatus=CloudFailure("409",status:409,code:code)
+  do{_ = try await store.aiTitle(saved,enable:true);assertionFailure("\(code) ignored")}catch let failure as CloudFailure{assert(failure.code==code && failure.message != "409")}
+ }
+ // Vypnutí verzi textu neposílá.
+ putStatus=nil;_ = try await store.aiTitle(saved,enable:false)
+ let off=try JSONSerialization.jsonObject(with:sent.last!.2) as! [String:Any];assert(off.count==1 && off["enabled"] as? Bool==false)
  // Člen týmu nastavení čte, ale nezmění; požadavek se vůbec nepošle.
  putStatus=nil;let count=sent.count
  let member=store.topics.first{$0.cloudFolderID==teamFolder}!
  assert(member.aiTitle==false && !member.canManageCloudFolder)
  do{_ = try await store.aiTitle(member,enable:true);assertionFailure("Member changed AI title")}catch let failure as CloudFailure{assert(failure.code=="role_forbidden")}
  assert(sent.count==count)
- print("PASS: AI title folder setting round-trip: legacy server hidden, off by default, PUT {enabled} persisted, kept on folder save, plan error, member cannot change")
+ print("PASS: AI title folder setting round-trip: legacy server hidden, off by default, PUT {enabled,notice} persisted, kept on folder save, plan error, member cannot change")
 }

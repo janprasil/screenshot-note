@@ -489,6 +489,9 @@ final class CloudFolders {
  }
  /// Nastavení AI názvu složky a měsíční limit uživatele.
  struct AITitleSetting:Decodable,Equatable{let enabled:Bool;let can_change:Bool;let plan:Bool;let used:Int;let limit:Int}
+ /// Verze textu z confirmAITitle; server zapne složku jen s tou, kterou zná.
+ static let aiTitleNotice="google-cloud-eu-1"
+ private struct AITitleChange:Encodable{let enabled:Bool;let notice:String?}
  /// Čte (enable nil) nebo mění AI název cloudové složky; měnit smí vlastník nebo správce.
  @MainActor func aiTitle(_ topic:Topic,enable:Bool?=nil)async throws->AITitleSetting {
   guard let c=currentConnection(),let endpoint=CloudEndpoint(c.endpoint),let id=topic.cloudFolderID,topic.cloudOrigin==c.endpoint else{throw CloudFailure.invalid}
@@ -499,13 +502,15 @@ final class CloudFolders {
   do {
    if let enable {
     guard record.topic.canManageCloudFolder else{throw Self.forbidden}
-    data=try await send(endpoint,path,"PUT",c.token,try JSONEncoder().encode(["enabled":enable]))
+    data=try await send(endpoint,path,"PUT",c.token,try JSONEncoder().encode(AITitleChange(enabled:enable,notice:enable ? Self.aiTitleNotice:nil)))
    } else {data=try await request(endpoint,path,c.token,4096)}
   }
   catch let failure as CloudFailure where failure.status==404 && failure.code != "not_found"{throw CloudFailure(L("Server zatím AI názvy relací nepodporuje."),status:404,code:failure.code)}
   catch let failure as CloudFailure {
    switch failure.code {
    case "plan_required":throw CloudFailure(L("AI názvy relací potřebují aktivní cloudový tarif nebo zkušební období."),status:failure.status,code:failure.code)
+   case "ai_disabled":throw CloudFailure(L("AI názvy relací zatím nejsou dostupné."),status:failure.status,code:failure.code)
+   case "ai_notice_outdated":throw CloudFailure(L("Text o předání dat se změnil. Aktualizuj aplikaci, nebo AI názvy zapni v nastavení složky na webu."),status:failure.status,code:failure.code)
    case "ai_title_unavailable":throw CloudFailure(L("AI názvy relací teď nejsou dostupné. Zkus to později."),status:failure.status,code:failure.code)
    default:throw Self.friendly(failure)
    }

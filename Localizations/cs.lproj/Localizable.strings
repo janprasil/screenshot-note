@@ -425,6 +425,7 @@
 "Relace je v koši. Obnov ji na webu a odkaz zkopíruj znovu." = "Relace je v koši. Obnov ji na webu a odkaz zkopíruj znovu.";
 "Relace už má týmový odkaz. Zkopíruj ho nebo ho změň na webu." = "Relace už má týmový odkaz. Zkopíruj ho nebo ho změň na webu.";
 "Odkaz se nepodařilo získat. Zkontroluj připojení k internetu a zkus to znovu." = "Odkaz se nepodařilo získat. Zkontroluj připojení k internetu a zkus to znovu.";
+"Veřejné odkazy potřebují aktivní placený tarif, ve zkušebním období nejsou. Tarif vybereš na webu v nastavení." = "Veřejné odkazy potřebují aktivní placený tarif, ve zkušebním období nejsou. Tarif vybereš na webu v nastavení.";
 "Je dosažen limit sdílených odkazů. Odvolej nepotřebný odkaz na webu a zkus to znovu." = "Je dosažen limit sdílených odkazů. Odvolej nepotřebný odkaz na webu a zkus to znovu.";
 "Sdílení je teď dočasně nedostupné. Zkus to znovu za chvíli." = "Sdílení je teď dočasně nedostupné. Zkus to znovu za chvíli.";
 "Odkaz se nepodařilo vytvořit (HTTP %ld)." = "Odkaz se nepodařilo vytvořit (HTTP %ld).";
@@ -825,7 +826,7 @@
 "Záloha a web" = "Záloha a web";
 "Poznámky v bezpečí a dostupné odkudkoli." = "Poznámky v bezpečí a dostupné odkudkoli.";
 "Sdílení odkazem" = "Sdílení odkazem";
-"Relaci pošleš komukoli jedním odkazem." = "Relaci pošleš komukoli jedním odkazem.";
+"S tarifem pošleš relaci komukoli odkazem." = "S tarifem pošleš relaci komukoli odkazem.";
 "Týmové složky" = "Týmové složky";
 "Společné složky a komentáře s kolegy." = "Společné složky a komentáře s kolegy.";
 "Doporučeno" = "Doporučeno";

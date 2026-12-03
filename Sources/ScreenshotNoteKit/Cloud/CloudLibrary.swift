@@ -960,6 +960,7 @@ extension CloudLibrary {
    let message: String
    switch (failure.status, failure.code) {
     case (401, _): throw failure
+    case (402, "plan_required"): message = L("Veřejné odkazy potřebují aktivní placený tarif, ve zkušebním období nejsou. Tarif vybereš na webu v nastavení.")
     case (403, "role_forbidden"): message = L("V týmové složce můžeš sdílet jen vlastní relace.")
     case (403, _): message = L("Tuto relaci nemůžeš sdílet. Zkontroluj na webu, že má tento Mac oprávnění zapisovat do knihovny.")
     case (404, _): message = L("Relace v cloudu není dostupná nebo je sdílení vypnuté.")

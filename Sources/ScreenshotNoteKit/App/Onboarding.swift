@@ -180,7 +180,7 @@ final class Onboarding:NSObject,NSWindowDelegate {
    hero(expired ? "exclamationmark.icloud.fill":"icloud",expired ? .systemOrange:AppPalette.accent,expired ? L("Připojení vypršelo nebo bylo odvoláno"):L("Mac zatím není připojený"),L("Lokální poznámky fungují i bez účtu."))
    // Výhody jako tři karty přes celou šířku, pod nimi vycentrovaná hlavní akce.
    let gap:CGFloat=12,cardWidth=(Self.width-56-2*gap)/3
-   for (i,(symbol,title,detail)) in [("icloud.and.arrow.up",L("Záloha a web"),L("Poznámky v bezpečí a dostupné odkudkoli.")),("link",L("Sdílení odkazem"),L("Relaci pošleš komukoli jedním odkazem.")),("person.2",L("Týmové složky"),L("Společné složky a komentáře s kolegy."))].enumerated() {
+   for (i,(symbol,title,detail)) in [("icloud.and.arrow.up",L("Záloha a web"),L("Poznámky v bezpečí a dostupné odkudkoli.")),("link",L("Sdílení odkazem"),L("S tarifem pošleš relaci komukoli odkazem.")),("person.2",L("Týmové složky"),L("Společné složky a komentáře s kolegy."))].enumerated() {
     let card=DesignSurface(frame:NSRect(x:28+CGFloat(i)*(cardWidth+gap),y:142,width:cardWidth,height:124),fill:AppPalette.paper,radius:12);card.border=AppPalette.stroke;content.addSubview(card)
     let badge=DesignSurface(frame:NSRect(x:cardWidth/2-16,y:78,width:32,height:32),fill:AppPalette.accent.withAlphaComponent(0.1),radius:9);card.addSubview(badge)
     let image=NSImageView(frame:NSRect(x:7,y:7,width:18,height:18));image.image=NSImage(systemSymbolName:symbol,accessibilityDescription:nil);image.contentTintColor=AppPalette.accent;badge.addSubview(image)

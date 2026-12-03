@@ -490,7 +490,7 @@ final class CloudFolders {
  /// Nastavení AI názvu složky a měsíční limit uživatele.
  struct AITitleSetting:Decodable,Equatable{let enabled:Bool;let can_change:Bool;let plan:Bool;let used:Int;let limit:Int}
  /// Verze textu z confirmAITitle; server zapne složku jen s tou, kterou zná.
- static let aiTitleNotice="google-cloud-eu-1"
+ static let aiTitleNotice="google-cloud-eu-2"
  private struct AITitleChange:Encodable{let enabled:Bool;let notice:String?}
  /// Čte (enable nil) nebo mění AI název cloudové složky; měnit smí vlastník nebo správce.
  @MainActor func aiTitle(_ topic:Topic,enable:Bool?=nil)async throws->AITitleSetting {

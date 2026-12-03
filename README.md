@@ -302,7 +302,8 @@ files moves only Screenshot Note notes and images to the Trash.
 
 Copy link appears in the note window for a saved session in a cloud folder of the
 connected account once the server has it (not trashed). It creates or reuses the
-session's public link and copies its URL to the clipboard; revoking links happens on the web.
+session's public link and copies its URL to the clipboard; creating one needs an active paid plan.
+Revoking links happens on the web.
 
 Forget connection removes only local access. Revoke an active Mac in web
 Settings. [Transport, tests and release acceptance](docs/CLOUD-REST.md) explain

@@ -43,7 +43,7 @@ import AppKit
  let read=try await store.aiTitle(topic);assert(read==CloudFolders.AITitleSetting(enabled:false,can_change:true,plan:true,used:7,limit:1000) && sent.isEmpty)
  let on=try await store.aiTitle(topic,enable:true)
  let body=try JSONSerialization.jsonObject(with:sent[0].2) as! [String:Any]
- assert(on.enabled && sent[0].0=="/api/v1/folders/"+personal.uuidString.lowercased()+"/ai-title" && sent[0].1=="PUT" && body.count==2 && body["enabled"] as? Bool==true && body["notice"] as? String=="google-cloud-eu-1")
+ assert(on.enabled && sent[0].0=="/api/v1/folders/"+personal.uuidString.lowercased()+"/ai-title" && sent[0].1=="PUT" && body.count==2 && body["enabled"] as? Bool==true && body["notice"] as? String=="google-cloud-eu-2")
  assert(store.topics.first{$0.cloudFolderID==personal}!.aiTitle==true)
  let reloaded=CloudFolders(file:file,connection:{c},localTopics:{[]});reloaded.activate(c)
  assert(reloaded.topics.first{$0.cloudFolderID==personal}!.aiTitle==true)

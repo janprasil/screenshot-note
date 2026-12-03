@@ -574,7 +574,7 @@ final class TopicSettings:NSObject,NSTableViewDataSource,NSTableViewDelegate,NST
  func confirmAITitle()->Bool {
   let alert=NSAlert();alert.alertStyle = .warning
   alert.messageText=L("Navrhovat názvy relací pomocí AI?")
-  alert.informativeText=L("U nové relace bez názvu pošleme komentář, popisky snímků, titulky a adresy stránek (bez parametrů, celkem nejvýš 1 800 znaků) a nejvýš 3 zmenšené náhledy společnosti Google Cloud EMEA Limited. Google provozuje model Claude, který navrhne název, a data zpracovává v EU jako náš zpracovatel. K trénování se nepoužívají. Konzole, requesty ani HAR se neposílají. Snímky a adresy mohou obsahovat údaje jiných osob; zapni to, jen když je k tomuto účelu smíš předat. Platí pro celou složku a jde kdykoli vypnout.")
+  alert.informativeText=L("U nové relace bez názvu pošleme komentář, popisky snímků, titulky a adresy stránek (bez parametrů, celkem nejvýš 1 800 znaků) a nejvýš 3 zmenšené náhledy společnosti Google Cloud EMEA Limited. Google provozuje model Claude, který navrhne název, a data zpracovává v EU jako náš zpracovatel. K trénování se nepoužívají. Konzole, requesty ani HAR se neposílají. Snímky a adresy mohou obsahovat údaje jiných osob; zapni to, jen když je k tomuto účelu smíš předat. Funkce je jen pro osoby od 18 let: zapnutím potvrzuješ, že ti je alespoň 18 a že složku nepoužívá nikdo mladší. Platí pro celou složku a jde kdykoli vypnout.")
   alert.addButton(withTitle:L("Zapnout"));alert.addButton(withTitle:L("Zrušit"))
   return alert.runModal() == .alertFirstButtonReturn
  }

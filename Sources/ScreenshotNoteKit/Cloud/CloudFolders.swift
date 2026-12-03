@@ -716,16 +716,23 @@ final class CloudFolders {
    }
    // Relace, která není v žádném seznamu a detail vrací 404, byla smazána natrvalo.
    let known=Set((active+(trashed ?? [])).map{$0.id.uuidString.lowercased()})
-   var checks=0,member:Bool?,retained=0
+   var checks=0,member:Bool?,retained=0,blocked=0
    // Oznámení i při předčasném konci smyčky (chyba, ztráta týmu).
    // Víc dávek po 20 kontrolách dává jednu zprávu v okně; systémové oznámení se nahrazuje.
-   defer{if retained>0{let text=LF("Cloudová kopie byla smazána po konci předplatného, místní soubory jsou v koši složky %@ (.trash).",topic.displayName);if !messages.contains(text){say(text)};onRetained?(topic)}}
+   defer{
+    if retained>0{let text=LF("Cloudová kopie byla smazána po konci předplatného, místní soubory jsou v koši složky %@ (.trash).",topic.displayName);if !messages.contains(text){say(text)};onRetained?(topic)}
+    if blocked>0{let text=LF("Relace ve složce %@ není v cloudu dostupná, místní soubory jsou v koši složky (.trash).",topic.displayName);if !messages.contains(text){say(text)}}
+   }
    for record in index.cloudRecords(base:base,folder:folderID) where !known.contains(record.id) {
     guard checks<20 else{break};checks+=1
     do{_ = try await request(endpoint,"/api/v1/sessions/"+record.id,token,CloudTransport.jsonLimit);continue}
     // Smazání po konci předplatného: soubory jdou do .trash a nic se nemaže.
     catch let failure as CloudFailure where failure.status==404 && failure.reason=="retention" {
      guard isCurrent(topic,token:token) else{throw CloudFailure.invalid};if retain(record,base:base){retained+=1}
+    }
+    // Blokace obsahu: soubory jen do .trash, nic se nemaže (ani to, co už v koši je).
+    catch let failure as CloudFailure where failure.status==404 && failure.reason=="blocked" {
+     guard isCurrent(topic,token:token) else{throw CloudFailure.invalid};if retain(record,base:base){blocked+=1}
     }
     catch let failure as CloudFailure where failure.status==404 {
      if member==nil{member=try await stillMember(topic,endpoint:endpoint,token:token)}

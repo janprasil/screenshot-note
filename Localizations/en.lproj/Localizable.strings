@@ -943,3 +943,4 @@
 "Cloudové složky z účtu (%ld) uložit do" = "Save account cloud folders (%ld) to";
 "Složka zatím není vybraná." = "No folder selected yet.";
 "Načítám cloudové složky…" = "Loading cloud folders…";
+"Relace ve složce %@ není v cloudu dostupná, místní soubory jsou v koši složky (.trash)." = "A session in %@ is not available in the cloud; the local files are in the folder's trash (.trash).";

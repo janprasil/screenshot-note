@@ -36,6 +36,7 @@ import AppKit
     if retentionHits==swapAt{current=CloudConnection(endpoint:c.endpoint,token:"sn_device_v1_"+String(repeating:"b",count:43),id:UUID(),comparisonCode:c.comparisonCode,verificationURI:c.verificationURI,expiresAt:c.expiresAt,ownerID:c.ownerID,email:nil)}
     throw CloudFailure("404",status:404,code:"not_found",reason:"retention")
    }
+   if states[id]=="blocked"{throw CloudFailure("404",status:404,code:"not_found",reason:"blocked")}
    if states[id]=="purged"{throw CloudFailure("404",status:404,code:"not_found")}
    data=["data":["id":id.uuidString,"title":titles[n],"comment":"Text","template":defaultMarkdownTemplate,"captions":["Popisek"],"updated_at":"t1","created_at":created[n],"trashed_at":states[id]=="trashed" ? "2026-03-06T00:00:00Z" as Any:NSNull(),"images":[["index":1,"path":"/api/v1/sessions/"+id.uuidString.lowercased()+"/images/1"]]]]
   }
@@ -49,7 +50,7 @@ import AppKit
  let root=fm.temporaryDirectory.appendingPathComponent("sn-retention-"+UUID().uuidString)
  try fm.createDirectory(at:root,withIntermediateDirectories:true);defer{try? fm.removeItem(at:root)}
  let previousIndex=SessionIndex.shared;SessionIndex.shared=SessionIndex(file:root.appendingPathComponent("index.json"));defer{SessionIndex.shared=previousIndex}
- let f=RetentionFixture(root:root,titles:["Aktivní","Vkoši","Upravená","Ručně","Obnova"],combined:false),store=f.store!,c=f.c,notes=f.notes
+ let f=RetentionFixture(root:root,titles:["Aktivní","Vkoši","Upravená","Ručně","Obnova","Blokovaná"],combined:false),store=f.store!,c=f.c,notes=f.notes
  await store.refresh(c);let target=root.appendingPathComponent("cloud"),trash=target.appendingPathComponent(".trash"),assets=target.appendingPathComponent("assets")
  try store.setFolder(store.topics[0],path:target.path);await store.refresh(c);assert(store.lastError==nil)
  let base=try Topics.checkedDestination(target.path),names=notes.indices.map(f.name)
@@ -97,6 +98,14 @@ import AppKit
  await store.refresh(c);await store.refresh(c)
  assert([a+" 2",names[1],names[2]].allSatisfy{exists(".trash/"+$0+".md")} && exists(".trash/assets/"+a+"-1 2.png") && f.retained.count==1)
  print("PASS: retention: later syncs and trash cleanup skip retained .trash files")
+ // Blokace obsahu: relace, která už je v .trash, tam zůstane; nic se nesmaže a přijde jedno oznámení.
+ let blockedNotices={store.notices.filter{$0.contains("není v cloudu dostupná")}.count}
+ f.states[notes[5]]="trashed";await store.refresh(c)
+ assert(exists(".trash/"+names[5]+".md") && SessionIndex.shared.cloud(notes[5],base:base) != nil)
+ f.states[notes[5]]="blocked";await store.refresh(c);await store.refresh(c)
+ assert(exists(".trash/"+names[5]+".md") && exists(".trash/assets/"+names[5]+"-1.png") && SessionIndex.shared.cloud(notes[5],base:base)==nil && blockedNotices()==1)
+ AppLanguage.override="en";assert(L("Relace ve složce %@ není v cloudu dostupná, místní soubory jsou v koši složky (.trash).").hasPrefix("A session in"));AppLanguage.override="cs"
+ print("PASS: content block: 404 reason blocked keeps files already in .trash, drops the index record, notifies once")
  // Obnova z .trash po retenci: soubory zůstanou, záznam zmizí a uživatel se to dozví.
  try fm.moveItem(at:trash.appendingPathComponent(names[4]+".md"),to:target.appendingPathComponent(names[4]+".md"))
  f.states[notes[4]]="retention";f.restoreReason="retention";await store.refresh(c)

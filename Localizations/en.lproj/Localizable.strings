@@ -586,7 +586,8 @@
 "AI názvy nastavuje vlastník nebo správce týmu." = "AI titles are set by the team owner or an admin.";
 "AI názvy jsou zapnuté." = "AI titles are on.";
 "Tento měsíc zbývá %ld z %ld AI názvů." = "%ld of %ld AI titles left this month.";
-"Tým má tento měsíc %ld z %ld AI názvů, sdílí všichni členové." = "This team has %ld of %ld AI titles left this month, shared by all members.";
+"Týmu tento měsíc zbývá %ld z %ld AI názvů, sdílí je všichni členové." = "This team has %ld of %ld AI titles left this month, shared by all members.";
+"Tarif AI názvy nezahrnuje." = "Your plan doesn’t include AI titles.";
 "Limit se obnoví %@." = "The limit resets on %@.";
 "AI názvy jsou vypnuté." = "AI titles are off.";
 "Navrhovat názvy relací pomocí AI?" = "Suggest session titles with AI?";

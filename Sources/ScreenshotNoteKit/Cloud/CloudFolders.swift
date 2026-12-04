@@ -492,16 +492,19 @@ final class CloudFolders {
   let enabled:Bool;let can_change:Bool;let plan:Bool;let used:Int;let limit:Int
   // Starší server tato pole neposílá; library_limit může být 0, limit pak server hlásí jako 1.
   var library_limit:Int?=nil;var remaining:Int?=nil;var scope:String?=nil;var resets_at:String?=nil
+  // Globální vypnutí AI na serveru; nil u staršího serveru.
+  var available:Bool?=nil
   /// Skutečný měsíční limit knihovny.
   var libraryLimit:Int{library_limit ?? limit}
   /// Zbývající AI názvy v tomto měsíci.
   var left:Int{max(0,min(remaining ?? limit-used,libraryLimit))}
   /// Tarif knihovny AI názvy obsahuje.
-  var available:Bool{libraryLimit>0}
+  var includedInPlan:Bool{libraryLimit>0}
   /// Limit sdílí všichni členové týmu.
   var shared:Bool{scope=="team"}
+  private static let dateParser=ISO8601DateFormatter()
   /// Začátek příštího měsíce UTC, kdy se limit obnoví.
-  var resetDate:Date?{resets_at.flatMap{ISO8601DateFormatter().date(from:$0)}}
+  var resetDate:Date?{resets_at.flatMap{Self.dateParser.date(from:$0)}}
  }
  /// Verze textu z confirmAITitle; server zapne složku jen s tou, kterou zná.
  static let aiTitleNotice="google-cloud-eu-3"

@@ -586,7 +586,8 @@
 "AI názvy nastavuje vlastník nebo správce týmu." = "AI názvy nastavuje vlastník nebo správce týmu.";
 "AI názvy jsou zapnuté." = "AI názvy jsou zapnuté.";
 "Tento měsíc zbývá %ld z %ld AI názvů." = "Tento měsíc zbývá %ld z %ld AI názvů.";
-"Tým má tento měsíc %ld z %ld AI názvů, sdílí všichni členové." = "Tým má tento měsíc %ld z %ld AI názvů, sdílí všichni členové.";
+"Týmu tento měsíc zbývá %ld z %ld AI názvů, sdílí je všichni členové." = "Týmu tento měsíc zbývá %ld z %ld AI názvů, sdílí je všichni členové.";
+"Tarif AI názvy nezahrnuje." = "Tarif AI názvy nezahrnuje.";
 "Limit se obnoví %@." = "Limit se obnoví %@.";
 "AI názvy jsou vypnuté." = "AI názvy jsou vypnuté.";
 "Navrhovat názvy relací pomocí AI?" = "Navrhovat názvy relací pomocí AI?";

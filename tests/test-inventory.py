@@ -2,8 +2,8 @@
 """Fails when tests disappear from the test host or test code reaches the app sources."""
 import glob, re, sys
 
-# Stav po limitu AI názvů knihovny: 43 testovacích funkcí, 1179 kontrol, 26 PASS řádků hlavního self-testu.
-FLOOR = {'functions': 43, 'checks': 1179, 'passes': 26}
+# Stav po limitu AI názvů knihovny: 43 testovacích funkcí, 1184 kontrol, 26 PASS řádků hlavního self-testu.
+FLOOR = {'functions': 43, 'checks': 1184, 'passes': 26}
 
 def read(pattern):
     return {p: open(p, encoding='utf-8').read() for p in sorted(glob.glob(pattern, recursive=True))}

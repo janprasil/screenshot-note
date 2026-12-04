@@ -16,6 +16,8 @@ jobs:
   build:
     # sign_update existuje jen pro macOS.
     runs-on: macos-15
+    # Klíč Sparkle jen v prostředí release (větve main a release/*).
+    environment: release
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7

@@ -214,8 +214,10 @@ final class TopicSettings:NSObject,NSTableViewDataSource,NSTableViewDelegate,NST
  private var loadedForm:[String]?
  // Zapínání AI názvu čeká na server; mezitím přepínač drží zvolenou hodnotu.
  private var pendingAITitle:(id:String,value:Bool)?
- // AI nastavení chybějící v katalogu se dotáže jednou za otevření.
+ // AI nastavení a limit složky se dotáže jednou za otevření.
  private var aiTitleRequested=Set<String>()
+ // Poslední známý limit AI názvů podle složky.
+ private var aiTitleSettings:[String:CloudFolders.AITitleSetting]=[:]
  func show(present:Bool=true,reload:Bool=true){
   if let w=window{if !isExportingDesign && reload{list=Topics.all};reloadFolders();if present{presentAppWindow(w)};return}
   if !isExportingDesign && reload{list=Topics.all}
@@ -497,16 +499,18 @@ final class TopicSettings:NSObject,NSTableViewDataSource,NSTableViewDelegate,NST
   aiTitleInfo.isHidden = !localAI;aiTitleInfo.frame=NSRect(x:aiTitleToggle.frame.maxX+4,y:aiY+3,width:16,height:16)
   let pending=pendingAITitle.flatMap{$0.id==editingID ? $0.value:nil}
   // AI názvy osobní složky potřebují tarif; týmovou platí tým.
-  let planned=current?.cloudTeam==true || CloudFolders.shared.personalCloudAllowed
+  // Nulový limit knihovny znamená, že tarif AI názvy nezahrnuje; vypnout jde vždy.
+  let setting=current.flatMap{aiTitleSettings[$0.id]}
+  let planned=(current?.cloudTeam==true || CloudFolders.shared.personalCloudAllowed) && setting?.available != false
   aiTitleToggle.state=(pending ?? (current?.aiTitle==true)) ? .on:.off;aiTitleToggle.isEnabled=editingManaged && pending==nil && (planned || current?.aiTitle==true);if localAI{aiTitleToggle.state = .off;aiTitleToggle.isEnabled=false}
-  if cloud,let current,current.aiTitle==nil,!aiTitleRequested.contains(current.id),!isExportingDesign{aiTitleRequested.insert(current.id);Task{@MainActor in _ = try? await CloudFolders.shared.aiTitle(current);self.list=Topics.all;self.updateContext()}}
+  if cloud,let current,!aiTitleRequested.contains(current.id),!isExportingDesign{aiTitleRequested.insert(current.id);Task{@MainActor in if let read=try? await CloudFolders.shared.aiTitle(current){self.aiTitleSettings[current.id]=read};self.list=Topics.all;self.updateContext()}}
   if let defaultTitleButton {
    defaultTitleButton.isEnabled = !cloud || editingManaged
    // Hodnota se do tlačítka nemusí vejít, ukáže ji tooltip.
    defaultTitleButton.title=L("Výchozí název…")
    defaultTitleButton.toolTip=LF("Výchozí název: %@",defaultTitleValue ?? DefaultTitle.global ?? builtInSessionTitle)+"\n"+(cloud && !editingManaged ? L("Výchozí název týmové složky mění vlastník nebo správce týmu."):L("Použije se, když relace nemá název. Prázdná hodnota převezme globální výchozí název."))
   }
-  aiTitleToggle.toolTip = localAI ? L("AI názvy fungují jen u cloudové složky. Nejdřív složku synchronizuj s cloudem."):!planned ? L("AI názvy potřebují aktivní cloudový tarif nebo zkušební období."):editingManaged ? L("U nových relací bez názvu navrhne název AI. Ruční název má vždy přednost. Limit je 1 000 názvů měsíčně na uživatele."):L("AI názvy nastavuje vlastník nebo správce týmu.")
+  aiTitleToggle.toolTip = localAI ? L("AI názvy fungují jen u cloudové složky. Nejdřív složku synchronizuj s cloudem."):!planned ? L("AI názvy potřebují aktivní cloudový tarif nebo zkušební období."):(editingManaged ? L("U nových relací bez názvu navrhne název AI. Ruční název má vždy přednost."):L("AI názvy nastavuje vlastník nebo správce týmu."))+(setting.map{"\n"+Self.aiTitleQuota($0)} ?? "")
   contextToggle.toolTip=cloud ? L("Konzole, requesty a mapa prvků se nahrají do cloudu jako přílohy snímku. Nastavení platí jen na tomto Macu."):L("Konzole, requesty a mapa prvků ze stránky v Chromu vedle snímku.")
  }
  @objc func toggleContext(){
@@ -563,12 +567,21 @@ final class TopicSettings:NSObject,NSTableViewDataSource,NSTableViewDelegate,NST
    // Výsledek patří složce, která požadavek spustila; jiná vybraná složka se jen překreslí.
    do {
     let setting=try await CloudFolders.shared.aiTitle(topic,enable:enable)
-    list=Topics.all
+    aiTitleSettings[topic.id]=setting;list=Topics.all
     guard editingID==topic.id else{updateContext();return}
-    showStatus(setting.enabled ? LF("AI názvy jsou zapnuté. Tento měsíc zbývá %ld z %ld.",max(0,setting.limit-setting.used),setting.limit):L("AI názvy jsou vypnuté."))
+    showStatus(setting.enabled ? L("AI názvy jsou zapnuté.")+" "+Self.aiTitleQuota(setting):L("AI názvy jsou vypnuté."))
    } catch {if editingID==topic.id{showError(error.localizedDescription)}}
    updateContext()
   }
+ }
+ /// Zbývající AI názvy knihovny; u týmu sdílené všemi členy, s datem obnovení.
+ static func aiTitleQuota(_ setting:CloudFolders.AITitleSetting)->String {
+  guard setting.available else{return L("AI názvy potřebují aktivní cloudový tarif nebo zkušební období.")}
+  let left=setting.shared ? LF("Tým má tento měsíc %ld z %ld AI názvů, sdílí všichni členové.",setting.left,setting.libraryLimit):LF("Tento měsíc zbývá %ld z %ld AI názvů.",setting.left,setting.libraryLimit)
+  guard let reset=setting.resetDate else{return left}
+  // Limit se obnovuje o půlnoci UTC, datum se proto ukazuje v UTC.
+  let format=DateFormatter();format.locale=Locale(identifier:AppLanguage.current);format.timeZone=TimeZone(identifier:"UTC");format.dateStyle = .medium;format.timeStyle = .none
+  return left+" "+LF("Limit se obnoví %@.",format.string(from:reset))
  }
  /// Před zapnutím AI názvu: co se posílá, komu, že se zpracuje v EU a že jde vypnout; změna textu = nová verze `aiTitleNotice`.
  func confirmAITitle()->Bool {

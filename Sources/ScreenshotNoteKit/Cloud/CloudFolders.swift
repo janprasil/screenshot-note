@@ -487,8 +487,22 @@ final class CloudFolders {
   default:return failure
   }
  }
- /// Nastavení AI názvu složky a měsíční limit uživatele.
- struct AITitleSetting:Decodable,Equatable{let enabled:Bool;let can_change:Bool;let plan:Bool;let used:Int;let limit:Int}
+ /// Nastavení AI názvu složky a měsíční limit její knihovny (osobní účet nebo tým).
+ struct AITitleSetting:Decodable,Equatable{
+  let enabled:Bool;let can_change:Bool;let plan:Bool;let used:Int;let limit:Int
+  // Starší server tato pole neposílá; library_limit může být 0, limit pak server hlásí jako 1.
+  var library_limit:Int?=nil;var remaining:Int?=nil;var scope:String?=nil;var resets_at:String?=nil
+  /// Skutečný měsíční limit knihovny.
+  var libraryLimit:Int{library_limit ?? limit}
+  /// Zbývající AI názvy v tomto měsíci.
+  var left:Int{max(0,min(remaining ?? limit-used,libraryLimit))}
+  /// Tarif knihovny AI názvy obsahuje.
+  var available:Bool{libraryLimit>0}
+  /// Limit sdílí všichni členové týmu.
+  var shared:Bool{scope=="team"}
+  /// Začátek příštího měsíce UTC, kdy se limit obnoví.
+  var resetDate:Date?{resets_at.flatMap{ISO8601DateFormatter().date(from:$0)}}
+ }
  /// Verze textu z confirmAITitle; server zapne složku jen s tou, kterou zná.
  static let aiTitleNotice="google-cloud-eu-3"
  private struct AITitleChange:Encodable{let enabled:Bool;let notice:String?}
@@ -516,7 +530,7 @@ final class CloudFolders {
    }
   }
   let setting=try JSONDecoder().decode(FolderEnvelope<AITitleSetting>.self,from:data).data
-  guard currentConnection()?.token==c.token,setting.limit>0,setting.used>=0,let index=records.firstIndex(where:{matches($0,topic)}) else{throw CloudFailure.invalid}
+  guard currentConnection()?.token==c.token,setting.limit>=0,setting.used>=0,(setting.library_limit ?? 0)>=0,(setting.remaining ?? 0)>=0,let index=records.firstIndex(where:{matches($0,topic)}) else{throw CloudFailure.invalid}
   if records[index].aiTitle != setting.enabled{var updated=records;updated[index].aiTitle=setting.enabled;try persist(updated);NotificationCenter.default.post(name:.cloudFoldersChanged,object:nil)}
   return setting
  }

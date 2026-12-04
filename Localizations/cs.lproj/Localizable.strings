@@ -582,9 +582,12 @@
 "Video položky %ld je větší než 16 MB a do cloudu ho nelze nahrát. Ulož ho do místní složky nebo nahraj kratší záznam." = "Video položky %ld je větší než 16 MB a do cloudu ho nelze nahrát. Ulož ho do místní složky nebo nahraj kratší záznam.";
 "Video položky %ld se nepodařilo připravit k nahrání. Ulož ho do místní složky." = "Video položky %ld se nepodařilo připravit k nahrání. Ulož ho do místní složky.";
 "Navrhovat názvy relací pomocí AI" = "Navrhovat názvy relací pomocí AI";
-"U nových relací bez názvu navrhne název AI. Ruční název má vždy přednost. Limit je 1 000 názvů měsíčně na uživatele." = "U nových relací bez názvu navrhne název AI. Ruční název má vždy přednost. Limit je 1 000 názvů měsíčně na uživatele.";
+"U nových relací bez názvu navrhne název AI. Ruční název má vždy přednost." = "U nových relací bez názvu navrhne název AI. Ruční název má vždy přednost.";
 "AI názvy nastavuje vlastník nebo správce týmu." = "AI názvy nastavuje vlastník nebo správce týmu.";
-"AI názvy jsou zapnuté. Tento měsíc zbývá %ld z %ld." = "AI názvy jsou zapnuté. Tento měsíc zbývá %ld z %ld.";
+"AI názvy jsou zapnuté." = "AI názvy jsou zapnuté.";
+"Tento měsíc zbývá %ld z %ld AI názvů." = "Tento měsíc zbývá %ld z %ld AI názvů.";
+"Tým má tento měsíc %ld z %ld AI názvů, sdílí všichni členové." = "Tým má tento měsíc %ld z %ld AI názvů, sdílí všichni členové.";
+"Limit se obnoví %@." = "Limit se obnoví %@.";
 "AI názvy jsou vypnuté." = "AI názvy jsou vypnuté.";
 "Navrhovat názvy relací pomocí AI?" = "Navrhovat názvy relací pomocí AI?";
 "U nové relace bez názvu pošleme komentář, popisky snímků, titulky a adresy stránek (bez parametrů, celkem nejvýš 1 800 znaků) a nejvýš 3 zmenšené náhledy společnosti Google Cloud EMEA Limited. Google provozuje model Gemini, který navrhne název, a data zpracovává v EU jako náš zpracovatel. K trénování se nepoužívají. Konzole, requesty ani HAR se neposílají. Snímky a adresy mohou obsahovat údaje jiných osob; zapni to, jen když je k tomuto účelu smíš předat. Funkce je jen pro osoby od 18 let: zapnutím potvrzuješ, že ti je alespoň 18 a že složku nepoužívá nikdo mladší. Platí pro celou složku a jde kdykoli vypnout." = "U nové relace bez názvu pošleme komentář, popisky snímků, titulky a adresy stránek (bez parametrů, celkem nejvýš 1 800 znaků) a nejvýš 3 zmenšené náhledy společnosti Google Cloud EMEA Limited. Google provozuje model Gemini, který navrhne název, a data zpracovává v EU jako náš zpracovatel. K trénování se nepoužívají. Konzole, requesty ani HAR se neposílají. Snímky a adresy mohou obsahovat údaje jiných osob; zapni to, jen když je k tomuto účelu smíš předat. Funkce je jen pro osoby od 18 let: zapnutím potvrzuješ, že ti je alespoň 18 a že složku nepoužívá nikdo mladší. Platí pro celou složku a jde kdykoli vypnout.";

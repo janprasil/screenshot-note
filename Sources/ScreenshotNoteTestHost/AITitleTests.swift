@@ -7,6 +7,8 @@ import AppKit
  try fm.createDirectory(at:root,withIntermediateDirectories:true);defer{try? fm.removeItem(at:root)}
  let c=cloudFixtureConnection(),owner=c.ownerID!,personal=UUID(),teamFolder=UUID(),team=UUID()
  var serverEnabled=false,legacy=true,plan=true,putStatus:CloudFailure?=nil
+ // Pole limitu knihovny z novějšího serveru přepisují výchozí odpověď.
+ var limits:[String:Any]=[:]
  var sent:[(String,String,Data)]=[]
  let file=root.appendingPathComponent("folders.json")
  func folder(_ id:UUID,_ name:String,owner:UUID?=nil,role:String?=nil)->[String:Any] {
@@ -15,7 +17,7 @@ import AppKit
   if !legacy{value["ai_title"]=id==personal ? serverEnabled:false}
   return value
  }
- func setting()->Data{try! JSONSerialization.data(withJSONObject:["data":["folder_id":personal.uuidString.lowercased(),"enabled":serverEnabled,"can_change":true,"plan":plan,"used":7,"limit":1000]])}
+ func setting()->Data{try! JSONSerialization.data(withJSONObject:["data":["folder_id":personal.uuidString.lowercased(),"enabled":serverEnabled,"can_change":true,"plan":plan,"used":7,"limit":1000].merging(limits){$1}])}
  let store=CloudFolders(file:file,connection:{c},localTopics:{[]},request:{_,path,_,_ in
   if path=="/api/v1/me"{return try cloudFixtureMe(owner,teams:[["id":team.uuidString,"kind":"team","name":"Tým","role":"member"]])}
   if path=="/api/v1/folders"{return try JSONSerialization.data(withJSONObject:["data":[folder(personal,"Osobní"),folder(teamFolder,"Týmová",owner:team)]])}
@@ -67,5 +69,31 @@ import AppKit
  assert(member.aiTitle==false && !member.canManageCloudFolder)
  do{_ = try await store.aiTitle(member,enable:true);assertionFailure("Member changed AI title")}catch let failure as CloudFailure{assert(failure.code=="role_forbidden")}
  assert(sent.count==count)
+ // Knihovna bez AI v tarifu: server hlásí limit 1 a used 1, Mac odpověď přijme a ukáže hlášku o tarifu.
+ limits=["used":1,"limit":1,"library_limit":0,"remaining":0,"scope":"team","resets_at":"2027-01-01T00:00:00Z"]
+ let zero=try await store.aiTitle(member)
+ assert(zero.library_limit==0 && !zero.available && zero.left==0 && TopicSettings.aiTitleQuota(zero)==L("AI názvy potřebují aktivní cloudový tarif nebo zkušební období."))
  print("PASS: AI title folder setting round-trip: legacy server hidden, off by default, PUT {enabled,notice} persisted, kept on folder save, plan error, member cannot change")
+}
+
+/// Dekódování limitu AI názvů: starší server bez polí knihovny, osobní a týmový limit, nulový limit.
+@MainActor func aiTitleSettingDecodingTests() throws {
+ func decode(_ json:String)throws->CloudFolders.AITitleSetting{try JSONDecoder().decode(CloudFolders.AITitleSetting.self,from:Data(json.utf8))}
+ let old=try decode(#"{"folder_id":"x","enabled":true,"can_change":true,"plan":true,"used":7,"limit":1000}"#)
+ assert(old.library_limit==nil && old.remaining==nil && old.scope==nil && old.resetDate==nil)
+ assert(old.libraryLimit==1000 && old.left==993 && old.available && !old.shared)
+ assert(TopicSettings.aiTitleQuota(old)==LF("Tento měsíc zbývá %ld z %ld AI názvů.",993,1000))
+ let personal=try decode(#"{"enabled":false,"can_change":true,"plan":true,"used":20,"limit":300,"library_limit":300,"remaining":280,"scope":"personal","resets_at":"2027-01-01T00:00:00Z","available":true}"#)
+ assert(personal.libraryLimit==300 && personal.left==280 && personal.available && !personal.shared)
+ assert(personal.resetDate==Date(timeIntervalSince1970:1798761600))
+ let personalText=TopicSettings.aiTitleQuota(personal)
+ assert(personalText.hasPrefix(LF("Tento měsíc zbývá %ld z %ld AI názvů.",280,300)) && personalText.count>LF("Tento měsíc zbývá %ld z %ld AI názvů.",280,300).count)
+ let team=try decode(#"{"enabled":true,"can_change":false,"plan":true,"used":1200,"limit":3000,"library_limit":3000,"remaining":1800,"scope":"team","resets_at":"bad"}"#)
+ assert(team.shared && team.left==1800 && team.resetDate==nil)
+ assert(TopicSettings.aiTitleQuota(team)==LF("Tým má tento měsíc %ld z %ld AI názvů, sdílí všichni členové.",1800,3000))
+ // Nulový limit: server kvůli starším Macům posílá limit 1 a used 1.
+ let zero=try decode(#"{"enabled":false,"can_change":true,"plan":false,"used":1,"limit":1,"library_limit":0,"remaining":0,"scope":"personal","resets_at":"2027-01-01T00:00:00Z"}"#)
+ assert(zero.libraryLimit==0 && zero.left==0 && !zero.available)
+ assert(TopicSettings.aiTitleQuota(zero)==L("AI názvy potřebují aktivní cloudový tarif nebo zkušební období."))
+ print("PASS: AI title library limit decoding: old payload, personal and team quota text, reset date, zero limit unavailable")
 }

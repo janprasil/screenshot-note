@@ -337,6 +337,7 @@ func cloudFolderUnitTests()throws {
  try await reviewFindingTests()
  try syncBlockTests()
  try await aiTitleFolderTests()
+ try aiTitleSettingDecodingTests()
  try await defaultTitleTests()
  try await aiTitleUploadTests()
  print("PASS: folder transfer stays pending without confirmed uploads, stable resumable IDs, conflict/foreign target rejection and idempotent finish")

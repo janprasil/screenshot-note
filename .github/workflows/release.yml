@@ -72,6 +72,8 @@ jobs:
     needs: plan
     if: needs.plan.outputs.release == 'true' && (needs.plan.outputs.mode == 'rc' || needs.plan.outputs.mode == 'hotfix')
     runs-on: macos-15
+    # Podpisové klíče jen v prostředí release (větve main a release/*).
+    environment: release
     # Notarizace u Applu může trvat i hodiny; 360 minut je strop GitHub runnerů.
     timeout-minutes: 360
     steps:
@@ -169,6 +171,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.release == 'true' && needs.plan.outputs.mode == 'staging'
     runs-on: macos-15
+    environment: release
     timeout-minutes: 360
     permissions:
       contents: write

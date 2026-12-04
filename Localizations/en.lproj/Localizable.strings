@@ -582,9 +582,13 @@
 "Video položky %ld je větší než 16 MB a do cloudu ho nelze nahrát. Ulož ho do místní složky nebo nahraj kratší záznam." = "The video of item %ld is larger than 16 MB and cannot be uploaded to the cloud. Save it to a local folder or record a shorter clip.";
 "Video položky %ld se nepodařilo připravit k nahrání. Ulož ho do místní složky." = "The video of item %ld could not be prepared for upload. Save it to a local folder.";
 "Navrhovat názvy relací pomocí AI" = "Suggest session titles with AI";
-"U nových relací bez názvu navrhne název AI. Ruční název má vždy přednost. Limit je 1 000 názvů měsíčně na uživatele." = "Suggests a title with AI for new sessions without one. A title you type always wins. The limit is 1,000 titles per user per month.";
+"U nových relací bez názvu navrhne název AI. Ruční název má vždy přednost." = "Suggests a title with AI for new sessions without one. A title you type always wins.";
 "AI názvy nastavuje vlastník nebo správce týmu." = "AI titles are set by the team owner or an admin.";
-"AI názvy jsou zapnuté. Tento měsíc zbývá %ld z %ld." = "AI titles are on. %ld of %ld left this month.";
+"AI názvy jsou zapnuté." = "AI titles are on.";
+"Tento měsíc zbývá %ld z %ld AI názvů." = "%ld of %ld AI titles left this month.";
+"Týmu tento měsíc zbývá %ld z %ld AI názvů, sdílí je všichni členové." = "This team has %ld of %ld AI titles left this month, shared by all members.";
+"Tarif AI názvy nezahrnuje." = "Your plan doesn’t include AI titles.";
+"Limit se obnoví %@." = "The limit resets on %@.";
 "AI názvy jsou vypnuté." = "AI titles are off.";
 "Navrhovat názvy relací pomocí AI?" = "Suggest session titles with AI?";
 "U nové relace bez názvu pošleme komentář, popisky snímků, titulky a adresy stránek (bez parametrů, celkem nejvýš 1 800 znaků) a nejvýš 3 zmenšené náhledy společnosti Google Cloud EMEA Limited. Google provozuje model Gemini, který navrhne název, a data zpracovává v EU jako náš zpracovatel. K trénování se nepoužívají. Konzole, requesty ani HAR se neposílají. Snímky a adresy mohou obsahovat údaje jiných osob; zapni to, jen když je k tomuto účelu smíš předat. Funkce je jen pro osoby od 18 let: zapnutím potvrzuješ, že ti je alespoň 18 a že složku nepoužívá nikdo mladší. Platí pro celou složku a jde kdykoli vypnout." = "For each new session without a title we send the comment, image captions, page titles and page addresses (without parameters, at most 1,800 characters in total) and up to 3 small previews to Google Cloud EMEA Limited. Google runs the Gemini model that suggests the title and processes the data in the EU as our sub-processor. The data is not used for training. Console logs, requests and HAR files are never sent. Screenshots and addresses may show other people’s personal data; turn this on only if you may share them for this purpose. The feature is only for people aged 18 or over: by turning it on you confirm that you are at least 18 and that nobody younger uses the folder. This applies to the whole folder and can be turned off at any time.";

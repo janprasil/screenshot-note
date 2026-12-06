@@ -164,8 +164,11 @@ func fuzzyBlock(_ template:String,_ ns:NSString,segment:NSRange,anchor:Int?,foot
   position=line.location;if !ends.contains(position+1){ends.append(position+1)}
  }
  for start in starts{for end in ends where end>start {
-  let range=NSRange(location:start,length:end-start)
-  if let values=parsedSession(template,ns.substring(with:range),imageTemplate:imageTemplate,comments:comments){return (range,values)}
+  let range=NSRange(location:start,length:end-start),text=ns.substring(with:range)
+  // Prázdný popis na konci souboru zkrátí prázdné řádky šablony; doplní se jen pro porovnání.
+  for pad in end==NSMaxRange(segment) ? ["","\n","\n\n","\n\n\n"] : [""] {
+   if let values=parsedSession(template,text+pad,imageTemplate:imageTemplate,comments:comments){return (range,values)}
+  }
  }}
  return nil
 }

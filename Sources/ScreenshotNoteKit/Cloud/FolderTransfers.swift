@@ -32,7 +32,8 @@ final class FolderTransfers {
  }
  /// Relace k nahrání; u dřívější cloudové složky jen ty, které v cloudu nikdy nebyly.
  private func uploadable(_ source:Topic)throws->[PreviousSession] {
-  let sessions=try previousSessions(in:source.destination)
+  // Vlastní šablona složky pomáhá rozpoznat relace bez indexu.
+  let sessions=try previousSessions(in:source.destination,template:source.markdownTemplate)
   guard let former=source.formerCloudFolderID?.uuidString.lowercased() else{return sessions}
   let cloud=Set(SessionIndex.shared.all.filter{$0.isCloud && $0.folder==former}.map(\.id))
   return sessions.filter{session in !(session.target.session.map{cloud.contains($0.lowercased())} ?? false)}

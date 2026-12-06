@@ -332,6 +332,17 @@ func cloudFolderUnitTests()throws {
  assert(folders.migratedLocalIDs==[source.id] && folders.topics[0].folder==sourceFolder.path)
  let kept=try previousSessions(in:sourceFolder);assert(kept.count==1)
  try folders.finishTransfer(source,to:target);assert(folders.records.first{$0.id==a.id}?.migratedLocalIDs==[source.id])
+ // Relace jen se štítkem (bez indexu) s prázdným popisem na konci souboru se přesune také.
+ let customFolder=root.appendingPathComponent("custom"),customAssets=customFolder.appendingPathComponent("assets")
+ try fm.createDirectory(at:customAssets,withIntermediateDirectories:true);try cloudFixturePNG().write(to:customAssets.appendingPathComponent("c.png"))
+ let customFile=customFolder.appendingPathComponent("2026-12-06 Vlastní.md")
+ try "# Vlastní\n\n# Screenshots\n\n![Screenshot 1](<assets/c.png>)\n\n# Description\n".write(to:customFile,atomically:true,encoding:.utf8)
+ writeSessionTag(customFile,UUID().uuidString)
+ var custom=Topic(id:"local-custom",name:"Vlastní",detail:"",folder:customFolder.path,combined:false,combinedFile:"Notes.md")
+ custom.markdownTemplate="# {title}\n\n# Screenshots\n\n{screenshots}\n\n# Description\n\n{text}\n\n{comments}\n"
+ let customLibrary=CloudLibrary(queue:root.appendingPathComponent("outbox-custom"),vault:vault,endpoint:CloudEndpoint(c.endpoint)!)
+ let customPending=try await FolderTransfers(directory:root.appendingPathComponent("transfers-custom")).move(custom,to:other,library:customLibrary,folders:folders)
+ assert(!customPending && customLibrary.pendingCount==1)
  try await cloudMaterializationTests()
  try await cloudRetentionTests()
  try await reviewFindingTests()

@@ -299,9 +299,8 @@ final class CloudSettings: NSObject, NSWindowDelegate {
   setupLater.isEnabled = !setup.applying;setupRoot?.isEnabled = !setup.loading
   for box in setupBoxes { box.isEnabled = !setup.loading }
   let local = !setup.checked.isEmpty
-  // Bez vybrané nadřazené složky se nahrají jen zaškrtnuté lokální složky.
-  // S cloudovými složkami bez adresáře je nadřazená složka povinná.
-  setupApply.isEnabled = !setup.loading && (setup.unmapped.isEmpty ? local : setup.root != nil)
+  // Stačí jeden směr; cloudové složky bez vybrané složky se odloží do nastavení.
+  setupApply.isEnabled = !setup.loading && (local || setup.root != nil)
  }
  @objc private func setupChanged(_ sender:NSButton) {
   guard let local=setup?.local, local.indices.contains(sender.tag) else { return }

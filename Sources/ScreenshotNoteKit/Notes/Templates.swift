@@ -59,6 +59,7 @@ final class TemplateDefaults {
  /// Uloží výchozí šablony; vestavěné hodnoty se ukládají jako null.
  @MainActor func save(session:String,file:String,comment:String=defaultCommentTemplate,image:String=defaultImageTemplate) async throws {
   guard Self.valid(session:session,file:file) else{throw CloudFailure(L("Šablona relace musí obsahovat {title}, {screenshots} a {text}; šablona souboru {sessions} právě jednou."))}
+  guard validTagLines(session) else{throw CloudFailure(tagLineProblem)}
   guard checkItemTemplate("comment",comment).valid,checkItemTemplate("image",image).valid else{throw CloudFailure(L("Šablona obrázku musí obsahovat {image}."))}
   let sessionValue=session==defaultMarkdownTemplate ? nil:session,fileValue=file==defaultCombinedTemplate ? nil:file
   let commentValue=comment==defaultCommentTemplate ? nil:comment,imageValue=image==defaultImageTemplate ? nil:image
@@ -81,6 +82,7 @@ final class TemplateDefaults {
 }
 
 /// Nápověda proměnných šablon pro editor; jediné místo textu.
+var tagLineProblem:String{L("Řádek s {tags} nesmí obsahovat jinou proměnnou relace.")}
 var sessionTemplateHint:String{L("Proměnné: {title}, {tags}, {screenshots}, {text}, {comments}, {author}, {context}, {issues}")}
 var commentTemplateHint:String{L("Proměnné: {text}, {name}, {date} (podle jazyka aplikace)")}
 var imageTemplateHint:String{L("Proměnné: {image} (povinná), {description}, {comments}, {number}, {context}, {elements}")}

@@ -25,7 +25,9 @@ func compareTagLabels(_ a:String,_ b:String)->Bool {
   guard let ga else{return false};guard let gb else{return true}
   return ga.compare(gb,locale:tagCollation) == .orderedAscending
  }
- return na.compare(nb,locale:tagCollation) == .orderedAscending
+ let order=na.compare(nb,locale:tagCollation)
+ // Shodné podle jazyka (např. ĳ a ij) se řadí podle kódových bodů, aby výstup byl stálý.
+ return order == .orderedSame ? a<b:order == .orderedAscending
 }
 func sortedTags(_ tags:[String])->[String]{Array(Set(tags)).sorted(by:compareTagLabels)}
 /// Hodnota pro {tags}: seřazené popisky oddělené čárkou a mezerou.
@@ -36,6 +38,11 @@ func parseTagsValue(_ value:String)->[String] {
  value.components(separatedBy:",").map{$0.trimmingCharacters(in:.whitespaces)}.filter{!$0.isEmpty}.map{validTagLabel($0) ?? $0}
 }
 
+private let sessionVariableExpression=try! NSRegularExpression(pattern:"\\{(?:title|screenshots|text|comments|author|context|issues)\\}")
+/// Řádek s {tags} nenese jinou proměnnou relace (jako webové validTagLines).
+func validTagLines(_ template:String)->Bool {
+ template.components(separatedBy:"\n").allSatisfy{!$0.contains("{tags}") || sessionVariableExpression.firstMatch(in:$0,range:NSRange(location:0,length:($0 as NSString).length))==nil}
+}
 /// Šablona bez řádků s {tags}: s řádkem zmizí následující prázdný, jinak předchozí prázdný (jako webové dropTagLines).
 func templateWithoutTags(_ template:String)->String {
  guard template.contains("{tags}") else{return template}
@@ -46,6 +53,8 @@ func templateWithoutTags(_ template:String)->String {
  var i=0
  while i<lines.count {
   guard lines[i].contains("{tags}") else{i+=1;continue}
+  // Řádek s jinou proměnnou zůstane, zmizí z něj jen {tags}.
+  if !validTagLines(lines[i]){lines[i]=lines[i].replacingOccurrences(of:"{tags}",with:"");i+=1;continue}
   lines.remove(at:i)
   if i<lines.count,lines[i]=="\n"{lines.remove(at:i)}
   else if i>0,lines[i-1]=="\n"{lines.remove(at:i-1);i-=1}
@@ -55,3 +64,5 @@ func templateWithoutTags(_ template:String)->String {
 
 /// Dřívější vestavěná šablona (s {comments}, bez štítků) se vykresluje a čte jako současná.
 func effectiveSessionTemplate(_ template:String)->String{template==previousDefaultMarkdownTemplate ? defaultMarkdownTemplate:template}
+/// Vestavěná šablona tak, jak ji vrací API (webové compatibleSessionTemplate).
+func compatibleSessionTemplate(_ template:String)->String{template==defaultMarkdownTemplate ? previousDefaultMarkdownTemplate:template}

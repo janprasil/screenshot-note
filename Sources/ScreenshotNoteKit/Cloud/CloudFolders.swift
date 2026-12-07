@@ -449,7 +449,7 @@ final class CloudFolders {
  func adoptUpload(_ session:PreviousSession,id:UUID,source:Topic,target:Topic,changed:Bool) {
   guard let base=try? Topics.checkedDestination(source.folder) else{return}
   let file=URL(fileURLWithPath:session.target.path),directory=file.deletingLastPathComponent(),lower=id.uuidString.lowercased(),index=SessionIndex.shared
-  let title=session.title.trimmingCharacters(in:.whitespacesAndNewlines),heading=title.isEmpty ? DefaultTitle.resolve(source):title,template=source.markdownTemplate ?? defaultMarkdownTemplate
+  let title=session.title.trimmingCharacters(in:.whitespacesAndNewlines),heading=title.isEmpty ? DefaultTitle.resolve(source):title,template=compatibleSessionTemplate(source.markdownTemplate ?? defaultMarkdownTemplate)
   let path="/api/v1/sessions/"+lower,assets=directory.appendingPathComponent("assets")
   var note=RemoteNote(id:id,title:heading,comment:session.comment,template:template,captions:session.images.map{session.imageNotes[$0] ?? ""},images:session.images.indices.map{.init(index:$0+1,path:path+"/images/\($0+1)")})
   // Otisk odpovídá souboru vykreslenému šablonami zdrojové složky.
@@ -1449,7 +1449,7 @@ final class CloudFolders {
    var names:[String]=[]
    for i in data.indices{names.append(i<saved.images.count ? saved.images[i]:(flat ? uniqueName(stem+"-\(i+1)"){assetStemTaken(folderAssets,$0) || names.contains($0+".png")}+".png":"\(i+1).png"))}
    let unmodified = !saved.files.isEmpty && saved.files.allSatisfy{fileHash(fileURL(saved,$0.key,base:base))==$0.value}
-   if unmodified,saved.shas==shas,!flat || fileHash(markdown)==sessionFingerprint(Data(cloudSessionBody(note,images:names,contexts:contexts,assets:folderAssets,fallbackTitle:DefaultTitle.resolve(topic)).utf8)),saved.title==note.title,saved.comment==note.comment,saved.template==note.template,saved.images.map({saved.notes[$0] ?? ""})==note.captions,!note.template.contains("{author}") || saved.author==note.author?.name,(saved.tags ?? [])==note.markdownTags {
+   if unmodified,saved.shas==shas,!flat || fileHash(markdown)==sessionFingerprint(Data(cloudSessionBody(note,images:names,contexts:contexts,assets:folderAssets,fallbackTitle:DefaultTitle.resolve(topic)).utf8)),saved.title==note.title,saved.comment==note.comment,effectiveSessionTemplate(saved.template)==effectiveSessionTemplate(note.template),saved.images.map({saved.notes[$0] ?? ""})==note.captions,!note.template.contains("{author}") || saved.author==note.author?.name,(saved.tags ?? [])==note.markdownTags {
     // Netknutá kopie se shoduje s cloudem; jen se zapíše otisk serveru.
     var same=saved;same.files=saved.files.filter{!sidecar($0.key)}.merging(try writeContextAttachments(contexts,names:names,assets:folderAssets,previous:saved.files)){a,_ in a};same.digest=digest;same.author=note.author?.name;same.authorID=note.author?.id?.uuidString.lowercased();same.revision=stamp?.revision?.value;same.updated=stamp?.updated_at ?? item.updated_at;same.created=saved.created ?? created;same.render=cloudRenderVersion;same.imageTemplate=note.image_template;same.imageComments=cloudImageComments(note,images:names);index.put(same);return
    }
@@ -1587,7 +1587,7 @@ final class CloudFolders {
    next.render=cloudRenderVersion;next.imageTemplate=record?.imageTemplate ?? note.image_template;next.imageComments=record.map{$0.imageComments} ?? cloudImageComments(note,images:names)
    if let saved=record{blockTags[saved.id]=saved.tags;next.start=saved.start;next.length=saved.length;next.hash=saved.hash;next.heading=saved.heading;next.footer=saved.footer}
    // Obsahově shodná relace (jen nové porovnání) se nebere jako změna.
-   let same=record.map{$0.note.map{old in old.title==note.title && old.comment==note.comment && old.captions==note.captions && old.template==note.template && (!note.template.contains("{author}") || old.author==note.author)
+   let same=record.map{$0.note.map{old in old.title==note.title && old.comment==note.comment && old.captions==note.captions && effectiveSessionTemplate(old.template)==effectiveSessionTemplate(note.template) && (!note.template.contains("{author}") || old.author==note.author)
     && old.comments==note.comments && old.comment_template==note.comment_template && old.image_template==note.image_template && old.issues==note.issues && old.tags==note.tags} ?? false && $0.render==cloudRenderVersion && $0.shas==next.shas} ?? false
    next.fallback=record?.fallback;index.put(next);markFallback(&next);sections.append((next,order));if !same{refreshed.insert(next.id)}
   }

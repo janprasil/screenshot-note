@@ -501,6 +501,7 @@ final class TopicSettings:NSObject,NSTableViewDataSource,NSTableViewDelegate,NST
   while let edited=MarkdownEditor().run(title:L("Výchozí šablony"),tabs:shown.map{(titles[$0].0,values[$0],titles[$0].1)},selected:selected,apply:L("Uložit")){
    for (position,index) in shown.enumerated(){values[index]=edited[position]}
    guard TemplateDefaults.valid(session:values[0],file:values[1]) else{selected=0;showError(L("Šablona relace musí obsahovat {title}, {screenshots} a {text}; šablona souboru {sessions} právě jednou."));continue}
+   guard validTagLines(values[0]) else{selected=0;showError(tagLineProblem);continue}
    if let problem=itemTemplateProblem(values[2],values[3]){selected=shown.firstIndex(of:problem.0) ?? 0;showError(problem.1);continue}
    let chosen=values
    Task{@MainActor in do{try await self.defaults.save(session:chosen[0],file:chosen[1],comment:chosen[2],image:chosen[3]);self.showStatus(L("Výchozí šablony byly uloženy."))}catch{showError(error.localizedDescription)}}
@@ -707,6 +708,7 @@ final class TopicSettings:NSObject,NSTableViewDataSource,NSTableViewDelegate,NST
   while let edited=MarkdownEditor().run(title:L("Šablona Markdownu"),tabs:tabs.enumerated().map{($0.element.0,values[$0.offset],$0.element.2)},selected:selected,apply:L("Použít šablonu")){
    values=edited
    if !validSession(values[0]){selected=0;showError(sessionError);continue}
+   if !validTagLines(values[0]){selected=0;showError(tagLineProblem);continue}
    if combined,!validCombinedTemplate(values[1]){selected=1;showError(L("Šablona souboru musí obsahovat {sessions} právě jednou."));continue}
    if let problem=itemTemplateProblem(values[2+offset],values[1+offset]){selected=(problem.0==2 ? 2:1)+offset;showError(problem.1);continue}
    template=values[0];if combined{fileTemplate=values[1]==defaultCombinedTemplate ? nil:values[1]}

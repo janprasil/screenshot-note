@@ -257,11 +257,15 @@ func extractTemplateValues(_ template:String,from body:String,tags hint:[String]
  guard template.contains("{tags}") else{return extractCommentValues(template,from:body)}
  let with=extractCommentValues(template,from:body),without=extractCommentValues(templateWithoutTags(template),from:body)
  guard let with,let without else{return with ?? without}
- // Obě čtení sedí: řádek s vlastním textem („Tags: “) a jednořádkový název mají přednost.
+ // Obě čtení sedí: nejdřív rozhodnou obrázky, pak řádek s vlastním textem („Tags: “) a jednořádkový název.
+ let pictured=[with,without].map{!imageLinks($0["{screenshots}"] ?? "").isEmpty}
+ if pictured[0] != pictured[1]{return pictured[0] ? with:without}
  let anchored=template.components(separatedBy:"\n").contains{$0.contains("{tags}") && !$0.replacingOccurrences(of:"{tags}",with:"").trimmingCharacters(in:.whitespaces).isEmpty}
  if anchored || without["{title}"]?.contains("\n")==true{return with}
- // Samostatný řádek {tags}: text se za štítky nebere, ledaže odpovídají uloženým.
- return hint.map{Set(parseTagsValue(with["{tags}"] ?? ""))==Set($0)} == true ? with:without
+ // Samostatný řádek {tags}: platné popisky jsou štítky, jen u relace uloženě bez štítků zůstávají textem.
+ let labels=parseTagsValue(with["{tags}"] ?? "")
+ if let hint,Set(labels)==Set(hint){return with}
+ return hint?.isEmpty != true && !labels.isEmpty && labels.allSatisfy{validTagLabel($0) != nil} ? with:without
 }
 private func extractCommentValues(_ template:String,from body:String)->[String:String]?{
  // Šablona s {comments} se zkusí i ve tvaru bez komentářů (oříznutý konec).

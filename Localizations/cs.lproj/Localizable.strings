@@ -979,3 +979,4 @@
 "Složka se na tomto Macu už nesynchronizuje. Do cloudu se nic neodešle; relaci ulož lokálně nebo do jiné složky." = "Složka se na tomto Macu už nesynchronizuje. Do cloudu se nic neodešle; relaci ulož lokálně nebo do jiné složky.";
 "Zapínám synchronizaci…" = "Zapínám synchronizaci…";
 "Relace se párují s cloudem a nahrávají. Může to chvíli trvat." = "Relace se párují s cloudem a nahrávají. Může to chvíli trvat.";
+"Řádek s {tags} nesmí obsahovat jinou proměnnou relace." = "Řádek s {tags} nesmí obsahovat jinou proměnnou relace.";

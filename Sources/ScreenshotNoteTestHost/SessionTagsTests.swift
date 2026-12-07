@@ -16,6 +16,12 @@ import AppKit
  assert(templateWithoutTags("A\nTags: {tags}\nB\n")=="A\nB\n")
  // Prázdný řádek je jen přesně "\n", stejně jako webové dropTagLines.
  assert(templateWithoutTags("A\n\n{tags}")=="A\n" && templateWithoutTags("A\n \nTags: {tags}\nB")=="A\n \nB")
+ // Řádek se štítky a jinou proměnnou zůstane, zmizí jen {tags}; editor takový řádek odmítne.
+ assert(templateWithoutTags("# {title} {tags}\n\n{text}\n")=="# {title} \n\n{text}\n")
+ assert(validTagLines(defaultMarkdownTemplate) && !validTagLines("# {title} {tags}\n") && validTagLines("Štítky: {tags}\n{text}"))
+ // Shodné podle jazyka se řadí stále stejně; API dostává starou vestavěnou šablonu.
+ assert(tagsMarkdown(["ij","ĳ"])==tagsMarkdown(["ĳ","ij"]))
+ assert(compatibleSessionTemplate(defaultMarkdownTemplate)==previousDefaultMarkdownTemplate && compatibleSessionTemplate("x")=="x")
  print("PASS: tag labels, web compareTags order and tag line removal rule")
 
  // Vykreslení a čtení vestavěné, předchozí i starší šablony.
@@ -37,7 +43,11 @@ import AppKit
  assert(customBare=="## C\nY\n\n![Screenshot 1](<assets/a.png>)\n" && parsedSession(custom,customBare)?.1=="Y")
  // Samostatný řádek {tags}: popis bez štítků se nečte jako štítky, uložené štítky rozhodnou.
  let loose="## {title}\n\n{screenshots}\n\n{tags}\n\n{text}\n",looseBody="## C\n\n![Screenshot 1](<assets/a.png>)\n\ntodo\n\nDruhý odstavec\n"
- assert(parsedSession(loose,looseBody)?.4==[] && parsedSession(loose,looseBody)?.1=="todo\n\nDruhý odstavec")
+ assert(parsedSession(loose,looseBody,tags:[])?.4==[] && parsedSession(loose,looseBody,tags:[])?.1=="todo\n\nDruhý odstavec")
+ assert(parsedSession(loose,looseBody)?.4==["todo"] && parsedSession(loose,looseBody,tags:["bug"])?.4==["todo"])
+ // Upravené štítky na samostatném řádku nad obrázky: obrázky rozhodnou, relace nezmizí.
+ let above="# {title}\n\n{tags}\n\n{screenshots}\n\n{text}\n",aboveBody="# T\n\nbug, ui\n\n![Screenshot 1](<assets/a.png>)\n\nPopis\n"
+ assert(parsedSession(above,aboveBody,tags:["bug"])?.4==["bug","ui"] && parsedSession(above,aboveBody,tags:["bug"])?.2==["a.png"])
  assert(parsedSession(loose,looseBody,tags:["todo"])?.4==["todo"] && parsedSession(loose,looseBody,tags:["todo"])?.1=="Druhý odstavec")
  print("PASS: {tags} renders sorted, omitted line without tags, old built-in template aliased, parse with and without tag line")
 

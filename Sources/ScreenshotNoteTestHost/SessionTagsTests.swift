@@ -165,7 +165,7 @@ import AppKit
  let cut=String(ending.dropLast("\n\nTags: bug".count))
  // První štítek připsaný na konec poznámky bez štítků.
  let plain=renderSessionTemplate(tail,title:"E",screenshots:"",text:"T"),appended=plain+"\nTags: bug"
- assert(revertTagLines(appended,blocks:[TagBlock(start:0,length:(plain as NSString).length,template:tail,tags:[],hash:nil)]).map{($0.restored,$0.tags)}.map{$0.0==plain && $0.1==[["bug"]]}==true)
+ assert(revertTagLines(appended,blocks:[TagBlock(start:0,length:(plain as NSString).length,template:tail,tags:[],hash:sessionFingerprint(Data(plain.utf8)))]).map{($0.restored,$0.tags)}.map{$0.0==plain && $0.1==[["bug"]]}==true)
  assert(revertTagLines(cut,blocks:[TagBlock(start:0,length:(ending as NSString).length,template:tail,tags:["bug"],hash:sessionFingerprint(Data(ending.utf8)))])?.restored==ending)
  let first=body("A",["bug"]),second=body("B",[]),joined=first+"\n\n---\n\n"+second,secondStart=(first as NSString).length+7
  let both=joined.replacingOccurrences(of:"Tags: bug",with:"Tags: ui").replacingOccurrences(of:"# B\n\n",with:"# B\n\nTags: x\n\n")
@@ -246,6 +246,11 @@ import AppKit
  clock=clock.addingTimeInterval(3600);await library.sync()
  let text=ReviewStub.log.last{$0.0=="PATCH" && !$0.1.hasSuffix("/tags")}
  assert(text?.1=="/api/v1/sessions/\(mixed.uuidString.lowercased())" && json(text!.2)["comment"] as? String=="Nový text" && library.pendingCount==0 && parked()==5)
+ // Ukončení synchronizace: čekající štítky jsou ve frontě složky a dají se odložit i se odesílanou částí.
+ let stoppedID=UUID();try library.enqueueTags(Change(add:["stav:d"],remove:[]),sessionID:stoppedID,folder:nil,base:fields)
+ let items=library.folderQueue(folder:UUID(),sessions:[stoppedID])
+ assert(items.count==1 && library.editFields(items[0])==fields);try library.parkStopped(items[0])
+ assert(library.pendingCount==0 && parked()==6)
  print("PASS: tag diff waits offline, nets out in the outbox, goes via PATCH /tags, keeps changes queued in flight; rejected tags are set aside without blocking text")
 
  // Ruční změna řádku štítků v cloudovém .md: rozdíl do fronty, soubor zůstane netknutý pro stahování.

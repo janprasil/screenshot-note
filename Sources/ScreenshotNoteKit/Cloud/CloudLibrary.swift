@@ -412,8 +412,11 @@ final class CloudLibrary {
   struct Fields:Codable,Equatable{var title:String;var comment:String;var captions:[String]}
   let endpoint:String;let ownerID:UUID;let sessionID:UUID
   var fields:Fields;var revision:String?;var base:Fields
-  // Odložená změna štítků (jen v .conflicts); fronta štítků má vlastní soubory.
+  // Změna štítků; ve frontě štítků (.tag-edits) je text beze změny a sending je právě odesílaná část.
   var tags:TagChange? = nil
+  var sending:TagChange? = nil
+  /// Celá čekající změna štítků (odesílaná a novější).
+  var allTags:TagChange?{let all=(sending ?? TagChange(add:[],remove:[])).then(tags ?? TagChange(add:[],remove:[]));return all.isEmpty ? nil:all}
  }
  /// Přidané a odebrané štítky; pozdější změna stejného štítku vyhrává.
  struct TagChange:Codable,Equatable {
@@ -427,15 +430,11 @@ final class CloudLibrary {
   /// Štítky po použití změny na seznam ze serveru.
   func applied(to tags:[String])->[String]{sortedTags(Array(Set(tags).subtracting(remove).union(add)))}
  }
- /// Změna štítků z .md ve frontě: odesílaná část a novější, ještě neodeslaná.
- struct TagEdit:Codable {
-  let endpoint:String;let ownerID:UUID;let sessionID:UUID
-  // Text relace pro odloženou položku a hlášky.
-  var fields:CloudEdit.Fields;var tags:TagChange?;var sending:TagChange?
- }
+ /// Změna štítků z .md ve frontě má stejný formát jako úprava (kvůli Odloženým a ukončení synchronizace).
+ typealias TagEdit=CloudEdit
  private var tagsDirectory:URL{queue.appendingPathComponent(".tag-edits",isDirectory:true)}
  private func tagFile(_ id:UUID)->URL{tagsDirectory.appendingPathComponent(id.uuidString.lowercased()+".json")}
- private func readTagEdit(_ url:URL)->TagEdit?{guard let data=try? Data(contentsOf:url),data.count<=2000000 else{return nil};return try? JSONDecoder().decode(TagEdit.self,from:data)}
+ private func readTagEdit(_ url:URL)->TagEdit?{readEdit(url)}
  private func tagEdits()->[(URL,TagEdit)] {
   guard let c=connection,let owner=c.ownerID else{return []}
   return ((try? fm.contentsOfDirectory(at:tagsDirectory,includingPropertiesForKeys:nil,options:[.skipsHiddenFiles])) ?? []).sorted{$0.lastPathComponent<$1.lastPathComponent}.compactMap{url in
@@ -452,8 +451,8 @@ final class CloudLibrary {
   try requireAccount();guard let c=connection,let owner=c.ownerID else{throw CloudFailure.invalid}
   if stopped(folder,sessionID){throw Self.stoppedFailure}
   let file=tagFile(sessionID)
-  var next=readTagEdit(file).flatMap{$0.endpoint==c.endpoint && $0.ownerID==owner ? $0:nil} ?? TagEdit(endpoint:c.endpoint,ownerID:owner,sessionID:sessionID,fields:base,tags:nil,sending:nil)
-  let tags=(next.tags ?? TagChange(add:[],remove:[])).then(change);next.tags=tags.isEmpty ? nil:tags;next.fields=base
+  var next=readTagEdit(file).flatMap{$0.endpoint==c.endpoint && $0.ownerID==owner ? $0:nil} ?? TagEdit(endpoint:c.endpoint,ownerID:owner,sessionID:sessionID,fields:base,revision:nil,base:base)
+  let tags=(next.tags ?? TagChange(add:[],remove:[])).then(change);next.tags=tags.isEmpty ? nil:tags;next.fields=base;next.base=base
   if next.tags==nil && next.sending==nil{try? fm.removeItem(at:file);didChange?();return false}
   try fm.createDirectory(at:tagsDirectory,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
   try JSONEncoder().encode(next).write(to:file,options:.atomic)
@@ -578,9 +577,9 @@ final class CloudLibrary {
    var edit=original
    let path="/api/v1/sessions/"+edit.sessionID.uuidString.lowercased()
    // Odložené štítky vrácené do fronty patří do fronty štítků.
-   if let change=edit.tags {
+   if let change=edit.allTags {
     do{try enqueueTags(change,sessionID:edit.sessionID,folder:nil,base:edit.base)}catch{continue}
-    edit.tags=nil
+    edit.tags=nil;edit.sending=nil
     if edit.fields==edit.base{try? fm.removeItem(at:file);continue}
     try? JSONEncoder().encode(edit).write(to:file,options:.atomic)
    }
@@ -654,7 +653,8 @@ final class CloudLibrary {
   try fm.createDirectory(at:conflictsDirectory,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
   return conflictsDirectory.appendingPathComponent(uniqueName(name+"-"+String(Int(now().timeIntervalSince1970))){fm.fileExists(atPath:self.conflictsDirectory.appendingPathComponent($0).path)},isDirectory:true)
  }
- private func parkEdit(_ file:URL,_ edit:CloudEdit,reason:String) {
+ private func parkEdit(_ file:URL,_ original:CloudEdit,reason:String) {
+  var edit=original;edit.tags=edit.allTags;edit.sending=nil
   guard let target=try? parkedLocation("edit-"+edit.sessionID.uuidString.lowercased()) else{return}
   try? fm.createDirectory(at:target,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
   // Do odložené úpravy se zapíše aktuální stav, ne původní soubor.
@@ -1001,6 +1001,7 @@ final class CloudLibrary {
   // Fronta jiného účtu (nebo po odpojení) se nenahrává, ale nesmí zmizet z očí.
   for directory in entries() { if let job=readJob(directory),!belongs(job.endpoint,job.ownerID){result.append(ParkedItem(url:directory,kind:job.manifest.base_images==nil ? .upload:.addition,sessionID:job.sessionID,title:job.manifest.title,reason:nil,stranded:true,retryable:false))} }
   for file in ((try? fm.contentsOfDirectory(at:editsDirectory,includingPropertiesForKeys:nil,options:[.skipsHiddenFiles])) ?? []) { if let edit=readEdit(file),!belongs(edit.endpoint,edit.ownerID){result.append(ParkedItem(url:file,kind:.edit,sessionID:edit.sessionID,title:edit.fields.title,reason:nil,stranded:true,retryable:false))} }
+  for file in ((try? fm.contentsOfDirectory(at:tagsDirectory,includingPropertiesForKeys:nil,options:[.skipsHiddenFiles])) ?? []) { if let edit=readEdit(file),!belongs(edit.endpoint,edit.ownerID){result.append(ParkedItem(url:file,kind:.edit,sessionID:edit.sessionID,title:edit.fields.title,reason:nil,stranded:true,retryable:false))} }
   return result
  }
  private func editFile(_ item:ParkedItem)->URL{item.url.pathExtension.lowercased()=="json" ? item.url:item.url.appendingPathComponent("edit.json")}
@@ -1060,7 +1061,7 @@ final class CloudLibrary {
    let captions=edit.fields.captions.enumerated().filter{!$0.element.isEmpty}.map{"\($0.offset+1). "+$0.element}.joined(separator:"\n\n")
    // Odložené štítky se použijí na poslední známé štítky relace.
    let known=SessionIndex.shared.all.first{$0.isCloud && $0.id==edit.sessionID.uuidString.lowercased()}?.tags ?? []
-   try Data(renderSessionTemplate(defaultMarkdownTemplate,title:edit.fields.title,screenshots:captions,text:edit.fields.comment,tags:edit.tags?.applied(to:known) ?? []).utf8).write(to:file,options:.withoutOverwriting)
+   try Data(renderSessionTemplate(defaultMarkdownTemplate,title:edit.fields.title,screenshots:captions,text:edit.fields.comment,tags:edit.allTags?.applied(to:known) ?? []).utf8).write(to:file,options:.withoutOverwriting)
    try discardParked(item,permanently:true);return file
   }
   guard let job=readJob(item.url,strict:false) else{throw CloudFailure.invalid}

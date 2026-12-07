@@ -78,7 +78,8 @@ func revertTagLines(_ text:String,blocks:[TagBlock])->(restored:String,tags:[[St
  let output=NSMutableString(string:text);var tags:[[String]]=[],ranges:[NSRange]=[],shift=0
  for (index,block) in blocks.enumerated() {
   // Nezměněný blok se nečte; doslovné „Tags:“ v jeho textu se nesplete s řádkem štítků.
-  if let hash=block.hash,block.start+block.length<=output.length,sessionFingerprint(Data(output.substring(with:NSRange(location:block.start,length:block.length)).utf8))==hash {
+  // Poslední blok může mít nový řádek štítků až za svým koncem.
+  if let hash=block.hash,block.start+block.length<=output.length,index<blocks.count-1 || block.start+block.length==output.length,sessionFingerprint(Data(output.substring(with:NSRange(location:block.start,length:block.length)).utf8))==hash {
    tags.append(block.tags);ranges.append(NSRange(location:block.start+shift,length:block.length));continue
   }
   let lines=effectiveSessionTemplate(block.template).components(separatedBy:"\n").filter{$0.contains("{tags}") && validTagLines($0)}

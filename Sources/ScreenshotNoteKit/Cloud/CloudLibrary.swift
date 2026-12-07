@@ -603,6 +603,9 @@ final class CloudLibrary {
  // Požadavek během běžícího průchodu se zopakuje hned po něm; volající počká na jeho konec.
  private var syncAgain=false
  private var syncWaiters:[CheckedContinuation<Void,Never>]=[]
+ // Cloudové složky, do kterých nahrávání nahrálo relaci; po uložení se stáhnou všechny.
+ private var uploadedFolders=Set<UUID>()
+ func takeUploadedFolders()->Set<UUID>{defer{uploadedFolders=[]};return uploadedFolders}
  @MainActor func sync() async {
   if syncing { syncAgain = true; await withCheckedContinuation { syncWaiters.append($0) }; return }
   repeat {
@@ -643,7 +646,7 @@ final class CloudLibrary {
     if original.manifest.folder_id == nil && original.manifest.base_images == nil {
      let reason=L("Relace bez cloudové složky už nejde nahrát. Zůstala odložená ve frontě.");try park(directory,original,reason:reason);lastError=reason;continue
     }
-    do { if let title=try await upload(directory,original,endpoint:endpoint,connection:c,owner:owner){titles.append(title)};clearFailure(key);if library(original) == .personal{personalUploaded=true} }
+    do { if let title=try await upload(directory,original,endpoint:endpoint,connection:c,owner:owner){titles.append(title)};if let folder=original.manifest.folder_id{uploadedFolders.insert(folder)};clearFailure(key);if library(original) == .personal{personalUploaded=true} }
     catch let failure as CloudFailure where failure.status == 409 && failure.code == "session_changed" && original.manifest.base_images != nil && rebased[original.sessionID, default:0] < 3 {
      // Relace se mezitím změnila jinde: texty se sloučí a nové snímky přesunou za cizí.
      rebased[original.sessionID, default:0] += 1

@@ -730,7 +730,7 @@ final class CloudFolders {
    if error is URLError || (cloud.map{$0.status==401 || $0.status==429 || $0.status>=500 || $0.retryAfter>0} ?? false) {
     failures+=1
     retryAt=now().addingTimeInterval(max(cloud?.retryAfter ?? 0,min(3600,60*pow(2,Double(min(failures,7)-1)))))
-   } else{failures=0;retryAt = .distantPast}
+   } else if folders==nil{failures=0;retryAt = .distantPast}
    if cloud?.status==401{onUnauthorized?(c.token)}
    // Odebrané zařízení vrací 403 device_forbidden; stav ověří párovací endpoint.
    if cloud?.isDeviceForbidden==true{onDeviceForbidden?(c.token)}
@@ -878,8 +878,10 @@ final class CloudFolders {
   else {
    // Chyba jedné relace nezastaví stažení ostatních.
    // Nové relace od nejstarší, aby časy souborů odpovídaly pořadí snímků; datum se čte jen u nových.
-   let fresh=active.enumerated().filter{index.cloud($0.element.id,base:base)==nil}
-   let ordered=active.filter{index.cloud($0.id,base:base) != nil}+fresh.map{(parseServerDate($0.element.created_at) ?? .distantFuture,$0.offset,$0.element)}
+   let indexed=Set(index.all.filter{$0.isCloud && $0.base==SessionIndex.key(base)}.map(\.id))
+   let isNew={(item:RemoteNoteList.Note) in !indexed.contains(item.id.uuidString.lowercased())}
+   let fresh=active.enumerated().filter{isNew($0.element)}
+   let ordered=active.filter{!isNew($0)}+fresh.map{(parseServerDate($0.element.created_at) ?? .distantFuture,$0.offset,$0.element)}
     .sorted{($0.0,$0.1)<($1.0,$1.1)}.map(\.2)
    for item in ordered {
     do{try await download(item,topic:topic,base:base,endpoint:endpoint,token:token)}

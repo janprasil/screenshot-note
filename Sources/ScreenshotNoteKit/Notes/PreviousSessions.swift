@@ -12,10 +12,14 @@ struct PreviousSessionTarget:Codable,Equatable {
 struct PreviousSession {
  var target:PreviousSessionTarget;var title:String;var comment:String;var images:[String];var modified:Date;var section:Int
  var imageNotes:[String:String] = [:]
+ // Štítky z řádku {tags}; bez řádku prázdné.
+ var tags:[String] = []
  // Umístění v podsložce „Složka › Podsložka“; v kořeni nil.
  var place:String? = nil
  var display:String{[title,place,localizedImageCount(images.count),URL(fileURLWithPath:target.path).lastPathComponent,LF("Část %ld",section)].compactMap{$0}.joined(separator:" · ")}
 }
+/// Název, text, obrázky, popisky obrázků a štítky přečtené z bloku.
+typealias ParsedSessionValues=(String,String,[String],[String:String],[String])
 struct SessionMetadata:Codable {var title:String;var comment:String;var images:[String];var imageNotes:[String:String];var bodyLength:Int;var bodyHash:String;var sessionID:String;var template:String}
 // Soubory ze složek čteme jen do pevného limitu, obří soubor se přeskočí.
 func boundedData(_ url:URL,max:Int)throws->Data{
@@ -37,9 +41,9 @@ func previousSessions(in folder:URL,template fallback:String?=nil)throws->[Previ
   let ns=text as NSString,fingerprint=sessionFingerprint(data)
   var recognized:[NSRange]=[];var known=Set<String>()
   let date=(try? file.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-  func add(_ range:NSRange,_ id:String?,_ title:String,_ comment:String,_ images:[String],_ notes:[String:String]) {
+  func add(_ range:NSRange,_ id:String?,_ values:ParsedSessionValues) {
    recognized.append(range);if let id{known.insert(id)}
-   result.append(PreviousSession(target:PreviousSessionTarget(path:file.path,start:range.location,length:range.length,original:ns.substring(with:range),fingerprint:fingerprint,session:id),title:title,comment:comment,images:images,modified:date,section:recognized.count,imageNotes:notes))
+   result.append(PreviousSession(target:PreviousSessionTarget(path:file.path,start:range.location,length:range.length,original:ns.substring(with:range),fingerprint:fingerprint,session:id),title:values.0,comment:values.1,images:values.2,modified:date,section:recognized.count,imageNotes:values.3,tags:values.4))
   }
   // Starší soubory se značkami zůstávají čitelné.
   for match in text.contains("<!-- screenshot-note:v1 ") ? metadataPattern.matches(in:text,range:NSRange(location:0,length:ns.length)):[]{
@@ -49,29 +53,29 @@ func previousSessions(in folder:URL,template fallback:String?=nil)throws->[Previ
    guard prefixRange.location != NSNotFound else{continue}
    let range=NSRange(location:prefixRange.location,length:NSMaxRange(match.range)-prefixRange.location)
    let body=ns.substring(with:NSRange(location:NSMaxRange(prefixRange),length:match.range.location-NSMaxRange(prefixRange)))
-   var values=(metadata.title,metadata.comment,metadata.images,metadata.imageNotes)
+   var values:ParsedSessionValues=(metadata.title,metadata.comment,metadata.images,metadata.imageNotes,[])
    if sessionFingerprint(Data(body.utf8)) != metadata.bodyHash{
     guard let parsed=parsedSession(metadata.template,body) else{continue}
     values=parsed
    }
    guard available(values.2) else{continue}
-   add(range,metadata.sessionID,values.0,values.1,values.2,values.3)
+   add(range,metadata.sessionID,values)
   }
   // Bez komentáře: nejdřív index, pak xattr.
   let records=SessionIndex.shared.records(file:file).filter{$0.trashed != true && !known.contains($0.id)}.sorted{$0.start<$1.start}
   for record in records {
    guard let (range,values)=locateSession(record,in:ns,avoid:recognized),available(values.2) else{continue}
-   add(range,record.id,values.0,values.1,values.2,values.3)
+   add(range,record.id,values)
   }
   let tagged=sessionTagIDs(file).filter{!known.contains($0)}
   if records.isEmpty,!tagged.isEmpty {
    let templates=[fallback,defaultMarkdownTemplate].compactMap{$0}
    let segments=sessionSegments(ns)
    if tagged.count==1,recognized.isEmpty {
-    for template in templates{if let (range,values)=fuzzyBlock(template,ns,segment:NSRange(location:0,length:ns.length),anchor:nil),available(values.2){add(range,tagged[0],values.0,values.1,values.2,values.3);break}}
+    for template in templates{if let (range,values)=fuzzyBlock(template,ns,segment:NSRange(location:0,length:ns.length),anchor:nil),available(values.2){add(range,tagged[0],values);break}}
    } else if tagged.count==segments.count {
     for (id,segment) in zip(tagged,segments) where !recognized.contains(where:{NSIntersectionRange($0,segment).length>0}) {
-     for template in templates{if let (range,values)=fuzzyBlock(template,ns,segment:segment,anchor:nil),available(values.2){add(range,id,values.0,values.1,values.2,values.3);break}}
+     for template in templates{if let (range,values)=fuzzyBlock(template,ns,segment:segment,anchor:nil),available(values.2){add(range,id,values);break}}
     }
    }
   }
@@ -121,12 +125,12 @@ func rewriteImageLinks(_ text:String,order:[String],rename:[String:String]=[:])-
 }
 /// Název, komentář, obrázky a popisky z bloku podle šablony.
 /// comments: vykreslené komentáře obrázků cloudové relace (z popisků se vynechají).
-func parsedSession(_ template:String,_ body:String,imageTemplate:String?=nil,comments:[String:String]?=nil)->(String,String,[String],[String:String])? {
- guard let values=extractTemplateValues(template,from:body),let screenshotText=values["{screenshots}"] else{return nil}
+func parsedSession(_ template:String,_ body:String,imageTemplate:String?=nil,comments:[String:String]?=nil,tags:[String]?=nil)->ParsedSessionValues? {
+ guard let values=extractTemplateValues(template,from:body,tags:tags),let screenshotText=values["{screenshots}"] else{return nil}
  let source=screenshotText as NSString,matches=imageLinks(screenshotText);var images:[String]=[],notes:[String:String]=[:]
  for(i,match) in matches.enumerated(){let name=linkName(match,in:source);images.append(name);let end=i+1<matches.count ? matches[i+1].range.location:source.length;let start=i>0 ? NSMaxRange(matches[i-1].range):0
   notes[name]=imageCaption(source.substring(with:NSRange(location:NSMaxRange(match.range),length:end-NSMaxRange(match.range))),before:source.substring(with:NSRange(location:start,length:match.range.location-start)),template:imageTemplate,next:i+1<matches.count ? i+2:nil,comments:comments?[name],previous:i>0 ? comments?[images[i-1]]:nil,following:i+1<matches.count ? comments?[linkName(matches[i+1],in:source)]:nil,first:i==0)}
- return (values["{title}"] ?? "",values["{text}"] ?? "",images,notes)
+ return (values["{title}"] ?? "",values["{text}"] ?? "",images,notes,parseTagsValue(values["{tags}"] ?? ""))
 }
 private let separator="\n\n---\n\n"
 /// Úseky společného souboru mezi oddělovači.
@@ -139,7 +143,7 @@ func sessionSegments(_ ns:NSString)->[NSRange] {
  }
 }
 /// Hledá blok podle šablony; začátek i konec zkouší na hranicích řádků kolem kotvy.
-func fuzzyBlock(_ template:String,_ ns:NSString,segment:NSRange,anchor:Int?,footer:String="",imageTemplate:String?=nil,comments:[String:String]?=nil)->(NSRange,(String,String,[String],[String:String]))? {
+func fuzzyBlock(_ template:String,_ ns:NSString,segment:NSRange,anchor:Int?,footer:String="",imageTemplate:String?=nil,comments:[String:String]?=nil,tags:[String]?=nil)->(NSRange,ParsedSessionValues)? {
  var starts:[Int]=[]
  if let anchor {
   var position=anchor
@@ -167,14 +171,14 @@ func fuzzyBlock(_ template:String,_ ns:NSString,segment:NSRange,anchor:Int?,foot
   let range=NSRange(location:start,length:end-start),text=ns.substring(with:range)
   // Prázdný popis na konci souboru zkrátí prázdné řádky šablony; doplní se jen pro porovnání.
   for pad in end==NSMaxRange(segment) ? ["","\n","\n\n","\n\n\n"] : [""] {
-   if let values=parsedSession(template,text+pad,imageTemplate:imageTemplate,comments:comments){return (range,values)}
+   if let values=parsedSession(template,text+pad,imageTemplate:imageTemplate,comments:comments,tags:tags){return (range,values)}
   }
  }}
  return nil
 }
 /// Najde blok záznamu: přesně, posunutý podle nadpisu, nebo podle nadpisu a odkazů na obrázky.
-func locateSession(_ record:SessionRecord,in ns:NSString,avoid:[NSRange])->(NSRange,(String,String,[String],[String:String]))? {
- let stored=(record.title,record.comment,record.images,record.notes)
+func locateSession(_ record:SessionRecord,in ns:NSString,avoid:[NSRange])->(NSRange,ParsedSessionValues)? {
+ let stored:ParsedSessionValues=(record.title,record.comment,record.images,record.notes,record.tags ?? [])
  func free(_ range:NSRange)->Bool{!avoid.contains{NSIntersectionRange($0,range).length>0 || ($0.length==0 && NSLocationInRange($0.location,range))}}
  func exact(_ start:Int)->NSRange?{
   let range=NSRange(location:start,length:record.length)
@@ -195,14 +199,14 @@ func locateSession(_ record:SessionRecord,in ns:NSString,avoid:[NSRange])->(NSRa
  if !record.combined {
   let whole=NSRange(location:0,length:ns.length)
   guard free(whole) else{return nil}
-  return fuzzyBlock(record.template,ns,segment:whole,anchor:nil,footer:record.footer,imageTemplate:record.imageTemplate,comments:record.imageComments)
+  return fuzzyBlock(record.template,ns,segment:whole,anchor:nil,footer:record.footer,imageTemplate:record.imageTemplate,comments:record.imageComments,tags:record.tags ?? [])
  }
  for image in record.images {
   anchors+=imageLinkRanges(image,in:ns).map(\.location)
  }
  let segments=sessionSegments(ns)
  for anchor in anchors {
-  guard let segment=segments.first(where:{NSLocationInRange(anchor,$0)}),let found=fuzzyBlock(record.template,ns,segment:segment,anchor:anchor,footer:record.footer,imageTemplate:record.imageTemplate,comments:record.imageComments),free(found.0),
+  guard let segment=segments.first(where:{NSLocationInRange(anchor,$0)}),let found=fuzzyBlock(record.template,ns,segment:segment,anchor:anchor,footer:record.footer,imageTemplate:record.imageTemplate,comments:record.imageComments,tags:record.tags ?? []),free(found.0),
         found.1.2.contains(where:{record.images.contains($0)}) else{continue}
   return found
  }
@@ -246,20 +250,37 @@ func checkedPreviousFile(_ target:PreviousSessionTarget)throws->String{
 // {context} bere jen řádky souhrnu kontextu, aby nespolkl obrázky ani text vedle sebe.
 private let contextSummaryLine="- Screenshot [0-9]+: [^\\n]*\\]\\(<assets/[^>\\n]+\\.context\\.json>\\)"
 private let contextSummaryPattern="((?:"+contextSummaryLine+"(?:\\n"+contextSummaryLine+")*)?)"
-func extractTemplateValues(_ template:String,from body:String)->[String:String]?{
+/// tags: uložené štítky relace; rozhodnou, když text sedí na šablonu s řádkem štítků i bez něj.
+/// Chybějící řádek štítků znamená žádné štítky a klíč {tags} pak ve výsledku není.
+func extractTemplateValues(_ template:String,from body:String,tags hint:[String]?=nil)->[String:String]?{
+ let template=effectiveSessionTemplate(template)
+ guard template.contains("{tags}") else{return extractCommentValues(template,from:body)}
+ let with=extractCommentValues(template,from:body),without=extractCommentValues(templateWithoutTags(template),from:body)
+ guard let with,let without else{return with ?? without}
+ // Obě čtení sedí: nejdřív rozhodnou obrázky, pak řádek s vlastním textem („Tags: “) a jednořádkový název.
+ let pictured=[with,without].map{!imageLinks($0["{screenshots}"] ?? "").isEmpty}
+ if pictured[0] != pictured[1]{return pictured[0] ? with:without}
+ let anchored=template.components(separatedBy:"\n").contains{$0.contains("{tags}") && !$0.replacingOccurrences(of:"{tags}",with:"").trimmingCharacters(in:.whitespaces).isEmpty}
+ if anchored || without["{title}"]?.contains("\n")==true{return with}
+ // Samostatný řádek {tags}: platné popisky jsou štítky, jen u relace uloženě bez štítků zůstávají textem.
+ let labels=parseTagsValue(with["{tags}"] ?? "")
+ if let hint,Set(labels)==Set(hint){return with}
+ return hint?.isEmpty != true && !labels.isEmpty && labels.allSatisfy{validTagLabel($0) != nil} ? with:without
+}
+private func extractCommentValues(_ template:String,from body:String)->[String:String]?{
  // Šablona s {comments} se zkusí i ve tvaru bez komentářů (oříznutý konec).
  if template.contains("{comments}") {
   if let values=extractTemplateValues(template.replacingOccurrences(of:"{comments}",with:"\u{0}"),from:body,comments:true){return values}
   var bare=template.replacingOccurrences(of:"{comments}",with:"");while let last=bare.last,last.isWhitespace{bare.removeLast()}
-  return extractTemplateValues(bare+"\n",from:body)
+  return extractCommentValues(bare+"\n",from:body)
  }
  return extractTemplateValues(template,from:body,comments:false)
 }
 private func extractTemplateValues(_ template:String,from body:String,comments:Bool)->[String:String]?{
  let template=template.replacingOccurrences(of:"\u{0}",with:"{comments}")
- let expression=try! NSRegularExpression(pattern:"\\{(?:title|screenshots|text|comments|author|context|issues)\\}")
+ let expression=try! NSRegularExpression(pattern:"\\{(?:title|screenshots|text|comments|author|context|issues|tags)\\}")
  let source=template as NSString;let matches=expression.matches(in:template,range:NSRange(location:0,length:source.length));var pattern="\\A",offset=0;var keys:[String]=[]
- for match in matches{pattern+=NSRegularExpression.escapedPattern(for:source.substring(with:NSRange(location:offset,length:match.range.location-offset)))+(source.substring(with:match.range)=="{context}" ? contextSummaryPattern:"(.*?)");keys.append(source.substring(with:match.range));offset=NSMaxRange(match.range)}
+ for match in matches{let key=source.substring(with:match.range);pattern+=NSRegularExpression.escapedPattern(for:source.substring(with:NSRange(location:offset,length:match.range.location-offset)))+(key=="{context}" ? contextSummaryPattern:key=="{tags}" ? "([^\\n]*)":"(.*?)");keys.append(source.substring(with:match.range));offset=NSMaxRange(match.range)}
  pattern+=NSRegularExpression.escapedPattern(for:source.substring(from:offset));if !template.hasSuffix("\n"){pattern+="\\n"};pattern+="\\z"
  guard let regex=try? NSRegularExpression(pattern:pattern,options:[.dotMatchesLineSeparators]),let match=regex.firstMatch(in:body,range:NSRange(location:0,length:(body as NSString).length)) else{return nil}
  var values:[String:String]=[:];let ns=body as NSString
@@ -282,7 +303,7 @@ func workingDraft(from session:PreviousSession,topic:Topic,root:URL,queuedEdit:(
   }
  }catch{for name in images{removeAnnotatedImage(root.appendingPathComponent(name))};throw error}
  var draft=Draft(images:images,comment:session.comment,title:session.title,topic:topic,previous:target,imageNotes:notes)
- if !contexts.isEmpty{draft.contexts=contexts};draft.origins=origins
+ if !contexts.isEmpty{draft.contexts=contexts};draft.origins=origins;if !session.tags.isEmpty{draft.tags=session.tags}
  if topic.cloudFolderID != nil {
   // Cloudová relace: escapovaný text ze serveru se vrátí do původní podoby.
   draft.title=unescapeServerMarkdown(session.title);draft.comment=unescapeServerMarkdown(session.comment);draft.imageNotes=notes.mapValues(unescapeServerMarkdown)

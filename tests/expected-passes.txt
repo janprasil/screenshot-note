@@ -133,3 +133,7 @@ PASS: stop syncing with unsent changes: dialog counts them, a queued new session
 PASS: stopped folders survive sign-out, are matched in the outbox by folder or session, and another account is never offered the detached copy
 PASS: turning on sync of a folder runs once at a time and shows it as in progress
 PASS: refresh requested during a running pass reruns for its folder only; sessions download oldest first (sub-second); a failing folder waits for its Retry-After
+PASS: tag labels, web compareTags order and tag line removal rule
+PASS: {tags} renders sorted, omitted line without tags, old built-in template aliased, parse with and without tag line
+PASS: cloud session body renders server tags, drops invalid labels, unchanged encoding without tags
+PASS: local sessions keep tags from .md in separate and combined files, reopen and re-render keep hand-edited tags

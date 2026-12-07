@@ -35,6 +35,8 @@ struct SessionRecord:Codable,Equatable {
  var keptLocal:Bool? = nil
  // Umístění podle serveru: podsložka (nil = kořen složky) a její revize.
  var subfolder:String? = nil;var location:String? = nil
+ // Štítky relace: u cloudové poslední synchronizované, u místní přečtené z .md.
+ var tags:[String]? = nil
  var isCloud:Bool{base != nil}
  // Cloudové relace a rozpracovaná mazání se z indexu nikdy nevyřazují.
  var pinned:Bool{isCloud || trashed==true || missingSince != nil || held==true || askDelete==true || confirmed==true}

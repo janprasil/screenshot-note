@@ -533,6 +533,7 @@ if CommandLine.arguments.contains("--self-test") {
  try updateTests()
  print("PASS: updater starts only in production builds with an HTTPS feed and public key, never in tests; release candidates are opt-in")
  try onboardingTests()
+ try MainActor.assumeIsolated{try sessionTagsTests()}
  print("PASS: first-run guide shows only on a fresh install or an unfinished guide; existing installs are marked done")
  let manyRoot=root.appendingPathComponent("many");try fm.createDirectory(at:manyRoot,withIntermediateDirectories:true)
  let customDestination=manyRoot.appendingPathComponent("output")

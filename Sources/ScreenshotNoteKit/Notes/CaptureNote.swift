@@ -13,6 +13,8 @@ struct Draft: Codable { var images: [String]; var comment: String; var title: St
  var subfolder:String? = nil
  // Obrázek → zdrojový soubor v assets/ uložené relace; snímky pořízené v okně v mapě nejsou.
  var origins:[String:String]? = nil
+ // Štítky znovuotevřené relace; zapíšou se zpět do {tags}.
+ var tags:[String]? = nil
  /// Původ snímků; starší koncept bez mapy ho odvodí z převzatých snímků vybrané relace.
  var imageOrigins:[String:String] {
   if let origins{return origins}
@@ -139,14 +141,15 @@ func finish(_ draft: Draft, root: URL, dest: URL, combinedFile:String? = nil, pr
   let title=(draft.title?.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty == false) ? draft.title!.replacingOccurrences(of:"\n",with:" ") : DefaultTitle.resolve(draft.topic)
   let template=draft.topic?.markdownTemplate ?? defaultMarkdownTemplate
   // Replace placeholders in a single pass so user content containing tokens stays literal.
-  let body=renderSessionTemplate(template,title:title,screenshots:rendered.screenshots,text:draft.comment,context:rendered.context)
+  let tags=sortedTags(draft.tags ?? [])
+  let body=renderSessionTemplate(template,title:title,screenshots:rendered.screenshots,text:draft.comment,context:rendered.context,tags:tags)
   var notes:[String:String]=[:];for (filename,caption) in zip(imageNames,captions){notes[filename]=caption}
   // Markdown nenese žádné skryté značky; identitu drží index a xattr.
   let content=body,index=SessionIndex.shared,length=(content as NSString).length
   var hashes:[String:String]=[:]
   for name in imageNames{hashes["assets/"+name]=fileHash(assets.appendingPathComponent(name));if removedContext[name] != nil{continue};for (file,suffix) in zip(assetContextFiles(assets,name),[".context.json",".har"]){if let hash=fileHash(file){hashes["assets/"+(name as NSString).deletingPathExtension+suffix]=hash}};if let hash=fileHash(assetVideoFiles(assets,name)[0]){hashes["assets/"+(name as NSString).deletingPathExtension+".mp4"]=hash}}
   var record=SessionRecord(id:previous?.session ?? UUID().uuidString,file:SessionIndex.key(markdown),start:0,length:length,hash:sessionFingerprint(Data(content.utf8)),heading:firstLine(content),title:title,comment:draft.comment,template:template,images:imageNames,notes:notes,combined:false,footer:"",files:hashes,seen:0)
-  record.imageTemplate=draft.topic?.imageTemplate
+  record.imageTemplate=draft.topic?.imageTemplate;record.tags=tags.isEmpty ? nil:tags
   if let previous=previous {
    let original=try checkedPreviousFile(previous)
    let updated=(original as NSString).replacingCharacters(in:NSRange(location:previous.start,length:previous.length),with:content)
@@ -197,15 +200,19 @@ func finishSession(_ draft:Draft,root:URL,folders:[Topic]?=nil)throws {
  try finish(draft,root:root,dest:folder,combinedFile:topic.combined ? topic.combinedFile:nil,previous:draft.previous)
 }
 
-let defaultMarkdownTemplate="# {title}\n\n# Screenshots\n\n{screenshots}\n\n# Description\n\n{text}\n\n{comments}\n"
+let defaultMarkdownTemplate="# {title}\n\nTags: {tags}\n\n# Screenshots\n\n{screenshots}\n\n# Description\n\n{text}\n\n{comments}\n"
+// Vestavěná šablona před štítky; vykresluje se jako současná.
+let previousDefaultMarkdownTemplate="# {title}\n\n# Screenshots\n\n{screenshots}\n\n# Description\n\n{text}\n\n{comments}\n"
 // Dřívější vestavěná šablona; uložené šablony se nemění.
 let legacyDefaultMarkdownTemplate="# {title}\n\n# Screenshots\n\n{screenshots}\n\n# Description\n\n{text}\n"
 /// `{author}` je jméno autora cloudové relace, jinak prázdné; vestavěné šablony ho nemají.
 /// `{context}` je souhrn kontextu z prohlížeče za relaci; vestavěné šablony ho nemají.
 /// `{issues}` jsou odkazy cloudové relace, lokálně prázdné.
-func renderSessionTemplate(_ template:String,title:String,screenshots:String,text:String,comments:String="",author:String="",context:String="",issues:String="")->String{
- let values=["{title}":title,"{screenshots}":screenshots,"{text}":text,"{comments}":comments,"{author}":author,"{context}":context,"{issues}":issues]
- let expression=try! NSRegularExpression(pattern:"\\{(?:title|screenshots|text|comments|author|context|issues)\\}")
+/// `{tags}` jsou seřazené štítky; bez štítků zmizí celý řádek šablony.
+func renderSessionTemplate(_ template:String,title:String,screenshots:String,text:String,comments:String="",author:String="",context:String="",issues:String="",tags:[String]=[])->String{
+ let template=tags.isEmpty ? templateWithoutTags(effectiveSessionTemplate(template)):effectiveSessionTemplate(template)
+ let values=["{title}":title,"{screenshots}":screenshots,"{text}":text,"{comments}":comments,"{author}":author,"{context}":context,"{issues}":issues,"{tags}":tagsMarkdown(tags)]
+ let expression=try! NSRegularExpression(pattern:"\\{(?:title|screenshots|text|comments|author|context|issues|tags)\\}")
  let source=template as NSString;var output=template
  for match in expression.matches(in:template,range:NSRange(location:0,length:source.length)).reversed(){output=(output as NSString).replacingCharacters(in:match.range,with:values[source.substring(with:match.range)]!)}
  // Bez komentářů nezůstanou na konci prázdné řádky.

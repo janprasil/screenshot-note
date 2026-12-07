@@ -970,9 +970,10 @@
 "Smazat i z cloudu (30 dní v Koši na webu)" = "Smazat i z cloudu (30 dní v Koši na webu)";
 "Odpojená kopie z týmu %@. Neaktualizuje se a změny se do týmu neposílají." = "Odpojená kopie z týmu %@. Neaktualizuje se a změny se do týmu neposílají.";
 "Synchronizace právě probíhá. Zkus to za chvíli znovu." = "Synchronizace právě probíhá. Zkus to za chvíli znovu.";
-"Některé neodeslané změny se nepodařilo uložit do složky. Zůstaly ve frontě (Odložené…): %@" = "Některé neodeslané změny se nepodařilo uložit do složky. Zůstaly ve frontě (Odložené…): %@";
 "Složka je na tomto Macu odpojená, ale smazání z cloudu se nepodařilo. Smaž ji na webu." = "Složka je na tomto Macu odpojená, ale smazání z cloudu se nepodařilo. Smaž ji na webu.";
 "Týmová složka už není dostupná. Kopie zůstává jen na tomto Macu." = "Týmová složka už není dostupná. Kopie zůstává jen na tomto Macu.";
 "Znovu synchronizovat složku %@ s týmem %@?" = "Znovu synchronizovat složku %@ s týmem %@?";
 "Znovu synchronizovat složku %@ s cloudem?" = "Znovu synchronizovat složku %@ s cloudem?";
 "Relace, které v cloudu ještě nejsou, se nahrají a cloudové se stáhnou. Rozdílné verze se uloží vedle jako _cloud.md." = "Relace, které v cloudu ještě nejsou, se nahrají a cloudové se stáhnou. Rozdílné verze se uloží vedle jako _cloud.md.";
+"Některé neodeslané změny se nepodařilo uložit do složky. Najdeš je v Odložených (Odložené…): %@" = "Některé neodeslané změny se nepodařilo uložit do složky. Najdeš je v Odložených (Odložené…): %@";
+"Složka se na tomto Macu už nesynchronizuje. Do cloudu se nic neodešle; relaci ulož lokálně nebo do jiné složky." = "Složka se na tomto Macu už nesynchronizuje. Do cloudu se nic neodešle; relaci ulož lokálně nebo do jiné složky.";

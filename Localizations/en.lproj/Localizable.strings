@@ -970,9 +970,10 @@
 "Smazat i z cloudu (30 dní v Koši na webu)" = "Also delete from the cloud (30 days in the web Trash)";
 "Odpojená kopie z týmu %@. Neaktualizuje se a změny se do týmu neposílají." = "Detached copy from team %@. It no longer updates and changes are not sent to the team.";
 "Synchronizace právě probíhá. Zkus to za chvíli znovu." = "Sync is in progress. Try again in a moment.";
-"Některé neodeslané změny se nepodařilo uložit do složky. Zůstaly ve frontě (Odložené…): %@" = "Some unsent changes could not be saved to the folder. They stay in the queue (Set Aside…): %@";
 "Složka je na tomto Macu odpojená, ale smazání z cloudu se nepodařilo. Smaž ji na webu." = "The folder is disconnected on this Mac, but deleting it from the cloud failed. Delete it on the web.";
 "Týmová složka už není dostupná. Kopie zůstává jen na tomto Macu." = "The team folder is no longer available. The copy stays only on this Mac.";
 "Znovu synchronizovat složku %@ s týmem %@?" = "Sync the folder %@ with team %@ again?";
 "Znovu synchronizovat složku %@ s cloudem?" = "Sync the folder %@ with the cloud again?";
 "Relace, které v cloudu ještě nejsou, se nahrají a cloudové se stáhnou. Rozdílné verze se uloží vedle jako _cloud.md." = "Sessions that are not in the cloud yet are uploaded and cloud sessions are downloaded. Differing versions are saved alongside as _cloud.md.";
+"Některé neodeslané změny se nepodařilo uložit do složky. Najdeš je v Odložených (Odložené…): %@" = "Some unsent changes could not be saved to the folder. You will find them under Set Aside…: %@";
+"Složka se na tomto Macu už nesynchronizuje. Do cloudu se nic neodešle; relaci ulož lokálně nebo do jiné složky." = "This folder no longer syncs on this Mac. Nothing is sent to the cloud; save the session locally or to another folder.";

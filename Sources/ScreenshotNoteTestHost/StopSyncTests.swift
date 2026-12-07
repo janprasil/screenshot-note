@@ -51,7 +51,9 @@ import AppKit
  // Opětovné zapnutí: cloudová složka se vrátí jako kandidát znovupropojení (párování podle ID), ne jako nová bez adresáře.
  try store.resumeStopped(copy)
  assert(store.topics.contains{$0.cloudFolderID==personalID} && store.repairCandidates.map(\.id)==[copy.id] && !FolderDialogs.unmappedFolders(store).contains{$0.cloudFolderID==personalID})
- try store.stopSync(store.topics.first{$0.cloudFolderID==personalID}!)
+ // Cloudová složka bez adresáře se ukončit nedá (není co ponechat); nepovedené znovupropojení ukončení vrátí.
+ do{try store.stopSync(store.topics.first{$0.cloudFolderID==personalID}!);assertionFailure("Folder without directory must not stop")}catch{}
+ store.restopStopped(copy)
  assert(store.isStopped(copy) && store.repairCandidates.isEmpty)
  // Smazat i z cloudu: chyba serveru nic nezmění, úspěch odstraní jen cloudovou složku, místní soubory zůstanou.
  trashFailure=CloudFailure("down",status:503)
@@ -59,6 +61,8 @@ import AppKit
  assert(store.isStopped(copy));trashFailure=nil;sent.removeAll()
  try await store.trashStopped(copy);personalListed=false
  assert(sent==["/api/v1/folders/"+personalID.uuidString.lowercased()+"/trash"] && !store.records.contains{$0.id==personalID} && local.contains{$0.id==copy.id} && fm.fileExists(atPath:personalDir.appendingPathComponent("Relace.md").path))
+ // Smazaná cloudová složka: lokální kopie už není její kopií, další přesun do cloudu nahraje všechny relace.
+ assert(local.first{$0.id==copy.id}.map{$0.formerCloudFolderID==nil && $0.formerCloudOwnerID==nil} == true && !store.isStopped(local.first{$0.id==copy.id}!))
  print("PASS: re-enabling returns the cloud folder as a repair candidate; also deleting from the cloud trashes only the cloud folder and keeps local files")
 
  // Týmová složka: odpojená kopie s názvem týmu, člen nemůže mazat z cloudu.
@@ -73,7 +77,21 @@ import AppKit
  // Návrat do týmu jde přes znovupropojení do téže týmové složky.
  try store.resumeStopped(teamCopy)
  assert(store.repairCandidates.map(\.id)==[teamCopy.id] && store.topics.contains{$0.cloudFolderID==teamID})
+ // Jiný účet stejného týmu odpojenou kopii prvního účtu k propojení nedostane.
+ let otherAccount=cloudFixtureConnection();store.activate(otherAccount)
+ var sharedB=shared;sharedB.accountID=otherAccount.ownerID
+ try store.accept([sharedB],libraries:libraries)
+ assert(store.repairCandidates.isEmpty);store.activate(c)
+ store.restopStopped(teamCopy)
+ assert(store.isStopped(teamCopy) && store.repairCandidates.isEmpty && !store.topics.contains{$0.cloudFolderID==teamID})
+ // Fronta: úloha i úprava relace z ukončené složky se poznají a neodešlou.
+ assert(store.isStopped(folder:teamID,session:UUID()) && store.isStopped(folder:nil,session:teamSession) && !store.isStopped(folder:nil,session:UUID()) && !store.isStopped(folder:UUID(),session:teamSession))
+ // Odhlášení ukončenou složku neztratí: po přihlášení se nenabízí k propojení.
+ store.activate(nil);try store.convertToLocal(owner:owner,origin:c.endpoint);store.activate(c)
+ try catalog()
+ assert(store.records.contains{$0.id==teamID && $0.account==owner && $0.stopped==true} && store.repairCandidates.isEmpty && !store.topics.contains{$0.cloudFolderID==teamID})
  print("PASS: stop syncing a team folder keeps a detached copy named after the team; no cloud deletion; re-enabling targets the same team folder")
+ print("PASS: stopped folders survive sign-out, are matched in the outbox by folder or session, and another account is never offered the detached copy")
 
  // Neodeslané změny: nová relace ve frontě se uloží do místní složky a do cloudu nejde; plán přesunu do složky se zahodí.
  try await stopSyncQueueTests(root:root.appendingPathComponent("queue"))
@@ -117,6 +135,17 @@ import AppKit
  assert(result?.cloudFolderID==nil && result?.folder==dir.path && library.folderQueue(folder:folderID,sessions:[]).isEmpty && library.pendingCount==0)
  assert(markdowns.count==1 && (try? String(contentsOf:dir.appendingPathComponent(markdowns[0]),encoding:.utf8))?.contains("Neodeslaný text")==true && sent.isEmpty)
  assert(!fm.fileExists(atPath:plans.appendingPathComponent("plan.json").path) && fm.fileExists(atPath:plans.appendingPathComponent("other.json").path))
+ // Po ukončení už nová relace do složky nejde (zastaralý koncept), fronta to odmítne.
+ library.isStopped={folder,session in store.isStopped(folder:folder,session:session)}
+ do{try library.enqueue(Draft(images:["a.png"],comment:"Pozdě",title:"Pozdě",topic:topic),root:work,folders:[topic]);assertionFailure("Stopped folder must refuse uploads")}catch let failure as CloudFailure{assert(failure.code=="folder_stopped")}
+ // Položka, kterou nejde uložit lokálně, se odloží a ve frontě nezůstane.
+ let late=try fm.contentsOfDirectory(at:root.appendingPathComponent("outbox"),includingPropertiesForKeys:nil).filter{!$0.lastPathComponent.hasPrefix(".")}
+ assert(late.isEmpty && library.parkedItems.isEmpty)
+ library.isStopped=nil
+ try library.enqueue(Draft(images:["a.png"],comment:"Uvízlá",title:"Uvízlá",topic:topic),root:work,folders:[topic])
+ let stuck=library.folderQueue(folder:folderID,sessions:[])
+ assert(stuck.count==1);try library.parkStopped(stuck[0])
+ assert(library.folderQueue(folder:folderID,sessions:[]).isEmpty && library.parkedItems.count==1 && library.parkedItems[0].reason?.contains("už nesynchronizuje")==true)
  // Zrušení dialogu nic nezmění.
  var second=CloudFolderRecord(id:UUID(),name:"Druhá",owner:owner,origin:c.endpoint,accountID:owner);second.folder=""
  try store.accept([store.records.first{$0.id==folderID}!,second])

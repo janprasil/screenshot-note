@@ -30,11 +30,12 @@ final class FolderTransfers {
   }
   return sessionFingerprint(Data(value.utf8))
  }
- /// Relace k nahrání; u dřívější cloudové složky jen ty, které v cloudu nikdy nebyly.
- private func uploadable(_ source:Topic)throws->[PreviousSession] {
+ /// Relace k nahrání; při návratu do dřívější cloudové složky jen ty, které v ní nikdy nebyly.
+ private func uploadable(_ source:Topic,target:Topic)throws->[PreviousSession] {
   // Vlastní šablona složky pomáhá rozpoznat relace bez indexu.
   let sessions=try previousSessions(in:source.destination,template:source.markdownTemplate)
-  guard let former=source.formerCloudFolderID?.uuidString.lowercased() else{return sessions}
+  // Do jiné cloudové složky se nahrají všechny relace.
+  guard let former=source.formerCloudFolderID?.uuidString.lowercased(),source.formerCloudFolderID==target.cloudFolderID else{return sessions}
   let cloud=Set(SessionIndex.shared.all.filter{$0.isCloud && $0.folder==former}.map(\.id))
   return sessions.filter{session in !(session.target.session.map{cloud.contains($0.lowercased())} ?? false)}
  }
@@ -47,7 +48,7 @@ final class FolderTransfers {
    let data=try Data(contentsOf:file);guard data.count<=10000000 else{throw CloudFailure.invalid};plan=try JSONDecoder().decode(FolderTransfer.self,from:data)
    guard plan.owner==owner,plan.origin==c.endpoint,plan.source==source,plan.target.cloudFolderID==target.cloudFolderID else{throw CloudFailure(L("Pro tuto složku už je rozpracovaný jiný přesun. Nejprve jej dokonči."))}
   }else{plan=FolderTransfer(source:source,target:target,owner:owner,origin:c.endpoint)}
-  let sessions=try uploadable(source)
+  let sessions=try uploadable(source,target:target)
   var keys:[String]=[]
   func entry(_ session:PreviousSession,_ fingerprint:String)->FolderTransfer.Entry?{plan.entries.first{$0.local != nil && $0.local==session.target.session} ?? plan.entries.first{$0.key==fingerprint}}
   for session in sessions {
@@ -71,7 +72,7 @@ final class FolderTransfers {
   guard library.connection?.ownerID==owner,library.connection?.endpoint==c.endpoint else{throw CloudFailure.invalid}
   guard plan.entries.allSatisfy({library.isCommitted($0.id,folder:target.cloudFolderID)}) else{return false}
   // Nová relace přidaná během přesunu se musí nejdřív nahrát.
-  let current=try uploadable(source)
+  let current=try uploadable(source,target:target)
   let matched=try current.map{session->(PreviousSession,FolderTransfer.Entry,Bool) in
    let fingerprint=try key(session,source:source)
    guard let found=entry(session,fingerprint) else{throw CloudFailure(L("Obsah místní složky se během přesunu změnil. Spusť kontrolu přesunu znovu."))}
@@ -465,12 +466,12 @@ enum FolderDialogs {
   // Neodeslané změny zůstanou na Macu: úprava textu v místním souboru, nové snímky jako samostatná relace.
   var failed:[String]=[]
   for item in items {
-   if item.kind == .edit,let fields=library.editFields(item),folders.keepLocalEdit(item.sessionID,fields){try? library.discardParked(item,permanently:true);continue}
-   guard let local,!local.folder.isEmpty else{failed.append(item.title);continue}
-   do{try library.saveParkedLocally(item,to:local.destination)}catch{failed.append(item.title)}
+   if item.kind == .edit,let fields=library.editFields(item),let local,folders.keepLocalEdit(item.sessionID,fields,base:try? Topics.checkedDestination(local.folder)){try? library.discardParked(item,permanently:true);continue}
+   // Nepovedené uložení se odloží (Odložené…), fronta ho neodešle.
+   guard let local,!local.folder.isEmpty,(try? library.saveParkedLocally(item,to:local.destination,onlyAdded:item.kind == .addition)) != nil else{failed.append(item.title);try? library.parkStopped(item);continue}
   }
   library.dropRemovals(removals)
-  if !failed.isEmpty{showError(LF("Některé neodeslané změny se nepodařilo uložit do složky. Zůstaly ve frontě (Odložené…): %@",failed.joined(separator:", ")))}
+  if !failed.isEmpty{showError(LF("Některé neodeslané změny se nepodařilo uložit do složky. Najdeš je v Odložených (Odložené…): %@",failed.joined(separator:", ")))}
   if trash,let local {
    do{try await folders.trashStopped(local)}
    catch{showError(L("Složka je na tomto Macu odpojená, ale smazání z cloudu se nepodařilo. Smaž ji na webu.")+" "+error.localizedDescription)}
@@ -487,7 +488,7 @@ enum FolderDialogs {
   do {
    try folders.resumeStopped(local)
    if !(try await folders.repair(local)){showError(L("Přesun čeká na potvrzené nahrání všech poznámek. Místní složka zůstává dostupná a přesun se zkusí znovu."))}
-  } catch {showError(error.localizedDescription)}
+  } catch {folders.restopStopped(local);showError(error.localizedDescription)}
   return true
  }
  /// Cloudová složka bez místního adresáře: ukládání se zastaví, dokud se adresář nevybere.

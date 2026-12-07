@@ -130,3 +130,4 @@ PASS: stop syncing a personal folder: local copy keeps the directory, index and 
 PASS: re-enabling returns the cloud folder as a repair candidate; also deleting from the cloud trashes only the cloud folder and keeps local files
 PASS: stop syncing a team folder keeps a detached copy named after the team; no cloud deletion; re-enabling targets the same team folder
 PASS: stop syncing with unsent changes: dialog counts them, a queued new session is saved into the local folder and never uploaded, transfer plans into the folder are dropped, offline and team dialogs offer no cloud deletion
+PASS: stopped folders survive sign-out, are matched in the outbox by folder or session, and another account is never offered the detached copy

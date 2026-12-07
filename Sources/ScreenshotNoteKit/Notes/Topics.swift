@@ -400,7 +400,9 @@ final class TopicSettings:NSObject,NSTableViewDataSource,NSTableViewDelegate,NST
    syncButton.title=L("Synchronizováno s cloudem");syncButton.image=NSImage(systemSymbolName:"checkmark",accessibilityDescription:nil);syncButton.role = .success;syncButton.isHidden=false
    syncButton.toolTip=L("Složka se synchronizuje s cloudem. Kliknutím ji synchronizuješ hned.")
    syncCaption.stringValue=L("Relace se nahrávají do cloudu a stahují sem.")
-   syncButton.trailingInset=30;syncMenuButton.isHidden=false
+   // Bez místního adresáře není co ponechat; odpojení řeší dialog chybějícího adresáře.
+   let mapped=list.first{$0.id==editingID}.map{!$0.folder.isEmpty} ?? false
+   syncButton.trailingInset=mapped ? 30:0;syncMenuButton.isHidden = !mapped
   } else {
    syncButton.trailingInset=0;syncMenuButton.isHidden=true
    syncButton.title=L("Synchronizovat s cloudem");syncButton.image=NSImage(systemSymbolName:"icloud.and.arrow.up",accessibilityDescription:nil);syncButton.role = .secondary

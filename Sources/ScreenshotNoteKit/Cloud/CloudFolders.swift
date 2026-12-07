@@ -143,7 +143,7 @@ final class CloudFolders {
   let teams=Dictionary((libraries ?? []).filter{$0.isTeam && $0.id != account.0}.map{($0.id,$0)},uniquingKeysWith:{a,_ in a})
   guard folders.count<=400,Set(folders.map{[$0.owner,$0.id]}).count==folders.count,
         folders.allSatisfy({$0.account==account.0 && $0.origin==account.1 && ($0.owner==account.0 || teams[$0.owner] != nil) && !$0.name.isEmpty && $0.name.unicodeScalars.count<=100 && !$0.name.contains("\0") && ($0.ownerName?.unicodeScalars.count ?? 0)<=100 && ($0.markdownTemplate?.utf8.count ?? 0)<=100000 && ($0.combinedTemplate?.utf8.count ?? 0)<=100000 && ($0.description?.utf8.count ?? 0)<=10000}) else{throw CloudFailure.invalid}
-  var updated=records.filter{!mine($0)},lost:[CloudFolderRecord]=[]
+  var updated=records.filter{!mine($0)},lost:[CloudFolderRecord]=[],gone:[CloudFolderRecord]=[]
   for var folder in folders {
    let previous=records.first(where:{mine($0) && $0.id==folder.id && $0.owner==folder.owner})
    folder.folder=previous?.folder ?? "";folder.migratedLocalIDs=previous?.migratedLocalIDs;folder.confirmLocalDeletes=previous?.confirmLocalDeletes;folder.missingRoot=previous?.missingRoot;folder.detached=previous?.detached;folder.stopped=previous?.stopped
@@ -159,8 +159,17 @@ final class CloudFolders {
    if previous.owner != account.0 && teams[previous.owner]==nil{if previous.unavailable != true{lost.append(previous)};previous.accountID=account.0;previous.unavailable=true;updated.append(previous);continue}
    // Na webu smazaná složka s místním adresářem čeká na rozhodnutí, nic se nemaže.
    if !previous.folder.isEmpty{previous.remoteDeleted=true;previous.unavailable=nil;updated.append(previous)}
+   else if previous.stopped==true{gone.append(previous)}
   }
   try persist(updated)
+  // Na webu smazaná složka, kterou tento Mac přestal synchronizovat: lokální kopie už není její kopií.
+  if !gone.isEmpty {
+   var local=storedLocal(),changed=false
+   for i in local.indices where gone.contains(where:{$0.id==local[i].formerCloudFolderID && $0.owner==local[i].formerCloudOwnerID && $0.origin==local[i].formerCloudOrigin}) {
+    local[i].formerCloudFolderID=nil;local[i].formerCloudOwnerID=nil;local[i].formerCloudOrigin=nil;local[i].formerCloudOwnerName=nil;local[i].detachedCopy=nil;changed=true
+   }
+   if changed{try saveLocal(local)}
+  }
   // Rozpracované detekce mazání se zahodí, aby se po návratu do týmu nic neodvodilo ze staré doby.
   if !lost.isEmpty {
    let index=SessionIndex.shared
@@ -185,7 +194,7 @@ final class CloudFolders {
  @discardableResult func convertToLocal(owner:UUID,origin:String,only:Set<UUID>?=nil)throws->[String:String] {
   guard readable else{throw CloudFailure.invalid}
   // Při odhlášení zůstávají týmové složky skrytým záznamem s mapováním; po přihlášení navážou bez reconnectu.
-  let chosen=records.filter{record in record.account==owner && record.origin==origin && record.unavailable != true && (only.map{$0.contains(record.id)} ?? !record.isTeam)}
+  let chosen=records.filter{record in record.account==owner && record.origin==origin && record.unavailable != true && record.stopped != true && (only.map{$0.contains(record.id)} ?? !record.isTeam)}
   guard !chosen.isEmpty else{return [:]}
   var local=storedLocal(),mapping:[String:String]=[:]
   for record in chosen where !record.folder.isEmpty {
@@ -283,7 +292,7 @@ final class CloudFolders {
  /// Přestat synchronizovat na tomto Macu: místní soubory převezme lokální složka, cloud zůstává beze změny.
  /// Index relací zůstává, aby opětovné zapnutí spárovalo relace podle ID. Vrací lokální složku (nil bez adresáře).
  @discardableResult func stopSync(_ topic:Topic)throws->Topic? {
-  guard readable,let i=records.firstIndex(where:{matches($0,topic) && $0.unavailable != true && $0.stopped != true}) else{throw CloudFailure.invalid}
+  guard readable,let i=records.firstIndex(where:{matches($0,topic) && $0.unavailable != true && $0.stopped != true}),!records[i].folder.isEmpty else{throw CloudFailure.invalid}
   let record=records[i]
   var updated=records;updated[i].folder="";updated[i].stopped=true;updated[i].missingRoot=nil;updated[i].detached=nil;updated[i].migratedLocalIDs=nil
   var local=storedLocal(),copy:Topic?=nil,moved:[String:String]=[:]
@@ -315,8 +324,29 @@ final class CloudFolders {
   catch let failure as CloudFailure where failure.status==404 && failure.code=="not_found"{}
   catch let failure as CloudFailure{throw Self.friendly(failure)}
   guard currentConnection()?.token==c.token else{throw CloudFailure.invalid}
-  try persist(without([record]))
+  try unlink(record)
   NotificationCenter.default.post(name:.cloudFoldersChanged,object:nil)
+ }
+ /// Cloudová složka zmizela: lokální kopie přestane být její kopií, aby se příště nahrála celá.
+ private func unlink(_ record:CloudFolderRecord)throws {
+  var local=storedLocal()
+  for i in local.indices where local[i].formerCloudFolderID==record.id && local[i].formerCloudOwnerID==record.owner && local[i].formerCloudOrigin==record.origin {
+   local[i].formerCloudFolderID=nil;local[i].formerCloudOwnerID=nil;local[i].formerCloudOrigin=nil;local[i].formerCloudOwnerName=nil;local[i].detachedCopy=nil
+  }
+  try saveLocal(local);try persist(without([record]))
+ }
+ /// Vrátí ukončení synchronizace po nepovedeném znovupropojení.
+ func restopStopped(_ local:Topic) {
+  guard let i=records.firstIndex(where:{mine($0) && $0.id==local.formerCloudFolderID && $0.owner==local.formerCloudOwnerID && $0.origin==local.formerCloudOrigin && $0.folder.isEmpty}) else{return}
+  var updated=records;updated[i].stopped=true;try? persist(updated)
+ }
+ /// Úloha fronty patří složce, jejíž synchronizaci tento Mac ukončil (podle složky, jinak podle relace v indexu).
+ func isStopped(folder:UUID?,session:UUID)->Bool {
+  let ids=Set(records.filter{mine($0) && $0.stopped==true}.map(\.id))
+  guard !ids.isEmpty else{return false}
+  if let folder{return ids.contains(folder)}
+  let lower=session.uuidString.lowercased()
+  return SessionIndex.shared.all.contains{$0.id==lower && $0.isCloud && ($0.folder.flatMap(UUID.init(uuidString:)).map(ids.contains) ?? false)}
  }
  /// Znovu zapnout synchronizaci lokální kopie: cloudová složka se vrátí a spáruje se přes znovupropojení.
  func resumeStopped(_ local:Topic)throws {
@@ -383,7 +413,7 @@ final class CloudFolders {
  var repairCandidates:[Topic] {
   guard let account else{return []}
   let hidden=migratedLocalIDs,active=topics
-  return storedLocal().filter{local in local.formerCloudOrigin==account.1 && (local.formerCloudOwnerID==account.0 || local.detachedCopy==true) && !hidden.contains(local.id) && active.contains{$0.cloudFolderID != nil && $0.cloudFolderID==local.formerCloudFolderID && $0.cloudOwnerID==local.formerCloudOwnerID}}
+  return storedLocal().filter{local in local.formerCloudOrigin==account.1 && (local.formerCloudOwnerID==account.0 || (local.detachedCopy==true && local.id.hasPrefix("former-cloud:"+account.0.uuidString.lowercased()+":"))) && !hidden.contains(local.id) && active.contains{$0.cloudFolderID != nil && $0.cloudFolderID==local.formerCloudFolderID && $0.cloudOwnerID==local.formerCloudOwnerID}}
  }
  /// Znovupropojení: místní relace se nahrají existující cestou přesunu, cloudové se stáhnou.
  @MainActor func repair(_ source:Topic,library:CloudLibrary = .shared,transfers:FolderTransfers = .shared)async throws->Bool {
@@ -448,9 +478,9 @@ final class CloudFolders {
   return (.init(title:r.title,comment:r.comment,captions:r.images.map{r.notes[$0] ?? ""}),r.revision)
  }
  /// Při konfliktu úprav zůstane místní text v souboru relace; stahování pak zapíše cloudovou verzi jako _cloud.md.
- @discardableResult func keepLocalEdit(_ id:UUID,_ fields:CloudLibrary.CloudEdit.Fields)->Bool {
+ @discardableResult func keepLocalEdit(_ id:UUID,_ fields:CloudLibrary.CloudEdit.Fields,base:URL?=nil)->Bool {
   var written=false
-  for r in SessionIndex.shared.all where r.isCloud && r.id==id.uuidString.lowercased() && r.stem==nil && r.trashed != true {
+  for r in SessionIndex.shared.all where r.isCloud && r.id==id.uuidString.lowercased() && r.stem==nil && r.trashed != true && (base.map{r.base==SessionIndex.key($0)} ?? true) {
    let file=URL(fileURLWithPath:r.file)
    guard fileHash(file)==r.files[file.lastPathComponent],r.images.count==fields.captions.count else{continue}
    let screenshots=renderImageBlocks(zip(r.images,fields.captions.map(escapeServerMarkdown)).map{ImageBlock(name:$0.0,caption:$0.1)},template:r.imageTemplate)

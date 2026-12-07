@@ -264,6 +264,7 @@ final class CloudLibrary {
   try requireAccount(); guard let c = connection, let owner = c.ownerID else { throw CloudFailure.invalid }
   guard (1...30).contains(draft.images.count) else { throw CloudFailure(L("Cloudová relace může obsahovat 1 až 30 snímků. Lokální ukládání tento limit nemá.")) }
   let id = sessionID, title = draft.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+  if stopped(draft.topic?.cloudFolderID, id) { throw Self.stoppedFailure }
   // Nová cloudová relace musí patřit do cloudové složky.
   guard base != nil || draft.topic?.cloudFolderID != nil else { throw CloudFailure(L("Do cloudu lze ukládat jen do cloudové složky. Vyber cloudovou složku; poznámka zůstává uložená lokálně."),code:"folder_required") }
   if base == nil && isCommitted(id,folder:draft.topic?.cloudFolderID){return id}
@@ -385,6 +386,7 @@ final class CloudLibrary {
  /// Mazání příloh čeká na nahrání doplnění stejné relace; chybějící relace (404) frontu uzavře.
  @MainActor private func sendRemovals(endpoint:CloudEndpoint,connection c:CloudConnection)async throws {
   for (file,item) in removals() {
+   if stopped(nil,item.sessionID){try? fm.removeItem(at:file);continue}
    if jobs().contains(where:{$0.1.sessionID==item.sessionID}){continue}
    let key="removal:"+item.sessionID.uuidString.lowercased();if deferred(key){continue}
    do {
@@ -432,6 +434,7 @@ final class CloudLibrary {
  /// Uložení znovu otevřené cloudové relace bez nových snímků: jen text, obrázky se nesmí změnit.
  @discardableResult func enqueueEdit(_ draft:Draft,root:URL,sessionID:UUID,base shas:[String],original:CloudEdit.Fields,revision:String?,draftBase:CloudEdit.Fields?=nil)throws->Bool {
   try requireAccount();guard let c=connection,let owner=c.ownerID else{throw CloudFailure.invalid}
+  if stopped(draft.topic?.cloudFolderID,sessionID){throw Self.stoppedFailure}
   guard draft.images.count==shas.count else{throw CloudFailure(L("U cloudové relace lze jen přidávat nové snímky. Původní snímky nelze upravit, odebrat ani přeřadit."))}
   for (index,filename) in draft.images.enumerated() {
    let url=root.appendingPathComponent(filename),raw=try boundedData(url,max:52428800)
@@ -461,6 +464,7 @@ final class CloudLibrary {
  /// Úpravy textu se pošlou PATCHem; při změně jinde se sloučí, nebo zůstanou místní s _cloud.md.
  @MainActor private func sendEdits(endpoint:CloudEndpoint,token:String)async throws {
   for (file,original) in edits() {
+   if stopped(nil,original.sessionID){parkEdit(file,original,reason:Self.stoppedFailure.message);continue}
    // Commit doplnění by souběžný PATCH přepsal; úprava počká, až se doplnění nahraje.
    if jobs().contains(where:{$0.1.sessionID==original.sessionID}){continue}
    let key="edit:"+original.sessionID.uuidString.lowercased()
@@ -620,6 +624,8 @@ final class CloudLibrary {
    // Fronta se po každé úloze čte znovu; neúspěšná, odložená a blokovaná úloha se v tomto průchodu přeskočí.
    while let (directory, original) = jobs().first(where:{!tried.contains($0.0.lastPathComponent) && !deferred("job:"+$0.0.lastPathComponent) && cooldown(library($0.1)) == nil}) {
     let key="job:"+directory.lastPathComponent
+    // Složka, kterou tento Mac přestal synchronizovat: nic se neodešle, položka zůstane odložená.
+    if stopped(original.manifest.folder_id,original.sessionID){try park(directory,original,reason:Self.stoppedFailure.message);continue}
     // Starší úloha bez složky by server odmítl, proto se odloží.
     if original.manifest.folder_id == nil && original.manifest.base_images == nil {
      let reason=L("Relace bez cloudové složky už nejde nahrát. Zůstala odložená ve frontě.");try park(directory,original,reason:reason);lastError=reason;continue
@@ -853,6 +859,16 @@ final class CloudLibrary {
   return result
  }
  private func editFile(_ item:ParkedItem)->URL{item.url.pathExtension.lowercased()=="json" ? item.url:item.url.appendingPathComponent("edit.json")}
+ /// Složka nebo relace, jejíž synchronizaci tento Mac ukončil; nastavuje AppDelegate.
+ var isStopped:((UUID?,UUID)->Bool)?
+ private func stopped(_ folder:UUID?,_ session:UUID)->Bool{isStopped?(folder,session) ?? false}
+ static var stoppedFailure:CloudFailure{CloudFailure(L("Složka se na tomto Macu už nesynchronizuje. Do cloudu se nic neodešle; relaci ulož lokálně nebo do jiné složky."),code:"folder_stopped")}
+ /// Položku, kterou se nepodařilo uložit lokálně, přesune mezi odložené (Odložené…).
+ func parkStopped(_ item:ParkedItem)throws {
+  if item.kind == .edit{guard let edit=readEdit(editFile(item)) else{throw CloudFailure.invalid};parkEdit(editFile(item),edit,reason:Self.stoppedFailure.message);return}
+  guard let job=readJob(item.url,strict:false) else{throw CloudFailure.invalid}
+  try park(item.url,job,reason:Self.stoppedFailure.message)
+ }
  /// Čekající nahrání, doplnění a úpravy jedné cloudové složky; relace složky podle ID z indexu.
  func folderQueue(folder:UUID,sessions:Set<UUID>)->[ParkedItem] {
   var result:[ParkedItem]=[]
@@ -886,7 +902,8 @@ final class CloudLibrary {
   clearFailure("job:"+lower);clearFailure("edit:"+lower);retryAt = .distantPast;didChange?()
  }
  /// Uloží obsah položky jako místní relaci do zvoleného adresáře a položku z fronty odebere.
- @discardableResult func saveParkedLocally(_ item:ParkedItem,to folder:URL)throws->URL {
+ /// `onlyAdded`: u doplnění jen nové snímky (původní relace na disku už je).
+ @discardableResult func saveParkedLocally(_ item:ParkedItem,to folder:URL,onlyAdded:Bool=false)throws->URL {
   if item.kind == .edit {
    guard let edit=readEdit(editFile(item)) else{throw CloudFailure.invalid}
    try fm.createDirectory(at:folder,withIntermediateDirectories:true)
@@ -900,7 +917,8 @@ final class CloudLibrary {
   let work=fm.temporaryDirectory.appendingPathComponent("ScreenshotNote-Parked-"+UUID().uuidString,isDirectory:true)
   try fm.createDirectory(at:work,withIntermediateDirectories:true);defer{try? fm.removeItem(at:work)}
   var draft=Draft(images:[],comment:job.manifest.comment,title:job.manifest.title,imageNotes:[:])
-  for (image,caption) in zip(job.manifest.images,job.manifest.captions) {
+  let skip=onlyAdded ? (job.manifest.base_images ?? 0):0
+  for (image,caption) in zip(job.manifest.images,job.manifest.captions) where image.index>skip {
    let name="\(image.index).png";try fm.copyItem(at:item.url.appendingPathComponent(name),to:work.appendingPathComponent(name))
    draft.images.append(name);if !caption.isEmpty{draft.imageNotes?[name]=caption}
    // Video z úlohy (MP4 a snímky) se vrátí vedle posteru, jinak by se ztratilo.

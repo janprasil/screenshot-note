@@ -136,9 +136,18 @@ members are unaffected.
   nothing is sent to the team. Members get no cloud deletion.
 - **Unsent changes.** The dialog counts queued uploads, additions, edits and attachment
   removals of the folder and offers „Nejdřív odeslat změny“ when online. On stop, a queued
-  text edit is written into the local file when unchanged, otherwise (and for new or
-  extended sessions) it is saved as a local note in the folder; nothing is uploaded later.
-  Attachment removals are dropped. Pending Folder Transfers plans into the folder are dropped.
+  text edit is written into the local file when unchanged, otherwise it is saved as a local
+  note; a new session is saved as a local note and an addition as a note with only the added
+  screenshots. What cannot be saved goes to Set Aside…. Attachment removals and Folder
+  Transfers plans into the folder are dropped. The outbox never sends a job, edit or removal
+  of a stopped folder (matched by folder ID or by the session's index record); a stale draft
+  saved into it is refused with `folder_stopped`.
+- **Only with a local directory.** A cloud folder without a directory cannot be stopped (the
+  menu is hidden); „Odpojit na tomto Macu“ in the missing-directory dialog covers that.
+- **Cloud copy gone.** After „Smazat i z cloudu“ or when the web deletes a stopped folder, the
+  local copy loses its former-cloud link, so a later move to the cloud uploads every session.
+  Sign-out keeps stopped records (like team records), so signing in again does not offer repair.
+  A failed re-enable restores the stopped state.
 - **Offline.** Only local changes; no request is sent.
 - **Subfolders** stay as plain directories; **AI titles** turn off (local folders have none).
 - **Re-enabling** („Synchronizovat s cloudem“ / „Znovu synchronizovat s týmem“) clears the

@@ -9,6 +9,8 @@ struct Topic:Codable,Equatable {
  var commentTemplate:String? = nil;var imageTemplate:String? = nil
  // Dřívější cloudová složka po odhlášení; slouží k nabídce znovupropojení.
  var formerCloudFolderID:UUID? = nil;var formerCloudOwnerID:UUID? = nil;var formerCloudOrigin:String? = nil
+ // Odpojená kopie týmové složky: název týmu pro popisek.
+ var formerCloudOwnerName:String? = nil;var detachedCopy:Bool? = nil
  // Jen pro cloudovou složku na tomto Macu: false = smazání z disku jde do Koše bez dotazu.
  var confirmLocalDeletes:Bool? = nil
  // Týmová složka: název týmu a role přihlášeného uživatele z katalogu.
@@ -29,8 +31,8 @@ struct Topic:Codable,Equatable {
  var savesToCloud:Bool{cloudFolderID != nil || cloudOnly == true || uploadToCloud == true}
  var destination:URL{URL(fileURLWithPath:folder,isDirectory:true)}
  /// Typ úložiště pro výběr složky: tým, osobní cloud, nebo jen na tomto Macu.
- var storageKind:String{cloudTeam==true ? LF("Tým %@",cloudOwnerName ?? L("Tým")):cloudFolderID != nil ? L("Osobní cloud"):L("Jen na tomto Macu")}
- var storageSymbol:String{cloudTeam==true ? "person.2":cloudFolderID != nil ? "icloud":"folder"}
+ var storageKind:String{cloudTeam==true ? LF("Tým %@",cloudOwnerName ?? L("Tým")):cloudFolderID != nil ? L("Osobní cloud"):detachedCopy==true ? LF("Odpojená kopie · Tým %@",formerCloudOwnerName ?? L("Tým")):L("Jen na tomto Macu")}
+ var storageSymbol:String{cloudTeam==true ? "person.2":cloudFolderID != nil ? "icloud":detachedCopy==true ? "person.2.slash":"folder"}
  /// Řádek pod názvem ve výběru: typ, popis a místní adresář bez prázdných částí.
  var choiceDetail:String{[storageKind,detail,folder].filter{!$0.isEmpty}.joined(separator:" · ")}
 }
@@ -189,7 +191,7 @@ final class TopicSettings:NSObject,NSTableViewDataSource,NSTableViewDelegate,NST
  private(set) var deleteButton:AppButton!
  // Viditelné jen u cloudové složky, kde uživatel dotaz před smazáním vypnul.
  let askBeforeDelete=NSButton(checkboxWithTitle:"",target:nil,action:nil)
- private(set) var syncButton:AppButton!;private var saveButton:AppButton!;private var addButton:AppButton!;private var templateButton:AppButton!;private var chooseFolderButton:AppButton!
+ private(set) var syncButton:AppButton!;let syncMenuButton=SplitChevronButton();private var saveButton:AppButton!;private var addButton:AppButton!;private var templateButton:AppButton!;private var chooseFolderButton:AppButton!
  private(set) var pencil:AppButton!;let star=StarButton();private let nameShell=AdaptiveInputBackground(frame:.zero);private let nameClick=NSClickGestureRecognizer()
  private var fileLabel:NSTextField!;private(set) var syncCaption:NSTextField!
  // Náhled stromu podsložek; spravuje se ve snímání nebo na webu.
@@ -248,6 +250,9 @@ final class TopicSettings:NSObject,NSTableViewDataSource,NSTableViewDelegate,NST
   inputShell(folder,frame:NSRect(x:272,y:364,width:450,height:36),in:view);folder.placeholderString=L("Vyber místní adresář")
   chooseFolderButton=styledButton(L("Vybrat…"),symbol:"folder",frame:NSRect(x:736,y:365,width:136,height:34),target:self,action:#selector(chooseFolder));view.addSubview(chooseFolderButton)
   syncButton=styledButton(L("Synchronizovat s cloudem"),symbol:"icloud.and.arrow.up",frame:NSRect(x:272,y:314,width:250,height:34),target:self,action:#selector(syncSelected));view.addSubview(syncButton)
+  // Šipka u cloudové složky nabídne synchronizaci hned a odpojení na tomto Macu.
+  syncMenuButton.frame=NSRect(x:492,y:314,width:30,height:34);syncMenuButton.ink=AppPalette.success;syncMenuButton.target=self;syncMenuButton.action=#selector(showSyncMenu)
+  syncMenuButton.toolTip=L("Možnosti synchronizace");syncMenuButton.setAccessibilityLabel(L("Možnosti synchronizace"));view.addSubview(syncMenuButton)
   syncCaption=designLabel("",NSRect(x:536,y:320,width:336,height:22),size:11,color:AppPalette.secondary);view.addSubview(syncCaption)
   view.addSubview(DesignDivider(NSRect(x:272,y:296,width:600,height:1)))
   view.addSubview(sectionLabel(L("Ukládání relací"),NSRect(x:272,y:266,width:600,height:18)))
@@ -320,12 +325,13 @@ final class TopicSettings:NSObject,NSTableViewDataSource,NSTableViewDelegate,NST
  func tableView(_ tableView:NSTableView,rowViewForRow row:Int)->NSTableRowView?{DesignTopicRow()}
  func tableView(_ tableView:NSTableView,viewFor tableColumn:NSTableColumn?,row:Int)->NSView?{
   let topic=rows[row];let cell=NSView(frame:NSRect(x:0,y:0,width:208,height:58));let cloud=topic.cloudFolderID != nil,team=topic.cloudTeam==true
-  let icon=NSImageView(frame:NSRect(x:10,y:18,width:24,height:22));icon.image=NSImage(systemSymbolName:team ? "person.2":cloud ? "icloud":"icloud.slash",accessibilityDescription:team ? L("Týmová složka"):cloud ? L("Cloudová složka"):L("Lokální složka"))?.withSymbolConfiguration(.init(pointSize:15,weight:.regular));icon.contentTintColor=cloud ? .systemBlue:.systemRed;cell.addSubview(icon)
+  let icon=NSImageView(frame:NSRect(x:10,y:18,width:24,height:22));let copy=topic.detachedCopy==true
+  icon.image=NSImage(systemSymbolName:team ? "person.2":cloud ? "icloud":copy ? "person.2.slash":"icloud.slash",accessibilityDescription:team ? L("Týmová složka"):cloud ? L("Cloudová složka"):copy ? L("Odpojená kopie týmové složky"):L("Lokální složka"))?.withSymbolConfiguration(.init(pointSize:15,weight:.regular));icon.contentTintColor=cloud ? .systemBlue:copy ? AppPalette.secondary:.systemRed;cell.addSubview(icon)
   if topic.id==defaultID{let badge=NSImageView(frame:NSRect(x:26,y:11,width:13,height:13));badge.image=NSImage(systemSymbolName:"star.fill",accessibilityDescription:L("Výchozí složka"))?.withSymbolConfiguration(.init(pointSize:9,weight:.bold));badge.contentTintColor = .systemYellow;cell.addSubview(badge)}
   cell.addSubview(designLabel(topic.displayName,NSRect(x:46,y:28,width:152,height:21),size:13,weight:.medium))
   // Starší vnořená složka má místo popisu varování.
   let nested=Topics.overlapping(topic,among:list) != nil
-  let secondary=nested ? L("Vnořená složka · změň adresář"):(cloud ? (topic.folder.isEmpty ? L("Bez místního adresáře"):L("Cloud")):L("Jen na tomto Macu"))+" · "+(topic.combined ? L("Společný soubor"):L("Samostatné relace"))
+  let secondary=nested ? L("Vnořená složka · změň adresář"):(cloud ? (topic.folder.isEmpty ? L("Bez místního adresáře"):L("Cloud")):copy ? L("Odpojená kopie"):L("Jen na tomto Macu"))+" · "+(topic.combined ? L("Společný soubor"):L("Samostatné relace"))
   cell.addSubview(designLabel(secondary,NSRect(x:46,y:9,width:152,height:18),size:10,color:nested ? .systemOrange:AppPalette.secondary));cell.toolTip=topic.displayName+(topic.id==defaultID ? "\n"+L("Výchozí složka"):"");return cell
  }
  // Znovuvybrání stejné složky po překreslení seznamu nesmí přepsat rozpracovaný formulář.
@@ -394,7 +400,9 @@ final class TopicSettings:NSObject,NSTableViewDataSource,NSTableViewDelegate,NST
    syncButton.title=L("Synchronizováno s cloudem");syncButton.image=NSImage(systemSymbolName:"checkmark",accessibilityDescription:nil);syncButton.role = .success;syncButton.isHidden=false
    syncButton.toolTip=L("Složka se synchronizuje s cloudem. Kliknutím ji synchronizuješ hned.")
    syncCaption.stringValue=L("Relace se nahrávají do cloudu a stahují sem.")
+   syncButton.trailingInset=30;syncMenuButton.isHidden=false
   } else {
+   syncButton.trailingInset=0;syncMenuButton.isHidden=true
    syncButton.title=L("Synchronizovat s cloudem");syncButton.image=NSImage(systemSymbolName:"icloud.and.arrow.up",accessibilityDescription:nil);syncButton.role = .secondary
    syncButton.isHidden = !signedIn || !saved;syncButton.toolTip=L("Nahraje relace do cloudu a změní složku na cloudovou.")
    syncCaption.stringValue=signedIn ? (saved ? L("Relace jsou zatím jen na tomto Macu."):L("Synchronizaci zapneš po uložení složky.")):L("Pro synchronizaci připoj Mac v Cloudové knihovně.")
@@ -405,10 +413,12 @@ final class TopicSettings:NSObject,NSTableViewDataSource,NSTableViewDelegate,NST
   let current=list.first{$0.id==editingID}
   // Člen týmu nemění nastavení týmové složky, jen místní adresář.
   let managed=editingManaged;if editingID != nil{detail.isEnabled=managed};mode.isEnabled=managed;file.isEnabled=combined && managed;templateButton?.isEnabled=managed;pencil?.isHidden=name.isEditable || !managed
+  if let current,current.detachedCopy==true,current.cloudFolderID==nil{syncCaption.stringValue=LF("Odpojená kopie z týmu %@. Neaktualizuje se a změny se do týmu neposílají.",current.formerCloudOwnerName ?? L("Tým"));if signedIn,saved{syncButton.title=L("Znovu synchronizovat s týmem");syncButton.toolTip=L("Znovu připojí týmovou složku. Relace, které v týmu ještě nejsou, se nahrají.")}}
   if let current,current.cloudTeam==true{syncCaption.stringValue=managed ? LF("Složka týmu %@. Relace se nahrávají do cloudu a stahují sem.",current.cloudOwnerName ?? L("Tým")):L("Týmovou složku nastavuje vlastník nebo správce týmu. Tady vybereš jen místní adresář.")}
   askBeforeDelete.isHidden = !(cloud && current?.confirmLocalDeletes==false) || combined;askBeforeDelete.state = .off
   updateContext()
   syncCaption.frame.origin.x=syncButton.isHidden ? 272:536;syncCaption.frame.size.width=syncButton.isHidden ? 600:336
+  syncCaption.usesSingleLineMode=false;syncCaption.cell?.wraps=true;syncCaption.maximumNumberOfLines=2;syncCaption.lineBreakMode = .byWordWrapping;syncCaption.frame.size.height=syncCaption.stringValue.count>52 ? 30:22;syncCaption.frame.origin.y=(syncCaption.stringValue.count>52 ? 316:320)+Self.lift
   syncButton.needsDisplay=true
  }
  @objc func addTopic(){
@@ -420,11 +430,21 @@ final class TopicSettings:NSObject,NSTableViewDataSource,NSTableViewDelegate,NST
  private func showCombinedChoice(_ visible:Bool){mode.superview?.isHidden = !visible}
  @objc func syncSelected(){
   guard let topic=list.first(where:{$0.id==editingID}) else{return}
-  if topic.cloudFolderID != nil{Task{@MainActor in await CloudLibrary.shared.sync();await CloudFolders.shared.refresh(CloudLibrary.shared.connection)};return}
+  if topic.cloudFolderID != nil{syncNow();return}
   if signedIn,!CloudFolders.shared.canMoveToCloud{Task{@MainActor in if await FolderDialogs.cloudReady(){self.updateMode();self.syncSelected()}else{self.updateMode()}};return}
   guard signedIn else{return}
   // Přesun pracuje s uloženou složkou; neuložené změny by se ztratily.
   if hasUnsavedChanges{showError(L("Nejdřív ulož změny složky, pak ji synchronizuj s cloudem."));return}
+  // Dřívější cloudová složka odpojená na tomto Macu se vrátí do stejné cloudové složky.
+  if CloudFolders.shared.isStopped(topic) || topic.detachedCopy==true {
+   Task{@MainActor in
+    guard await FolderDialogs.resumeSync(topic) else{return}
+    self.list=Topics.all
+    if let target=self.list.first(where:{$0.cloudFolderID != nil && $0.cloudFolderID==topic.formerCloudFolderID}){self.editingID=target.id}
+    self.reloadFolders()
+   }
+   return
+  }
   Task{@MainActor in
    await FolderDialogs.move([topic]);self.list=Topics.all
    if let moved=CloudFolders.shared.records.first(where:{$0.migratedLocalIDs?.contains(topic.id)==true}),let target=self.list.first(where:{$0.cloudFolderID==moved.id}){self.editingID=target.id}
@@ -432,6 +452,22 @@ final class TopicSettings:NSObject,NSTableViewDataSource,NSTableViewDelegate,NST
   }
  }
  /// Smaže složku: cloudovou i na webu (30 dní v Koši), adresář jde do Koše v macOS.
+ @objc func syncNow(){Task{@MainActor in await CloudLibrary.shared.sync();await CloudFolders.shared.refresh(CloudLibrary.shared.connection)}}
+ @objc func showSyncMenu(){
+  let menu=NSMenu();menu.autoenablesItems=false
+  let now=NSMenuItem(title:L("Synchronizovat teď"),action:#selector(syncNow),keyEquivalent:"");now.target=self;now.image=NSImage(systemSymbolName:"arrow.triangle.2.circlepath",accessibilityDescription:nil);menu.addItem(now)
+  menu.addItem(.separator())
+  let stop=NSMenuItem(title:L("Přestat synchronizovat na tomto Macu…"),action:#selector(stopSyncSelected),keyEquivalent:"");stop.target=self;stop.image=NSImage(systemSymbolName:"icloud.slash",accessibilityDescription:nil);menu.addItem(stop)
+  menu.popUp(positioning:nil,at:NSPoint(x:0,y:syncMenuButton.isFlipped ? syncMenuButton.bounds.maxY+4:syncMenuButton.bounds.minY-4),in:syncMenuButton)
+ }
+ @objc func stopSyncSelected(){
+  guard let topic=list.first(where:{$0.id==editingID}),topic.cloudFolderID != nil else{return}
+  if hasUnsavedChanges{showError(L("Nejdřív ulož změny složky, pak synchronizaci ukonči."));return}
+  Task{@MainActor in
+   guard let local=await FolderDialogs.stopSync(topic) else{return}
+   self.list=Topics.all;self.editingID=local.id;self.reloadFolders()
+  }
+ }
  @objc func deleteTopic(){
   guard let topic=list.first(where:{$0.id==editingID}) else{return}
   let alert=NSAlert();alert.messageText=LF("Smazat složku „%@“?",topic.displayName)
@@ -704,7 +740,7 @@ final class TopicSettings:NSObject,NSTableViewDataSource,NSTableViewDelegate,NST
   topic.commentTemplate=commentTemplate;topic.imageTemplate=imageTemplate
   topic.contextPolicy=contextPolicy==ContextPolicy() ? nil:contextPolicy;topic.defaultTitle=defaultTitleValue
   let previous=list.first{$0.id==topic.id && $0.cloudFolderID==nil}
-  if let previous{topic.formerCloudFolderID=previous.formerCloudFolderID;topic.formerCloudOwnerID=previous.formerCloudOwnerID;topic.formerCloudOrigin=previous.formerCloudOrigin}
+  if let previous{topic.formerCloudFolderID=previous.formerCloudFolderID;topic.formerCloudOwnerID=previous.formerCloudOwnerID;topic.formerCloudOrigin=previous.formerCloudOrigin;topic.formerCloudOwnerName=previous.formerCloudOwnerName;topic.detachedCopy=previous.detachedCopy}
   if let previous,!confirmTemplateChange(previous,template:topic.markdownTemplate,file:topic.combinedTemplate,comment:topic.commentTemplate,image:topic.imageTemplate){return}
   var updated=list.filter{$0.cloudFolderID==nil}
   if let i=updated.firstIndex(where:{$0.id==topic.id}){updated[i]=topic}else{updated.append(topic)}

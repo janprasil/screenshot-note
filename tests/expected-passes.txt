@@ -126,3 +126,7 @@ PASS: sync paused reasons follow /me upload_allowed and plan state; billing off,
 PASS: 402/413 notices are personal only, survive an older /me, clear on a newer allowed /me, a drained queue, expiry or account switch
 PASS: local-only offer rules, per-account snooze for every dialog outcome (no 5 s re-pop), copy for all reasons and the plan link
 PASS: Shortcuts capture request texts, heading only for untitled sessions and remembered recording choice
+PASS: stop syncing a personal folder: local copy keeps the directory, index and xattr; the cloud folder stays, is hidden on this Mac and is not offered for mapping or repair
+PASS: re-enabling returns the cloud folder as a repair candidate; also deleting from the cloud trashes only the cloud folder and keeps local files
+PASS: stop syncing a team folder keeps a detached copy named after the team; no cloud deletion; re-enabling targets the same team folder
+PASS: stop syncing with unsent changes: dialog counts them, a queued new session is saved into the local folder and never uploaded, transfer plans into the folder are dropped, offline and team dialogs offer no cloud deletion

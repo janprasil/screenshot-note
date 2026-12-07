@@ -853,6 +853,22 @@ final class CloudLibrary {
   return result
  }
  private func editFile(_ item:ParkedItem)->URL{item.url.pathExtension.lowercased()=="json" ? item.url:item.url.appendingPathComponent("edit.json")}
+ /// Čekající nahrání, doplnění a úpravy jedné cloudové složky; relace složky podle ID z indexu.
+ func folderQueue(folder:UUID,sessions:Set<UUID>)->[ParkedItem] {
+  var result:[ParkedItem]=[]
+  for (url,job) in jobs() where job.manifest.folder_id==folder || sessions.contains(job.sessionID) {
+   result.append(ParkedItem(url:url,kind:job.manifest.base_images==nil ? .upload:.addition,sessionID:job.sessionID,title:job.manifest.title,reason:nil,stranded:false,retryable:false))
+  }
+  for (url,edit) in edits() where sessions.contains(edit.sessionID) {
+   result.append(ParkedItem(url:url,kind:.edit,sessionID:edit.sessionID,title:edit.fields.title,reason:nil,stranded:false,retryable:false))
+  }
+  return result
+ }
+ /// Čekající mazání příloh relací složky; po ukončení synchronizace se už neposílají.
+ func folderRemovals(sessions:Set<UUID>)->[URL]{removals().filter{sessions.contains($0.1.sessionID)}.map(\.0)}
+ func dropRemovals(_ files:[URL]){for file in files{try? fm.removeItem(at:file)};didChange?()}
+ /// Text čekající úpravy (pro zápis do místního souboru).
+ func editFields(_ item:ParkedItem)->CloudEdit.Fields?{item.kind == .edit ? readEdit(editFile(item))?.fields:nil}
  /// Vrátí odloženou položku do fronty a vynuluje její chyby.
  func retryParked(_ item:ParkedItem)throws {
   guard item.retryable,!item.stranded else{throw CloudFailure.invalid}

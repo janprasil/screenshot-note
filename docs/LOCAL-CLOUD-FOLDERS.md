@@ -119,6 +119,34 @@ next to personal ones, personal first.
   mapping and session index are reused; downloading resumes without duplicates.
 - **Author.** See `{author}` in CLOUD-REST.md; combined mode works unchanged.
 
+## Stop syncing on this Mac
+
+Folder settings → arrow next to „Synchronizováno s cloudem“ → „Přestat synchronizovat
+na tomto Macu…“. It never deletes the cloud copy; the web, other devices and other team
+members are unaffected.
+
+- **Result.** The folder becomes a local folder `former-cloud:…` with the same directory
+  (like disconnecting the Mac). The cloud record stays with `stopped = true` and an empty
+  directory: it is hidden from topics, not downloaded, not offered for mapping and not a
+  repair candidate. Catalog refreshes keep the flag. Session index and xattrs stay.
+- **Personal folder.** Optional „Smazat i z cloudu“ (off by default, online only) trashes
+  the cloud folder (30 days); local files stay.
+- **Team folder.** The local folder is a **detached copy** (`detachedCopy`, team name in
+  `formerCloudOwnerName`, shown as „Odpojená kopie · Tým X“): a snapshot without updates;
+  nothing is sent to the team. Members get no cloud deletion.
+- **Unsent changes.** The dialog counts queued uploads, additions, edits and attachment
+  removals of the folder and offers „Nejdřív odeslat změny“ when online. On stop, a queued
+  text edit is written into the local file when unchanged, otherwise (and for new or
+  extended sessions) it is saved as a local note in the folder; nothing is uploaded later.
+  Attachment removals are dropped. Pending Folder Transfers plans into the folder are dropped.
+- **Offline.** Only local changes; no request is sent.
+- **Subfolders** stay as plain directories; **AI titles** turn off (local folders have none).
+- **Re-enabling** („Synchronizovat s cloudem“ / „Znovu synchronizovat s týmem“) clears the
+  flag and runs the existing repair: sessions known to the index by ID are not uploaded
+  again, differing versions are written as `_cloud.md`.
+- **Disconnecting the whole Mac** is unchanged: personal folders become local, team folders
+  stay hidden records and resume after signing in.
+
 ## Validation
 
 `./build.sh` checks filesystem aliases, missing descendants, local/cloud and

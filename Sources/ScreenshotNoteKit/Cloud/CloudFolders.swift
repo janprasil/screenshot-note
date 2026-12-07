@@ -103,7 +103,7 @@ final class CloudFolders {
  private func mine(_ record:CloudFolderRecord)->Bool{account.map{record.account==$0.0 && record.origin==$0.1} ?? false}
  private func matches(_ record:CloudFolderRecord,_ topic:Topic)->Bool{mine(record) && record.id==topic.cloudFolderID && record.owner==topic.cloudOwnerID && record.origin==topic.cloudOrigin}
  /// Osobní a týmové složky aktivního účtu; osobní první, jinak pořadí katalogu.
- var topics:[Topic]{let list=records.filter{mine($0) && $0.remoteDeleted != true && $0.unavailable != true};return (list.filter{!$0.isTeam}+list.filter(\.isTeam)).map(\.topic)}
+ var topics:[Topic]{let list=records.filter{mine($0) && $0.remoteDeleted != true && $0.unavailable != true && $0.stopped != true};return (list.filter{!$0.isTeam}+list.filter(\.isTeam)).map(\.topic)}
  /// Složky smazané na webu, které mají místní adresář.
  var deletedRemotely:[CloudFolderRecord]{records.filter{mine($0) && $0.remoteDeleted==true && $0.unavailable != true}}
  /// Složka aktivního účtu skrytá po ztrátě přístupu k týmu.
@@ -146,7 +146,7 @@ final class CloudFolders {
   var updated=records.filter{!mine($0)},lost:[CloudFolderRecord]=[]
   for var folder in folders {
    let previous=records.first(where:{mine($0) && $0.id==folder.id && $0.owner==folder.owner})
-   folder.folder=previous?.folder ?? "";folder.migratedLocalIDs=previous?.migratedLocalIDs;folder.confirmLocalDeletes=previous?.confirmLocalDeletes;folder.missingRoot=previous?.missingRoot;folder.detached=previous?.detached
+   folder.folder=previous?.folder ?? "";folder.migratedLocalIDs=previous?.migratedLocalIDs;folder.confirmLocalDeletes=previous?.confirmLocalDeletes;folder.missingRoot=previous?.missingRoot;folder.detached=previous?.detached;folder.stopped=previous?.stopped
    folder.accountID=account.0;folder.unavailable=nil
    // Týmová složka: chybějící název a role se doplní z /me.
    if let team=teams[folder.owner]{folder.ownerKind=LibraryKind.team.rawValue;folder.ownerName=folder.ownerName ?? team.name;folder.role=folder.role ?? team.role}
@@ -274,6 +274,55 @@ final class CloudFolders {
   }
   NotificationCenter.default.post(name:.cloudFoldersChanged,object:nil)
  }
+ /// ID relací složky z indexu (pro frontu).
+ func sessionIDs(_ topic:Topic)->Set<UUID>{Set(SessionIndex.shared.all.filter{Self.inFolder($0,topic)}.compactMap{UUID(uuidString:$0.id)})}
+ /// Záznam složky, jejíž synchronizaci tento Mac ukončil, podle lokální kopie.
+ private func stoppedRecord(_ local:Topic)->Int?{records.firstIndex{mine($0) && $0.stopped==true && $0.id==local.formerCloudFolderID && $0.owner==local.formerCloudOwnerID && $0.origin==local.formerCloudOrigin}}
+ /// Lokální kopie složky, jejíž synchronizaci tento Mac ukončil; cloudová složka pořád existuje.
+ func isStopped(_ local:Topic)->Bool{local.cloudFolderID==nil && stoppedRecord(local) != nil}
+ /// Přestat synchronizovat na tomto Macu: místní soubory převezme lokální složka, cloud zůstává beze změny.
+ /// Index relací zůstává, aby opětovné zapnutí spárovalo relace podle ID. Vrací lokální složku (nil bez adresáře).
+ @discardableResult func stopSync(_ topic:Topic)throws->Topic? {
+  guard readable,let i=records.firstIndex(where:{matches($0,topic) && $0.unavailable != true && $0.stopped != true}) else{throw CloudFailure.invalid}
+  let record=records[i]
+  var updated=records;updated[i].folder="";updated[i].stopped=true;updated[i].missingRoot=nil;updated[i].detached=nil;updated[i].migratedLocalIDs=nil
+  var local=storedLocal(),copy:Topic?=nil,moved:[String:String]=[:]
+  if !record.folder.isEmpty {
+   var value=localCopy(record)
+   // Týmová složka zůstane jako odpojená kopie s názvem týmu.
+   if record.isTeam{value.detachedCopy=true;value.formerCloudOwnerName=record.ownerName}
+   let old=superseded(record,local)
+   local.removeAll{old.contains($0.id) || $0.id==value.id};local.append(value);copy=value
+   for id in [record.topic.id]+old{moved[id]=value.id}
+  }
+  let hidden=Set(updated.flatMap{$0.migratedLocalIDs ?? []})
+  try Topics.validateDestinations(local.filter{!hidden.contains($0.id)}+updated.map(\.topic))
+  try saveLocal(local);try persist(updated);rememberMoved(moved)
+  // Rozpracovaná mazání z disku se zahodí; nic z nich už nemá jít do cloudu.
+  if let base=try? Topics.checkedDestination(record.folder),!record.folder.isEmpty {
+   let index=SessionIndex.shared
+   index.batch{for var item in index.cloudRecords(base:base,folder:record.id) where item.missingSince != nil || item.held != nil || item.askDelete != nil{item.missingSince=nil;item.held=nil;item.askDelete=nil;item.confirmed=nil;index.put(item)}}
+  }
+  NotificationCenter.default.post(name:.cloudFoldersChanged,object:nil)
+  return copy
+ }
+ /// Smaže z cloudu osobní složku, jejíž synchronizaci tento Mac ukončil (30 dní v Koši na webu); místní soubory zůstávají.
+ @MainActor func trashStopped(_ local:Topic)async throws {
+  guard let i=stoppedRecord(local),let c=currentConnection(),let endpoint=CloudEndpoint(c.endpoint),account?.0==c.ownerID,records[i].origin==c.endpoint else{throw CloudFailure.invalid}
+  let record=records[i]
+  guard !record.isTeam else{throw Self.forbidden}
+  do{_ = try await send(endpoint,"/api/v1/folders/"+record.id.uuidString.lowercased()+"/trash","POST",c.token,Data("{}".utf8))}
+  catch let failure as CloudFailure where failure.status==404 && failure.code=="not_found"{}
+  catch let failure as CloudFailure{throw Self.friendly(failure)}
+  guard currentConnection()?.token==c.token else{throw CloudFailure.invalid}
+  try persist(without([record]))
+  NotificationCenter.default.post(name:.cloudFoldersChanged,object:nil)
+ }
+ /// Znovu zapnout synchronizaci lokální kopie: cloudová složka se vrátí a spáruje se přes znovupropojení.
+ func resumeStopped(_ local:Topic)throws {
+  guard let i=stoppedRecord(local) else{throw CloudFailure.invalid}
+  var updated=records;updated[i].stopped=nil;try persist(updated)
+ }
  /// Adresáře jiných složek uvnitř kořene (dřívější vnoření); synchronizace ani mazání do nich nelezou.
  func nestedRoots(_ base:URL)->Set<String> {
   Set(otherTopics.filter(\.savesLocally).compactMap{try? Topics.checkedDestination($0.folder)}.filter{Topics.inside($0,base)}.map{SessionIndex.key($0)})
@@ -334,7 +383,7 @@ final class CloudFolders {
  var repairCandidates:[Topic] {
   guard let account else{return []}
   let hidden=migratedLocalIDs,active=topics
-  return storedLocal().filter{local in local.formerCloudOrigin==account.1 && local.formerCloudOwnerID==account.0 && !hidden.contains(local.id) && active.contains{$0.cloudFolderID != nil && $0.cloudFolderID==local.formerCloudFolderID && $0.cloudOwnerID==local.formerCloudOwnerID}}
+  return storedLocal().filter{local in local.formerCloudOrigin==account.1 && (local.formerCloudOwnerID==account.0 || local.detachedCopy==true) && !hidden.contains(local.id) && active.contains{$0.cloudFolderID != nil && $0.cloudFolderID==local.formerCloudFolderID && $0.cloudOwnerID==local.formerCloudOwnerID}}
  }
  /// Znovupropojení: místní relace se nahrají existující cestou přesunu, cloudové se stáhnou.
  @MainActor func repair(_ source:Topic,library:CloudLibrary = .shared,transfers:FolderTransfers = .shared)async throws->Bool {
@@ -399,13 +448,16 @@ final class CloudFolders {
   return (.init(title:r.title,comment:r.comment,captions:r.images.map{r.notes[$0] ?? ""}),r.revision)
  }
  /// Při konfliktu úprav zůstane místní text v souboru relace; stahování pak zapíše cloudovou verzi jako _cloud.md.
- func keepLocalEdit(_ id:UUID,_ fields:CloudLibrary.CloudEdit.Fields) {
+ @discardableResult func keepLocalEdit(_ id:UUID,_ fields:CloudLibrary.CloudEdit.Fields)->Bool {
+  var written=false
   for r in SessionIndex.shared.all where r.isCloud && r.id==id.uuidString.lowercased() && r.stem==nil && r.trashed != true {
    let file=URL(fileURLWithPath:r.file)
    guard fileHash(file)==r.files[file.lastPathComponent],r.images.count==fields.captions.count else{continue}
    let screenshots=renderImageBlocks(zip(r.images,fields.captions.map(escapeServerMarkdown)).map{ImageBlock(name:$0.0,caption:$0.1)},template:r.imageTemplate)
-   try? Data(renderSessionTemplate(r.template,title:serverTitle(fields.title.isEmpty ? (r.fallback.flatMap{$0.isEmpty ? nil:$0} ?? DefaultTitle.global ?? builtInSessionTitle):fields.title),screenshots:screenshots,text:escapeServerMarkdown(fields.comment),author:serverTitle(r.author ?? "")).utf8).write(to:file,options:.atomic);writeSessionTag(file,r.id)
+   guard (try? Data(renderSessionTemplate(r.template,title:serverTitle(fields.title.isEmpty ? (r.fallback.flatMap{$0.isEmpty ? nil:$0} ?? DefaultTitle.global ?? builtInSessionTitle):fields.title),screenshots:screenshots,text:escapeServerMarkdown(fields.comment),author:serverTitle(r.author ?? "")).utf8).write(to:file,options:.atomic)) != nil else{continue}
+   writeSessionTag(file,r.id);written=true
   }
+  return written
  }
  func finishTransfer(_ source:Topic,to target:Topic)throws {
   // Cíl je osobní nebo dostupná týmová složka aktivního účtu.
@@ -467,7 +519,7 @@ final class CloudFolders {
   var updated=records,next=result.record(owner:owner,origin:c.endpoint,library:record.owner)
   // Vlastník složky se úpravou nemění.
   guard next.owner==record.owner else{throw CloudFailure.invalid}
-  next.folder=updated[index].folder;next.migratedLocalIDs=updated[index].migratedLocalIDs;next.confirmLocalDeletes=updated[index].confirmLocalDeletes;next.missingRoot=updated[index].missingRoot;next.detached=updated[index].detached
+  next.folder=updated[index].folder;next.migratedLocalIDs=updated[index].migratedLocalIDs;next.confirmLocalDeletes=updated[index].confirmLocalDeletes;next.missingRoot=updated[index].missingRoot;next.detached=updated[index].detached;next.stopped=updated[index].stopped
   next.ownerKind=record.ownerKind;next.ownerName=next.ownerName ?? record.ownerName;next.role=next.role ?? record.role
   // Uložení nastavení AI název nevrací; drží se poslední známý stav.
   next.aiTitle=next.aiTitle ?? updated[index].aiTitle;next.defaultTitle=next.defaultTitle ?? updated[index].defaultTitle

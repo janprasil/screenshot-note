@@ -1,0 +1,127 @@
+import AppKit
+@testable import ScreenshotNoteKit
+
+/// Přestat synchronizovat cloudovou složku na tomto Macu (#133): cloud zůstává, místní soubory převezme lokální složka.
+@MainActor func stopSyncTests() async throws {
+ let root=fm.temporaryDirectory.appendingPathComponent("sn-stop-sync-"+UUID().uuidString)
+ try fm.createDirectory(at:root,withIntermediateDirectories:true);defer{try? fm.removeItem(at:root)}
+ let previousIndex=SessionIndex.shared;SessionIndex.shared=SessionIndex(file:root.appendingPathComponent("index.json"));defer{SessionIndex.shared=previousIndex}
+ let language=AppLanguage.override;AppLanguage.override="cs";defer{AppLanguage.override=language}
+ let c=cloudFixtureConnection(),owner=c.ownerID!,team=UUID()
+ var local:[Topic]=[],sent:[String]=[],trashFailure:CloudFailure?=nil
+ let store=CloudFolders(file:root.appendingPathComponent("folders.json"),connection:{c},localTopics:{local},request:{_,_,_,_ in throw CloudFailure.invalid},
+  send:{_,path,_,_,_ in sent.append(path);if let trashFailure{throw trashFailure};return try JSONSerialization.data(withJSONObject:["data":["ok":true]])},storedLocal:{local},saveLocal:{local=$0})
+ store.activate(c)
+ let libraries=[CloudLibraryRef(id:team,kind:"team",name:"Studio",role:"member")]
+ let personalID=UUID(),teamID=UUID()
+ let personalDir=root.appendingPathComponent("Osobní"),teamDir=root.appendingPathComponent("Tým")
+ var personal=CloudFolderRecord(id:personalID,name:"Výzkum",owner:owner,origin:c.endpoint,accountID:owner);personal.aiTitle=true;personal.defaultTitle="Rozhovor"
+ var shared=CloudFolderRecord(id:teamID,name:"Podklady",owner:team,origin:c.endpoint,accountID:owner);shared.ownerKind="team"
+ var personalListed=true
+ func catalog()throws{try store.accept((personalListed ? [personal]:[])+[shared],libraries:libraries)}
+ try catalog()
+ try fm.createDirectory(at:personalDir,withIntermediateDirectories:true);try fm.createDirectory(at:teamDir,withIntermediateDirectories:true)
+ try store.setFolder(store.topics.first{$0.cloudFolderID==personalID}!,path:personalDir.path);try store.setFolder(store.topics.first{$0.cloudFolderID==teamID}!,path:teamDir.path)
+ // Stažená relace v každé složce: Markdown, xattr a cloudový záznam indexu.
+ func downloaded(_ dir:URL,_ folder:UUID,_ folderOwner:UUID)throws->UUID {
+  let id=UUID(),file=dir.appendingPathComponent("Relace.md");try "# Relace\n\nText\n".write(to:file,atomically:true,encoding:.utf8);writeSessionTag(file,id.uuidString.lowercased())
+  SessionIndex.shared.put(SessionRecord(id:id.uuidString.lowercased(),file:SessionIndex.key(file),start:0,length:16,hash:"",heading:"# Relace",title:"Relace",comment:"Text",template:defaultMarkdownTemplate,images:[],notes:[:],combined:false,footer:"",files:[:],seen:1,base:SessionIndex.key(dir),folder:folder.uuidString.lowercased(),owner:folderOwner.uuidString.lowercased(),origin:c.endpoint))
+  return id
+ }
+ let personalSession=try downloaded(personalDir,personalID,owner),teamSession=try downloaded(teamDir,teamID,team)
+ // Rozpracované mazání z disku se při ukončení zahodí.
+ if var record=SessionIndex.shared.all.first(where:{$0.id==personalSession.uuidString.lowercased()}){record.missingSince=1;record.held=true;SessionIndex.shared.put(record)}
+
+ // Osobní složka: lokální kopie se stejným adresářem, cloud beze změny, nic se neposílá.
+ let personalTopic=store.topics.first{$0.cloudFolderID==personalID}!
+ let copy=try store.stopSync(personalTopic)!
+ assert(copy.cloudFolderID==nil && copy.folder==personalDir.path && copy.formerCloudFolderID==personalID && copy.formerCloudOwnerID==owner && copy.detachedCopy==nil)
+ assert(copy.aiTitle==nil && copy.defaultTitle=="Rozhovor" && copy.storageKind=="Jen na tomto Macu")
+ assert(local.map(\.id)==[copy.id] && sent.isEmpty && fm.fileExists(atPath:personalDir.appendingPathComponent("Relace.md").path))
+ assert(!store.topics.contains{$0.cloudFolderID==personalID} && store.records.first{$0.id==personalID}?.stopped==true && store.records.first{$0.id==personalID}?.folder=="")
+ assert(store.isStopped(copy) && store.repairCandidates.isEmpty && !FolderDialogs.unmappedFolders(store).contains{$0.cloudFolderID==personalID})
+ // Index i xattr zůstávají kvůli párování podle ID při opětovném zapnutí; zadržené mazání zmizelo.
+ let kept=SessionIndex.shared.all.first{$0.id==personalSession.uuidString.lowercased()}
+ assert(kept?.isCloud==true && kept?.held==nil && kept?.missingSince==nil && readSessionTag(personalDir.appendingPathComponent("Relace.md"))==personalSession.uuidString.lowercased())
+ // Další načtení katalogu složku nevrátí ani se neptá na adresář.
+ try catalog()
+ assert(!store.topics.contains{$0.cloudFolderID==personalID} && store.isStopped(copy) && store.deletedRemotely.isEmpty)
+ print("PASS: stop syncing a personal folder: local copy keeps the directory, index and xattr; the cloud folder stays, is hidden on this Mac and is not offered for mapping or repair")
+
+ // Opětovné zapnutí: cloudová složka se vrátí jako kandidát znovupropojení (párování podle ID), ne jako nová bez adresáře.
+ try store.resumeStopped(copy)
+ assert(store.topics.contains{$0.cloudFolderID==personalID} && store.repairCandidates.map(\.id)==[copy.id] && !FolderDialogs.unmappedFolders(store).contains{$0.cloudFolderID==personalID})
+ try store.stopSync(store.topics.first{$0.cloudFolderID==personalID}!)
+ assert(store.isStopped(copy) && store.repairCandidates.isEmpty)
+ // Smazat i z cloudu: chyba serveru nic nezmění, úspěch odstraní jen cloudovou složku, místní soubory zůstanou.
+ trashFailure=CloudFailure("down",status:503)
+ do{try await store.trashStopped(copy);assertionFailure("Failed trash must throw")}catch{}
+ assert(store.isStopped(copy));trashFailure=nil;sent.removeAll()
+ try await store.trashStopped(copy);personalListed=false
+ assert(sent==["/api/v1/folders/"+personalID.uuidString.lowercased()+"/trash"] && !store.records.contains{$0.id==personalID} && local.contains{$0.id==copy.id} && fm.fileExists(atPath:personalDir.appendingPathComponent("Relace.md").path))
+ print("PASS: re-enabling returns the cloud folder as a repair candidate; also deleting from the cloud trashes only the cloud folder and keeps local files")
+
+ // Týmová složka: odpojená kopie s názvem týmu, člen nemůže mazat z cloudu.
+ sent.removeAll()
+ let teamTopic=store.topics.first{$0.cloudFolderID==teamID}!
+ let teamCopy=try store.stopSync(teamTopic)!
+ assert(teamCopy.detachedCopy==true && teamCopy.formerCloudOwnerName=="Studio" && teamCopy.formerCloudOwnerID==team && teamCopy.storageKind=="Odpojená kopie · Tým Studio" && teamCopy.storageSymbol=="person.2.slash")
+ assert(!store.topics.contains{$0.cloudTeam==true} && store.isStopped(teamCopy) && store.repairCandidates.isEmpty && SessionIndex.shared.all.contains{$0.id==teamSession.uuidString.lowercased() && $0.isCloud})
+ do{try await store.trashStopped(teamCopy);assertionFailure("Member must not trash a team folder")}catch{}
+ assert(sent.isEmpty && store.isStopped(teamCopy))
+ try catalog();assert(!store.topics.contains{$0.cloudTeam==true})
+ // Návrat do týmu jde přes znovupropojení do téže týmové složky.
+ try store.resumeStopped(teamCopy)
+ assert(store.repairCandidates.map(\.id)==[teamCopy.id] && store.topics.contains{$0.cloudFolderID==teamID})
+ print("PASS: stop syncing a team folder keeps a detached copy named after the team; no cloud deletion; re-enabling targets the same team folder")
+
+ // Neodeslané změny: nová relace ve frontě se uloží do místní složky a do cloudu nejde; plán přesunu do složky se zahodí.
+ try await stopSyncQueueTests(root:root.appendingPathComponent("queue"))
+}
+
+@MainActor private func stopSyncQueueTests(root:URL) async throws {
+ try fm.createDirectory(at:root,withIntermediateDirectories:true)
+ let c=cloudFixtureConnection(),owner=c.ownerID!,folderID=UUID(),dir=root.appendingPathComponent("Cloud")
+ try fm.createDirectory(at:dir,withIntermediateDirectories:true)
+ var local:[Topic]=[],sent:[String]=[]
+ let store=CloudFolders(file:root.appendingPathComponent("folders.json"),connection:{c},localTopics:{local},request:{_,_,_,_ in throw CloudFailure.invalid},
+  send:{_,path,_,_,_ in sent.append(path);return Data("{}".utf8)},storedLocal:{local},saveLocal:{local=$0})
+ store.activate(c)
+ try store.accept([CloudFolderRecord(id:folderID,name:"Fronta",owner:owner,origin:c.endpoint,accountID:owner)])
+ try store.setFolder(store.topics[0],path:dir.path)
+ let vault=CloudMemoryVault();vault.value=c
+ let library=CloudLibrary(queue:root.appendingPathComponent("outbox"),vault:vault,endpoint:CloudEndpoint(c.endpoint)!)
+ let work=root.appendingPathComponent("draft");try fm.createDirectory(at:work,withIntermediateDirectories:true)
+ try cloudFixturePNG().write(to:work.appendingPathComponent("a.png"))
+ let topic=store.topics[0]
+ try library.enqueue(Draft(images:["a.png"],comment:"Neodeslaný text",title:"Neodeslaná",topic:topic),root:work,folders:store.topics)
+ // Jiná složka se nepočítá.
+ assert(library.folderQueue(folder:folderID,sessions:[]).count==1 && library.folderQueue(folder:UUID(),sessions:[]).isEmpty)
+ // Rozpracovaný přesun lokální složky do této cloudové složky.
+ let plans=root.appendingPathComponent("transfers");try fm.createDirectory(at:plans,withIntermediateDirectories:true)
+ let source=Topic(id:"local-src",name:"Zdroj",detail:"",folder:root.appendingPathComponent("src").path,combined:false,combinedFile:"Notes.md")
+ let plan:[String:Any]=["source":try JSONSerialization.jsonObject(with:JSONEncoder().encode(source)),"target":try JSONSerialization.jsonObject(with:JSONEncoder().encode(topic)),"owner":owner.uuidString,"origin":c.endpoint,"entries":[]]
+ try JSONSerialization.data(withJSONObject:plan).write(to:plans.appendingPathComponent("plan.json"))
+ try JSONSerialization.data(withJSONObject:["x":1]).write(to:plans.appendingPathComponent("other.json"))
+ // Online dialog: počet změn a tlačítko „Nejdřív odeslat změny“; offline bez něj a bez mazání z cloudu.
+ var asked:[FolderDialogs.StopSyncPrompt]=[]
+ let result=await FolderDialogs.stopSync(topic,folders:store,library:library,transfers:FolderTransfers(directory:plans),ask:{prompt in asked.append(prompt);return (0,false)})
+ assert(asked.count==1 && asked[0].buttons.count==3 && asked[0].sendFirst==1 && asked[0].info.contains("1 změna ještě není v cloudu") && asked[0].deleteOption != nil && asked[0].warning)
+ let offline=FolderDialogs.stopSyncPrompt(topic,pending:2,online:false)
+ assert(offline.buttons.count==2 && offline.sendFirst==nil && offline.deleteOption==nil && offline.info.contains("Mac je offline") && offline.info.contains("2 změny"))
+ var teamTopic=topic;teamTopic.cloudTeam=true;teamTopic.cloudOwnerName="Studio"
+ let teamPrompt=FolderDialogs.stopSyncPrompt(teamTopic,pending:0,online:true)
+ assert(teamPrompt.deleteOption==nil && teamPrompt.buttons.count==2 && teamPrompt.title.contains("Studio · Fronta") && teamPrompt.info.contains("odpojená kopie"))
+ // Výsledek: lokální složka, fronta prázdná, relace uložená v adresáři, nic neodešlo, plán zahozen.
+ let markdowns=((try? fm.contentsOfDirectory(atPath:dir.path)) ?? []).filter{$0.hasSuffix(".md")}
+ assert(result?.cloudFolderID==nil && result?.folder==dir.path && library.folderQueue(folder:folderID,sessions:[]).isEmpty && library.pendingCount==0)
+ assert(markdowns.count==1 && (try? String(contentsOf:dir.appendingPathComponent(markdowns[0]),encoding:.utf8))?.contains("Neodeslaný text")==true && sent.isEmpty)
+ assert(!fm.fileExists(atPath:plans.appendingPathComponent("plan.json").path) && fm.fileExists(atPath:plans.appendingPathComponent("other.json").path))
+ // Zrušení dialogu nic nezmění.
+ var second=CloudFolderRecord(id:UUID(),name:"Druhá",owner:owner,origin:c.endpoint,accountID:owner);second.folder=""
+ try store.accept([store.records.first{$0.id==folderID}!,second])
+ let other=store.topics.first{$0.cloudFolderID==second.id}!
+ let cancelled=await FolderDialogs.stopSync(other,folders:store,library:library,transfers:FolderTransfers(directory:plans),ask:{_ in (1,false)})
+ assert(cancelled==nil && store.topics.contains{$0.cloudFolderID==second.id})
+ print("PASS: stop syncing with unsent changes: dialog counts them, a queued new session is saved into the local folder and never uploaded, transfer plans into the folder are dropped, offline and team dialogs offer no cloud deletion")
+}

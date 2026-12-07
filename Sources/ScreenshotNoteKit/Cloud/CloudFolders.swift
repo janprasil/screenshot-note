@@ -688,6 +688,8 @@ final class CloudFolders {
   activate(connection)
   guard !syncing,readable,let c=connection,let owner=c.ownerID,let endpoint=CloudEndpoint(c.endpoint) else{return}
   syncing=true;defer{syncing=false;NotificationCenter.default.post(name:.cloudFoldersChanged,object:nil)}
+  // Chyba jedné složky v omezeném průchodu neodkládá ostatní složky; globální odstup jen při 401/429 nebo chybě mimo složky.
+  var folderOnly=false
   do {
    // Týmy z /me; tým, který zmizel, skryje své složky dřív, než se cokoli stáhne.
    var libraries=try await self.libraries(endpoint:endpoint,token:c.token,owner:owner)
@@ -724,7 +726,7 @@ final class CloudFolders {
      if let cloud=error as? CloudFailure,[401,429].contains(cloud.status){break}
     }
    }
-   if let failure{throw failure}
+   if let failure{folderOnly=folders != nil;throw failure}
    if folders==nil{failedFolders=[]}
    // Chybu a odstup ruší úspěch všech složek, které předtím selhaly.
    if failedFolders.isEmpty{lastError=nil;failures=0;retryAt = .distantPast}
@@ -732,7 +734,8 @@ final class CloudFolders {
    lastError=(error as? CloudFailure)?.message ?? L("Cloudové složky se nepodařilo synchronizovat. Místní data zůstávají zachovaná.")
    // Potíže serveru nebo sítě prodlužují odstup (Retry-After má přednost); vadná jedna relace ne.
    let cloud=error as? CloudFailure
-   if error is URLError || (cloud.map{$0.status==401 || $0.status==429 || $0.status>=500 || $0.retryAfter>0} ?? false) {
+   let serviceWide = !folderOnly || (cloud.map{$0.status==401 || $0.status==429} ?? false)
+   if serviceWide && (error is URLError || (cloud.map{$0.status==401 || $0.status==429 || $0.status>=500 || $0.retryAfter>0} ?? false)) {
     failures+=1
     retryAt=now().addingTimeInterval(max(cloud?.retryAfter ?? 0,min(3600,60*pow(2,Double(min(failures,7)-1)))))
    } else if folders==nil{failures=0;retryAt = .distantPast}

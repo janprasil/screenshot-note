@@ -768,7 +768,7 @@ final class CloudLibrary {
   let receipt=committedFile(job.sessionID,c)
   try fm.createDirectory(at:receipt.deletingLastPathComponent(),withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
   // Složka se stáhne po uložení, i když přílohy ještě selžou.
-  if let folder=job.manifest.folder_id{uploadedFolders.insert(folder)}
+  if let folder=job.manifest.folder_id{uploadedFolders.insert(folder)}else{changedAll=true}
   try JSONEncoder().encode(CommittedUpload(owner:owner,origin:c.endpoint,id:job.sessionID,folder:job.manifest.folder_id,digest:state.manifest_digest)).write(to:receipt,options:.atomic)
   // Přílohy až po commitu a účtence; dočasná chyba nechá job ve frontě, opakování pošle znovu, stejný hash server jen potvrdí.
   var videoRejected: String? = nil, rejectedVideos = Set<Int>()

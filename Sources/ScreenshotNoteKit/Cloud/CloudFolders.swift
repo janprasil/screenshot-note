@@ -670,6 +670,8 @@ final class CloudFolders {
  private var againAll=false,againFolders=Set<UUID>()
  // Složky, jejichž poslední průchod selhal; chybu a odstup smaže až jejich úspěch.
  private var failedFolders=Set<UUID>()
+ // Odstup jedné složky po chybě serveru (Retry-After, jinak minuta); ostatní složky se stahují dál.
+ private var folderRetryAt=[UUID:Date]()
  /// folders: jen tyto cloudové složky (po uložení snímku); nil = všechny.
  @MainActor func refresh(_ connection:CloudConnection?,folders:Set<UUID>?=nil) async {
   if syncing{if let folders{againFolders.formUnion(folders)}else{againAll=true};return}
@@ -713,21 +715,27 @@ final class CloudFolders {
    // Chyba jedné složky nezastaví ostatní; ohlásí se první z nich.
    var failure:Error?
    for topic in topics where topic.savesLocally && (folders.map{only in topic.cloudFolderID.map(only.contains) ?? false} ?? true) {
+    if let id=topic.cloudFolderID,let wait=folderRetryAt[id],wait>now(){continue}
     do {
      try Topics.validateDestination(topic,folder:topic.destination,among:otherTopics,nested:true)
      let active=try await notes(topic,state:nil,endpoint:endpoint,token:c.token).filter{$0.trashed_at==nil}
      // Starší server koš nezná; bez seznamu koše se koš nesynchronizuje.
      let trashed=try? await notes(topic,state:"trashed",endpoint:endpoint,token:c.token).filter{$0.trashed_at != nil}
      try await reconcile(topic,active:active,trashed:trashed,endpoint:endpoint,token:c.token)
-     if let id=topic.cloudFolderID{failedFolders.remove(id)}
+     if let id=topic.cloudFolderID{failedFolders.remove(id);folderRetryAt[id]=nil}
     } catch {
-     if let id=topic.cloudFolderID{failedFolders.insert(id)}
+     if let id=topic.cloudFolderID{
+      failedFolders.insert(id)
+      let cloud=error as? CloudFailure
+      if error is URLError || (cloud.map{$0.status>=500 || $0.retryAfter>0} ?? false){folderRetryAt[id]=now().addingTimeInterval(min(3600,max(60,cloud?.retryAfter ?? 0)))}
+     }
      failure=failure ?? error
      if let cloud=error as? CloudFailure,[401,429].contains(cloud.status){break}
     }
    }
    if let failure{folderOnly=folders != nil;throw failure}
-   if folders==nil{failedFolders=[]}
+   // Složka, která ještě čeká na svůj odstup, zůstává mezi selhanými.
+   if folders==nil{failedFolders=failedFolders.filter{(folderRetryAt[$0] ?? .distantPast)>now()}}
    // Chybu a odstup ruší úspěch všech složek, které předtím selhaly.
    if failedFolders.isEmpty{lastError=nil;failures=0;retryAt = .distantPast}
   } catch {
@@ -889,7 +897,7 @@ final class CloudFolders {
    let baseKey=SessionIndex.key(base),indexed=Set(index.all.filter{$0.isCloud && $0.base==baseKey}.map(\.id))
    let isNew={(item:RemoteNoteList.Note) in !indexed.contains(item.id.uuidString.lowercased())}
    let fresh=active.enumerated().filter{isNew($0.element)}
-   let ordered=active.filter{!isNew($0)}+fresh.map{(parseServerDate($0.element.created_at) ?? .distantFuture,$0.offset,$0.element)}
+   let ordered=active.filter{!isNew($0)}+fresh.map{(serverSortTime($0.element.created_at) ?? .infinity,$0.offset,$0.element)}
     .sorted{($0.0,$0.1)<($1.0,$1.1)}.map(\.2)
    for item in ordered {
     do{try await download(item,topic:topic,base:base,endpoint:endpoint,token:token)}

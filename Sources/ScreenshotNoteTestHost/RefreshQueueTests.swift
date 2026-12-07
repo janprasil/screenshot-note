@@ -7,8 +7,9 @@ import AppKit
  try fm.createDirectory(at:root,withIntermediateDirectories:true);defer{try? fm.removeItem(at:root)}
  let previousIndex=SessionIndex.shared;SessionIndex.shared=SessionIndex(file:root.appendingPathComponent("index.json"));defer{SessionIndex.shared=previousIndex}
  let c=cloudFixtureConnection(),folderA=UUID(),folderB=UUID(),older=UUID(),newer=UUID(),png=cloudFixturePNG()
- let created=[older:"2026-03-04T10:00:00Z",newer:"2026-03-04T10:05:00Z"]
- var lists:[UUID]=[],details:[UUID]=[],holder:CloudFolders?,nested=false
+ // Obě relace ve stejné sekundě; pořadí rozhodují zlomky.
+ let created=[older:"2026-03-04T10:00:00.100Z",newer:"2026-03-04T10:00:00.900Z"]
+ var lists:[UUID]=[],details:[UUID]=[],holder:CloudFolders?,nested=false,failB=false,clock=Date()
  func note(_ id:UUID)->[String:Any]{["id":id.uuidString,"title":id==older ? "Starší":"Novější","comment":"","template":defaultMarkdownTemplate,"captions":["Popisek"],"updated_at":"t1","created_at":created[id]!,"trashed_at":NSNull(),"images":[["index":1,"path":"/api/v1/sessions/"+id.uuidString.lowercased()+"/images/1"]]]}
  let store=CloudFolders(file:root.appendingPathComponent("folders.json"),connection:{c},localTopics:{[]},request:{_,path,_,_ in
   if path=="/api/v1/me"{return try cloudFixtureMe(c.ownerID!)}
@@ -18,6 +19,7 @@ import AppKit
   else if path.contains("?") {
    let folder=path.contains(folderA.uuidString.lowercased()) ? folderA:folderB
    if !path.contains("state=trashed"){lists.append(folder)}
+   if failB,folder==folderB{throw CloudFailure("down",status:503,retryAfter:120)}
    // Uložení snímku během průchodu: požadavek na složku B se nesmí ztratit.
    if nested,folder==folderA{nested=false;await holder!.refresh(c,folders:[folderB])}
    // Server vrací nejnovější relaci první.
@@ -29,7 +31,7 @@ import AppKit
    details.append(id);data=["data":note(id)]
   }
   return try JSONSerialization.data(withJSONObject:data)
- },send:{_,_,_,_,_ in Data()})
+ },send:{_,_,_,_,_ in Data()},now:{clock})
  holder=store
  await store.refresh(c);assert(store.lastError==nil && store.topics.count==2)
  for topic in store.topics{try store.setFolder(topic,path:root.appendingPathComponent(topic.cloudFolderID==folderA ? "a":"b").path)}
@@ -39,5 +41,12 @@ import AppKit
  assert(store.lastError==nil && lists.first==folderA && lists.filter{$0==folderA}.count==1 && lists.filter{$0==folderB}.count==2)
  assert(details==[older,newer])
  lists=[];await store.refresh(c,folders:[folderB]);assert(lists==[folderB])
- print("PASS: refresh requested during a running pass reruns for its folder only; sessions download oldest first")
+ // 503 s Retry-After u složky B: B čeká na svůj odstup, složka A se stahuje dál.
+ failB=true;lists=[]
+ await store.refresh(c,folders:[folderB]);assert(lists==[folderB] && store.lastError != nil)
+ lists=[];await store.refresh(c,folders:[folderB]);assert(lists.isEmpty)
+ lists=[];await store.refresh(c,folders:[folderA]);assert(lists==[folderA])
+ failB=false;clock=clock.addingTimeInterval(121)
+ lists=[];await store.refresh(c);assert(lists.filter{$0==folderB}.count==1 && store.lastError==nil)
+ print("PASS: refresh requested during a running pass reruns for its folder only; sessions download oldest first (sub-second); a failing folder waits for its Retry-After")
 }

@@ -200,6 +200,12 @@ func parseServerDate(_ raw:String?)->Date? {
  let parser=ISO8601DateFormatter();parser.formatOptions=[.withInternetDateTime]
  return parser.date(from:value)
 }
+// Čas serveru včetně zlomků sekundy, pro řazení relací vytvořených ve stejné sekundě.
+func serverSortTime(_ raw:String?)->Double? {
+ guard let date=parseServerDate(raw) else{return nil}
+ let digits=raw?.range(of:"\\.[0-9]+",options:.regularExpression).map{String(raw![$0].dropFirst())}
+ return date.timeIntervalSince1970+(digits.flatMap{Double("0."+$0)} ?? 0)
+}
 func firstLine(_ text:String)->String{String(text.prefix{$0 != "\n"})}
 func fileHash(_ url:URL)->String?{(try? boundedData(url,max:52428800)).map(sessionFingerprint)}
 /// Adresář odpovídá zapsaným souborům a nic dalšího v něm není.

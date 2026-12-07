@@ -158,7 +158,10 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
    // Aktivní připojení se občas ověří; odvolané nebo vypršelé přejde do stavu nového párování.
    if library.connection?.ownerID != nil,!library.needsRepair{try? await library.refreshConnection()}
    if library.needsRepair{return}
-   if library.pendingCount>0{await library.sync()}
+   // Běžící průchod může ještě čekat na AI název; stahování počká na jeho konec.
+   if library.syncing || library.pendingCount>0{await library.sync()}
+   // Plné stažení pokryje i složky změněné nahráním; další uložení je nestahuje znovu.
+   _ = library.takeChangedFolders()
    await FolderTransfers.shared.resume()
    // Po chybě složky počkají na Retry-After nebo rostoucí odstup.
    if Date()>=CloudFolders.shared.retryAt{await CloudFolders.shared.refresh(library.connection)}
@@ -597,7 +600,9 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
    if upload {
     do {
      if !cloudOnly { try CloudLibrary.shared.enqueue(draft,root:root) }
-     Task { @MainActor in await CloudLibrary.shared.sync();await CloudFolders.shared.refresh(CloudLibrary.shared.connection) }
+     // Po uložení se stahuje jen složka snímku, ne všechny.
+     let folder=draft.topic?.cloudFolderID
+     Task { @MainActor in await CloudLibrary.shared.sync();await CloudFolders.shared.refresh(CloudLibrary.shared.connection,folders:folder.flatMap{f in CloudLibrary.shared.takeChangedFolders().map{$0.union([f])}}) }
     } catch { showError(L("Poznámka je uložená lokálně. Cloudovou kopii se nepodařilo připravit.")+" "+error.localizedDescription) }
    }
    try? fm.removeItem(at:root);try? fm.removeItem(at:recoveryRoot);self.session=nil;self.composer=nil

@@ -600,7 +600,22 @@ final class CloudLibrary {
  private var drainFailure:String?
  // Hláška tarifu nebo úložiště z tohoto průchodu; nezastaví frontu jako lastError.
  private var passQuota:String?
+ // Požadavek během běžícího průchodu se zopakuje hned po něm; volající počká na jeho konec.
+ private var syncAgain=false
+ private var syncWaiters:[CheckedContinuation<Void,Never>]=[]
+ // Cloudové složky změněné nahráváním; po uložení se stáhnou. Úprava nebo mazání = všechny složky.
+ private var uploadedFolders=Set<UUID>(),changedAll=false
+ /// nil = stáhnout všechny složky.
+ func takeChangedFolders()->Set<UUID>?{defer{uploadedFolders=[];changedAll=false};return changedAll ? nil:uploadedFolders}
  @MainActor func sync() async {
+  if syncing { syncAgain = true; await withCheckedContinuation { syncWaiters.append($0) }; return }
+  // Opakuje se jen při zbývající práci; průchod mohl nové úlohy nahrát sám.
+  repeat { syncAgain = false; await syncPass() } while syncAgain && pendingCount > 0
+  // Čekající volající pokračují až po posledním průchodu, aby nestahovali relace před AI názvem.
+  let waiting = syncWaiters; syncWaiters = []
+  for waiter in waiting { waiter.resume() }
+ }
+ @MainActor private func syncPass() async {
   guard !syncing, !connecting, now() >= retryAt, !needsRepair, let c = connection, let owner = c.ownerID, let endpoint = CloudEndpoint(c.endpoint) else { return }
   if cooldownAccount != owner { cooldowns.removeAll();cooldownAccount=owner }
   // Všechny čekající úlohy patří knihovnám s odstupem: průchod by nic nenahrál.
@@ -614,6 +629,8 @@ final class CloudLibrary {
    if personalUploaded && !personalBlocked && cooldown(.personal) == nil { onPersonalRecovered?() }
    for report in reports { onQuotaFailure?(report) }
   }
+  // Čekání na AI názvy běží souběžně s dalšími úlohami; průchod skončí až po nich, i po chybě.
+  var titles:[Task<Void,Never>]=[]
   do {
    let requestedAt = Date()
    let me = try await CloudTransport.shared.request(endpoint,"/api/v1/me",token:c.token)
@@ -630,7 +647,7 @@ final class CloudLibrary {
     if original.manifest.folder_id == nil && original.manifest.base_images == nil {
      let reason=L("Relace bez cloudové složky už nejde nahrát. Zůstala odložená ve frontě.");try park(directory,original,reason:reason);lastError=reason;continue
     }
-    do { try await upload(directory,original,endpoint:endpoint,connection:c,owner:owner);clearFailure(key);if library(original) == .personal{personalUploaded=true} }
+    do { if let title=try await upload(directory,original,endpoint:endpoint,connection:c,owner:owner){titles.append(title)};clearFailure(key);if library(original) == .personal{personalUploaded=true} }
     catch let failure as CloudFailure where failure.status == 409 && failure.code == "session_changed" && original.manifest.base_images != nil && rebased[original.sessionID, default:0] < 3 {
      // Relace se mezitím změnila jinde: texty se sloučí a nové snímky přesunou za cizí.
      rebased[original.sessionID, default:0] += 1
@@ -686,6 +703,9 @@ final class CloudLibrary {
      tried.insert(directory.lastPathComponent);if try jobFailed(error,key:key,directory:directory,job:original){throw error}
     }
    }
+   for task in titles { await task.value };titles=[]
+   // Úprava nebo mazání může změnit jakoukoli složku; plné stažení i při částečném úspěchu.
+   if !edits().isEmpty || !removals().isEmpty { changedAll = true }
    try await sendEdits(endpoint:endpoint,token:c.token)
    try await sendRemovals(endpoint:endpoint,connection:c)
    if let parked = lastError { throw CloudFailure(parked) }
@@ -698,6 +718,7 @@ final class CloudLibrary {
    if anyLibraryBlocked { lastError = passQuota ?? lastError ?? L("Nahrávání do některé knihovny čeká na tarif nebo volné místo.") }
    else if drainFailure == nil { onDrained?() }
   } catch {
+   for task in titles { await task.value }
    if (error as? CloudFailure)?.status == 401 { markRevoked(token: c.token);return }
    if (error as? CloudFailure)?.isDeviceForbidden == true { onDeviceForbidden?(c.token) }
    lastError = (error as? CloudFailure)?.message ?? L("Přenos se nezdařil. Lokální fronta zůstává zachovaná pro další pokus.")
@@ -717,7 +738,8 @@ final class CloudLibrary {
   else{drainFailure=message}
   return false
  }
- @MainActor private func upload(_ directory:URL,_ original:CloudJob,endpoint:CloudEndpoint,connection c:CloudConnection,owner:UUID) async throws {
+ /// Vrací čekání na AI název nové relace; úloha je z fronty pryč už po nahrání.
+ @MainActor private func upload(_ directory:URL,_ original:CloudJob,endpoint:CloudEndpoint,connection c:CloudConnection,owner:UUID) async throws -> Task<Void,Never>? {
   var job = original; let path = "/api/v1/uploads/" + job.sessionID.uuidString.lowercased()
   let created = try await CloudTransport.shared.request(endpoint,path,method:"PUT",token:c.token,body:JSONEncoder().encode(job.manifest))
   var state = try JSONDecoder().decode(Envelope<UploadStatus>.self,from:created).data
@@ -746,6 +768,8 @@ final class CloudLibrary {
   // Doplněná relace přepíše účtenku novým digestem; ID relace zůstává.
   let receipt=committedFile(job.sessionID,c)
   try fm.createDirectory(at:receipt.deletingLastPathComponent(),withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+  // Složka se stáhne po uložení, i když přílohy ještě selžou.
+  if let folder=job.manifest.folder_id{uploadedFolders.insert(folder)}else{changedAll=true}
   try JSONEncoder().encode(CommittedUpload(owner:owner,origin:c.endpoint,id:job.sessionID,folder:job.manifest.folder_id,digest:state.manifest_digest)).write(to:receipt,options:.atomic)
   // Přílohy až po commitu a účtence; dočasná chyba nechá job ve frontě, opakování pošle znovu, stejný hash server jen potvrdí.
   var videoRejected: String? = nil, rejectedVideos = Set<Int>()
@@ -768,10 +792,12 @@ final class CloudLibrary {
    }
   }
   // Odmítnuté video je jediná kopie záznamu; job se odloží, místo aby se smazal.
-  if let videoRejected { try park(directory, job, reason: videoRejected); return }
-  // Nová relace bez názvu (AI složka): počkat na AI název, než ji synchronizace stáhne.
-  if job.manifest.base_images == nil, job.manifest.title.isEmpty { await requestAITitle(job.sessionID,endpoint:endpoint,token:c.token) }
+  if let videoRejected { try park(directory, job, reason: videoRejected); return nil }
+  // Nová relace bez názvu (AI složka): AI název se čeká před stažením, souběžně s dalšími úlohami.
   try fm.removeItem(at:directory)
+  guard job.manifest.base_images == nil, job.manifest.title.isEmpty else { return nil }
+  let id=job.sessionID
+  return Task { @MainActor in await self.requestAITitle(id,endpoint:endpoint,token:c.token) }
  }
  /// Server zkusí AI název hned; po 15 s nebo při chybě zůstane výchozí název a worker ho dodá později.
  @MainActor private func requestAITitle(_ id:UUID,endpoint:CloudEndpoint,token:String) async {

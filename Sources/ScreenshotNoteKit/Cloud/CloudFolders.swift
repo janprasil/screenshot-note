@@ -666,10 +666,32 @@ final class CloudFolders {
   if value != DefaultTitle.global{DefaultTitle.global=value}
  }
  static var forbidden:CloudFailure{CloudFailure(L("Týmovou složku může přejmenovat, nastavit nebo smazat jen vlastník nebo správce týmu."),status:403,code:"role_forbidden")}
- @MainActor func refresh(_ connection:CloudConnection?) async {
+ // Požadavek během běžícího průchodu se nezahodí; další průchod (všech nebo vybraných složek) proběhne hned po něm.
+ private var againAll=false,againFolders=Set<UUID>()
+ // Složky, jejichž poslední průchod selhal; chybu a odstup smaže až jejich úspěch.
+ private var failedFolders=Set<UUID>()
+ // Odstup jedné složky po chybě serveru (Retry-After, jinak minuta); ostatní složky se stahují dál.
+ private var folderRetryAt=[UUID:Date]()
+ /// folders: jen tyto cloudové složky (po uložení snímku); nil = všechny.
+ @MainActor func refresh(_ connection:CloudConnection?,folders:Set<UUID>?=nil) async {
+  if syncing{if let folders{againFolders.formUnion(folders)}else{againAll=true};return}
+  var scope=folders,next=connection
+  while true {
+   // Plný průchod pokryje i dříve odložené požadavky.
+   if scope==nil{againAll=false;againFolders=[]}
+   await refreshPass(next,folders:scope)
+   guard againAll || !againFolders.isEmpty else{return}
+   // Po chybě s odstupem počká odložený požadavek na další průchod.
+   guard now()>=retryAt else{return}
+   scope=againAll ? nil:againFolders;againAll=false;againFolders=[];next=currentConnection()
+  }
+ }
+ @MainActor private func refreshPass(_ connection:CloudConnection?,folders:Set<UUID>?) async {
   activate(connection)
   guard !syncing,readable,let c=connection,let owner=c.ownerID,let endpoint=CloudEndpoint(c.endpoint) else{return}
   syncing=true;defer{syncing=false;NotificationCenter.default.post(name:.cloudFoldersChanged,object:nil)}
+  // Chyba jedné složky v omezeném průchodu neodkládá ostatní složky; globální odstup jen při 401/429 nebo chybě mimo složky.
+  var folderOnly=false
   do {
    // Týmy z /me; tým, který zmizel, skryje své složky dřív, než se cokoli stáhne.
    var libraries=try await self.libraries(endpoint:endpoint,token:c.token,owner:owner)
@@ -686,33 +708,46 @@ final class CloudFolders {
    let allowed=Set([owner]+(libraries ?? []).filter(\.isTeam).map(\.id))
    // Složka týmu, ke kterému už přístup není (souběh s /me), se v tomto průchodu vynechá.
    try accept(remote.map{$0.record(owner:owner,origin:c.endpoint)}.filter{allowed.contains($0.owner)},libraries:libraries)
-   lastError=nil
+   // Chybu jiné složky smaže jen průchod všech složek; složka čekající na odstup ji zase vrátí.
+   let previousError=lastError
+   if folders==nil{lastError=nil}
    // Globální výchozí název (nastavení aplikace) jen ve sdílené instanci, před stahováním kvůli jménům souborů.
    if self === CloudFolders.shared{await syncDefaultTitle(c)}
    // Chyba jedné složky nezastaví ostatní; ohlásí se první z nich.
    var failure:Error?
-   for topic in topics where topic.savesLocally {
+   for topic in topics where topic.savesLocally && (folders.map{only in topic.cloudFolderID.map(only.contains) ?? false} ?? true) {
+    if let id=topic.cloudFolderID,let wait=folderRetryAt[id],wait>now(){lastError=lastError ?? previousError;continue}
     do {
      try Topics.validateDestination(topic,folder:topic.destination,among:otherTopics,nested:true)
      let active=try await notes(topic,state:nil,endpoint:endpoint,token:c.token).filter{$0.trashed_at==nil}
      // Starší server koš nezná; bez seznamu koše se koš nesynchronizuje.
      let trashed=try? await notes(topic,state:"trashed",endpoint:endpoint,token:c.token).filter{$0.trashed_at != nil}
      try await reconcile(topic,active:active,trashed:trashed,endpoint:endpoint,token:c.token)
+     if let id=topic.cloudFolderID{failedFolders.remove(id);folderRetryAt[id]=nil}
     } catch {
+     if let id=topic.cloudFolderID{
+      failedFolders.insert(id)
+      let cloud=error as? CloudFailure
+      if error is URLError || (cloud.map{$0.status>=500 || $0.retryAfter>0} ?? false){folderRetryAt[id]=now().addingTimeInterval(min(3600,max(60,cloud?.retryAfter ?? 0)))}
+     }
      failure=failure ?? error
      if let cloud=error as? CloudFailure,[401,429].contains(cloud.status){break}
     }
    }
-   if let failure{throw failure}
-   failures=0;retryAt = .distantPast
+   if let failure{folderOnly=folders != nil;throw failure}
+   // Složka, která ještě čeká na svůj odstup, zůstává mezi selhanými.
+   if folders==nil{failedFolders=failedFolders.filter{(folderRetryAt[$0] ?? .distantPast)>now()}}
+   // Chybu a odstup ruší úspěch všech složek, které předtím selhaly.
+   if failedFolders.isEmpty{lastError=nil;failures=0;retryAt = .distantPast}
   } catch {
    lastError=(error as? CloudFailure)?.message ?? L("Cloudové složky se nepodařilo synchronizovat. Místní data zůstávají zachovaná.")
    // Potíže serveru nebo sítě prodlužují odstup (Retry-After má přednost); vadná jedna relace ne.
    let cloud=error as? CloudFailure
-   if error is URLError || (cloud.map{$0.status==401 || $0.status==429 || $0.status>=500 || $0.retryAfter>0} ?? false) {
+   let serviceWide = !folderOnly || (cloud.map{$0.status==401 || $0.status==429} ?? false)
+   if serviceWide && (error is URLError || (cloud.map{$0.status==401 || $0.status==429 || $0.status>=500 || $0.retryAfter>0} ?? false)) {
     failures+=1
     retryAt=now().addingTimeInterval(max(cloud?.retryAfter ?? 0,min(3600,60*pow(2,Double(min(failures,7)-1)))))
-   } else{failures=0;retryAt = .distantPast}
+   } else if folders==nil{failures=0;retryAt = .distantPast}
    if cloud?.status==401{onUnauthorized?(c.token)}
    // Odebrané zařízení vrací 403 device_forbidden; stav ověří párovací endpoint.
    if cloud?.isDeviceForbidden==true{onDeviceForbidden?(c.token)}
@@ -859,7 +894,13 @@ final class CloudFolders {
   if topic.combined{try await materializeCombined(active,trashed:trashed ?? [],topic:topic,base:base,endpoint:endpoint,token:token)}
   else {
    // Chyba jedné relace nezastaví stažení ostatních.
-   for item in active {
+   // Nové relace od nejstarší, aby časy souborů odpovídaly pořadí snímků; datum se čte jen u nových.
+   let baseKey=SessionIndex.key(base),indexed=Set(index.all.filter{$0.isCloud && $0.base==baseKey}.map(\.id))
+   let isNew={(item:RemoteNoteList.Note) in !indexed.contains(item.id.uuidString.lowercased())}
+   let fresh=active.enumerated().filter{isNew($0.element)}
+   let ordered=active.filter{!isNew($0)}+fresh.map{(serverSortTime($0.element.created_at) ?? .infinity,$0.offset,$0.element)}
+    .sorted{($0.0,$0.1)<($1.0,$1.1)}.map(\.2)
+   for item in ordered {
     do{try await download(item,topic:topic,base:base,endpoint:endpoint,token:token)}
     catch{failure=failure ?? error;guard isCurrent(topic,token:token) else{throw error}}
    }

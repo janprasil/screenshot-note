@@ -132,3 +132,4 @@ PASS: stop syncing a team folder keeps a detached copy named after the team; no 
 PASS: stop syncing with unsent changes: dialog counts them, a queued new session is saved into the local folder and never uploaded, transfer plans into the folder are dropped, offline and team dialogs offer no cloud deletion
 PASS: stopped folders survive sign-out, are matched in the outbox by folder or session, and another account is never offered the detached copy
 PASS: turning on sync of a folder runs once at a time and shows it as in progress
+PASS: refresh requested during a running pass reruns for its folder only; sessions download oldest first (sub-second); a failing folder waits for its Retry-After

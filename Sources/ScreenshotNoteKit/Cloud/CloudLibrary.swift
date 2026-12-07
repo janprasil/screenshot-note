@@ -625,6 +625,8 @@ final class CloudLibrary {
    if personalUploaded && !personalBlocked && cooldown(.personal) == nil { onPersonalRecovered?() }
    for report in reports { onQuotaFailure?(report) }
   }
+  // Čekání na AI názvy běží souběžně s dalšími úlohami; průchod skončí až po nich, i po chybě.
+  var titles:[Task<Void,Never>]=[]
   do {
    let requestedAt = Date()
    let me = try await CloudTransport.shared.request(endpoint,"/api/v1/me",token:c.token)
@@ -632,8 +634,6 @@ final class CloudLibrary {
    guard current.id == owner else { throw CloudFailure.invalid }
    onAccess?(owner, current.cloud, requestedAt)
    var rebased:[UUID:Int]=[:],tried=Set<String>()
-   // Čekání na AI názvy běží souběžně s dalšími úlohami; průchod skončí až po nich.
-   var titles:[Task<Void,Never>]=[]
    // Fronta se po každé úloze čte znovu; neúspěšná, odložená a blokovaná úloha se v tomto průchodu přeskočí.
    while let (directory, original) = jobs().first(where:{!tried.contains($0.0.lastPathComponent) && !deferred("job:"+$0.0.lastPathComponent) && cooldown(library($0.1)) == nil}) {
     let key="job:"+directory.lastPathComponent
@@ -699,7 +699,7 @@ final class CloudLibrary {
      tried.insert(directory.lastPathComponent);if try jobFailed(error,key:key,directory:directory,job:original){throw error}
     }
    }
-   for task in titles { await task.value }
+   for task in titles { await task.value };titles=[]
    try await sendEdits(endpoint:endpoint,token:c.token)
    try await sendRemovals(endpoint:endpoint,connection:c)
    if let parked = lastError { throw CloudFailure(parked) }
@@ -712,6 +712,7 @@ final class CloudLibrary {
    if anyLibraryBlocked { lastError = passQuota ?? lastError ?? L("Nahrávání do některé knihovny čeká na tarif nebo volné místo.") }
    else if drainFailure == nil { onDrained?() }
   } catch {
+   for task in titles { await task.value }
    if (error as? CloudFailure)?.status == 401 { markRevoked(token: c.token);return }
    if (error as? CloudFailure)?.isDeviceForbidden == true { onDeviceForbidden?(c.token) }
    lastError = (error as? CloudFailure)?.message ?? L("Přenos se nezdařil. Lokální fronta zůstává zachovaná pro další pokus.")

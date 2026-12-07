@@ -702,7 +702,8 @@ final class CloudFolders {
    let allowed=Set([owner]+(libraries ?? []).filter(\.isTeam).map(\.id))
    // Složka týmu, ke kterému už přístup není (souběh s /me), se v tomto průchodu vynechá.
    try accept(remote.map{$0.record(owner:owner,origin:c.endpoint)}.filter{allowed.contains($0.owner)},libraries:libraries)
-   lastError=nil
+   // Chybu jiné složky smaže jen průchod všech složek.
+   if folders==nil{lastError=nil}
    // Globální výchozí název (nastavení aplikace) jen ve sdílené instanci, před stahováním kvůli jménům souborů.
    if self === CloudFolders.shared{await syncDefaultTitle(c)}
    // Chyba jedné složky nezastaví ostatní; ohlásí se první z nich.
@@ -875,10 +876,12 @@ final class CloudFolders {
   var failure:Error?
   if topic.combined{try await materializeCombined(active,trashed:trashed ?? [],topic:topic,base:base,endpoint:endpoint,token:token)}
   else {
-   // Chyba jedné relace nezastaví stažení ostatních; od nejstarší, aby časy souborů odpovídaly pořadí snímků.
-   let oldest=active.enumerated().map{(parseServerDate($0.element.created_at) ?? .distantFuture,$0.offset,$0.element)}
+   // Chyba jedné relace nezastaví stažení ostatních.
+   // Nové relace od nejstarší, aby časy souborů odpovídaly pořadí snímků; datum se čte jen u nových.
+   let fresh=active.enumerated().filter{index.cloud($0.element.id,base:base)==nil}
+   let ordered=active.filter{index.cloud($0.id,base:base) != nil}+fresh.map{(parseServerDate($0.element.created_at) ?? .distantFuture,$0.offset,$0.element)}
     .sorted{($0.0,$0.1)<($1.0,$1.1)}.map(\.2)
-   for item in oldest {
+   for item in ordered {
     do{try await download(item,topic:topic,base:base,endpoint:endpoint,token:token)}
     catch{failure=failure ?? error;guard isCurrent(topic,token:token) else{throw error}}
    }

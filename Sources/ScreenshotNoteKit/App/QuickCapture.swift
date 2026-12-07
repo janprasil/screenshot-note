@@ -96,7 +96,8 @@ extension AppDelegate {
   if upload {
    do{if !cloudOnly{try CloudLibrary.shared.enqueue(draft,root:root)}}
    catch{showError(L("Poznámka je uložená lokálně. Cloudovou kopii se nepodařilo připravit.")+" "+error.localizedDescription)}
-   Task{@MainActor in await CloudLibrary.shared.sync();await CloudFolders.shared.refresh(CloudLibrary.shared.connection)}
+   let folders=live.cloudFolderID.map{Set([$0])}
+   Task{@MainActor in await CloudLibrary.shared.sync();await CloudFolders.shared.refresh(CloudLibrary.shared.connection,folders:folders)}
   }
  }
  /// Odložené neuložené relace, nejnovější první; složka bez čitelného draft.json nebo bez snímků se přeskočí.

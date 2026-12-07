@@ -597,7 +597,9 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
    if upload {
     do {
      if !cloudOnly { try CloudLibrary.shared.enqueue(draft,root:root) }
-     Task { @MainActor in await CloudLibrary.shared.sync();await CloudFolders.shared.refresh(CloudLibrary.shared.connection) }
+     // Po uložení se stahuje jen složka snímku, ne všechny.
+     let folders=draft.topic?.cloudFolderID.map{Set([$0])}
+     Task { @MainActor in await CloudLibrary.shared.sync();await CloudFolders.shared.refresh(CloudLibrary.shared.connection,folders:folders) }
     } catch { showError(L("Poznámka je uložená lokálně. Cloudovou kopii se nepodařilo připravit.")+" "+error.localizedDescription) }
    }
    try? fm.removeItem(at:root);try? fm.removeItem(at:recoveryRoot);self.session=nil;self.composer=nil

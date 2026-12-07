@@ -600,7 +600,13 @@ final class CloudLibrary {
  private var drainFailure:String?
  // Hláška tarifu nebo úložiště z tohoto průchodu; nezastaví frontu jako lastError.
  private var passQuota:String?
+ // Požadavek během běžícího průchodu se zopakuje hned po něm, nezahodí se.
+ private var syncAgain=false
  @MainActor func sync() async {
+  if syncing { syncAgain = true; return }
+  repeat { syncAgain = false; await syncPass() } while syncAgain
+ }
+ @MainActor private func syncPass() async {
   guard !syncing, !connecting, now() >= retryAt, !needsRepair, let c = connection, let owner = c.ownerID, let endpoint = CloudEndpoint(c.endpoint) else { return }
   if cooldownAccount != owner { cooldowns.removeAll();cooldownAccount=owner }
   // Všechny čekající úlohy patří knihovnám s odstupem: průchod by nic nenahrál.
@@ -621,6 +627,9 @@ final class CloudLibrary {
    guard current.id == owner else { throw CloudFailure.invalid }
    onAccess?(owner, current.cloud, requestedAt)
    var rebased:[UUID:Int]=[:],tried=Set<String>()
+   // Čekání na AI názvy běží souběžně s dalšími úlohami; úloha zmizí až po něm.
+   var titles:[(Task<Void,Never>,URL)]=[]
+   defer { for (task,directory) in titles { Task { @MainActor in await task.value; try? fm.removeItem(at:directory) } } }
    // Fronta se po každé úloze čte znovu; neúspěšná, odložená a blokovaná úloha se v tomto průchodu přeskočí.
    while let (directory, original) = jobs().first(where:{!tried.contains($0.0.lastPathComponent) && !deferred("job:"+$0.0.lastPathComponent) && cooldown(library($0.1)) == nil}) {
     let key="job:"+directory.lastPathComponent
@@ -630,7 +639,7 @@ final class CloudLibrary {
     if original.manifest.folder_id == nil && original.manifest.base_images == nil {
      let reason=L("Relace bez cloudové složky už nejde nahrát. Zůstala odložená ve frontě.");try park(directory,original,reason:reason);lastError=reason;continue
     }
-    do { try await upload(directory,original,endpoint:endpoint,connection:c,owner:owner);clearFailure(key);if library(original) == .personal{personalUploaded=true} }
+    do { if let title=try await upload(directory,original,endpoint:endpoint,connection:c,owner:owner){titles.append((title,directory));tried.insert(directory.lastPathComponent)};clearFailure(key);if library(original) == .personal{personalUploaded=true} }
     catch let failure as CloudFailure where failure.status == 409 && failure.code == "session_changed" && original.manifest.base_images != nil && rebased[original.sessionID, default:0] < 3 {
      // Relace se mezitím změnila jinde: texty se sloučí a nové snímky přesunou za cizí.
      rebased[original.sessionID, default:0] += 1
@@ -686,6 +695,7 @@ final class CloudLibrary {
      tried.insert(directory.lastPathComponent);if try jobFailed(error,key:key,directory:directory,job:original){throw error}
     }
    }
+   for (task,directory) in titles { await task.value; try? fm.removeItem(at:directory) };titles=[]
    try await sendEdits(endpoint:endpoint,token:c.token)
    try await sendRemovals(endpoint:endpoint,connection:c)
    if let parked = lastError { throw CloudFailure(parked) }
@@ -717,7 +727,8 @@ final class CloudLibrary {
   else{drainFailure=message}
   return false
  }
- @MainActor private func upload(_ directory:URL,_ original:CloudJob,endpoint:CloudEndpoint,connection c:CloudConnection,owner:UUID) async throws {
+ /// Vrací čekání na AI název nové relace; úlohu pak smaže volající.
+ @MainActor private func upload(_ directory:URL,_ original:CloudJob,endpoint:CloudEndpoint,connection c:CloudConnection,owner:UUID) async throws -> Task<Void,Never>? {
   var job = original; let path = "/api/v1/uploads/" + job.sessionID.uuidString.lowercased()
   let created = try await CloudTransport.shared.request(endpoint,path,method:"PUT",token:c.token,body:JSONEncoder().encode(job.manifest))
   var state = try JSONDecoder().decode(Envelope<UploadStatus>.self,from:created).data
@@ -768,10 +779,14 @@ final class CloudLibrary {
    }
   }
   // Odmítnuté video je jediná kopie záznamu; job se odloží, místo aby se smazal.
-  if let videoRejected { try park(directory, job, reason: videoRejected); return }
-  // Nová relace bez názvu (AI složka): počkat na AI název, než ji synchronizace stáhne.
-  if job.manifest.base_images == nil, job.manifest.title.isEmpty { await requestAITitle(job.sessionID,endpoint:endpoint,token:c.token) }
+  if let videoRejected { try park(directory, job, reason: videoRejected); return nil }
+  // Nová relace bez názvu (AI složka): AI název se čeká před stažením, souběžně s dalšími úlohami.
+  if job.manifest.base_images == nil, job.manifest.title.isEmpty {
+   let id=job.sessionID
+   return Task { @MainActor in await self.requestAITitle(id,endpoint:endpoint,token:c.token) }
+  }
   try fm.removeItem(at:directory)
+  return nil
  }
  /// Server zkusí AI název hned; po 15 s nebo při chybě zůstane výchozí název a worker ho dodá později.
  @MainActor private func requestAITitle(_ id:UUID,endpoint:CloudEndpoint,token:String) async {

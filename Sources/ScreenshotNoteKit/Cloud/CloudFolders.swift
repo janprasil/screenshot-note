@@ -666,7 +666,19 @@ final class CloudFolders {
   if value != DefaultTitle.global{DefaultTitle.global=value}
  }
  static var forbidden:CloudFailure{CloudFailure(L("Týmovou složku může přejmenovat, nastavit nebo smazat jen vlastník nebo správce týmu."),status:403,code:"role_forbidden")}
- @MainActor func refresh(_ connection:CloudConnection?) async {
+ // Požadavek během běžícího průchodu se nezahodí; další průchod (všech nebo vybraných složek) proběhne hned po něm.
+ private var againAll=false,againFolders=Set<UUID>()
+ /// folders: jen tyto cloudové složky (po uložení snímku); nil = všechny.
+ @MainActor func refresh(_ connection:CloudConnection?,folders:Set<UUID>?=nil) async {
+  if syncing{if let folders{againFolders.formUnion(folders)}else{againAll=true};return}
+  var scope=folders,next=connection
+  while true {
+   await refreshPass(next,folders:scope)
+   if againAll{scope=nil}else if !againFolders.isEmpty{scope=againFolders}else{return}
+   againAll=false;againFolders=[];next=currentConnection()
+  }
+ }
+ @MainActor private func refreshPass(_ connection:CloudConnection?,folders:Set<UUID>?) async {
   activate(connection)
   guard !syncing,readable,let c=connection,let owner=c.ownerID,let endpoint=CloudEndpoint(c.endpoint) else{return}
   syncing=true;defer{syncing=false;NotificationCenter.default.post(name:.cloudFoldersChanged,object:nil)}
@@ -691,7 +703,7 @@ final class CloudFolders {
    if self === CloudFolders.shared{await syncDefaultTitle(c)}
    // Chyba jedné složky nezastaví ostatní; ohlásí se první z nich.
    var failure:Error?
-   for topic in topics where topic.savesLocally {
+   for topic in topics where topic.savesLocally && (folders.map{only in topic.cloudFolderID.map(only.contains) ?? false} ?? true) {
     do {
      try Topics.validateDestination(topic,folder:topic.destination,among:otherTopics,nested:true)
      let active=try await notes(topic,state:nil,endpoint:endpoint,token:c.token).filter{$0.trashed_at==nil}
@@ -858,8 +870,12 @@ final class CloudFolders {
   var failure:Error?
   if topic.combined{try await materializeCombined(active,trashed:trashed ?? [],topic:topic,base:base,endpoint:endpoint,token:token)}
   else {
-   // Chyba jedné relace nezastaví stažení ostatních.
-   for item in active {
+   // Chyba jedné relace nezastaví stažení ostatních; od nejstarší, aby časy souborů odpovídaly pořadí snímků.
+   let oldest=active.enumerated().sorted{a,b in
+    let x=parseServerDate(a.element.created_at),y=parseServerDate(b.element.created_at)
+    if let x,let y,x != y{return x<y};return a.offset<b.offset
+   }.map(\.element)
+   for item in oldest {
     do{try await download(item,topic:topic,base:base,endpoint:endpoint,token:token)}
     catch{failure=failure ?? error;guard isCurrent(topic,token:token) else{throw error}}
    }

@@ -419,15 +419,21 @@ final class CloudLibrary {
  struct TagChange:Codable,Equatable {
   var add:[String];var remove:[String]
   var isEmpty:Bool{add.isEmpty && remove.isEmpty}
+  /// Navazující změna; štítek přidaný a zase odebraný před odesláním z požadavku zmizí.
   func then(_ next:TagChange)->TagChange {
-   let add=Set(add).subtracting(next.remove).union(next.add),remove=Set(remove).subtracting(next.add).union(next.remove)
+   let add=Set(add).subtracting(next.remove).union(Set(next.add).subtracting(remove)),remove=Set(remove).subtracting(next.add).union(Set(next.remove).subtracting(self.add))
    return TagChange(add:add.sorted(),remove:remove.subtracting(add).sorted())
   }
+  /// Zbytek po odeslání části změny.
+  func without(_ sent:TagChange)->TagChange{TagChange(add:add.filter{!sent.add.contains($0)},remove:remove.filter{!sent.remove.contains($0)})}
   /// Štítky po použití změny na seznam ze serveru.
   func applied(to tags:[String])->[String]{sortedTags(Array(Set(tags).subtracting(remove).union(add)))}
  }
  /// Čekající změna štítků relace (pro vykreslení .md se sloučenými štítky).
- func queuedTags(_ id:UUID)->TagChange?{edits().first{$0.1.sessionID==id}?.1.tags.flatMap{$0.isEmpty ? nil:$0}}
+ func queuedTags(_ id:UUID)->TagChange? {
+  guard let c=connection,let owner=c.ownerID,let edit=readEdit(editsDirectory.appendingPathComponent(id.uuidString.lowercased()+".json")),edit.endpoint==c.endpoint,edit.ownerID==owner else{return nil}
+  return edit.tags.flatMap{$0.isEmpty ? nil:$0}
+ }
  /// Změna štítků z .md jde do fronty úprav; offline počká a opakuje se.
  @discardableResult func enqueueTags(_ change:TagChange,sessionID:UUID,folder:UUID?,base:CloudEdit.Fields,revision:String?)throws->Bool {
   try requireAccount();guard let c=connection,let owner=c.ownerID else{throw CloudFailure.invalid}
@@ -442,9 +448,7 @@ final class CloudLibrary {
   try JSONEncoder().encode(next).write(to:file,options:.atomic)
   didChange?();return true
  }
- /// Odpověď PATCH /tags: výsledné štítky a otisk relace.
- struct TagResult:Decodable{struct Tag:Decodable{let label:String};let tags:[Tag];let updated_at:String?;let revision:FlexibleString?}
- var onTagsSent:((UUID,TagResult)->Void)?
+
  private var editsDirectory:URL{queue.appendingPathComponent(".edits",isDirectory:true)}
  private func readEdit(_ url:URL)->CloudEdit? {
   guard let data=try? Data(contentsOf:url),data.count<=2000000 else{return nil};return try? JSONDecoder().decode(CloudEdit.self,from:data)
@@ -462,7 +466,7 @@ final class CloudLibrary {
   return CloudEdit.Fields(title:DefaultTitle.cloudTitle(draft.title,topic:draft.topic,allowAI:true),comment:draft.comment,captions:draft.images.map{draft.imageNotes?[$0] ?? ""})
  }
  /// Čekající text úpravy relace; znovu otevřená relace ho zobrazí místo staženého.
- func queuedEdit(_ id:UUID)->CloudEdit.Fields?{edits().first{$0.1.sessionID==id}?.1.fields}
+ func queuedEdit(_ id:UUID)->CloudEdit.Fields?{edits().first{$0.1.sessionID==id && $0.1.fields != $0.1.base}?.1.fields}
  /// Uložení znovu otevřené cloudové relace bez nových snímků: jen text, obrázky se nesmí změnit.
  @discardableResult func enqueueEdit(_ draft:Draft,root:URL,sessionID:UUID,base shas:[String],original:CloudEdit.Fields,revision:String?,draftBase:CloudEdit.Fields?=nil)throws->Bool {
   try requireAccount();guard let c=connection,let owner=c.ownerID else{throw CloudFailure.invalid}
@@ -509,11 +513,17 @@ final class CloudLibrary {
     // Štítky jdou první a samostatně; revizi relace nemění.
     if let change=edit.tags,!change.isEmpty {
      let body=try JSONSerialization.data(withJSONObject:["add":change.add,"remove":change.remove])
-     let data=try await CloudTransport.shared.request(endpoint,path+"/tags",method:"PATCH",token:token,body:body,limit:CloudTransport.jsonLimit)
-     if let result=(try? JSONDecoder().decode(Envelope<TagResult>.self,from:data))?.data ?? (try? JSONDecoder().decode(TagResult.self,from:data)){onTagsSent?(edit.sessionID,result)}
-     edit.tags=nil
-     if edit.fields==edit.base{try? fm.removeItem(at:file);clearFailure(key);continue}
-     try JSONEncoder().encode(edit).write(to:file,options:.atomic)
+     do{_ = try await CloudTransport.shared.request(endpoint,path+"/tags",method:"PATCH",token:token,body:body,limit:CloudTransport.jsonLimit)}
+     // Odmítnuté štítky se odloží zvlášť; úprava textu jde dál.
+     catch let failure as CloudFailure where Self.tagRejection(failure) {
+      var parked=edit;parked.fields=parked.base;parkTags(parked,reason:failure.isRoleForbidden ? LF("Relaci „%@“ v týmové složce smí upravit jen autor nebo správce. Úprava zůstala jen v místním souboru.",edit.fields.title):LF("Server odmítl štítky relace „%@“: %@",edit.fields.title,failure.message))
+     }
+     // Během odesílání mohla přibýt novější úprava; odebere se jen odeslaná část.
+     guard var current=readEdit(file) else{clearFailure(key);continue}
+     current.tags=current.tags?.without(change);if current.tags?.isEmpty==true{current.tags=nil}
+     if current.tags==nil && current.fields==current.base{try? fm.removeItem(at:file);clearFailure(key);continue}
+     try JSONEncoder().encode(current).write(to:file,options:.atomic);edit=current
+     if edit.fields==edit.base{clearFailure(key);continue}
     }
     // Bez revize se nejdřív načte stav serveru; PATCH s revizí null by server odmítl.
     if !CloudManifest.validRevision(edit.revision){guard try await rebaseEdit(&edit,file:file,path:path,endpoint:endpoint,token:token) else{continue}}
@@ -533,10 +543,6 @@ final class CloudLibrary {
     let reason=LF("Relaci „%@“ v týmové složce smí upravit jen autor nebo správce. Úprava zůstala jen v místním souboru.",edit.fields.title)
     parkEdit(file,edit,reason:reason);onEditConflict?(edit.sessionID,edit.fields);lastError=reason
    }
-   // Štítek odmítnutý pravidly (skupina, limit) se opakováním nespraví.
-   catch let failure as CloudFailure where failure.status==409 && ["group_conflict","resource_limit","session_limit"].contains(failure.code ?? "") {
-    let reason=LF("Server odmítl štítky relace „%@“: %@",edit.fields.title,failure.message);parkEdit(file,edit,reason:reason);clearFailure(key);lastError=reason
-   }
    catch let failure as CloudFailure where failure.status==404 || failure.status==405 {
     let reason=L("Úpravu relace se nepodařilo nahrát: server ji nepodporuje nebo relace neexistuje. Úprava zůstala odložená ve frontě.");parkEdit(file,edit,reason:reason);lastError=reason
    }
@@ -555,6 +561,18 @@ final class CloudLibrary {
     if parkIt{let reason=LF("Nahrání relace „%@“ opakovaně selhalo: %@",edit.fields.title,message);parkEdit(file,edit,reason:reason);lastError=reason}else{drainFailure=message}
    }
   }
+ }
+ /// Chyba štítků, kterou opakování nespraví (neplatný popisek, skupina, limit, cizí relace).
+ static func tagRejection(_ failure:CloudFailure)->Bool {
+  failure.isRoleForbidden || (failure.status==400 && ["invalid_label","invalid_parameters"].contains(failure.code ?? "")) || (failure.status==409 && ["group_conflict","resource_limit","session_limit"].contains(failure.code ?? ""))
+ }
+ /// Odloží jen změnu štítků; soubor ve frontě zůstává.
+ private func parkTags(_ edit:CloudEdit,reason:String) {
+  guard let target=try? parkedLocation("edit-"+edit.sessionID.uuidString.lowercased()) else{return}
+  try? fm.createDirectory(at:target,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+  try? JSONEncoder().encode(edit).write(to:target.appendingPathComponent("edit.json"),options:.atomic)
+  try? Data(reason.utf8).write(to:target.appendingPathComponent("reason.txt"),options:.atomic)
+  lastError=reason
  }
  /// Načte relaci ze serveru, sloučí úpravu a převezme revizi; při střetu úpravu odloží.
  @MainActor private func rebaseEdit(_ edit:inout CloudEdit,file:URL,path:String,endpoint:CloudEndpoint,token:String)async throws->Bool {

@@ -482,7 +482,7 @@ final class CloudFolders {
    guard let baseline=combined ? index.generated(file):group.first?.files[file.lastPathComponent],group.count==1 || combined,
          let data=try? boundedData(file,max:20000000),sessionFingerprint(data) != baseline,let text=String(data:data,encoding:.utf8) else{continue}
    let ordered=group.sorted{$0.start<$1.start},length=(text as NSString).length
-   guard let result=revertTagLines(text,blocks:ordered.map{TagBlock(start:combined ? $0.start:0,length:combined ? $0.length:length,template:$0.template,tags:$0.tags ?? [])}),
+   guard let result=revertTagLines(text,blocks:ordered.map{TagBlock(start:combined ? $0.start:0,length:combined ? $0.length:length,template:$0.template,tags:$0.tags ?? [])},verify:{sessionFingerprint(Data($0.utf8))==baseline}),
          sessionFingerprint(Data(result.restored.utf8))==baseline else{continue}
    let changed=ordered.indices.filter{Set(result.tags[$0]) != Set(ordered[$0].tags ?? [])}
    guard !changed.isEmpty else{continue}
@@ -522,13 +522,6 @@ final class CloudFolders {
   }
  }
  private var foreignTagNotices=Set<String>()
- /// Server potvrdil štítky; shodují-li se se souborem, další průchod relaci znovu nestahuje.
- func tagsSent(_ id:UUID,_ result:CloudLibrary.TagResult) {
-  let labels=Set(result.tags.map(\.label)),index=SessionIndex.shared
-  index.batch{for var record in index.all where record.isCloud && record.id==id.uuidString.lowercased() && Set(record.tags ?? [])==labels {
-   record.updated=result.updated_at ?? record.updated;record.revision=result.revision?.value ?? record.revision;index.put(record)
-  }}
- }
  /// Původní texty a revize stažené cloudové relace pro úpravu PATCHem.
  func editBase(_ id:UUID,topic:Topic)->(CloudLibrary.CloudEdit.Fields,String?)? {
   guard !topic.folder.isEmpty,let base=try? Topics.checkedDestination(topic.folder),let r=SessionIndex.shared.cloud(id,base:base),r.trashed != true,r.askDelete != true else{return nil}

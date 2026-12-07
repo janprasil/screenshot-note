@@ -72,11 +72,31 @@ func compatibleSessionTemplate(_ template:String)->String{template==defaultMarkd
 
 /// Blok relace v souboru: rozsah v naposledy zapsaném textu, šablona a štítky, se kterými se zapsal.
 struct TagBlock{var start:Int;var length:Int;var template:String;var tags:[String]}
-/// Vrátí řádky štítků do zapsané podoby; vrací vrácený text, štítky v souboru a nové rozsahy bloků.
-/// nil: řádek štítků chybí, ač ho blok měl (úprava, kterou neumíme vrátit).
-func revertTagLines(_ text:String,blocks:[TagBlock])->(restored:String,tags:[[String]],ranges:[NSRange])? {
+/// Vrátí řádky štítků do zapsané podoby; vrací vrácený text, štítky v souboru a rozsahy bloků v upraveném textu.
+/// Smazaný řádek se zkusí vrátit a ověří se přes verify (jeden za průchod); jinak nil.
+func revertTagLines(_ text:String,blocks:[TagBlock],verify:((String)->Bool)?=nil)->(restored:String,tags:[[String]],ranges:[NSRange])? {
+ var missing:(Int,Int,String)?
+ if let result=revertTagLinesOnce(text,blocks:blocks,missing:&missing){return result}
+ guard let verify,let (index,start,line)=missing else{return nil}
+ // Řádek se zkusí vložit na začátek každého řádku bloku.
+ let ns=text as NSString,end=min(ns.length,start+blocks[index].length)
+ var starts=[start],at=start
+ while at<end{let r=ns.range(of:"\n",range:NSRange(location:at,length:ns.length-at));if r.location==NSNotFound{break};at=r.location+1;if at<=end{starts.append(at)}}
+ for position in starts {
+  for insert in [line+"\n",line+"\n\n","\n"+line+"\n"] {
+   let candidate=NSMutableString(string:text);candidate.insert(insert,at:position)
+   guard var result=revertTagLines(candidate as String,blocks:blocks),verify(result.restored) else{continue}
+   let k=(insert as NSString).length
+   result.tags[index]=[];result.ranges[index].length-=k
+   for j in result.ranges.indices where j>index{result.ranges[j].location-=k}
+   return result
+  }
+ }
+ return nil
+}
+private func revertTagLinesOnce(_ text:String,blocks:[TagBlock],missing:inout (Int,Int,String)?)->(restored:String,tags:[[String]],ranges:[NSRange])? {
  let output=NSMutableString(string:text);var tags:[[String]]=[],ranges:[NSRange]=[],shift=0
- for block in blocks {
+ for (index,block) in blocks.enumerated() {
   let lines=effectiveSessionTemplate(block.template).components(separatedBy:"\n").filter{$0.contains("{tags}") && validTagLines($0)}
   let parts=lines.first?.components(separatedBy:"{tags}") ?? []
   // Jen jeden řádek štítků s vlastním textem (např. „Tags: “); samostatné {tags} nejde spolehlivě poznat.
@@ -87,7 +107,7 @@ func revertTagLines(_ text:String,blocks:[TagBlock])->(restored:String,tags:[[St
   let limit=min(output.length,block.start+block.length)
   let match=block.start<=output.length ? expression.firstMatch(in:output as String,range:NSRange(location:block.start,length:output.length-block.start)):nil
   guard let match,match.range.location<limit else {
-   guard block.tags.isEmpty else{return nil}
+   guard block.tags.isEmpty else{missing=(index,block.start+shift,parts[0]+tagsMarkdown(block.tags)+parts[1].replacingOccurrences(of:"\r",with:""));return nil}
    tags.append([]);ranges.append(NSRange(location:block.start+shift,length:block.length));continue
   }
   let found=sortedTags(parseTagsValue(output.substring(with:match.range(at:1)).replacingOccurrences(of:"\r",with:"")))

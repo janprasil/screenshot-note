@@ -273,6 +273,7 @@ final class TopicSettings:NSObject,NSTableViewDataSource,NSTableViewDelegate,NST
   saveStatus.frame=NSRect(x:272,y:25,width:244,height:16);saveStatus.font = .systemFont(ofSize:11);saveStatus.textColor=AppPalette.secondary;saveStatus.lineBreakMode = .byTruncatingTail;view.addSubview(saveStatus)
   saveButton=styledButton(L("Uložit složku"),symbol:"checkmark",role:.primary,frame:NSRect(x:700,y:16,width:172,height:34),target:self,action:#selector(saveTopic));view.addSubview(saveButton)
   NotificationCenter.default.addObserver(self,selector:#selector(foldersChanged),name:.cloudFoldersChanged,object:nil)
+  NotificationCenter.default.addObserver(self,selector:#selector(syncWorkChanged),name:.folderSyncWorkChanged,object:nil)
   // Horní část formuláře jde o lift výš; kontext a výchozí název dole tak mají místo nad linkou.
   for child in view.subviews+sidebar.subviews where child !== sidebar && child.frame.minY>=150 && child.autoresizingMask.isEmpty {child.frame.origin.y+=Self.lift}
   scroll.frame.size.height+=Self.lift
@@ -280,6 +281,7 @@ final class TopicSettings:NSObject,NSTableViewDataSource,NSTableViewDelegate,NST
  }
  /// Zapomene načtené AI limity; další zobrazení složky je načte znovu.
  private func resetAITitleSettings(){aiTitleRequested.removeAll();aiTitleSettings.removeAll()}
+ @objc func syncWorkChanged(){reloadTable();updateMode()}
  @objc func foldersChanged(){
   resetAITitleSettings()
   if !isExportingDesign{list=Topics.all}
@@ -326,12 +328,14 @@ final class TopicSettings:NSObject,NSTableViewDataSource,NSTableViewDelegate,NST
  func tableView(_ tableView:NSTableView,viewFor tableColumn:NSTableColumn?,row:Int)->NSView?{
   let topic=rows[row];let cell=NSView(frame:NSRect(x:0,y:0,width:208,height:58));let cloud=topic.cloudFolderID != nil,team=topic.cloudTeam==true
   let icon=NSImageView(frame:NSRect(x:10,y:18,width:24,height:22));let copy=topic.detachedCopy==true
+  // Zapínání synchronizace: místo ikony kolečko.
+  if FolderDialogs.working.contains(topic.id){let spinner=NSProgressIndicator(frame:NSRect(x:13,y:20,width:18,height:18));spinner.style = .spinning;spinner.controlSize = .small;spinner.startAnimation(nil);cell.addSubview(spinner);icon.isHidden=true}
   icon.image=NSImage(systemSymbolName:team ? "person.2":cloud ? "icloud":copy ? "person.2.slash":"icloud.slash",accessibilityDescription:team ? L("Týmová složka"):cloud ? L("Cloudová složka"):copy ? L("Odpojená kopie týmové složky"):L("Lokální složka"))?.withSymbolConfiguration(.init(pointSize:15,weight:.regular));icon.contentTintColor=cloud ? .systemBlue:copy ? AppPalette.secondary:.systemRed;cell.addSubview(icon)
   if topic.id==defaultID{let badge=NSImageView(frame:NSRect(x:26,y:11,width:13,height:13));badge.image=NSImage(systemSymbolName:"star.fill",accessibilityDescription:L("Výchozí složka"))?.withSymbolConfiguration(.init(pointSize:9,weight:.bold));badge.contentTintColor = .systemYellow;cell.addSubview(badge)}
   cell.addSubview(designLabel(topic.displayName,NSRect(x:46,y:28,width:152,height:21),size:13,weight:.medium))
   // Starší vnořená složka má místo popisu varování.
   let nested=Topics.overlapping(topic,among:list) != nil
-  let secondary=nested ? L("Vnořená složka · změň adresář"):(cloud ? (topic.folder.isEmpty ? L("Bez místního adresáře"):L("Cloud")):copy ? L("Odpojená kopie"):L("Jen na tomto Macu"))+" · "+(topic.combined ? L("Společný soubor"):L("Samostatné relace"))
+  let secondary=FolderDialogs.working.contains(topic.id) ? L("Zapínám synchronizaci…"):nested ? L("Vnořená složka · změň adresář"):(cloud ? (topic.folder.isEmpty ? L("Bez místního adresáře"):L("Cloud")):copy ? L("Odpojená kopie"):L("Jen na tomto Macu"))+" · "+(topic.combined ? L("Společný soubor"):L("Samostatné relace"))
   cell.addSubview(designLabel(secondary,NSRect(x:46,y:9,width:152,height:18),size:10,color:nested ? .systemOrange:AppPalette.secondary));cell.toolTip=topic.displayName+(topic.id==defaultID ? "\n"+L("Výchozí složka"):"");return cell
  }
  // Znovuvybrání stejné složky po překreslení seznamu nesmí přepsat rozpracovaný formulář.
@@ -419,6 +423,10 @@ final class TopicSettings:NSObject,NSTableViewDataSource,NSTableViewDelegate,NST
   if let current,current.cloudTeam==true{syncCaption.stringValue=managed ? LF("Složka týmu %@. Relace se nahrávají do cloudu a stahují sem.",current.cloudOwnerName ?? L("Tým")):L("Týmovou složku nastavuje vlastník nebo správce týmu. Tady vybereš jen místní adresář.")}
   askBeforeDelete.isHidden = !(cloud && current?.confirmLocalDeletes==false) || combined;askBeforeDelete.state = .off
   updateContext()
+  // Během zapínání synchronizace tlačítko nejde stisknout znovu.
+  let working=editingID.map{FolderDialogs.working.contains($0)} ?? false
+  if working{syncButton.title=L("Zapínám synchronizaci…");syncButton.image=NSImage(systemSymbolName:"arrow.triangle.2.circlepath",accessibilityDescription:nil);syncButton.role = .secondary;syncButton.trailingInset=0;syncMenuButton.isHidden=true;syncCaption.stringValue=L("Relace se párují s cloudem a nahrávají. Může to chvíli trvat.")}
+  syncButton.isEnabled = !working
   syncCaption.frame.origin.x=syncButton.isHidden ? 272:536;syncCaption.frame.size.width=syncButton.isHidden ? 600:336
   syncCaption.usesSingleLineMode=false;syncCaption.cell?.wraps=true;syncCaption.maximumNumberOfLines=2;syncCaption.lineBreakMode = .byWordWrapping;syncCaption.frame.size.height=syncCaption.stringValue.count>52 ? 30:22;syncCaption.frame.origin.y=(syncCaption.stringValue.count>52 ? 316:320)+Self.lift
   syncButton.needsDisplay=true
@@ -431,7 +439,7 @@ final class TopicSettings:NSObject,NSTableViewDataSource,NSTableViewDelegate,NST
  /// Jeden společný Markdown je zatím schovaný; složka, která ho už má, ho vidí a může přepnout zpět.
  private func showCombinedChoice(_ visible:Bool){mode.superview?.isHidden = !visible}
  @objc func syncSelected(){
-  guard let topic=list.first(where:{$0.id==editingID}) else{return}
+  guard let topic=list.first(where:{$0.id==editingID}),!FolderDialogs.working.contains(topic.id) else{return}
   if topic.cloudFolderID != nil{syncNow();return}
   if signedIn,!CloudFolders.shared.canMoveToCloud{Task{@MainActor in if await FolderDialogs.cloudReady(){self.updateMode();self.syncSelected()}else{self.updateMode()}};return}
   guard signedIn else{return}

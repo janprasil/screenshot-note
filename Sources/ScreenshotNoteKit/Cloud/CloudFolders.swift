@@ -673,9 +673,13 @@ final class CloudFolders {
   if syncing{if let folders{againFolders.formUnion(folders)}else{againAll=true};return}
   var scope=folders,next=connection
   while true {
+   // Plný průchod pokryje i dříve odložené požadavky.
+   if scope==nil{againAll=false;againFolders=[]}
    await refreshPass(next,folders:scope)
-   if againAll{scope=nil}else if !againFolders.isEmpty{scope=againFolders}else{return}
-   againAll=false;againFolders=[];next=currentConnection()
+   guard againAll || !againFolders.isEmpty else{return}
+   // Po chybě s odstupem počká odložený požadavek na další průchod.
+   guard now()>=retryAt else{return}
+   scope=againAll ? nil:againFolders;againAll=false;againFolders=[];next=currentConnection()
   }
  }
  @MainActor private func refreshPass(_ connection:CloudConnection?,folders:Set<UUID>?) async {
@@ -716,7 +720,8 @@ final class CloudFolders {
     }
    }
    if let failure{throw failure}
-   failures=0;retryAt = .distantPast
+   // Odstup po chybě ruší jen úspěšný průchod všech složek.
+   if folders==nil{failures=0;retryAt = .distantPast}
   } catch {
    lastError=(error as? CloudFailure)?.message ?? L("Cloudové složky se nepodařilo synchronizovat. Místní data zůstávají zachovaná.")
    // Potíže serveru nebo sítě prodlužují odstup (Retry-After má přednost); vadná jedna relace ne.
@@ -871,10 +876,8 @@ final class CloudFolders {
   if topic.combined{try await materializeCombined(active,trashed:trashed ?? [],topic:topic,base:base,endpoint:endpoint,token:token)}
   else {
    // Chyba jedné relace nezastaví stažení ostatních; od nejstarší, aby časy souborů odpovídaly pořadí snímků.
-   let oldest=active.enumerated().sorted{a,b in
-    let x=parseServerDate(a.element.created_at),y=parseServerDate(b.element.created_at)
-    if let x,let y,x != y{return x<y};return a.offset<b.offset
-   }.map(\.element)
+   let oldest=active.enumerated().map{(parseServerDate($0.element.created_at) ?? .distantFuture,$0.offset,$0.element)}
+    .sorted{($0.0,$0.1)<($1.0,$1.1)}.map(\.2)
    for item in oldest {
     do{try await download(item,topic:topic,base:base,endpoint:endpoint,token:token)}
     catch{failure=failure ?? error;guard isCurrent(topic,token:token) else{throw error}}

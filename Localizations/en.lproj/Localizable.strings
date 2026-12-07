@@ -977,3 +977,5 @@
 "Relace, které v cloudu ještě nejsou, se nahrají a cloudové se stáhnou. Rozdílné verze se uloží vedle jako _cloud.md." = "Sessions that are not in the cloud yet are uploaded and cloud sessions are downloaded. Differing versions are saved alongside as _cloud.md.";
 "Některé neodeslané změny se nepodařilo uložit do složky. Najdeš je v Odložených (Odložené…): %@" = "Some unsent changes could not be saved to the folder. You will find them under Set Aside…: %@";
 "Složka se na tomto Macu už nesynchronizuje. Do cloudu se nic neodešle; relaci ulož lokálně nebo do jiné složky." = "This folder no longer syncs on this Mac. Nothing is sent to the cloud; save the session locally or to another folder.";
+"Zapínám synchronizaci…" = "Turning on sync…";
+"Relace se párují s cloudem a nahrávají. Může to chvíli trvat." = "Sessions are being matched with the cloud and uploaded. This can take a while.";

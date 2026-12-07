@@ -3,7 +3,7 @@
 import glob, re, sys
 
 # Stav po ukončení synchronizace složky: 44 testovacích funkcí, 1218 kontrol, 26 PASS řádků hlavního self-testu.
-FLOOR = {'functions': 44, 'checks': 1218, 'passes': 26}
+FLOOR = {'functions': 44, 'checks': 1220, 'passes': 26}
 
 def read(pattern):
     return {p: open(p, encoding='utf-8').read() for p in sorted(glob.glob(pattern, recursive=True))}

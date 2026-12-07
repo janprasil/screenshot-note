@@ -91,6 +91,12 @@ import AppKit
  try catalog()
  assert(store.records.contains{$0.id==teamID && $0.account==owner && $0.stopped==true} && store.repairCandidates.isEmpty && !store.topics.contains{$0.cloudFolderID==teamID})
  print("PASS: stop syncing a team folder keeps a detached copy named after the team; no cloud deletion; re-enabling targets the same team folder")
+ // Zapínání synchronizace jedné složky nejde spustit podruhé, dokud první neskončí.
+ MainActor.assumeIsolated {
+  assert(FolderDialogs.begin(["folder-a"]) && !FolderDialogs.begin(["folder-a","folder-b"]) && FolderDialogs.working==["folder-a"])
+  FolderDialogs.end(["folder-a"]);assert(FolderDialogs.working.isEmpty && FolderDialogs.begin(["folder-a"]));FolderDialogs.end(["folder-a"])
+ }
+ print("PASS: turning on sync of a folder runs once at a time and shows it as in progress")
  print("PASS: stopped folders survive sign-out, are matched in the outbox by folder or session, and another account is never offered the detached copy")
 
  // Neodeslané změny: nová relace ve frontě se uloží do místní složky a do cloudu nejde; plán přesunu do složky se zahodí.

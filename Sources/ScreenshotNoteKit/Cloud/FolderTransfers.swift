@@ -101,7 +101,17 @@ final class FolderTransfers {
  }
 }
 
+extension Notification.Name {
+ static let folderSyncWorkChanged=Notification.Name("ScreenshotNoteFolderSyncWorkChanged")
+}
 enum FolderDialogs {
+ /// Lokální složky, jejichž synchronizace se právě zapíná; mění se jen na hlavním vlákně.
+ nonisolated(unsafe) private(set) static var working=Set<String>()
+ @MainActor static func begin(_ ids:[String])->Bool {
+  guard working.isDisjoint(with:ids) else{return false}
+  working.formUnion(ids);NotificationCenter.default.post(name:.folderSyncWorkChanged,object:nil);return true
+ }
+ @MainActor static func end(_ ids:[String]){working.subtract(ids);NotificationCenter.default.post(name:.folderSyncWorkChanged,object:nil)}
  @MainActor static func name(_ initial:String)->String? {
   let alert=NSAlert();alert.messageText=L("Název cloudové složky");alert.addButton(withTitle:L("Pokračovat"));alert.addButton(withTitle:L("Zrušit"))
   let field=NSTextField(frame:NSRect(x:0,y:0,width:330,height:28));field.stringValue=initial;alert.accessoryView=field
@@ -162,6 +172,7 @@ enum FolderDialogs {
    preview.informativeText=L("Nahrají se rozpoznané poznámky Screenshot Note. Ostatní soubory a původní místní poznámky zůstanou zachované. Místní složka se změní na cloudovou až po potvrzení všech přenosů.")
    preview.addButton(withTitle:L("Pokračovat"));preview.addButton(withTitle:L("Zrušit"));guard preview.runModal() == .alertFirstButtonReturn else{return}
   }
+  let ids=sources.map(\.id);guard begin(ids) else{return};defer{end(ids)}
   // Rozpracovaný přesun na pozadí se nejdřív dokončí; přesunuté složky se přeskočí.
   for _ in 0..<600 where FolderTransfers.shared.busy{try? await Task.sleep(nanoseconds:100_000_000)}
   for source in sources where Topics.local.contains(where:{$0.id==source.id}) {
@@ -484,7 +495,8 @@ enum FolderDialogs {
   let alert=NSAlert();alert.messageText=local.detachedCopy==true ? LF("Znovu synchronizovat složku %@ s týmem %@?",local.name,local.formerCloudOwnerName ?? L("Tým")):LF("Znovu synchronizovat složku %@ s cloudem?",local.name)
   alert.informativeText=L("Relace, které v cloudu ještě nejsou, se nahrají a cloudové se stáhnou. Rozdílné verze se uloží vedle jako _cloud.md.")
   alert.addButton(withTitle:L("Synchronizovat"));let cancel=alert.addButton(withTitle:L("Zrušit"));cancel.keyEquivalent="\u{1b}"
-  guard alert.runModal() == .alertFirstButtonReturn else{return false}
+  guard alert.runModal() == .alertFirstButtonReturn,begin([local.id]) else{return false}
+  defer{end([local.id])}
   do {
    try folders.resumeStopped(local)
    if !(try await folders.repair(local)){showError(L("Přesun čeká na potvrzené nahrání všech poznámek. Místní složka zůstává dostupná a přesun se zkusí znovu."))}

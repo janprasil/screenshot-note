@@ -43,10 +43,11 @@ private let sessionVariableExpression=try! NSRegularExpression(pattern:"\\{(?:ti
 func validTagLines(_ template:String)->Bool {
  template.components(separatedBy:"\n").allSatisfy{!$0.contains("{tags}") || sessionVariableExpression.firstMatch(in:$0,range:NSRange(location:0,length:($0 as NSString).length))==nil}
 }
-/// Šablona bez řádků s {tags}: s řádkem zmizí následující prázdný, jinak předchozí prázdný (jako webové dropTagLines).
+/// Šablona bez řádků s {tags}: s řádkem zmizí následující prázdný, jinak předchozí prázdný (jako webové dropTagLines, včetně bloků a \\r\\n).
 func templateWithoutTags(_ template:String)->String {
  guard template.contains("{tags}") else{return template}
- // Řádky i se znakem konce řádku; prázdný řádek je právě "\n".
+ // Řádky i se znakem konce řádku; prázdný řádek je právě "\n" nebo "\r\n".
+ func blank(_ line:String)->Bool{line.unicodeScalars.elementsEqual("\n".unicodeScalars) || line.unicodeScalars.elementsEqual("\r\n".unicodeScalars)}
  var lines:[String]=[],current=""
  for scalar in template.unicodeScalars{current.unicodeScalars.append(scalar);if scalar=="\n"{lines.append(current);current=""}}
  if !current.isEmpty{lines.append(current)}
@@ -55,9 +56,11 @@ func templateWithoutTags(_ template:String)->String {
   guard lines[i].contains("{tags}") else{i+=1;continue}
   // Řádek s jinou proměnnou zůstane, zmizí z něj jen {tags}.
   if !validTagLines(lines[i]){lines[i]=lines[i].replacingOccurrences(of:"{tags}",with:"");i+=1;continue}
-  lines.remove(at:i)
-  if i<lines.count,lines[i]=="\n"{lines.remove(at:i)}
-  else if i>0,lines[i-1]=="\n"{lines.remove(at:i-1);i-=1}
+  // Souvislý blok řádků se štítky se bere jako jeden řádek.
+  var end=i+1;while end<lines.count,lines[end].contains("{tags}"),validTagLines(lines[end]){end+=1}
+  lines.removeSubrange(i..<end)
+  if i<lines.count,blank(lines[i]){lines.remove(at:i)}
+  else if i>0,blank(lines[i-1]){lines.remove(at:i-1);i-=1}
  }
  return lines.joined()
 }

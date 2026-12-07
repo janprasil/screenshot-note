@@ -16,6 +16,11 @@ import AppKit
  assert(templateWithoutTags("A\nTags: {tags}\nB\n")=="A\nB\n")
  // Prázdný řádek je jen přesně "\n", stejně jako webové dropTagLines.
  assert(templateWithoutTags("A\n\n{tags}")=="A\n" && templateWithoutTags("A\n \nTags: {tags}\nB")=="A\n \nB")
+ // Stejné případy jako web tests/item-templates.test.mjs (dropTagLines, validTagLines).
+ assert(templateWithoutTags("Intro\nTags: {tags}\nMore\n")=="Intro\nMore\n" && templateWithoutTags("# {title}\n\nTags: {tags}")=="# {title}\n")
+ assert(templateWithoutTags("A\n\n{tags}\n{tags} x\n\nB\n")=="A\n\nB\n" && templateWithoutTags("A\r\n\r\nTags: {tags}\r\n\r\nB\r\n")=="A\r\n\r\nB\r\n")
+ assert(templateWithoutTags("# {title}\n\n{screenshots} {tags}\n\n{text}\n")=="# {title}\n\n{screenshots} \n\n{text}\n" && templateWithoutTags("# {title} {tags}\nTags: {tags}\n\n{text}")=="# {title} \n{text}")
+ assert(!validTagLines("# {title} · {tags}\n{screenshots}\n{text}") && validTagLines("Tags: {tags} {unknown}\n"))
  // Řádek se štítky a jinou proměnnou zůstane, zmizí jen {tags}; editor takový řádek odmítne.
  assert(templateWithoutTags("# {title} {tags}\n\n{text}\n")=="# {title} \n\n{text}\n")
  assert(validTagLines(defaultMarkdownTemplate) && !validTagLines("# {title} {tags}\n") && validTagLines("Štítky: {tags}\n{text}"))

@@ -646,7 +646,7 @@ final class CloudLibrary {
     if original.manifest.folder_id == nil && original.manifest.base_images == nil {
      let reason=L("Relace bez cloudové složky už nejde nahrát. Zůstala odložená ve frontě.");try park(directory,original,reason:reason);lastError=reason;continue
     }
-    do { if let title=try await upload(directory,original,endpoint:endpoint,connection:c,owner:owner){titles.append(title)};if let folder=original.manifest.folder_id{uploadedFolders.insert(folder)};clearFailure(key);if library(original) == .personal{personalUploaded=true} }
+    do { if let title=try await upload(directory,original,endpoint:endpoint,connection:c,owner:owner){titles.append(title)};clearFailure(key);if library(original) == .personal{personalUploaded=true} }
     catch let failure as CloudFailure where failure.status == 409 && failure.code == "session_changed" && original.manifest.base_images != nil && rebased[original.sessionID, default:0] < 3 {
      // Relace se mezitím změnila jinde: texty se sloučí a nové snímky přesunou za cizí.
      rebased[original.sessionID, default:0] += 1
@@ -703,10 +703,10 @@ final class CloudLibrary {
     }
    }
    for task in titles { await task.value };titles=[]
-   let mutations = !edits().isEmpty || !removals().isEmpty
+   // Úprava nebo mazání může změnit jakoukoli složku; plné stažení i při částečném úspěchu.
+   if !edits().isEmpty || !removals().isEmpty { changedAll = true }
    try await sendEdits(endpoint:endpoint,token:c.token)
    try await sendRemovals(endpoint:endpoint,connection:c)
-   if mutations { changedAll = true }
    if let parked = lastError { throw CloudFailure(parked) }
    if let failure = drainFailure {
     // Úlohy s chybou čekají každá na svůj odstup; další průchod začne nejdřív u té nejbližší.
@@ -767,6 +767,8 @@ final class CloudLibrary {
   // Doplněná relace přepíše účtenku novým digestem; ID relace zůstává.
   let receipt=committedFile(job.sessionID,c)
   try fm.createDirectory(at:receipt.deletingLastPathComponent(),withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+  // Složka se stáhne po uložení, i když přílohy ještě selžou.
+  if let folder=job.manifest.folder_id{uploadedFolders.insert(folder)}
   try JSONEncoder().encode(CommittedUpload(owner:owner,origin:c.endpoint,id:job.sessionID,folder:job.manifest.folder_id,digest:state.manifest_digest)).write(to:receipt,options:.atomic)
   // Přílohy až po commitu a účtence; dočasná chyba nechá job ve frontě, opakování pošle znovu, stejný hash server jen potvrdí.
   var videoRejected: String? = nil, rejectedVideos = Set<Int>()

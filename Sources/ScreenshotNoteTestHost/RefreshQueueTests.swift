@@ -19,7 +19,7 @@ import AppKit
    let folder=path.contains(folderA.uuidString.lowercased()) ? folderA:folderB
    if !path.contains("state=trashed"){lists.append(folder)}
    // Uložení snímku během průchodu: požadavek na složku B se nesmí ztratit.
-   if nested,folder==folderA{nested=false;let s=holder!;Task{@MainActor in await s.refresh(c,folders:[folderB])}}
+   if nested,folder==folderA{nested=false;await holder!.refresh(c,folders:[folderB])}
    // Server vrací nejnovější relaci první.
    let items=folder==folderB && !path.contains("state=trashed") ? [newer,older].map{["id":$0.uuidString,"deleting":false,"updated_at":"t1","created_at":created[$0]!,"trashed_at":NSNull()] as [String:Any]}:[]
    data=["data":items,"pagination":["has_more":false]]

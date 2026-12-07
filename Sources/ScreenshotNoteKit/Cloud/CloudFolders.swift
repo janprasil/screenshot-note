@@ -668,6 +668,8 @@ final class CloudFolders {
  static var forbidden:CloudFailure{CloudFailure(L("Týmovou složku může přejmenovat, nastavit nebo smazat jen vlastník nebo správce týmu."),status:403,code:"role_forbidden")}
  // Požadavek během běžícího průchodu se nezahodí; další průchod (všech nebo vybraných složek) proběhne hned po něm.
  private var againAll=false,againFolders=Set<UUID>()
+ // Složky, jejichž poslední průchod selhal; chybu a odstup smaže až jejich úspěch.
+ private var failedFolders=Set<UUID>()
  /// folders: jen tyto cloudové složky (po uložení snímku); nil = všechny.
  @MainActor func refresh(_ connection:CloudConnection?,folders:Set<UUID>?=nil) async {
   if syncing{if let folders{againFolders.formUnion(folders)}else{againAll=true};return}
@@ -715,14 +717,17 @@ final class CloudFolders {
      // Starší server koš nezná; bez seznamu koše se koš nesynchronizuje.
      let trashed=try? await notes(topic,state:"trashed",endpoint:endpoint,token:c.token).filter{$0.trashed_at != nil}
      try await reconcile(topic,active:active,trashed:trashed,endpoint:endpoint,token:c.token)
+     if let id=topic.cloudFolderID{failedFolders.remove(id)}
     } catch {
+     if let id=topic.cloudFolderID{failedFolders.insert(id)}
      failure=failure ?? error
      if let cloud=error as? CloudFailure,[401,429].contains(cloud.status){break}
     }
    }
    if let failure{throw failure}
-   // Odstup po chybě ruší jen úspěšný průchod všech složek.
-   if folders==nil{failures=0;retryAt = .distantPast}
+   if folders==nil{failedFolders=[]}
+   // Chybu a odstup ruší úspěch všech složek, které předtím selhaly.
+   if failedFolders.isEmpty{lastError=nil;failures=0;retryAt = .distantPast}
   } catch {
    lastError=(error as? CloudFailure)?.message ?? L("Cloudové složky se nepodařilo synchronizovat. Místní data zůstávají zachovaná.")
    // Potíže serveru nebo sítě prodlužují odstup (Retry-After má přednost); vadná jedna relace ne.

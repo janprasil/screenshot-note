@@ -472,6 +472,63 @@ final class CloudFolders {
   guard let account,!topic.folder.isEmpty,let base=try? Topics.checkedDestination(topic.folder),let record=SessionIndex.shared.cloud(id,base:base) else{return false}
   return record.authorID==account.0.uuidString.lowercased()
  }
+ /// Ručně změněné štítky v .md jdou do fronty jako rozdíl; soubor pak platí za netknutý.
+ func captureTagEdits(_ topic:Topic,base:URL,library:CloudLibrary = .shared) {
+  guard let folder=topic.cloudFolderID else{return}
+  let index=SessionIndex.shared
+  let records=index.cloudRecords(base:base,folder:folder).filter{$0.trashed != true && $0.missingSince==nil && $0.held != true && $0.askDelete != true && !$0.file.isEmpty}
+  for (path,group) in Dictionary(grouping:records,by:\.file) {
+   let file=URL(fileURLWithPath:path),combined=group.contains{$0.stem != nil}
+   guard let baseline=combined ? index.generated(file):group.first?.files[file.lastPathComponent],group.count==1 || combined,
+         let data=try? boundedData(file,max:20000000),sessionFingerprint(data) != baseline,let text=String(data:data,encoding:.utf8) else{continue}
+   let ordered=group.sorted{$0.start<$1.start},length=(text as NSString).length
+   guard let result=revertTagLines(text,blocks:ordered.map{TagBlock(start:combined ? $0.start:0,length:combined ? $0.length:length,template:$0.template,tags:$0.tags ?? [])}),
+         sessionFingerprint(Data(result.restored.utf8))==baseline else{continue}
+   let changed=ordered.indices.filter{Set(result.tags[$0]) != Set(ordered[$0].tags ?? [])}
+   guard !changed.isEmpty else{continue}
+   // Cizí relace v týmu: úprava zůstane jen v souboru, stejně jako u textu.
+   if changed.contains(where:{UUID(uuidString:ordered[$0].id).map{!mayChange($0,topic:topic)} ?? true}) {
+    if foreignTagNotices.insert(path).inserted{notify(L("Úprava cizí relace v týmové složce zůstala jen v místním souboru."))}
+    continue
+   }
+   var queued=true
+   for i in changed {
+    let old=Set(ordered[i].tags ?? []),new=Set(result.tags[i])
+    guard let id=UUID(uuidString:ordered[i].id),let (fields,revision)=editBase(id,topic:topic) else{queued=false;break}
+    do{try library.enqueueTags(.init(add:new.subtracting(old).sorted(),remove:old.subtracting(new).sorted()),sessionID:id,folder:folder,base:fields,revision:revision)}catch{queued=false;break}
+   }
+   guard queued else{continue}
+   // Řádek štítků se srovná do zapsané podoby (pořadí, mezery), aby další úprava šla znovu poznat.
+   // Rozsahy jsou v upraveném textu; samostatný soubor je celý jeden blok.
+   let output=NSMutableString(string:text);var ranges=combined ? result.ranges:[NSRange(location:0,length:length)]
+   for i in ordered.indices.reversed() {
+    let piece=output.substring(with:ranges[i])
+    guard let normal=revertTagLines(piece,blocks:[TagBlock(start:0,length:(piece as NSString).length,template:ordered[i].template,tags:result.tags[i])])?.restored else{continue}
+    output.replaceCharacters(in:ranges[i],with:normal)
+    let delta=(normal as NSString).length-ranges[i].length;ranges[i].length+=delta
+    for j in ranges.indices where j>i{ranges[j].location+=delta}
+   }
+   let normalized=output as String,hash=sessionFingerprint(Data(normalized.utf8))
+   if normalized != text,(try? Data(normalized.utf8).write(to:file,options:.atomic))==nil{continue}
+   index.batch {
+    for (i,record) in ordered.enumerated() {
+     var next=record;next.tags=result.tags[i].isEmpty ? nil:result.tags[i]
+     if combined{next.start=ranges[i].location;next.length=ranges[i].length;next.hash=sessionFingerprint(Data((normalized as NSString).substring(with:ranges[i]).utf8))}
+     else{next.files[file.lastPathComponent]=hash;next.start=0;next.length=(normalized as NSString).length;next.hash=hash}
+     index.put(next)
+    }
+    if combined{index.setGenerated(file,hash)}
+   }
+  }
+ }
+ private var foreignTagNotices=Set<String>()
+ /// Server potvrdil štítky; shodují-li se se souborem, další průchod relaci znovu nestahuje.
+ func tagsSent(_ id:UUID,_ result:CloudLibrary.TagResult) {
+  let labels=Set(result.tags.map(\.label)),index=SessionIndex.shared
+  index.batch{for var record in index.all where record.isCloud && record.id==id.uuidString.lowercased() && Set(record.tags ?? [])==labels {
+   record.updated=result.updated_at ?? record.updated;record.revision=result.revision?.value ?? record.revision;index.put(record)
+  }}
+ }
  /// Původní texty a revize stažené cloudové relace pro úpravu PATCHem.
  func editBase(_ id:UUID,topic:Topic)->(CloudLibrary.CloudEdit.Fields,String?)? {
   guard !topic.folder.isEmpty,let base=try? Topics.checkedDestination(topic.folder),let r=SessionIndex.shared.cloud(id,base:base),r.trashed != true,r.askDelete != true else{return nil}
@@ -890,6 +947,8 @@ final class CloudFolders {
     active=try await propagateLocalDeletions(topic,active:active,base:base,endpoint:endpoint,token:token)
    }
   }
+  // Ruční změny štítků se zařadí dřív, než stažení soubor přepíše.
+  if readableRoot{captureTagEdits(topic,base:base)}
   var failure:Error?
   if topic.combined{try await materializeCombined(active,trashed:trashed ?? [],topic:topic,base:base,endpoint:endpoint,token:token)}
   else {

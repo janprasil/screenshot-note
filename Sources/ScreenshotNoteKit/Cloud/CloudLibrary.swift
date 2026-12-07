@@ -412,7 +412,39 @@ final class CloudLibrary {
   struct Fields:Codable,Equatable{var title:String;var comment:String;var captions:[String]}
   let endpoint:String;let ownerID:UUID;let sessionID:UUID
   var fields:Fields;var revision:String?;var base:Fields
+  // Rozdíl štítků z .md; posílá se samostatně přes PATCH /tags.
+  var tags:TagChange? = nil
  }
+ /// Přidané a odebrané štítky; pozdější změna stejného štítku vyhrává.
+ struct TagChange:Codable,Equatable {
+  var add:[String];var remove:[String]
+  var isEmpty:Bool{add.isEmpty && remove.isEmpty}
+  func then(_ next:TagChange)->TagChange {
+   let add=Set(add).subtracting(next.remove).union(next.add),remove=Set(remove).subtracting(next.add).union(next.remove)
+   return TagChange(add:add.sorted(),remove:remove.subtracting(add).sorted())
+  }
+  /// Štítky po použití změny na seznam ze serveru.
+  func applied(to tags:[String])->[String]{sortedTags(Array(Set(tags).subtracting(remove).union(add)))}
+ }
+ /// Čekající změna štítků relace (pro vykreslení .md se sloučenými štítky).
+ func queuedTags(_ id:UUID)->TagChange?{edits().first{$0.1.sessionID==id}?.1.tags.flatMap{$0.isEmpty ? nil:$0}}
+ /// Změna štítků z .md jde do fronty úprav; offline počká a opakuje se.
+ @discardableResult func enqueueTags(_ change:TagChange,sessionID:UUID,folder:UUID?,base:CloudEdit.Fields,revision:String?)throws->Bool {
+  try requireAccount();guard let c=connection,let owner=c.ownerID else{throw CloudFailure.invalid}
+  if stopped(folder,sessionID){throw Self.stoppedFailure}
+  let file=editsDirectory.appendingPathComponent(sessionID.uuidString.lowercased()+".json")
+  let pending=readEdit(file).flatMap{$0.endpoint==c.endpoint && $0.ownerID==owner ? $0:nil}
+  let tags=(pending?.tags ?? TagChange(add:[],remove:[])).then(change)
+  var next=pending ?? CloudEdit(endpoint:c.endpoint,ownerID:owner,sessionID:sessionID,fields:base,revision:revision,base:base)
+  next.tags=tags.isEmpty ? nil:tags
+  if next.tags==nil && next.fields==next.base{try? fm.removeItem(at:file);return false}
+  try fm.createDirectory(at:editsDirectory,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+  try JSONEncoder().encode(next).write(to:file,options:.atomic)
+  didChange?();return true
+ }
+ /// Odpověď PATCH /tags: výsledné štítky a otisk relace.
+ struct TagResult:Decodable{struct Tag:Decodable{let label:String};let tags:[Tag];let updated_at:String?;let revision:FlexibleString?}
+ var onTagsSent:((UUID,TagResult)->Void)?
  private var editsDirectory:URL{queue.appendingPathComponent(".edits",isDirectory:true)}
  private func readEdit(_ url:URL)->CloudEdit? {
   guard let data=try? Data(contentsOf:url),data.count<=2000000 else{return nil};return try? JSONDecoder().decode(CloudEdit.self,from:data)
@@ -451,9 +483,11 @@ final class CloudLibrary {
   // Nová úprava se položí na čekající; pole změněné znovu vyhrává novější text.
   let next=pending.map{Self.overlay(fields,base:draftBase ?? original,onto:$0.fields)} ?? fields
   let base=pending?.base ?? draftBase ?? original
-  guard next != base else{try? fm.removeItem(at:file);return false}
+  // Čekající štítky zůstávají i beze změny textu.
+  guard next != base || pending?.tags != nil else{try? fm.removeItem(at:file);return false}
   try fm.createDirectory(at:editsDirectory,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
-  try JSONEncoder().encode(CloudEdit(endpoint:c.endpoint,ownerID:owner,sessionID:sessionID,fields:next,revision:pending?.revision ?? revision,base:base)).write(to:file,options:.atomic)
+  var queued=CloudEdit(endpoint:c.endpoint,ownerID:owner,sessionID:sessionID,fields:next,revision:pending?.revision ?? revision,base:base);queued.tags=pending?.tags
+  try JSONEncoder().encode(queued).write(to:file,options:.atomic)
   didChange?();return true
  }
  /// Pole, která uživatel oproti svému základu nezměnil, převezmou hodnotu z čekající úpravy.
@@ -472,6 +506,15 @@ final class CloudLibrary {
    var edit=original
    let path="/api/v1/sessions/"+edit.sessionID.uuidString.lowercased()
    do {
+    // Štítky jdou první a samostatně; revizi relace nemění.
+    if let change=edit.tags,!change.isEmpty {
+     let body=try JSONSerialization.data(withJSONObject:["add":change.add,"remove":change.remove])
+     let data=try await CloudTransport.shared.request(endpoint,path+"/tags",method:"PATCH",token:token,body:body,limit:CloudTransport.jsonLimit)
+     if let result=(try? JSONDecoder().decode(Envelope<TagResult>.self,from:data))?.data ?? (try? JSONDecoder().decode(TagResult.self,from:data)){onTagsSent?(edit.sessionID,result)}
+     edit.tags=nil
+     if edit.fields==edit.base{try? fm.removeItem(at:file);clearFailure(key);continue}
+     try JSONEncoder().encode(edit).write(to:file,options:.atomic)
+    }
     // Bez revize se nejdřív načte stav serveru; PATCH s revizí null by server odmítl.
     if !CloudManifest.validRevision(edit.revision){guard try await rebaseEdit(&edit,file:file,path:path,endpoint:endpoint,token:token) else{continue}}
     for _ in 0..<3 {
@@ -489,6 +532,10 @@ final class CloudLibrary {
    catch let failure as CloudFailure where failure.isRoleForbidden {
     let reason=LF("Relaci „%@“ v týmové složce smí upravit jen autor nebo správce. Úprava zůstala jen v místním souboru.",edit.fields.title)
     parkEdit(file,edit,reason:reason);onEditConflict?(edit.sessionID,edit.fields);lastError=reason
+   }
+   // Štítek odmítnutý pravidly (skupina, limit) se opakováním nespraví.
+   catch let failure as CloudFailure where failure.status==409 && ["group_conflict","resource_limit","session_limit"].contains(failure.code ?? "") {
+    let reason=LF("Server odmítl štítky relace „%@“: %@",edit.fields.title,failure.message);parkEdit(file,edit,reason:reason);clearFailure(key);lastError=reason
    }
    catch let failure as CloudFailure where failure.status==404 || failure.status==405 {
     let reason=L("Úpravu relace se nepodařilo nahrát: server ji nepodporuje nebo relace neexistuje. Úprava zůstala odložená ve frontě.");parkEdit(file,edit,reason:reason);lastError=reason

@@ -120,3 +120,102 @@ import AppKit
  assert(SessionIndex.shared.all.first{$0.title=="Vyřešeno"}?.tags==nil)
  print("PASS: local sessions keep tags from .md in separate and combined files, reopen and re-render keep hand-edited tags")
 }
+
+/// Synchronizace štítků: rozdíl z .md do fronty, PATCH /tags, chyby a sloučení se serverem.
+@MainActor func sessionTagsSyncTests() async throws {
+ typealias Change=CloudLibrary.TagChange
+ // Pozdější změna stejného štítku vyhrává; sloučení se serverem po jednotlivých štítcích.
+ let merged=Change(add:["bug"],remove:["stav:nový"]).then(Change(add:["stav:hotovo"],remove:["bug"]))
+ assert(merged==Change(add:["stav:hotovo"],remove:["bug","stav:nový"]))
+ assert(merged.applied(to:["bug","stav:nový","ui"])==["stav:hotovo","ui"])
+ let previousHook=pendingTagChange;defer{pendingTagChange=previousHook}
+ var note=RemoteNote(id:UUID(),title:"T",comment:"",template:previousDefaultMarkdownTemplate,captions:["A"],images:[.init(index:1,path:"/1")])
+ note.tags=["ui","cizí"].map{RemoteNote.Tag(label:$0)}
+ pendingTagChange={$0==note.id ? Change(add:["bug"],remove:["ui"]):nil}
+ assert(note.markdownTags==["bug","cizí"] && cloudSessionBody(note,images:["S-1.png"]).contains("Tags: bug, cizí\n"))
+ pendingTagChange={_ in nil}
+ print("PASS: tag changes combine per label and merge with concurrent server tags")
+
+ // Vrácení řádků štítků: změna, nový řádek, smazaný řádek a dva bloky společného souboru.
+ let shots="![Screenshot 1](<assets/a.png>)"
+ func body(_ title:String,_ tags:[String])->String{renderSessionTemplate(previousDefaultMarkdownTemplate,title:title,screenshots:shots,text:"X",tags:tags)}
+ let one=body("A",["bug"]),edited=one.replacingOccurrences(of:"Tags: bug",with:"Tags: bug, stav:hotovo")
+ let single=revertTagLines(edited,blocks:[TagBlock(start:0,length:(edited as NSString).length,template:previousDefaultMarkdownTemplate,tags:["bug"])])
+ assert(single?.restored==one && single?.tags==[["stav:hotovo","bug"]])
+ let bare=body("B",[]),added=bare.replacingOccurrences(of:"# B\n\n",with:"# B\n\nTags: nový\n\n")
+ assert(revertTagLines(added,blocks:[TagBlock(start:0,length:(added as NSString).length,template:previousDefaultMarkdownTemplate,tags:[])])?.restored==bare)
+ assert(revertTagLines(bare,blocks:[TagBlock(start:0,length:(bare as NSString).length,template:previousDefaultMarkdownTemplate,tags:["bug"])])==nil)
+ let first=body("A",["bug"]),second=body("B",[]),joined=first+"\n\n---\n\n"+second,secondStart=(first as NSString).length+7
+ let both=joined.replacingOccurrences(of:"Tags: bug",with:"Tags: ui").replacingOccurrences(of:"# B\n\n",with:"# B\n\nTags: x\n\n")
+ let combined=revertTagLines(both,blocks:[TagBlock(start:0,length:(first as NSString).length,template:previousDefaultMarkdownTemplate,tags:["bug"]),TagBlock(start:secondStart,length:(second as NSString).length,template:previousDefaultMarkdownTemplate,tags:[])])
+ assert(combined?.restored==joined && combined?.tags==[["ui"],["x"]])
+ assert(combined.map{(both as NSString).substring(with:$0.ranges[1])}?.hasPrefix("# B\n\nTags: x") == true)
+ print("PASS: tag lines revert to the written form for changed, added and deleted lines and shifted combined blocks")
+
+ // Fronta: rozdíl jde PATCHem na /tags, offline čeká, chyby se odloží.
+ let root=fm.temporaryDirectory.appendingPathComponent("sn-tag-sync-"+UUID().uuidString)
+ try fm.createDirectory(at:root,withIntermediateDirectories:true);defer{try? fm.removeItem(at:root)}
+ let previousIndex=SessionIndex.shared;SessionIndex.shared=SessionIndex(file:root.appendingPathComponent("index.json"));defer{SessionIndex.shared=previousIndex}
+ let restore=ReviewStub.install();defer{restore()}
+ let vault=CloudMemoryVault();vault.value=cloudFixtureConnection();let owner=vault.value!.ownerID!
+ var clock=Date();let library=CloudLibrary(queue:root.appendingPathComponent("outbox"),vault:vault,endpoint:CloudEndpoint(vault.value!.endpoint)!,now:{clock})
+ var sent:[(UUID,[String])]=[],conflicts:[UUID]=[],status=503,code="unavailable"
+ library.onTagsSent={sent.append(($0,$1.tags.map(\.label)))};library.onEditConflict={id,_ in conflicts.append(id)}
+ ReviewStub.log=[]
+ ReviewStub.handler={method,path,data in
+  if path=="/api/v1/me"{return (200,["data":["id":owner.uuidString]])}
+  guard method=="PATCH",path.hasSuffix("/tags") else{return (404,["error":["code":"not_found"]])}
+  if status != 200{return (status,["error":["code":code,"message":code]])}
+  let sent=json(data),labels=Set(["ui"]).subtracting(sent["remove"] as? [String] ?? []).union(sent["add"] as? [String] ?? [])
+  return (200,["data":["session_id":"x","tags":labels.sorted().map{["label":$0]},"updated_at":"2026-12-07T20:00:00.001Z","revision":"3"]])
+ }
+ let fields=CloudLibrary.CloudEdit.Fields(title:"Relace",comment:"",captions:[""]),id=UUID()
+ try library.enqueueTags(Change(add:["bug"],remove:[]),sessionID:id,folder:nil,base:fields,revision:"3")
+ try library.enqueueTags(Change(add:["stav:hotovo"],remove:["ui"]),sessionID:id,folder:nil,base:fields,revision:"3")
+ assert(library.pendingCount==1 && library.queuedTags(id)==Change(add:["bug","stav:hotovo"],remove:["ui"]))
+ await library.sync()
+ assert(library.pendingCount==1 && sent.isEmpty,"offline change must wait")
+ // Po výpadku se zkusí znovu až po odstupu.
+ status=200;clock=clock.addingTimeInterval(3600);await library.sync()
+ let patch=ReviewStub.log.last{$0.0=="PATCH"}
+ assert(patch?.1=="/api/v1/sessions/\(id.uuidString.lowercased())/tags" && json(patch!.2)["add"] as? [String]==["bug","stav:hotovo"] && json(patch!.2)["remove"] as? [String]==["ui"])
+ assert(library.pendingCount==0 && sent.first?.0==id && sent.first?.1==["bug","stav:hotovo"])
+ // Neplatný popisek a konflikt skupiny se odloží s chybou; cizí relace zůstane v souboru.
+ for (httpStatus,errorCode) in [(400,"invalid_label"),(409,"group_conflict"),(403,"role_forbidden")] {
+  status=httpStatus;code=errorCode;let other=UUID()
+  try library.enqueueTags(Change(add:["špatný štítek"],remove:[]),sessionID:other,folder:nil,base:fields,revision:"1")
+  clock=clock.addingTimeInterval(3600);await library.sync()
+  assert(library.pendingCount==0 && library.lastError?.contains("Relace")==true,"\(errorCode)")
+  if errorCode=="role_forbidden"{assert(conflicts.last==other)}
+ }
+ let parked=((try? fm.contentsOfDirectory(atPath:root.appendingPathComponent("outbox/.conflicts").path)) ?? []).filter{$0.hasPrefix("edit-")}
+ assert(parked.count==3)
+ print("PASS: tag diff waits offline, merges in the outbox, goes via PATCH /tags; invalid label, group conflict and foreign team session are set aside")
+
+ // Ruční změna řádku štítků v cloudovém .md: rozdíl do fronty, soubor zůstane netknutý pro stahování.
+ status=503;code="unavailable"
+ let base=root.appendingPathComponent("cloud");try fm.createDirectory(at:base,withIntermediateDirectories:true)
+ let folderID=UUID(),sessionID=UUID(),file=base.appendingPathComponent("2026-12-07 Relace.md"),written=body("Relace",["bug"])
+ try written.write(to:file,atomically:true,encoding:.utf8)
+ var topic=Topic(id:"cloud",name:"Cloud",detail:"",folder:base.path,combined:false,combinedFile:"N.md",cloudFolderID:folderID,cloudOwnerID:owner,cloudOrigin:vault.value!.endpoint)
+ func record()->SessionRecord?{SessionIndex.shared.cloud(sessionID,base:base)}
+ var r=SessionRecord(id:sessionID.uuidString.lowercased(),file:SessionIndex.key(file),start:0,length:(written as NSString).length,hash:sessionFingerprint(Data(written.utf8)),heading:"# Relace",title:"Relace",comment:"X",template:previousDefaultMarkdownTemplate,images:["a.png"],notes:[:],combined:false,footer:"",files:[file.lastPathComponent:sessionFingerprint(Data(written.utf8))],seen:0,base:SessionIndex.key(base),folder:folderID.uuidString.lowercased(),owner:owner.uuidString.lowercased(),origin:vault.value!.endpoint)
+ r.tags=["bug"];r.revision="5";SessionIndex.shared.put(r)
+ let folders=CloudFolders(file:root.appendingPathComponent("folders.json"),connection:{nil},localTopics:{[]})
+ let changedText=written.replacingOccurrences(of:"Tags: bug",with:"Tags: bug, stav:hotovo");try changedText.write(to:file,atomically:true,encoding:.utf8)
+ folders.captureTagEdits(topic,base:base,library:library)
+ assert(library.queuedTags(sessionID)==Change(add:["stav:hotovo"],remove:[]))
+ // Soubor dostane řádek štítků v zapsané podobě.
+ let normalizedText=written.replacingOccurrences(of:"Tags: bug",with:"Tags: stav:hotovo, bug")
+ assert(record()?.tags==["stav:hotovo","bug"] && (try! String(contentsOf:file,encoding:.utf8))==normalizedText && record()?.files[file.lastPathComponent]==sessionFingerprint(Data(normalizedText.utf8)))
+ // Opakovaný průchod nic dalšího nezařadí; jiná úprava textu se nebere jako štítky.
+ folders.captureTagEdits(topic,base:base,library:library);assert(library.queuedTags(sessionID)==Change(add:["stav:hotovo"],remove:[]))
+ try (normalizedText.replacingOccurrences(of:"Tags: stav:hotovo, bug",with:"Tags: stav:hotovo")+"\nPoznámka\n").write(to:file,atomically:true,encoding:.utf8)
+ folders.captureTagEdits(topic,base:base,library:library);assert(library.queuedTags(sessionID)==Change(add:["stav:hotovo"],remove:[]))
+ // Týmová složka bez práva zápisu: nic se nezařadí, soubor zůstane změněný.
+ try normalizedText.replacingOccurrences(of:"Tags: stav:hotovo, bug",with:"Tags: ui").write(to:file,atomically:true,encoding:.utf8)
+ topic.cloudTeam=true;topic.cloudRole="member"
+ folders.captureTagEdits(topic,base:base,library:library)
+ assert(library.queuedTags(sessionID)==Change(add:["stav:hotovo"],remove:[]) && record()?.tags==["stav:hotovo","bug"] && folders.notices.contains{$0.contains("cizí relace")})
+ print("PASS: hand-edited tag line in a cloud .md is queued as a diff once, other edits and foreign team sessions are left alone")
+}

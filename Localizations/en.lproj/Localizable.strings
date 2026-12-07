@@ -980,3 +980,4 @@
 "Zapínám synchronizaci…" = "Turning on sync…";
 "Relace se párují s cloudem a nahrávají. Může to chvíli trvat." = "Sessions are being matched with the cloud and uploaded. This can take a while.";
 "Řádek s {tags} nesmí obsahovat jinou proměnnou relace." = "A line with {tags} must not contain another session variable.";
+"Server odmítl štítky relace „%@“: %@" = "The server rejected the tags of session “%@”: %@";

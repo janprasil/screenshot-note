@@ -125,6 +125,7 @@ import AppKit
  try await templateTests()
  try await flatLayoutTests()
  try await editAndCommentTests()
+ try await sessionTagsSyncTests()
  try itemTemplateTests()
  try videoRecordingTests()
  quickCaptureTests()

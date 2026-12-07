@@ -463,7 +463,9 @@ final class CloudLibrary {
  var onTagsRejected:((UUID)->Void)?
  /// Štítky jdou PATCHem /tags; nejdřív odesílaná část, novější změny počkají na další průchod.
  @MainActor private func sendTags(endpoint:CloudEndpoint,token:String)async throws {
-  for (file,original) in tagEdits() {
+  for (file,_) in tagEdits() {
+   // Fronta se mezitím mohla změnit; položka se čte až těsně před odesláním.
+   guard let original=readTagEdit(file) else{continue}
    let id=original.sessionID,key="tags:"+id.uuidString.lowercased()
    if jobs().contains(where:{$0.1.sessionID==id}) || deferred(key) || cooldown(.edit(id)) != nil{continue}
    var entry=original
@@ -478,6 +480,12 @@ final class CloudLibrary {
    catch let failure as CloudFailure where Self.tagRejection(failure) {
     parkTagEdit(file,entry,change,reason:failure.isRoleForbidden ? LF("Relaci „%@“ v týmové složce smí upravit jen autor nebo správce. Úprava zůstala jen v místním souboru.",entry.fields.title):LF("Server odmítl štítky relace „%@“: %@",entry.fields.title,failure.message))
     clearFailure(key);onTagsRejected?(id)
+    // Novější změna se vztahuje ke stavu bez odmítnutých štítků; jejich odebrání by server znovu odmítl.
+    if var current=readTagEdit(file),let next=current.tags {
+     let rest=CloudLibrary.TagChange(add:next.add.filter{!change.remove.contains($0)},remove:next.remove.filter{!change.add.contains($0)})
+     current.tags=rest.isEmpty ? nil:rest
+     if current.tags==nil && current.sending==nil{try? fm.removeItem(at:file)}else{try? JSONEncoder().encode(current).write(to:file,options:.atomic)}
+    }
    }
    catch let failure as CloudFailure where failure.status==404 || (failure.status==409 && ["session_trashed","folder_trashed"].contains(failure.code ?? "")) {
     parkTagEdit(file,entry,change,reason:failure.status==404 ? L("Úpravu relace se nepodařilo nahrát: server ji nepodporuje nebo relace neexistuje. Úprava zůstala odložená ve frontě."):L("Relace je na webu v koši. Úprava zůstala odložená ve frontě."))
@@ -502,12 +510,13 @@ final class CloudLibrary {
  /// Odloží odesílanou změnu štítků; novější změny ve frontě zůstanou.
  private func parkTagEdit(_ file:URL,_ entry:TagEdit,_ change:TagChange,reason:String) {
   var parked=CloudEdit(endpoint:entry.endpoint,ownerID:entry.ownerID,sessionID:entry.sessionID,fields:entry.fields,revision:nil,base:entry.fields);parked.tags=change
-  if let target=try? parkedLocation("edit-"+entry.sessionID.uuidString.lowercased()) {
-   try? fm.createDirectory(at:target,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
-   try? JSONEncoder().encode(parked).write(to:target.appendingPathComponent("edit.json"),options:.atomic)
-   try? Data(reason.utf8).write(to:target.appendingPathComponent("reason.txt"),options:.atomic)
-  }
-  settleTags(file);lastError=reason
+  lastError=reason
+  // Bez uložené odložené kopie zůstane změna ve frontě.
+  guard let target=try? parkedLocation("edit-"+entry.sessionID.uuidString.lowercased()),
+        (try? fm.createDirectory(at:target,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])) != nil,
+        (try? JSONEncoder().encode(parked).write(to:target.appendingPathComponent("edit.json"),options:.atomic)) != nil else{return}
+  try? Data(reason.utf8).write(to:target.appendingPathComponent("reason.txt"),options:.atomic)
+  settleTags(file)
  }
 
  private var editsDirectory:URL{queue.appendingPathComponent(".edits",isDirectory:true)}
@@ -728,7 +737,7 @@ final class CloudLibrary {
   // Všechny čekající úlohy patří knihovnám s odstupem: průchod by nic nenahrál.
   let waiting=jobs()
   let waitingEdits=edits()
-  if !(waiting.isEmpty && waitingEdits.isEmpty), removals().isEmpty, waiting.allSatisfy({ cooldown(library($0.1)) != nil }), waitingEdits.allSatisfy({ cooldown(.edit($0.1.sessionID)) != nil }) { return }
+  if !(waiting.isEmpty && waitingEdits.isEmpty), removals().isEmpty, tagEdits().allSatisfy({ cooldown(.edit($0.1.sessionID)) != nil }), waiting.allSatisfy({ cooldown(library($0.1)) != nil }), waitingEdits.allSatisfy({ cooldown(.edit($0.1.sessionID)) != nil }) { return }
   syncing = true; lastError = nil; drainFailure = nil; passQuota = nil; didChange?(); defer { syncing = false; didChange?() }
   // Hlášení tarifu přijdou až po průchodu, aby modální dialog nepozdržel ostatní knihovny.
   var reports:[CloudFailure]=[],personalUploaded=false,personalBlocked=false

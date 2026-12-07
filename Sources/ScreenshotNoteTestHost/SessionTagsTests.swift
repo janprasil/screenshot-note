@@ -138,6 +138,8 @@ import AppKit
  assert(note.markdownTags==["bug","cizí"] && cloudSessionBody(note,images:["S-1.png"]).contains("Tags: bug, cizí\n"))
  // Odesílaná a novější změna se použijí postupně (přidání a pak odebrání téhož štítku).
  pendingTagChanges={_ in [Change(add:["x"],remove:[]),Change(add:[],remove:["x"])]};assert(note.markdownTags==["cizí","ui"])
+ // Čekající neplatný popisek zůstane v souboru až do odpovědi serveru.
+ pendingTagChanges={_ in [Change(add:["špatný štítek"],remove:[])]};assert(note.markdownTags.contains("špatný štítek"))
  pendingTagChanges={_ in []}
  print("PASS: tag changes net out per label and merge with concurrent server tags")
 
@@ -161,6 +163,9 @@ import AppKit
  // Vlastní šablona s řádkem štítků na konci souboru.
  let tail="# {title}\n\n{text}\n\nTags: {tags}",ending=renderSessionTemplate(tail,title:"E",screenshots:"",text:"T",tags:["bug"])
  let cut=String(ending.dropLast("\n\nTags: bug".count))
+ // První štítek připsaný na konec poznámky bez štítků.
+ let plain=renderSessionTemplate(tail,title:"E",screenshots:"",text:"T"),appended=plain+"\nTags: bug"
+ assert(revertTagLines(appended,blocks:[TagBlock(start:0,length:(plain as NSString).length,template:tail,tags:[],hash:nil)]).map{($0.restored,$0.tags)}.map{$0.0==plain && $0.1==[["bug"]]}==true)
  assert(revertTagLines(cut,blocks:[TagBlock(start:0,length:(ending as NSString).length,template:tail,tags:["bug"],hash:sessionFingerprint(Data(ending.utf8)))])?.restored==ending)
  let first=body("A",["bug"]),second=body("B",[]),joined=first+"\n\n---\n\n"+second,secondStart=(first as NSString).length+7
  let both=joined.replacingOccurrences(of:"Tags: bug",with:"Tags: ui").replacingOccurrences(of:"# B\n\n",with:"# B\n\nTags: x\n\n")
@@ -181,7 +186,7 @@ import AppKit
  let restore=ReviewStub.install();defer{restore()}
  let vault=CloudMemoryVault();vault.value=cloudFixtureConnection();let owner=vault.value!.ownerID!
  var clock=Date();let library=CloudLibrary(queue:root.appendingPathComponent("outbox"),vault:vault,endpoint:CloudEndpoint(vault.value!.endpoint)!,now:{clock})
- var conflicts:[UUID]=[],rejected:[UUID]=[],status=503,code="unavailable",late:URL?
+ var conflicts:[UUID]=[],rejected:[UUID]=[],status=503,code="unavailable",late:URL?,lateTags:[String:[String]]=["add":[],"remove":["první"]]
  library.onEditConflict={id,_ in conflicts.append(id)};library.onTagsRejected={rejected.append($0)}
  func tagPatches()->[(String,[String:Any])]{ReviewStub.log.filter{$0.0=="PATCH" && $0.1.hasSuffix("/tags")}.map{($0.1,json($0.2))}}
  ReviewStub.log=[]
@@ -190,11 +195,11 @@ import AppKit
   guard method=="PATCH" else{return (404,["error":["code":"not_found"]])}
   // Úprava textu projde vždy.
   if !path.hasSuffix("/tags"){return (200,["data":["revision":"2"]])}
-  if status != 200{return (status,["error":["code":code,"message":code]])}
   // Novější změna štítků uložená během odesílání.
   if let file=late,let data=try? Data(contentsOf:file),var edit=try? JSONSerialization.jsonObject(with:data) as? [String:Any] {
-   edit["tags"]=["add":[],"remove":["první"]];try? JSONSerialization.data(withJSONObject:edit).write(to:file);late=nil
+   edit["tags"]=lateTags;try? JSONSerialization.data(withJSONObject:edit).write(to:file);late=nil
   }
+  if status != 200{return (status,["error":["code":code,"message":code]])}
   let sent=json(data),labels=Set(["ui"]).subtracting(sent["remove"] as? [String] ?? []).union(sent["add"] as? [String] ?? [])
   return (200,["data":["session_id":"x","tags":labels.sorted().map{["label":$0]},"updated_at":"2026-12-07T20:00:00.001Z","revision":"3"]])
  }
@@ -223,8 +228,16 @@ import AppKit
   assert(library.pendingCount==0 && library.lastError?.contains("Relace")==true,"\(errorCode)")
   assert(conflicts.isEmpty && rejected.last==other)
  }
+ // Oprava odmítnutého štítku během odesílání: odebrání neexistujícího štítku se z požadavku vypustí.
+ status=409;code="group_conflict";let fixed=UUID()
+ try library.enqueueTags(Change(add:["stav:a","stav:b"],remove:[]),sessionID:fixed,folder:nil,base:fields)
+ late=root.appendingPathComponent("outbox/.tag-edits/"+fixed.uuidString.lowercased()+".json");lateTags=["add":["stav:c"],"remove":["stav:a","stav:b"]]
+ clock=clock.addingTimeInterval(3600);await library.sync()
+ assert(library.queuedTags(fixed)==[Change(add:["stav:c"],remove:[])])
+ status=200;clock=clock.addingTimeInterval(3600);await library.sync()
+ assert(library.pendingCount==0 && tagPatches().last?.1["add"] as? [String]==["stav:c"] && (tagPatches().last?.1["remove"] as? [String])?.isEmpty==true)
  func parked()->Int{((try? fm.contentsOfDirectory(atPath:root.appendingPathComponent("outbox/.conflicts").path)) ?? []).filter{$0.hasPrefix("edit-")}.count}
- assert(parked()==3)
+ assert(parked()==4)
  // Odmítnuté štítky nezablokují úpravu textu stejné relace.
  status=409;code="group_conflict";let mixed=UUID(),shotDir=root.appendingPathComponent("shotDir");try fm.createDirectory(at:shotDir,withIntermediateDirectories:true)
  let png=cloudFixturePNG(0.4);try png.write(to:shotDir.appendingPathComponent("s.png"))
@@ -232,7 +245,7 @@ import AppKit
  try library.enqueueEdit(Draft(images:["s.png"],comment:"Nový text",title:"Relace"),root:shotDir,sessionID:mixed,base:[sessionFingerprint(png)],original:fields,revision:"1")
  clock=clock.addingTimeInterval(3600);await library.sync()
  let text=ReviewStub.log.last{$0.0=="PATCH" && !$0.1.hasSuffix("/tags")}
- assert(text?.1=="/api/v1/sessions/\(mixed.uuidString.lowercased())" && json(text!.2)["comment"] as? String=="Nový text" && library.pendingCount==0 && parked()==4)
+ assert(text?.1=="/api/v1/sessions/\(mixed.uuidString.lowercased())" && json(text!.2)["comment"] as? String=="Nový text" && library.pendingCount==0 && parked()==5)
  print("PASS: tag diff waits offline, nets out in the outbox, goes via PATCH /tags, keeps changes queued in flight; rejected tags are set aside without blocking text")
 
  // Ruční změna řádku štítků v cloudovém .md: rozdíl do fronty, soubor zůstane netknutý pro stahování.

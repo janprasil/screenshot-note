@@ -83,7 +83,8 @@ struct RemoteNote:Codable,Equatable {
  /// Čekající změna z fronty se přidá, aby .md ukazoval sloučené štítky.
  var markdownTags:[String] {
   let server=(tags ?? []).map(\.label).compactMap(validTagLabel)
-  return sortedTags(pendingTagChanges(id).reduce(server){$1.applied(to:$0)}.compactMap(validTagLabel))
+  // Neplatné popisky ze serveru se vynechají, čekající místní zůstanou až do odpovědi serveru.
+  return sortedTags(pendingTagChanges(id).reduce(server){$1.applied(to:$0)})
  }
 }
 

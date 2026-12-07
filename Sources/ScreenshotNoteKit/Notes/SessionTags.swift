@@ -84,27 +84,30 @@ func revertTagLines(_ text:String,blocks:[TagBlock])->(restored:String,tags:[[St
         let expression=try? NSRegularExpression(pattern:"(?m)^"+NSRegularExpression.escapedPattern(for:parts[0])+"([^\\n]*?)"+NSRegularExpression.escapedPattern(for:parts[1].replacingOccurrences(of:"\r",with:""))+"\\r?$") else {
    tags.append(block.tags);ranges.append(NSRange(location:block.start+shift,length:block.length));continue
   }
-  let limit=min(output.length,block.start+block.length)
+  // Poslední blok smí mít řádek i za koncem (šablona končí řádkem štítků); ověří to otisk.
+  let limit=index==blocks.count-1 ? output.length+1:min(output.length,block.start+block.length)
   let match=block.start<=output.length ? expression.firstMatch(in:output as String,range:NSRange(location:block.start,length:output.length-block.start)):nil
-  guard let match,match.range.location<limit else {
-   if block.tags.isEmpty{tags.append([]);ranges.append(NSRange(location:block.start+shift,length:block.length));continue}
-   // Smazaný řádek: zkusí se vložit na začátek prvních řádků bloku a ověří se otiskem bloku.
+  let line=parts[0]+tagsMarkdown(block.tags)+parts[1].replacingOccurrences(of:"\r",with:"")
+  // Smazaný řádek: zkusí se vložit na začátek prvních řádků bloku a ověří se otiskem bloku.
+  func recover()->Int? {
    guard let hash=block.hash else{return nil}
-   let line=parts[0]+tagsMarkdown(block.tags)+parts[1].replacingOccurrences(of:"\r",with:""),ns=output as NSString
-   let end=min(ns.length,block.start+block.length)
+   let ns=output as NSString,end=min(ns.length,block.start+block.length)
    var starts=[block.start],at=block.start
    while at<end,starts.count<64{let r=ns.range(of:"\n",range:NSRange(location:at,length:ns.length-at));if r.location==NSNotFound || r.location+1>end{break};at=r.location+1;starts.append(at)}
    if !starts.contains(end){starts.append(end)}
-   var inserted:Int?
-   search: for position in starts {
+   for position in starts {
     for insert in [line+"\n",line+"\n\n","\n"+line+"\n","\n"+line,line] {
      let k=(insert as NSString).length,tail=block.start+block.length-k
      guard tail>=position,tail<=ns.length else{continue}
      let candidate=ns.substring(with:NSRange(location:block.start,length:position-block.start))+insert+ns.substring(with:NSRange(location:position,length:tail-position))
-     if sessionFingerprint(Data(candidate.utf8))==hash{output.insert(insert,at:position);inserted=k;break search}
+     if sessionFingerprint(Data(candidate.utf8))==hash{output.insert(insert,at:position);return k}
     }
    }
-   guard let inserted else{return nil}
+   return nil
+  }
+  guard let match,match.range.location<limit else {
+   if block.tags.isEmpty{tags.append([]);ranges.append(NSRange(location:block.start+shift,length:block.length));continue}
+   guard let inserted=recover() else{return nil}
    tags.append([]);ranges.append(NSRange(location:block.start+shift,length:block.length-inserted));shift-=inserted;continue
   }
   let found=sortedTags(parseTagsValue(output.substring(with:match.range(at:1)).replacingOccurrences(of:"\r",with:"")))
@@ -121,8 +124,14 @@ func revertTagLines(_ text:String,blocks:[TagBlock])->(restored:String,tags:[[St
    else if at>=2,now.substring(to:at).hasSuffix("\n\n"){output.deleteCharacters(in:NSRange(location:at-1,length:1))}
    else if at>=4,now.substring(to:at).hasSuffix("\r\n\r\n"){output.deleteCharacters(in:NSRange(location:at-2,length:2))}
   } else {
-   let line=(output.substring(with:match.range).hasSuffix("\r") ? "\r":"")
-   output.replaceCharacters(in:match.range,with:parts[0]+tagsMarkdown(block.tags)+parts[1].replacingOccurrences(of:"\r",with:"")+line)
+   let saved=output as String,cr=(output.substring(with:match.range).hasSuffix("\r") ? "\r":"")
+   output.replaceCharacters(in:match.range,with:line+cr)
+   // Nalezený řádek může patřit další relaci (vlastní byl smazán); rozhodne otisk bloku.
+   if let hash=block.hash,block.start+block.length<=output.length,sessionFingerprint(Data(output.substring(with:NSRange(location:block.start,length:block.length)).utf8)) != hash {
+    output.setString(saved)
+    if let inserted=recover(){tags.append([]);ranges.append(NSRange(location:block.start+shift,length:block.length-inserted));shift-=inserted;continue}
+    output.replaceCharacters(in:match.range,with:line+cr)
+   }
   }
   let delta=before-output.length
   tags.append(found);ranges.append(NSRange(location:block.start+shift,length:block.length+delta));shift+=delta

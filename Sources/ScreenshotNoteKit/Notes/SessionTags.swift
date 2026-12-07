@@ -69,3 +69,77 @@ func templateWithoutTags(_ template:String)->String {
 func effectiveSessionTemplate(_ template:String)->String{template==previousDefaultMarkdownTemplate ? defaultMarkdownTemplate:template}
 /// Vestavěná šablona tak, jak ji vrací API (webové compatibleSessionTemplate).
 func compatibleSessionTemplate(_ template:String)->String{template==defaultMarkdownTemplate ? previousDefaultMarkdownTemplate:template}
+
+/// Blok relace v souboru: rozsah a otisk v naposledy zapsaném textu, šablona a štítky, se kterými se zapsal.
+struct TagBlock{var start:Int;var length:Int;var template:String;var tags:[String];var hash:String?}
+/// Vrátí řádky štítků do zapsané podoby; vrací vrácený text, štítky v souboru a rozsahy bloků v upraveném textu.
+/// Smazaný řádek se vrátí jen tam, kde blok pak sedí na otisk; jinak nil.
+func revertTagLines(_ text:String,blocks:[TagBlock])->(restored:String,tags:[[String]],ranges:[NSRange])? {
+ let output=NSMutableString(string:text);var tags:[[String]]=[],ranges:[NSRange]=[],shift=0
+ for (index,block) in blocks.enumerated() {
+  // Nezměněný blok se nečte; doslovné „Tags:“ v jeho textu se nesplete s řádkem štítků.
+  // Poslední blok může mít nový řádek štítků až za svým koncem.
+  if let hash=block.hash,block.start+block.length<=output.length,index<blocks.count-1 || block.start+block.length==output.length,sessionFingerprint(Data(output.substring(with:NSRange(location:block.start,length:block.length)).utf8))==hash {
+   tags.append(block.tags);ranges.append(NSRange(location:block.start+shift,length:block.length));continue
+  }
+  let lines=effectiveSessionTemplate(block.template).components(separatedBy:"\n").filter{$0.contains("{tags}") && validTagLines($0)}
+  let parts=lines.first?.components(separatedBy:"{tags}") ?? []
+  // Jen jeden řádek štítků s vlastním textem (např. „Tags: “); samostatné {tags} nejde spolehlivě poznat.
+  guard lines.count==1,parts.count==2,!(parts[0]+parts[1]).trimmingCharacters(in:.whitespaces).isEmpty,
+        let expression=try? NSRegularExpression(pattern:"(?m)^"+NSRegularExpression.escapedPattern(for:parts[0])+"([^\\n]*?)"+NSRegularExpression.escapedPattern(for:parts[1].replacingOccurrences(of:"\r",with:""))+"\\r?$") else {
+   tags.append(block.tags);ranges.append(NSRange(location:block.start+shift,length:block.length));continue
+  }
+  // Poslední blok smí mít řádek i za koncem (šablona končí řádkem štítků); ověří to otisk.
+  let limit=index==blocks.count-1 ? output.length+1:min(output.length,block.start+block.length)
+  let match=block.start<=output.length ? expression.firstMatch(in:output as String,range:NSRange(location:block.start,length:output.length-block.start)):nil
+  let line=parts[0]+tagsMarkdown(block.tags)+parts[1].replacingOccurrences(of:"\r",with:"")
+  // Smazaný řádek: zkusí se vložit na začátek prvních řádků bloku a ověří se otiskem bloku.
+  func recover()->Int? {
+   guard let hash=block.hash else{return nil}
+   let ns=output as NSString,end=min(ns.length,block.start+block.length)
+   var starts=[block.start],at=block.start
+   while at<end,starts.count<64{let r=ns.range(of:"\n",range:NSRange(location:at,length:ns.length-at));if r.location==NSNotFound || r.location+1>end{break};at=r.location+1;starts.append(at)}
+   if !starts.contains(end){starts.append(end)}
+   for position in starts {
+    for insert in [line+"\n",line+"\n\n","\n"+line+"\n","\n"+line,line] {
+     let k=(insert as NSString).length,tail=block.start+block.length-k
+     guard tail>=position,tail<=ns.length else{continue}
+     let candidate=ns.substring(with:NSRange(location:block.start,length:position-block.start))+insert+ns.substring(with:NSRange(location:position,length:tail-position))
+     if sessionFingerprint(Data(candidate.utf8))==hash{output.insert(insert,at:position);return k}
+    }
+   }
+   return nil
+  }
+  guard let match,match.range.location<limit else {
+   if block.tags.isEmpty{tags.append([]);ranges.append(NSRange(location:block.start+shift,length:block.length));continue}
+   guard let inserted=recover() else{return nil}
+   tags.append([]);ranges.append(NSRange(location:block.start+shift,length:block.length-inserted));shift-=inserted;continue
+  }
+  let found=sortedTags(parseTagsValue(output.substring(with:match.range(at:1)).replacingOccurrences(of:"\r",with:"")))
+  let before=output.length
+  if block.tags.isEmpty {
+   // Blok byl bez štítků: řádek zmizí i s jedním sousedním prázdným řádkem jako při vykreslení.
+   var remove=match.range
+   let ns=output as NSString
+   if NSMaxRange(remove)<ns.length,ns.character(at:NSMaxRange(remove))==10{remove.length+=1}
+   output.deleteCharacters(in:remove)
+   let at=remove.location,now=output as NSString
+   if now.length>at,now.substring(from:at).hasPrefix("\n"){output.deleteCharacters(in:NSRange(location:at,length:1))}
+   else if now.length>=at+2,now.substring(from:at).hasPrefix("\r\n"){output.deleteCharacters(in:NSRange(location:at,length:2))}
+   else if at>=2,now.substring(to:at).hasSuffix("\n\n"){output.deleteCharacters(in:NSRange(location:at-1,length:1))}
+   else if at>=4,now.substring(to:at).hasSuffix("\r\n\r\n"){output.deleteCharacters(in:NSRange(location:at-2,length:2))}
+  } else {
+   let saved=output as String,cr=(output.substring(with:match.range).hasSuffix("\r") ? "\r":"")
+   output.replaceCharacters(in:match.range,with:line+cr)
+   // Nalezený řádek může patřit další relaci (vlastní byl smazán); rozhodne otisk bloku.
+   if let hash=block.hash,block.start+block.length<=output.length,sessionFingerprint(Data(output.substring(with:NSRange(location:block.start,length:block.length)).utf8)) != hash {
+    output.setString(saved)
+    if let inserted=recover(){tags.append([]);ranges.append(NSRange(location:block.start+shift,length:block.length-inserted));shift-=inserted;continue}
+    output.replaceCharacters(in:match.range,with:line+cr)
+   }
+  }
+  let delta=before-output.length
+  tags.append(found);ranges.append(NSRange(location:block.start+shift,length:block.length+delta));shift+=delta
+ }
+ return (output as String,tags,ranges)
+}

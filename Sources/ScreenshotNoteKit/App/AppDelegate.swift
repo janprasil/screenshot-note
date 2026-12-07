@@ -35,6 +35,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
   installEditingMenu()
   CloudFolders.shared.activate(CloudLibrary.shared.connection)
   CloudLibrary.shared.onEditConflict={id,fields in CloudFolders.shared.keepLocalEdit(id,fields)}
+  CloudLibrary.shared.onTagsRejected={CloudFolders.shared.tagsRejected($0,$1)}
   // 401 při synchronizaci složek přepne Mac do stavu nového párování.
   CloudFolders.shared.onUnauthorized={token in CloudLibrary.shared.markRevoked(token:token)}
   // Fronta neodešle nic do složky, kterou tento Mac přestal synchronizovat.

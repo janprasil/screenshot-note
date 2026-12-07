@@ -519,19 +519,37 @@ final class CloudFolders {
      else{next.files[file.lastPathComponent]=hash;next.start=0;next.length=(normalized as NSString).length;next.hash=hash}
      index.put(next)
     }
-    if combined{index.setGenerated(file,local ? Self.localTagsMarker:hash)}
+    // Nezařazená změna drží soubor jako ručně upravený (otisk se neposune).
+    if combined && !local{index.setGenerated(file,hash)}
    }
   }
  }
- /// Otisk, který neodpovídá žádnému souboru: soubor se bere jako ručně upravený a nepřepíše se.
- static let localTagsMarker="local-tag-edit"
- /// Server štítky odmítl; soubor relace zůstane místní a stažení ho nepřepíše.
- func tagsRejected(_ id:UUID) {
-  let index=SessionIndex.shared
-  index.batch{for var record in index.all where record.isCloud && record.id==id.uuidString.lowercased() && !record.file.isEmpty {
-   let file=URL(fileURLWithPath:record.file)
-   if record.stem != nil{index.setGenerated(file,Self.localTagsMarker)}else{record.files[file.lastPathComponent]=Self.localTagsMarker;index.put(record)}
-  }}
+ /// Server štítky odmítl (změna je v Odložených): řádek v souboru se vrátí do stavu bez ní, aby zachytávání dál fungovalo.
+ func tagsRejected(_ id:UUID,_ change:CloudLibrary.TagChange) {
+  let index=SessionIndex.shared,inverse=CloudLibrary.TagChange(add:change.remove,remove:change.add)
+  for target in index.all where target.isCloud && target.id==id.uuidString.lowercased() && !target.file.isEmpty {
+   let file=URL(fileURLWithPath:target.file),combined=target.stem != nil
+   let group=index.all.filter{$0.isCloud && $0.file==target.file}.sorted{$0.start<$1.start}
+   // Soubor upravený i potom zůstane, jak je; další zachycení ho stejně neověří.
+   guard let baseline=combined ? index.generated(file):target.files[file.lastPathComponent],let data=try? boundedData(file,max:20000000),
+         sessionFingerprint(data)==baseline,let text=String(data:data,encoding:.utf8),let i=group.firstIndex(where:{$0.id==target.id}) else{continue}
+   let tags=inverse.applied(to:target.tags ?? []),range=combined ? NSRange(location:target.start,length:target.length):NSRange(location:0,length:(text as NSString).length)
+   guard NSMaxRange(range)<=(text as NSString).length else{continue}
+   let piece=(text as NSString).substring(with:range)
+   guard let normal=revertTagLines(piece,blocks:[TagBlock(start:0,length:(piece as NSString).length,template:target.template,tags:tags,hash:nil)])?.restored else{continue}
+   let output=(text as NSString).replacingCharacters(in:range,with:normal),delta=(normal as NSString).length-range.length,hash=sessionFingerprint(Data(output.utf8))
+   if output != text,(try? Data(output.utf8).write(to:file,options:.atomic))==nil{continue}
+   index.batch {
+    for (j,record) in group.enumerated() {
+     var next=record
+     if j==i{next.tags=tags.isEmpty ? nil:tags;next.length+=delta;next.hash=sessionFingerprint(Data(normal.utf8))}
+     else if j>i{next.start+=delta}
+     if !combined{next.files[file.lastPathComponent]=hash;next.start=0;next.length=(output as NSString).length;next.hash=hash}
+     index.put(next)
+    }
+    if combined{index.setGenerated(file,hash)}
+   }
+  }
  }
  private var foreignTagNotices=Set<String>()
  /// Původní texty a revize stažené cloudové relace pro úpravu PATCHem.

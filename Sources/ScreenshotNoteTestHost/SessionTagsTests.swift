@@ -187,7 +187,7 @@ import AppKit
  let vault=CloudMemoryVault();vault.value=cloudFixtureConnection();let owner=vault.value!.ownerID!
  var clock=Date();let library=CloudLibrary(queue:root.appendingPathComponent("outbox"),vault:vault,endpoint:CloudEndpoint(vault.value!.endpoint)!,now:{clock})
  var conflicts:[UUID]=[],rejected:[UUID]=[],status=503,code="unavailable",late:URL?,lateTags:[String:[String]]=["add":[],"remove":["první"]]
- library.onEditConflict={id,_ in conflicts.append(id)};library.onTagsRejected={rejected.append($0)}
+ library.onEditConflict={id,_ in conflicts.append(id)};library.onTagsRejected={id,_ in rejected.append(id)}
  func tagPatches()->[(String,[String:Any])]{ReviewStub.log.filter{$0.0=="PATCH" && $0.1.hasSuffix("/tags")}.map{($0.1,json($0.2))}}
  ReviewStub.log=[]
  ReviewStub.handler={method,path,data in
@@ -277,7 +277,11 @@ import AppKit
  topic.cloudTeam=true;topic.cloudRole="member"
  folders.captureTagEdits(topic,base:base,library:library)
  assert(library.queuedTags(sessionID)==[Change(add:[],remove:["bug"])] && record()?.tags==nil && folders.notices.contains{$0.contains("cizí relace")})
- // Odmítnuté štítky: otisk souboru přestane sedět, takže ho stažení nepřepíše.
- folders.tagsRejected(sessionID);assert(record()?.files[file.lastPathComponent]==CloudFolders.localTagsMarker)
+ // Odmítnutý štítek (je v Odložených) zmizí ze souboru a další úprava se zase pozná.
+ let rejectedText=body("Relace",["bug","zlý"]);try rejectedText.write(to:file,atomically:true,encoding:.utf8)
+ r=record()!;r.tags=["bug","zlý"];r.files[file.lastPathComponent]=sessionFingerprint(Data(rejectedText.utf8));r.length=(rejectedText as NSString).length;r.hash=r.files[file.lastPathComponent]!;SessionIndex.shared.put(r)
+ folders.tagsRejected(sessionID,Change(add:["zlý"],remove:[]))
+ let backText=body("Relace",["bug"])
+ assert((try! String(contentsOf:file,encoding:.utf8))==backText && record()?.tags==["bug"] && record()?.files[file.lastPathComponent]==sessionFingerprint(Data(backText.utf8)))
  print("PASS: hand-edited or deleted tag line in a cloud .md is queued as a diff once, other edits and foreign team sessions are left alone")
 }

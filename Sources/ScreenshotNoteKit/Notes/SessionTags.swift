@@ -77,6 +77,10 @@ struct TagBlock{var start:Int;var length:Int;var template:String;var tags:[Strin
 func revertTagLines(_ text:String,blocks:[TagBlock])->(restored:String,tags:[[String]],ranges:[NSRange])? {
  let output=NSMutableString(string:text);var tags:[[String]]=[],ranges:[NSRange]=[],shift=0
  for (index,block) in blocks.enumerated() {
+  // Nezměněný blok se nečte; doslovné „Tags:“ v jeho textu se nesplete s řádkem štítků.
+  if let hash=block.hash,block.start+block.length<=output.length,sessionFingerprint(Data(output.substring(with:NSRange(location:block.start,length:block.length)).utf8))==hash {
+   tags.append(block.tags);ranges.append(NSRange(location:block.start+shift,length:block.length));continue
+  }
   let lines=effectiveSessionTemplate(block.template).components(separatedBy:"\n").filter{$0.contains("{tags}") && validTagLines($0)}
   let parts=lines.first?.components(separatedBy:"{tags}") ?? []
   // Jen jeden řádek štítků s vlastním textem (např. „Tags: “); samostatné {tags} nejde spolehlivě poznat.

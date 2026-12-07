@@ -460,7 +460,7 @@ final class CloudLibrary {
   didChange?();return true
  }
  /// Server odmítl štítky; soubor relace má zůstat místní.
- var onTagsRejected:((UUID)->Void)?
+ var onTagsRejected:((UUID,TagChange)->Void)?
  /// Štítky jdou PATCHem /tags; nejdřív odesílaná část, novější změny počkají na další průchod.
  @MainActor private func sendTags(endpoint:CloudEndpoint,token:String)async throws {
   for (file,_) in tagEdits() {
@@ -478,8 +478,8 @@ final class CloudLibrary {
     settleTags(file);clearFailure(key)
    }
    catch let failure as CloudFailure where Self.tagRejection(failure) {
-    parkTagEdit(file,entry,change,reason:failure.isRoleForbidden ? LF("Relaci „%@“ v týmové složce smí upravit jen autor nebo správce. Úprava zůstala jen v místním souboru.",entry.fields.title):LF("Server odmítl štítky relace „%@“: %@",entry.fields.title,failure.message))
-    clearFailure(key);onTagsRejected?(id)
+    parkTagEdit(file,entry,change,reason:failure.isRoleForbidden ? LF("Štítky relace „%@“ v týmové složce smí měnit jen autor nebo správce. Změna je v Odložených.",entry.fields.title):LF("Server odmítl štítky relace „%@“: %@",entry.fields.title,failure.message))
+    clearFailure(key)
     // Novější změna se vztahuje ke stavu bez odmítnutých štítků; jejich odebrání by server znovu odmítl.
     if var current=readTagEdit(file),let next=current.tags {
      let rest=CloudLibrary.TagChange(add:next.add.filter{!change.remove.contains($0)},remove:next.remove.filter{!change.add.contains($0)})
@@ -516,7 +516,7 @@ final class CloudLibrary {
         (try? fm.createDirectory(at:target,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])) != nil,
         (try? JSONEncoder().encode(parked).write(to:target.appendingPathComponent("edit.json"),options:.atomic)) != nil else{return}
   try? Data(reason.utf8).write(to:target.appendingPathComponent("reason.txt"),options:.atomic)
-  settleTags(file)
+  settleTags(file);onTagsRejected?(entry.sessionID,change)
  }
 
  private var editsDirectory:URL{queue.appendingPathComponent(".edits",isDirectory:true)}
@@ -579,7 +579,8 @@ final class CloudLibrary {
    let path="/api/v1/sessions/"+edit.sessionID.uuidString.lowercased()
    // Odložené štítky vrácené do fronty patří do fronty štítků.
    if let change=edit.tags {
-    edit.tags=nil;try? enqueueTags(change,sessionID:edit.sessionID,folder:nil,base:edit.base)
+    do{try enqueueTags(change,sessionID:edit.sessionID,folder:nil,base:edit.base)}catch{continue}
+    edit.tags=nil
     if edit.fields==edit.base{try? fm.removeItem(at:file);continue}
     try? JSONEncoder().encode(edit).write(to:file,options:.atomic)
    }
@@ -1022,6 +1023,9 @@ final class CloudLibrary {
   for (url,edit) in edits() where sessions.contains(edit.sessionID) {
    result.append(ParkedItem(url:url,kind:.edit,sessionID:edit.sessionID,title:edit.fields.title,reason:nil,stranded:false,retryable:false))
   }
+  for (url,edit) in tagEdits() where sessions.contains(edit.sessionID) {
+   result.append(ParkedItem(url:url,kind:.edit,sessionID:edit.sessionID,title:edit.fields.title,reason:nil,stranded:false,retryable:false))
+  }
   return result
  }
  /// Čekající mazání příloh relací složky; po ukončení synchronizace se už neposílají.
@@ -1054,7 +1058,9 @@ final class CloudLibrary {
    let file=folder.appendingPathComponent(uniqueName(readableSessionName(edit.fields.title,created:Date())){fm.fileExists(atPath:folder.appendingPathComponent($0+".md").path)}+".md")
    // Úprava nese jen text; popisky zůstanou v pořadí snímků.
    let captions=edit.fields.captions.enumerated().filter{!$0.element.isEmpty}.map{"\($0.offset+1). "+$0.element}.joined(separator:"\n\n")
-   try Data(renderSessionTemplate(defaultMarkdownTemplate,title:edit.fields.title,screenshots:captions,text:edit.fields.comment).utf8).write(to:file,options:.withoutOverwriting)
+   // Odložené štítky se použijí na poslední známé štítky relace.
+   let known=SessionIndex.shared.all.first{$0.isCloud && $0.id==edit.sessionID.uuidString.lowercased()}?.tags ?? []
+   try Data(renderSessionTemplate(defaultMarkdownTemplate,title:edit.fields.title,screenshots:captions,text:edit.fields.comment,tags:edit.tags?.applied(to:known) ?? []).utf8).write(to:file,options:.withoutOverwriting)
    try discardParked(item,permanently:true);return file
   }
   guard let job=readJob(item.url,strict:false) else{throw CloudFailure.invalid}

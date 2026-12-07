@@ -81,7 +81,7 @@ final class TemplateDefaults {
 }
 
 /// Nápověda proměnných šablon pro editor; jediné místo textu.
-var sessionTemplateHint:String{L("Proměnné: {title}, {screenshots}, {text}, {comments}, {author}, {context}, {issues}")}
+var sessionTemplateHint:String{L("Proměnné: {title}, {tags}, {screenshots}, {text}, {comments}, {author}, {context}, {issues}")}
 var commentTemplateHint:String{L("Proměnné: {text}, {name}, {date} (podle jazyka aplikace)")}
 var imageTemplateHint:String{L("Proměnné: {image} (povinná), {description}, {comments}, {number}, {context}, {elements}")}
 var fileTemplateHint:String{L("Proměnné: {folderName}, {folderDescription}, {sessions}")}
@@ -97,14 +97,17 @@ func indexedSessionCount(_ topic:Topic)->Int {
  migrateLegacyMarkers(in:topic.destination)
  let index=SessionIndex.shared,folder=SessionIndex.key(topic.destination),template=topic.markdownTemplate ?? defaultMarkdownTemplate,imageTemplate=topic.imageTemplate
  let records=index.all.filter{!$0.isCloud && SessionIndex.key($0.directory)==folder}
- func body(_ r:SessionRecord)->String{let rendered=screenshotsWithContext(r.images,r.images.map{r.notes[$0] ?? ""},assets:r.directory.appendingPathComponent("assets"),imageTemplate:imageTemplate);return renderSessionTemplate(template,title:r.title,screenshots:rendered.screenshots,text:r.comment,context:rendered.context)}
+ func body(_ r:SessionRecord)->String{let rendered=screenshotsWithContext(r.images,r.images.map{r.notes[$0] ?? ""},assets:r.directory.appendingPathComponent("assets"),imageTemplate:imageTemplate);return renderSessionTemplate(template,title:r.title,screenshots:rendered.screenshots,text:r.comment,context:rendered.context,tags:r.tags ?? [])}
  func exact(_ r:SessionRecord,_ ns:NSString)->Bool{r.start>=0 && r.start+r.length<=ns.length && sessionFingerprint(Data(ns.substring(with:NSRange(location:r.start,length:r.length)).utf8))==r.hash}
  var updated=0,edited=0
  index.batch {
   for (path,group) in Dictionary(grouping:records,by:\.file) {
    let file=URL(fileURLWithPath:path)
    guard let text=(try? boundedData(file,max:20000000)).flatMap({String(data:$0,encoding:.utf8)}) else{continue}
-   let ns=text as NSString,blocks=group.sorted{$0.start<$1.start},stem=(file.lastPathComponent as NSString).deletingPathExtension
+   let ns=text as NSString,stem=(file.lastPathComponent as NSString).deletingPathExtension
+   // Ručně změněné štítky se převezmou, jiná úprava dál vede na _template.
+   let kept=group.filter{exact($0,ns)}.map{NSRange(location:$0.start,length:$0.length)}
+   let blocks=group.map{exact($0,ns) ? $0:(refreshedTags($0,in:ns,avoid:kept) ?? $0)}.sorted{$0.start<$1.start}
    let sidecar=file.deletingLastPathComponent().appendingPathComponent(stem+"_template.md")
    if blocks.count==1 && !blocks[0].combined {
     var r=blocks[0];let next=body(r)
@@ -128,4 +131,18 @@ func indexedSessionCount(_ topic:Topic)->Int {
   }
  }
  return (updated,edited)
+}
+
+/// Záznam místní relace se štítky z disku, když se blok liší jen řádkem {tags}; jinak nil.
+func refreshedTags(_ r:SessionRecord,in ns:NSString,avoid:[NSRange]=[])->SessionRecord? {
+ guard let (range,_)=locateSession(r,in:ns,avoid:avoid) else{return nil}
+ let text=ns.substring(with:range)
+ guard let raw=extractTemplateValues(r.template,from:text)?["{tags}"],!raw.contains("{"),!raw.contains("\n") else{return nil}
+ // Porovnání s původním zápisem a doslovným řádkem štítků; pořadí se srovná až přegenerováním.
+ let literal=raw.isEmpty ? templateWithoutTags(effectiveSessionTemplate(r.template)):effectiveSessionTemplate(r.template).replacingOccurrences(of:"{tags}",with:raw)
+ let rendered=screenshotsWithContext(r.images,r.images.map{r.notes[$0] ?? ""},assets:r.directory.appendingPathComponent("assets"),imageTemplate:r.imageTemplate)
+ guard renderSessionTemplate(literal,title:r.title,screenshots:rendered.screenshots,text:r.comment,context:rendered.context)==text else{return nil}
+ let tags=sortedTags(parseTagsValue(raw))
+ var next=r;next.start=range.location;next.length=range.length;next.hash=sessionFingerprint(Data(text.utf8));next.heading=firstLine(text);next.tags=tags.isEmpty ? nil:tags
+ return next
 }

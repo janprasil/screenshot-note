@@ -1,0 +1,54 @@
+import Foundation
+
+// Štítky relace v Markdownu; formát a pořadí stejné jako web (lib/tag-model.ts).
+let maxTagPart=40
+private let tagLetters="ßàáâãäåæçèéêëìíîïðñòóôõöøùúûüýþÿāăąćĉċčďđēĕėęěĝğġģĥħĩīĭįıĳĵķĺļľŀłńņňŋōŏőœŕŗřśŝşšţťŧũūŭůűųŵŷźżž"
+private let tagPartExpression=try! NSRegularExpression(pattern:"^[a-z0-9._"+NSRegularExpression.escapedPattern(for:tagLetters)+"-]{1,\(maxTagPart)}$")
+
+func normalizeTagLabel(_ value:String)->String{value.trimmingCharacters(in:.whitespacesAndNewlines).precomposedStringWithCanonicalMapping.lowercased()}
+
+/// Platný popisek v normalizované podobě (`skupina:hodnota` nebo `hodnota`), jinak nil.
+func validTagLabel(_ value:String)->String? {
+ let clean=normalizeTagLabel(value)
+ guard !clean.isEmpty,clean.count<=maxTagPart*2+1 else{return nil}
+ let parts=clean.components(separatedBy:":")
+ guard parts.count<=2,parts.allSatisfy({tagPartExpression.firstMatch(in:$0,range:NSRange(location:0,length:($0 as NSString).length)) != nil}) else{return nil}
+ return clean
+}
+
+private let tagCollation=Locale(identifier:"en")
+/// Pořadí jako webové compareTags: skupiny abecedně, bez skupiny na konci.
+func compareTagLabels(_ a:String,_ b:String)->Bool {
+ func split(_ label:String)->(String?,String){let parts=label.components(separatedBy:":");return parts.count==2 ? (parts[0],parts[1]):(nil,label)}
+ let (ga,na)=split(a),(gb,nb)=split(b)
+ if ga != gb {
+  guard let ga else{return false};guard let gb else{return true}
+  return ga.compare(gb,locale:tagCollation) == .orderedAscending
+ }
+ return na.compare(nb,locale:tagCollation) == .orderedAscending
+}
+func sortedTags(_ tags:[String])->[String]{Array(Set(tags)).sorted(by:compareTagLabels)}
+/// Hodnota pro {tags}: seřazené popisky oddělené čárkou a mezerou.
+func tagsMarkdown(_ tags:[String])->String{sortedTags(tags).joined(separator:", ")}
+
+/// Popisky z řádku {tags}; prázdné části se vynechají, neplatné zůstávají beze změny.
+func parseTagsValue(_ value:String)->[String] {
+ value.components(separatedBy:",").map{$0.trimmingCharacters(in:.whitespaces)}.filter{!$0.isEmpty}.map{validTagLabel($0) ?? $0}
+}
+
+/// Šablona bez řádků s {tags}: s řádkem zmizí následující prázdný, jinak předchozí prázdný.
+func templateWithoutTags(_ template:String)->String {
+ guard template.contains("{tags}") else{return template}
+ var lines=template.components(separatedBy:"\n"),i=0
+ while i<lines.count {
+  guard lines[i].contains("{tags}") else{i+=1;continue}
+  lines.remove(at:i)
+  // Poslední prvek za koncovým \n není řádek.
+  if i<lines.count,lines[i].trimmingCharacters(in:.whitespaces).isEmpty,i<lines.count-1{lines.remove(at:i)}
+  else if i>0,lines[i-1].trimmingCharacters(in:.whitespaces).isEmpty{lines.remove(at:i-1);i-=1}
+ }
+ return lines.joined(separator:"\n")
+}
+
+/// Dřívější vestavěná šablona (s {comments}, bez štítků) se vykresluje a čte jako současná.
+func effectiveSessionTemplate(_ template:String)->String{template==previousDefaultMarkdownTemplate ? defaultMarkdownTemplate:template}

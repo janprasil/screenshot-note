@@ -71,6 +71,10 @@ struct RemoteNote:Codable,Equatable {
  struct Issue:Codable,Equatable{let url:String;let label:String;let title:String?}
  // Šablony položek ze složky (nil = vestavěná) a odkazy; starší server je neposílá.
  var comment_template:String? = nil;var image_template:String? = nil;var issues:[Issue]? = nil
+ // Popisky štítků; prázdný seznam je nil, aby se otisk relací bez štítků nezměnil.
+ var tags:[String]? = nil
+ /// Platné štítky ze serveru v pořadí pro {tags}.
+ var markdownTags:[String]{sortedTags((tags ?? []).compactMap(validTagLabel))}
 }
 
 /// Revize jako řetězec, i když ji server pošle jako číslo.
@@ -102,7 +106,7 @@ func cloudSessionBody(_ note:RemoteNote,images names:[String],contexts:[Int:[Str
  // Komentář obrázku mimo rozsah obrázků (starší data) zůstane u relace.
  let sessionComments=list(comments.filter{($0.image_index ?? 0)<1 || ($0.image_index ?? 0)>names.count})
  return renderSessionTemplate(note.template,title:serverTitle(note.title.isEmpty ? (fallbackTitle ?? DefaultTitle.global ?? builtInSessionTitle):note.title),screenshots:renderImageBlocks(blocks,template:note.image_template),text:escapeServerMarkdown(note.comment),
-  comments:sessionComments,author:serverTitle(note.author?.name ?? ""),context:sessionContextMarkdown(items),issues:renderIssueList(note.issues ?? []))
+  comments:sessionComments,author:serverTitle(note.author?.name ?? ""),context:sessionContextMarkdown(items),issues:renderIssueList(note.issues ?? []),tags:note.markdownTags)
 }
 
 /// Kontext uložený v assets/ podle čísla snímku (pro společný soubor, kde se skládá z disku).

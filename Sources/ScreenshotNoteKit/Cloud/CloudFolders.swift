@@ -484,7 +484,7 @@ final class CloudFolders {
    let file=URL(fileURLWithPath:r.file)
    guard fileHash(file)==r.files[file.lastPathComponent],r.images.count==fields.captions.count else{continue}
    let screenshots=renderImageBlocks(zip(r.images,fields.captions.map(escapeServerMarkdown)).map{ImageBlock(name:$0.0,caption:$0.1)},template:r.imageTemplate)
-   guard (try? Data(renderSessionTemplate(r.template,title:serverTitle(fields.title.isEmpty ? (r.fallback.flatMap{$0.isEmpty ? nil:$0} ?? DefaultTitle.global ?? builtInSessionTitle):fields.title),screenshots:screenshots,text:escapeServerMarkdown(fields.comment),author:serverTitle(r.author ?? "")).utf8).write(to:file,options:.atomic)) != nil else{continue}
+   guard (try? Data(renderSessionTemplate(r.template,title:serverTitle(fields.title.isEmpty ? (r.fallback.flatMap{$0.isEmpty ? nil:$0} ?? DefaultTitle.global ?? builtInSessionTitle):fields.title),screenshots:screenshots,text:escapeServerMarkdown(fields.comment),author:serverTitle(r.author ?? ""),tags:r.tags ?? []).utf8).write(to:file,options:.atomic)) != nil else{continue}
    writeSessionTag(file,r.id);written=true
   }
   return written
@@ -1360,7 +1360,7 @@ final class CloudFolders {
   var next=record;next.trashed=false;next.trashNote=nil;next.trashHash=nil;next.noticed=nil;next.trashCopies=nil;SessionIndex.shared.put(next);return next
  }
  private func cloudRecord(_ id:UUID,topic:Topic,base:URL,body:String,images names:[String],note:RemoteNote)->SessionRecord {
-  SessionRecord(id:id.uuidString.lowercased(),file:"",start:0,length:(body as NSString).length,hash:sessionFingerprint(Data(body.utf8)),heading:firstLine(body),title:note.title,comment:note.comment,template:note.template,images:names,notes:Dictionary(zip(names,note.captions),uniquingKeysWith:{a,_ in a}),combined:false,footer:"",files:[:],seen:0,base:SessionIndex.key(base),folder:topic.cloudFolderID?.uuidString.lowercased(),owner:topic.cloudOwnerID?.uuidString.lowercased(),origin:topic.cloudOrigin,author:note.author?.name,authorID:note.author?.id?.uuidString.lowercased())
+  SessionRecord(id:id.uuidString.lowercased(),file:"",start:0,length:(body as NSString).length,hash:sessionFingerprint(Data(body.utf8)),heading:firstLine(body),title:note.title,comment:note.comment,template:note.template,images:names,notes:Dictionary(zip(names,note.captions),uniquingKeysWith:{a,_ in a}),combined:false,footer:"",files:[:],seen:0,base:SessionIndex.key(base),folder:topic.cloudFolderID?.uuidString.lowercased(),owner:topic.cloudOwnerID?.uuidString.lowercased(),origin:topic.cloudOrigin,author:note.author?.name,authorID:note.author?.id?.uuidString.lowercased(),tags:note.markdownTags.isEmpty ? nil:note.markdownTags)
  }
  /// Starší stažení `<uuid>/Note.md` se přejmenuje, pokud ho nikdo neupravil; upravené zůstává na místě.
  private func migrateSeparate(_ id:UUID,note:RemoteNote,created:String?,topic:Topic,base:URL,endpoint:CloudEndpoint,owner:UUID)->SessionRecord? {
@@ -1449,7 +1449,7 @@ final class CloudFolders {
    var names:[String]=[]
    for i in data.indices{names.append(i<saved.images.count ? saved.images[i]:(flat ? uniqueName(stem+"-\(i+1)"){assetStemTaken(folderAssets,$0) || names.contains($0+".png")}+".png":"\(i+1).png"))}
    let unmodified = !saved.files.isEmpty && saved.files.allSatisfy{fileHash(fileURL(saved,$0.key,base:base))==$0.value}
-   if unmodified,saved.shas==shas,!flat || fileHash(markdown)==sessionFingerprint(Data(cloudSessionBody(note,images:names,contexts:contexts,assets:folderAssets,fallbackTitle:DefaultTitle.resolve(topic)).utf8)),saved.title==note.title,saved.comment==note.comment,saved.template==note.template,saved.images.map({saved.notes[$0] ?? ""})==note.captions,!note.template.contains("{author}") || saved.author==note.author?.name {
+   if unmodified,saved.shas==shas,!flat || fileHash(markdown)==sessionFingerprint(Data(cloudSessionBody(note,images:names,contexts:contexts,assets:folderAssets,fallbackTitle:DefaultTitle.resolve(topic)).utf8)),saved.title==note.title,saved.comment==note.comment,saved.template==note.template,saved.images.map({saved.notes[$0] ?? ""})==note.captions,!note.template.contains("{author}") || saved.author==note.author?.name,(saved.tags ?? [])==note.markdownTags {
     // Netknutá kopie se shoduje s cloudem; jen se zapíše otisk serveru.
     var same=saved;same.files=saved.files.filter{!sidecar($0.key)}.merging(try writeContextAttachments(contexts,names:names,assets:folderAssets,previous:saved.files)){a,_ in a};same.digest=digest;same.author=note.author?.name;same.authorID=note.author?.id?.uuidString.lowercased();same.revision=stamp?.revision?.value;same.updated=stamp?.updated_at ?? item.updated_at;same.created=saved.created ?? created;same.render=cloudRenderVersion;same.imageTemplate=note.image_template;same.imageComments=cloudImageComments(note,images:names);index.put(same);return
    }
@@ -1586,7 +1586,7 @@ final class CloudFolders {
    if let saved=record{next.start=saved.start;next.length=saved.length;next.hash=saved.hash;next.heading=saved.heading;next.footer=saved.footer}
    // Obsahově shodná relace (jen nové porovnání) se nebere jako změna.
    let same=record.map{$0.note.map{old in old.title==note.title && old.comment==note.comment && old.captions==note.captions && old.template==note.template && (!note.template.contains("{author}") || old.author==note.author)
-    && old.comments==note.comments && old.comment_template==note.comment_template && old.image_template==note.image_template && old.issues==note.issues} ?? false && $0.render==cloudRenderVersion && $0.shas==next.shas} ?? false
+    && old.comments==note.comments && old.comment_template==note.comment_template && old.image_template==note.image_template && old.issues==note.issues && old.tags==note.tags} ?? false && $0.render==cloudRenderVersion && $0.shas==next.shas} ?? false
    next.fallback=record?.fallback;index.put(next);markFallback(&next);sections.append((next,order));if !same{refreshed.insert(next.id)}
   }
   for item in trashed {
@@ -1693,6 +1693,7 @@ final class CloudFolders {
   var note=try JSONDecoder().decode(FolderEnvelope<RemoteNote>.self,from:data).data
   if note.comments?.isEmpty==true{note.comments=nil}
   if note.issues?.isEmpty==true{note.issues=nil}
+  if note.tags?.isEmpty==true{note.tags=nil}
   note=Self.normalizedAttachments(note,path:path)
   let stamp=(try? JSONDecoder().decode(FolderEnvelope<RemoteNoteStamp>.self,from:data))?.data
   guard note.id==id,(1...30).contains(note.images.count),note.captions.count==note.images.count,

@@ -46,6 +46,8 @@ import AppKit
  await store.refresh(c,folders:[folderB]);assert(lists==[folderB] && store.lastError != nil)
  lists=[];await store.refresh(c,folders:[folderB]);assert(lists.isEmpty)
  lists=[];await store.refresh(c,folders:[folderA]);assert(lists==[folderA])
+ // Plný průchod během čekání složku B přeskočí, ale chybu nesmaže.
+ lists=[];await store.refresh(c);assert(!lists.contains(folderB) && store.lastError != nil)
  failB=false;clock=clock.addingTimeInterval(121)
  lists=[];await store.refresh(c);assert(lists.filter{$0==folderB}.count==1 && store.lastError==nil)
  print("PASS: refresh requested during a running pass reruns for its folder only; sessions download oldest first (sub-second); a failing folder waits for its Retry-After")

@@ -708,14 +708,15 @@ final class CloudFolders {
    let allowed=Set([owner]+(libraries ?? []).filter(\.isTeam).map(\.id))
    // Složka týmu, ke kterému už přístup není (souběh s /me), se v tomto průchodu vynechá.
    try accept(remote.map{$0.record(owner:owner,origin:c.endpoint)}.filter{allowed.contains($0.owner)},libraries:libraries)
-   // Chybu jiné složky smaže jen průchod všech složek.
+   // Chybu jiné složky smaže jen průchod všech složek; složka čekající na odstup ji zase vrátí.
+   let previousError=lastError
    if folders==nil{lastError=nil}
    // Globální výchozí název (nastavení aplikace) jen ve sdílené instanci, před stahováním kvůli jménům souborů.
    if self === CloudFolders.shared{await syncDefaultTitle(c)}
    // Chyba jedné složky nezastaví ostatní; ohlásí se první z nich.
    var failure:Error?
    for topic in topics where topic.savesLocally && (folders.map{only in topic.cloudFolderID.map(only.contains) ?? false} ?? true) {
-    if let id=topic.cloudFolderID,let wait=folderRetryAt[id],wait>now(){continue}
+    if let id=topic.cloudFolderID,let wait=folderRetryAt[id],wait>now(){lastError=lastError ?? previousError;continue}
     do {
      try Topics.validateDestination(topic,folder:topic.destination,among:otherTopics,nested:true)
      let active=try await notes(topic,state:nil,endpoint:endpoint,token:c.token).filter{$0.trashed_at==nil}

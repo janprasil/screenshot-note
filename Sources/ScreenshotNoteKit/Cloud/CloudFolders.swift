@@ -878,7 +878,7 @@ final class CloudFolders {
   else {
    // Chyba jedné relace nezastaví stažení ostatních.
    // Nové relace od nejstarší, aby časy souborů odpovídaly pořadí snímků; datum se čte jen u nových.
-   let indexed=Set(index.all.filter{$0.isCloud && $0.base==SessionIndex.key(base)}.map(\.id))
+   let baseKey=SessionIndex.key(base),indexed=Set(index.all.filter{$0.isCloud && $0.base==baseKey}.map(\.id))
    let isNew={(item:RemoteNoteList.Note) in !indexed.contains(item.id.uuidString.lowercased())}
    let fresh=active.enumerated().filter{isNew($0.element)}
    let ordered=active.filter{!isNew($0)}+fresh.map{(parseServerDate($0.element.created_at) ?? .distantFuture,$0.offset,$0.element)}

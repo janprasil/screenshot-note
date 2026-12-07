@@ -600,7 +600,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
      if !cloudOnly { try CloudLibrary.shared.enqueue(draft,root:root) }
      // Po uložení se stahuje jen složka snímku, ne všechny.
      let folder=draft.topic?.cloudFolderID
-     Task { @MainActor in await CloudLibrary.shared.sync();await CloudFolders.shared.refresh(CloudLibrary.shared.connection,folders:folder.map{CloudLibrary.shared.takeUploadedFolders().union([$0])}) }
+     Task { @MainActor in await CloudLibrary.shared.sync();await CloudFolders.shared.refresh(CloudLibrary.shared.connection,folders:folder.flatMap{f in CloudLibrary.shared.takeChangedFolders().map{$0.union([f])}}) }
     } catch { showError(L("Poznámka je uložená lokálně. Cloudovou kopii se nepodařilo připravit.")+" "+error.localizedDescription) }
    }
    try? fm.removeItem(at:root);try? fm.removeItem(at:recoveryRoot);self.session=nil;self.composer=nil

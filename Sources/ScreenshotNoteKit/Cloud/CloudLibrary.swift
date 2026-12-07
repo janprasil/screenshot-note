@@ -603,16 +603,16 @@ final class CloudLibrary {
  // Požadavek během běžícího průchodu se zopakuje hned po něm; volající počká na jeho konec.
  private var syncAgain=false
  private var syncWaiters:[CheckedContinuation<Void,Never>]=[]
- // Cloudové složky, do kterých nahrávání nahrálo relaci; po uložení se stáhnou všechny.
- private var uploadedFolders=Set<UUID>()
- func takeUploadedFolders()->Set<UUID>{defer{uploadedFolders=[]};return uploadedFolders}
+ // Cloudové složky změněné nahráváním; po uložení se stáhnou. Úprava nebo mazání = všechny složky.
+ private var uploadedFolders=Set<UUID>(),changedAll=false
+ /// nil = stáhnout všechny složky.
+ func takeChangedFolders()->Set<UUID>?{defer{uploadedFolders=[];changedAll=false};return changedAll ? nil:uploadedFolders}
  @MainActor func sync() async {
   if syncing { syncAgain = true; await withCheckedContinuation { syncWaiters.append($0) }; return }
-  repeat {
-   syncAgain = false; let waiting = syncWaiters; syncWaiters = []
-   await syncPass()
-   for waiter in waiting { waiter.resume() }
-  } while syncAgain
+  repeat { syncAgain = false; await syncPass() } while syncAgain
+  // Čekající volající pokračují až po posledním průchodu, aby nestahovali relace před AI názvem.
+  let waiting = syncWaiters; syncWaiters = []
+  for waiter in waiting { waiter.resume() }
  }
  @MainActor private func syncPass() async {
   guard !syncing, !connecting, now() >= retryAt, !needsRepair, let c = connection, let owner = c.ownerID, let endpoint = CloudEndpoint(c.endpoint) else { return }
@@ -703,8 +703,10 @@ final class CloudLibrary {
     }
    }
    for task in titles { await task.value };titles=[]
+   let mutations = !edits().isEmpty || !removals().isEmpty
    try await sendEdits(endpoint:endpoint,token:c.token)
    try await sendRemovals(endpoint:endpoint,connection:c)
+   if mutations { changedAll = true }
    if let parked = lastError { throw CloudFailure(parked) }
    if let failure = drainFailure {
     // Úlohy s chybou čekají každá na svůj odstup; další průchod začne nejdřív u té nejbližší.

@@ -70,31 +70,11 @@ func effectiveSessionTemplate(_ template:String)->String{template==previousDefau
 /// Vestavěná šablona tak, jak ji vrací API (webové compatibleSessionTemplate).
 func compatibleSessionTemplate(_ template:String)->String{template==defaultMarkdownTemplate ? previousDefaultMarkdownTemplate:template}
 
-/// Blok relace v souboru: rozsah v naposledy zapsaném textu, šablona a štítky, se kterými se zapsal.
-struct TagBlock{var start:Int;var length:Int;var template:String;var tags:[String]}
+/// Blok relace v souboru: rozsah a otisk v naposledy zapsaném textu, šablona a štítky, se kterými se zapsal.
+struct TagBlock{var start:Int;var length:Int;var template:String;var tags:[String];var hash:String?}
 /// Vrátí řádky štítků do zapsané podoby; vrací vrácený text, štítky v souboru a rozsahy bloků v upraveném textu.
-/// Smazaný řádek se zkusí vrátit a ověří se přes verify (jeden za průchod); jinak nil.
-func revertTagLines(_ text:String,blocks:[TagBlock],verify:((String)->Bool)?=nil)->(restored:String,tags:[[String]],ranges:[NSRange])? {
- var missing:(Int,Int,String)?
- if let result=revertTagLinesOnce(text,blocks:blocks,missing:&missing){return result}
- guard let verify,let (index,start,line)=missing else{return nil}
- // Řádek se zkusí vložit na začátek každého řádku bloku.
- let ns=text as NSString,end=min(ns.length,start+blocks[index].length)
- var starts=[start],at=start
- while at<end{let r=ns.range(of:"\n",range:NSRange(location:at,length:ns.length-at));if r.location==NSNotFound{break};at=r.location+1;if at<=end{starts.append(at)}}
- for position in starts {
-  for insert in [line+"\n",line+"\n\n","\n"+line+"\n"] {
-   let candidate=NSMutableString(string:text);candidate.insert(insert,at:position)
-   guard var result=revertTagLines(candidate as String,blocks:blocks),verify(result.restored) else{continue}
-   let k=(insert as NSString).length
-   result.tags[index]=[];result.ranges[index].length-=k
-   for j in result.ranges.indices where j>index{result.ranges[j].location-=k}
-   return result
-  }
- }
- return nil
-}
-private func revertTagLinesOnce(_ text:String,blocks:[TagBlock],missing:inout (Int,Int,String)?)->(restored:String,tags:[[String]],ranges:[NSRange])? {
+/// Smazaný řádek se vrátí jen tam, kde blok pak sedí na otisk; jinak nil.
+func revertTagLines(_ text:String,blocks:[TagBlock])->(restored:String,tags:[[String]],ranges:[NSRange])? {
  let output=NSMutableString(string:text);var tags:[[String]]=[],ranges:[NSRange]=[],shift=0
  for (index,block) in blocks.enumerated() {
   let lines=effectiveSessionTemplate(block.template).components(separatedBy:"\n").filter{$0.contains("{tags}") && validTagLines($0)}
@@ -107,8 +87,25 @@ private func revertTagLinesOnce(_ text:String,blocks:[TagBlock],missing:inout (I
   let limit=min(output.length,block.start+block.length)
   let match=block.start<=output.length ? expression.firstMatch(in:output as String,range:NSRange(location:block.start,length:output.length-block.start)):nil
   guard let match,match.range.location<limit else {
-   guard block.tags.isEmpty else{missing=(index,block.start+shift,parts[0]+tagsMarkdown(block.tags)+parts[1].replacingOccurrences(of:"\r",with:""));return nil}
-   tags.append([]);ranges.append(NSRange(location:block.start+shift,length:block.length));continue
+   if block.tags.isEmpty{tags.append([]);ranges.append(NSRange(location:block.start+shift,length:block.length));continue}
+   // Smazaný řádek: zkusí se vložit na začátek prvních řádků bloku a ověří se otiskem bloku.
+   guard let hash=block.hash else{return nil}
+   let line=parts[0]+tagsMarkdown(block.tags)+parts[1].replacingOccurrences(of:"\r",with:""),ns=output as NSString
+   let end=min(ns.length,block.start+block.length)
+   var starts=[block.start],at=block.start
+   while at<end,starts.count<64{let r=ns.range(of:"\n",range:NSRange(location:at,length:ns.length-at));if r.location==NSNotFound || r.location+1>end{break};at=r.location+1;starts.append(at)}
+   if !starts.contains(end){starts.append(end)}
+   var inserted:Int?
+   search: for position in starts {
+    for insert in [line+"\n",line+"\n\n","\n"+line+"\n","\n"+line,line] {
+     let k=(insert as NSString).length,tail=block.start+block.length-k
+     guard tail>=position,tail<=ns.length else{continue}
+     let candidate=ns.substring(with:NSRange(location:block.start,length:position-block.start))+insert+ns.substring(with:NSRange(location:position,length:tail-position))
+     if sessionFingerprint(Data(candidate.utf8))==hash{output.insert(insert,at:position);inserted=k;break search}
+    }
+   }
+   guard let inserted else{return nil}
+   tags.append([]);ranges.append(NSRange(location:block.start+shift,length:block.length-inserted));shift-=inserted;continue
   }
   let found=sortedTags(parseTagsValue(output.substring(with:match.range(at:1)).replacingOccurrences(of:"\r",with:"")))
   let before=output.length

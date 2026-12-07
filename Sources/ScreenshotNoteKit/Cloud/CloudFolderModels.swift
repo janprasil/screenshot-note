@@ -83,12 +83,12 @@ struct RemoteNote:Codable,Equatable {
  /// Čekající změna z fronty se přidá, aby .md ukazoval sloučené štítky.
  var markdownTags:[String] {
   let server=(tags ?? []).map(\.label).compactMap(validTagLabel)
-  return sortedTags((pendingTagChange(id)?.applied(to:server) ?? server).compactMap(validTagLabel))
+  return sortedTags(pendingTagChanges(id).reduce(server){$1.applied(to:$0)}.compactMap(validTagLabel))
  }
 }
 
 /// Čekající změna štítků relace; v testech jde nahradit.
-nonisolated(unsafe) var pendingTagChange:(UUID)->CloudLibrary.TagChange? = {CloudLibrary.shared.queuedTags($0)}
+nonisolated(unsafe) var pendingTagChanges:(UUID)->[CloudLibrary.TagChange] = {CloudLibrary.shared.queuedTags($0)}
 
 /// Revize jako řetězec, i když ji server pošle jako číslo.
 struct FlexibleString:Decodable {

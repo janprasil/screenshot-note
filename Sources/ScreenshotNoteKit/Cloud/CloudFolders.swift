@@ -481,45 +481,57 @@ final class CloudFolders {
    let file=URL(fileURLWithPath:path),combined=group.contains{$0.stem != nil}
    guard let baseline=combined ? index.generated(file):group.first?.files[file.lastPathComponent],group.count==1 || combined,
          let data=try? boundedData(file,max:20000000),sessionFingerprint(data) != baseline,let text=String(data:data,encoding:.utf8) else{continue}
-   let ordered=group.sorted{$0.start<$1.start},length=(text as NSString).length
-   guard let result=revertTagLines(text,blocks:ordered.map{TagBlock(start:combined ? $0.start:0,length:combined ? $0.length:length,template:$0.template,tags:$0.tags ?? [])},verify:{sessionFingerprint(Data($0.utf8))==baseline}),
+   let ordered=group.sorted{$0.start<$1.start}
+   guard let result=revertTagLines(text,blocks:ordered.map{TagBlock(start:combined ? $0.start:0,length:$0.length,template:$0.template,tags:$0.tags ?? [],hash:$0.hash)}),
          sessionFingerprint(Data(result.restored.utf8))==baseline else{continue}
    let changed=ordered.indices.filter{Set(result.tags[$0]) != Set(ordered[$0].tags ?? [])}
    guard !changed.isEmpty else{continue}
-   // Cizí relace v týmu: úprava zůstane jen v souboru, stejně jako u textu.
-   if changed.contains(where:{UUID(uuidString:ordered[$0].id).map{!mayChange($0,topic:topic)} ?? true}) {
-    if foreignTagNotices.insert(path).inserted{notify(L("Úprava cizí relace v týmové složce zůstala jen v místním souboru."))}
-    continue
-   }
-   var queued=true
-   for i in changed {
+   // Oprávnění po relacích: cizí relace v týmu zůstane jen v souboru, stejně jako u textu.
+   let foreign=Set(changed.filter{UUID(uuidString:ordered[$0].id).map{!mayChange($0,topic:topic)} ?? true})
+   if !foreign.isEmpty,foreignTagNotices.insert(path).inserted{notify(L("Úprava cizí relace v týmové složce zůstala jen v místním souboru."))}
+   if !combined && !foreign.isEmpty{continue}
+   var queued=Set<Int>()
+   for i in changed where !foreign.contains(i) {
     let old=Set(ordered[i].tags ?? []),new=Set(result.tags[i])
-    guard let id=UUID(uuidString:ordered[i].id),let (fields,revision)=editBase(id,topic:topic) else{queued=false;break}
-    do{try library.enqueueTags(.init(add:new.subtracting(old).sorted(),remove:old.subtracting(new).sorted()),sessionID:id,folder:folder,base:fields,revision:revision)}catch{queued=false;break}
+    guard let id=UUID(uuidString:ordered[i].id),let (fields,_)=editBase(id,topic:topic),
+          (try? library.enqueueTags(.init(add:new.subtracting(old).sorted(),remove:old.subtracting(new).sorted()),sessionID:id,folder:folder,base:fields)) != nil else{continue}
+    queued.insert(i)
    }
-   guard queued else{continue}
-   // Řádek štítků se srovná do zapsané podoby (pořadí, mezery), aby další úprava šla znovu poznat.
-   // Rozsahy jsou v upraveném textu; samostatný soubor je celý jeden blok.
-   let output=NSMutableString(string:text);var ranges=combined ? result.ranges:[NSRange(location:0,length:length)]
-   for i in ordered.indices.reversed() {
+   guard !queued.isEmpty else{continue}
+   // Řádek štítků zařazených relací se srovná do zapsané podoby, aby další úprava šla znovu poznat.
+   let output=NSMutableString(string:text);var ranges=combined ? result.ranges:[NSRange(location:0,length:(text as NSString).length)]
+   for i in queued.sorted().reversed() {
     let piece=output.substring(with:ranges[i])
-    guard let normal=revertTagLines(piece,blocks:[TagBlock(start:0,length:(piece as NSString).length,template:ordered[i].template,tags:result.tags[i])])?.restored else{continue}
+    guard let normal=revertTagLines(piece,blocks:[TagBlock(start:0,length:(piece as NSString).length,template:ordered[i].template,tags:result.tags[i],hash:nil)])?.restored else{continue}
     output.replaceCharacters(in:ranges[i],with:normal)
     let delta=(normal as NSString).length-ranges[i].length;ranges[i].length+=delta
     for j in ranges.indices where j>i{ranges[j].location+=delta}
    }
    let normalized=output as String,hash=sessionFingerprint(Data(normalized.utf8))
    if normalized != text,(try? Data(normalized.utf8).write(to:file,options:.atomic))==nil{continue}
+   // Nezařazená změna (cizí relace, chyba fronty) drží soubor jako ručně upravený.
+   let local=queued.count<changed.count
    index.batch {
     for (i,record) in ordered.enumerated() {
-     var next=record;next.tags=result.tags[i].isEmpty ? nil:result.tags[i]
+     var next=record
+     if queued.contains(i){next.tags=result.tags[i].isEmpty ? nil:result.tags[i]}
      if combined{next.start=ranges[i].location;next.length=ranges[i].length;next.hash=sessionFingerprint(Data((normalized as NSString).substring(with:ranges[i]).utf8))}
      else{next.files[file.lastPathComponent]=hash;next.start=0;next.length=(normalized as NSString).length;next.hash=hash}
      index.put(next)
     }
-    if combined{index.setGenerated(file,hash)}
+    if combined{index.setGenerated(file,local ? Self.localTagsMarker:hash)}
    }
   }
+ }
+ /// Otisk, který neodpovídá žádnému souboru: soubor se bere jako ručně upravený a nepřepíše se.
+ static let localTagsMarker="local-tag-edit"
+ /// Server štítky odmítl; soubor relace zůstane místní a stažení ho nepřepíše.
+ func tagsRejected(_ id:UUID) {
+  let index=SessionIndex.shared
+  index.batch{for var record in index.all where record.isCloud && record.id==id.uuidString.lowercased() && !record.file.isEmpty {
+   let file=URL(fileURLWithPath:record.file)
+   if record.stem != nil{index.setGenerated(file,Self.localTagsMarker)}else{record.files[file.lastPathComponent]=Self.localTagsMarker;index.put(record)}
+  }}
  }
  private var foreignTagNotices=Set<String>()
  /// Původní texty a revize stažené cloudové relace pro úpravu PATCHem.

@@ -119,6 +119,43 @@ next to personal ones, personal first.
   mapping and session index are reused; downloading resumes without duplicates.
 - **Author.** See `{author}` in CLOUD-REST.md; combined mode works unchanged.
 
+## Stop syncing on this Mac
+
+Folder settings → arrow next to „Synchronizováno s cloudem“ → „Přestat synchronizovat
+na tomto Macu…“. It never deletes the cloud copy; the web, other devices and other team
+members are unaffected.
+
+- **Result.** The folder becomes a local folder `former-cloud:…` with the same directory
+  (like disconnecting the Mac). The cloud record stays with `stopped = true` and an empty
+  directory: it is hidden from topics, not downloaded, not offered for mapping and not a
+  repair candidate. Catalog refreshes keep the flag. Session index and xattrs stay.
+- **Personal folder.** Optional „Smazat i z cloudu“ (off by default, online only) trashes
+  the cloud folder (30 days); local files stay.
+- **Team folder.** The local folder is a **detached copy** (`detachedCopy`, team name in
+  `formerCloudOwnerName`, shown as „Odpojená kopie · Tým X“): a snapshot without updates;
+  nothing is sent to the team. Members get no cloud deletion.
+- **Unsent changes.** The dialog counts queued uploads, additions, edits and attachment
+  removals of the folder and offers „Nejdřív odeslat změny“ when online. On stop, a queued
+  text edit is written into the local file when unchanged, otherwise it is saved as a local
+  note; a new session is saved as a local note and an addition as a note with only the added
+  screenshots. What cannot be saved goes to Set Aside…. Attachment removals and Folder
+  Transfers plans into the folder are dropped. The outbox never sends a job, edit or removal
+  of a stopped folder (matched by folder ID or by the session's index record); a stale draft
+  saved into it is refused with `folder_stopped`.
+- **Only with a local directory.** A cloud folder without a directory cannot be stopped (the
+  menu is hidden); „Odpojit na tomto Macu“ in the missing-directory dialog covers that.
+- **Cloud copy gone.** After „Smazat i z cloudu“ or when the web deletes a stopped folder, the
+  local copy loses its former-cloud link, so a later move to the cloud uploads every session.
+  Sign-out keeps stopped records (like team records), so signing in again does not offer repair.
+  A failed re-enable restores the stopped state.
+- **Offline.** Only local changes; no request is sent.
+- **Subfolders** stay as plain directories; **AI titles** turn off (local folders have none).
+- **Re-enabling** („Synchronizovat s cloudem“ / „Znovu synchronizovat s týmem“) clears the
+  flag and runs the existing repair: sessions known to the index by ID are not uploaded
+  again, differing versions are written as `_cloud.md`.
+- **Disconnecting the whole Mac** is unchanged: personal folders become local, team folders
+  stay hidden records and resume after signing in.
+
 ## Validation
 
 `./build.sh` checks filesystem aliases, missing descendants, local/cloud and

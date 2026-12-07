@@ -111,12 +111,15 @@ final class ContextLinkButton:AppButton {
 
 /// Šipka rozděleného primárního tlačítka: leží na jeho pravém okraji, kreslí jen oddělovač a šipku.
 final class SplitChevronButton:NSButton {
+ // Barva šipky a dělicí čáry; nil = bílá na primárním tlačítku.
+ var ink:NSColor?
  override init(frame:NSRect){super.init(frame:frame);isBordered=false;title="";setButtonType(.momentaryChange)}
  required init?(coder:NSCoder){super.init(coder:coder)}
  override func resetCursorRects(){super.resetCursorRects();if isEnabled{addCursorRect(bounds,cursor:.pointingHand)}}
  override func draw(_ dirtyRect:NSRect){
   if isHighlighted{NSColor.black.withAlphaComponent(0.18).setFill();NSBezierPath(roundedRect:bounds.insetBy(dx:0,dy:0.5),xRadius:8,yRadius:8).fill()}
-  NSColor.white.withAlphaComponent(isEnabled ? 0.35:0.15).setFill();NSRect(x:0,y:8,width:1,height:bounds.height-16).fill()
-  drawAdaptiveSymbol(NSImage(systemSymbolName:"chevron.down",accessibilityDescription:nil),in:NSRect(x:bounds.midX-6,y:bounds.midY-6,width:12,height:12),color:NSColor.white.withAlphaComponent(isEnabled ? 1:0.5))
+  let color=ink ?? NSColor.white
+  color.withAlphaComponent(isEnabled ? 0.35:0.15).setFill();NSRect(x:0,y:8,width:1,height:bounds.height-16).fill()
+  drawAdaptiveSymbol(NSImage(systemSymbolName:"chevron.down",accessibilityDescription:nil),in:NSRect(x:bounds.midX-6,y:bounds.midY-6,width:12,height:12),color:color.withAlphaComponent(isEnabled ? 1:0.5))
  }
 }

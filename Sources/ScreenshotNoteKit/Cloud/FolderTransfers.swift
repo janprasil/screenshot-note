@@ -30,11 +30,12 @@ final class FolderTransfers {
   }
   return sessionFingerprint(Data(value.utf8))
  }
- /// Relace k nahrání; u dřívější cloudové složky jen ty, které v cloudu nikdy nebyly.
- private func uploadable(_ source:Topic)throws->[PreviousSession] {
+ /// Relace k nahrání; při návratu do dřívější cloudové složky jen ty, které v ní nikdy nebyly.
+ private func uploadable(_ source:Topic,target:Topic)throws->[PreviousSession] {
   // Vlastní šablona složky pomáhá rozpoznat relace bez indexu.
   let sessions=try previousSessions(in:source.destination,template:source.markdownTemplate)
-  guard let former=source.formerCloudFolderID?.uuidString.lowercased() else{return sessions}
+  // Do jiné cloudové složky se nahrají všechny relace.
+  guard let former=source.formerCloudFolderID?.uuidString.lowercased(),source.formerCloudFolderID==target.cloudFolderID else{return sessions}
   let cloud=Set(SessionIndex.shared.all.filter{$0.isCloud && $0.folder==former}.map(\.id))
   return sessions.filter{session in !(session.target.session.map{cloud.contains($0.lowercased())} ?? false)}
  }
@@ -47,7 +48,7 @@ final class FolderTransfers {
    let data=try Data(contentsOf:file);guard data.count<=10000000 else{throw CloudFailure.invalid};plan=try JSONDecoder().decode(FolderTransfer.self,from:data)
    guard plan.owner==owner,plan.origin==c.endpoint,plan.source==source,plan.target.cloudFolderID==target.cloudFolderID else{throw CloudFailure(L("Pro tuto složku už je rozpracovaný jiný přesun. Nejprve jej dokonči."))}
   }else{plan=FolderTransfer(source:source,target:target,owner:owner,origin:c.endpoint)}
-  let sessions=try uploadable(source)
+  let sessions=try uploadable(source,target:target)
   var keys:[String]=[]
   func entry(_ session:PreviousSession,_ fingerprint:String)->FolderTransfer.Entry?{plan.entries.first{$0.local != nil && $0.local==session.target.session} ?? plan.entries.first{$0.key==fingerprint}}
   for session in sessions {
@@ -71,7 +72,7 @@ final class FolderTransfers {
   guard library.connection?.ownerID==owner,library.connection?.endpoint==c.endpoint else{throw CloudFailure.invalid}
   guard plan.entries.allSatisfy({library.isCommitted($0.id,folder:target.cloudFolderID)}) else{return false}
   // Nová relace přidaná během přesunu se musí nejdřív nahrát.
-  let current=try uploadable(source)
+  let current=try uploadable(source,target:target)
   let matched=try current.map{session->(PreviousSession,FolderTransfer.Entry,Bool) in
    let fingerprint=try key(session,source:source)
    guard let found=entry(session,fingerprint) else{throw CloudFailure(L("Obsah místní složky se během přesunu změnil. Spusť kontrolu přesunu znovu."))}
@@ -81,6 +82,13 @@ final class FolderTransfers {
   for (session,found,changed) in matched{folders.adoptUpload(session,id:found.id,source:source,target:target,changed:changed)}
   try folders.finishTransfer(source,to:target)
   return true
+ }
+ /// Zahodí rozpracované přesuny do cloudové složky; místní zdrojové složky zůstávají lokální.
+ func dropPlans(target:UUID) {
+  for file in ((try? fm.contentsOfDirectory(at:directory,includingPropertiesForKeys:nil)) ?? []) where file.pathExtension=="json" {
+   guard let data=try? Data(contentsOf:file),data.count<=10000000,let plan=try? JSONDecoder().decode(FolderTransfer.self,from:data),plan.target.cloudFolderID==target else{continue}
+   try? fm.removeItem(at:file)
+  }
  }
  @MainActor func resume(library:CloudLibrary = .shared,folders:CloudFolders = .shared)async {
   guard !busy,let c=library.connection,let owner=c.ownerID else{return}
@@ -395,6 +403,93 @@ enum FolderDialogs {
   } catch {showError(error.localizedDescription);return nil}
   NotificationCenter.default.post(name:.cloudFoldersChanged,object:nil)
   return Topics.all.first{$0.id==topic.id} ?? folders.allTopics.first{$0.id==topic.id} ?? topic
+ }
+ /// Obsah potvrzení „Přestat synchronizovat na tomto Macu“; tlačítka v pořadí dialogu.
+ struct StopSyncPrompt {
+  let title:String;let info:String;let buttons:[String];let deleteOption:String?;let warning:Bool
+  // Index tlačítka „Nejdřív odeslat změny“, pokud ho dialog má.
+  var sendFirst:Int?{buttons.count==3 ? 1:nil}
+ }
+ static func stopSyncPrompt(_ topic:Topic,pending:Int,online:Bool)->StopSyncPrompt {
+  let team=topic.cloudTeam==true
+  var info=[team ? L("Na Macu zůstane odpojená kopie: soubory z doby odpojení, bez dalších aktualizací. Tvoje změny se do týmu nepošlou. Pro ostatní členy týmu se nic nemění."):L("Místní soubory zůstanou a složka bude jen na tomto Macu. Cloudová kopie zůstane na webu i na dalších zařízeních a dál se počítá do úložiště.")]
+  if pending>0{info.append(LP(pending,"%ld změna ještě není v cloudu. Pokud ji teď neodešleš, zůstane jen na tomto Macu.","%ld změny ještě nejsou v cloudu. Pokud je teď neodešleš, zůstanou jen na tomto Macu.","%ld změn ještě není v cloudu. Pokud je teď neodešleš, zůstanou jen na tomto Macu.",pending))}
+  if !online{info.append(L("Mac je offline. Změní se jen tato složka na Macu, v cloudu se nic nezmění."))}
+  // Smazat z cloudu jde jen u osobní složky a jen online; výchozí vypnuto.
+  return StopSyncPrompt(title:team ? LF("Přestat synchronizovat týmovou složku %@ na tomto Macu?",topic.displayName):LF("Přestat synchronizovat složku %@ na tomto Macu?",topic.displayName),
+   info:info.joined(separator:"\n\n"),buttons:[L("Přestat synchronizovat")]+(pending>0 && online ? [L("Nejdřív odeslat změny")]:[])+[L("Zrušit")],
+   deleteOption:!team && online ? L("Smazat i z cloudu (30 dní v Koši na webu)"):nil,warning:pending>0)
+ }
+ static func stopSyncAlert(_ topic:Topic,pending:Int,online:Bool)->NSAlert {
+  let prompt=stopSyncPrompt(topic,pending:pending,online:online),alert=NSAlert();alert.alertStyle=prompt.warning ? .warning:.informational
+  alert.icon=NSImage(systemSymbolName:"icloud.slash",accessibilityDescription:nil)?.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize:48,weight:.regular).applying(.init(hierarchicalColor:prompt.warning ? .systemOrange:AppPalette.accent)))
+  alert.messageText=prompt.title;alert.informativeText=prompt.info
+  for title in prompt.buttons{alert.addButton(withTitle:title)}
+  alert.buttons.last?.keyEquivalent="\u{1b}"
+  if let option=prompt.deleteOption{alert.showsSuppressionButton=true;alert.suppressionButton?.title=option;alert.suppressionButton?.state = .off}
+  alert.window.level = .modalPanel
+  return alert
+ }
+ /// Přestat synchronizovat cloudovou složku na tomto Macu; vrací lokální složku, nil = zrušeno.
+ /// `ask` vrací index tlačítka a stav volby mazání z cloudu (testy bez oken).
+ @MainActor static func stopSync(_ topic:Topic,folders:CloudFolders = .shared,library:CloudLibrary = .shared,transfers:FolderTransfers = .shared,ask:((StopSyncPrompt)->(Int,Bool))? = nil)async->Topic? {
+  guard let id=topic.cloudFolderID else{return nil}
+  let online=library.connection?.ownerID != nil && !library.needsRepair && library.connection?.endpoint==topic.cloudOrigin
+  var trash=false
+  while true {
+   let sessions=folders.sessionIDs(topic)
+   let pending=library.folderQueue(folder:id,sessions:sessions).count+library.folderRemovals(sessions:sessions).count
+   let prompt=stopSyncPrompt(topic,pending:pending,online:online)
+   let (choice,checked):(Int,Bool)
+   if let ask{(choice,checked)=ask(prompt)}
+   else {
+    NSApp.activate(ignoringOtherApps:true)
+    let alert=stopSyncAlert(topic,pending:pending,online:online)
+    choice=alert.runModal().rawValue-NSApplication.ModalResponse.alertFirstButtonReturn.rawValue;checked=alert.suppressionButton?.state == .on
+   }
+   if choice==prompt.sendFirst {
+    // Nejdřív odeslat: fronta a stažení proběhnou a dialog se ukáže znovu s aktuálním počtem.
+    await library.sync();await folders.refresh(library.connection);continue
+   }
+   guard choice==0 else{return nil}
+   trash=checked && prompt.deleteOption != nil
+   break
+  }
+  // Probíhající nahrávání, stahování nebo přesun složky se nejdřív dokončí.
+  for _ in 0..<300 where library.syncing || folders.syncing || transfers.busy{try? await Task.sleep(nanoseconds:100_000_000)}
+  guard !library.syncing,!folders.syncing,!transfers.busy else{showError(L("Synchronizace právě probíhá. Zkus to za chvíli znovu."));return nil}
+  // Od tohoto místa bez čekání: fronta se už nezmění pod rukama.
+  let sessions=folders.sessionIDs(topic),items=library.folderQueue(folder:id,sessions:sessions),removals=library.folderRemovals(sessions:sessions)
+  let local:Topic?
+  do{local=try folders.stopSync(topic)}catch{showError(error.localizedDescription);return nil}
+  transfers.dropPlans(target:id)
+  // Neodeslané změny zůstanou na Macu: úprava textu v místním souboru, nové snímky jako samostatná relace.
+  var failed:[String]=[]
+  for item in items {
+   if item.kind == .edit,let fields=library.editFields(item),let local,folders.keepLocalEdit(item.sessionID,fields,base:try? Topics.checkedDestination(local.folder)){try? library.discardParked(item,permanently:true);continue}
+   // Nepovedené uložení se odloží (Odložené…), fronta ho neodešle.
+   guard let local,!local.folder.isEmpty,(try? library.saveParkedLocally(item,to:local.destination,onlyAdded:item.kind == .addition)) != nil else{failed.append(item.title);try? library.parkStopped(item);continue}
+  }
+  library.dropRemovals(removals)
+  if !failed.isEmpty{showError(LF("Některé neodeslané změny se nepodařilo uložit do složky. Najdeš je v Odložených (Odložené…): %@",failed.joined(separator:", ")))}
+  if trash,let local {
+   do{try await folders.trashStopped(local)}
+   catch{showError(L("Složka je na tomto Macu odpojená, ale smazání z cloudu se nepodařilo. Smaž ji na webu.")+" "+error.localizedDescription)}
+  }
+  return local ?? Topics.all.first
+ }
+ /// Znovu zapnout synchronizaci lokální kopie dřívější cloudové složky; relace se párují podle ID.
+ @MainActor static func resumeSync(_ local:Topic,folders:CloudFolders = .shared)async->Bool {
+  guard folders.isStopped(local) else{if local.detachedCopy==true{showError(L("Týmová složka už není dostupná. Kopie zůstává jen na tomto Macu."))};return false}
+  let alert=NSAlert();alert.messageText=local.detachedCopy==true ? LF("Znovu synchronizovat složku %@ s týmem %@?",local.name,local.formerCloudOwnerName ?? L("Tým")):LF("Znovu synchronizovat složku %@ s cloudem?",local.name)
+  alert.informativeText=L("Relace, které v cloudu ještě nejsou, se nahrají a cloudové se stáhnou. Rozdílné verze se uloží vedle jako _cloud.md.")
+  alert.addButton(withTitle:L("Synchronizovat"));let cancel=alert.addButton(withTitle:L("Zrušit"));cancel.keyEquivalent="\u{1b}"
+  guard alert.runModal() == .alertFirstButtonReturn else{return false}
+  do {
+   try folders.resumeStopped(local)
+   if !(try await folders.repair(local)){showError(L("Přesun čeká na potvrzené nahrání všech poznámek. Místní složka zůstává dostupná a přesun se zkusí znovu."))}
+  } catch {folders.restopStopped(local);showError(error.localizedDescription)}
+  return true
  }
  /// Cloudová složka bez místního adresáře: ukládání se zastaví, dokud se adresář nevybere.
  @MainActor static func askUnmapped(_ topic:Topic,folders:CloudFolders = .shared)->Topic? {

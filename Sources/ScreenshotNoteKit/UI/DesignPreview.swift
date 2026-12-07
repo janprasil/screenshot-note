@@ -98,6 +98,12 @@ func exportDesignPreviews(to directory:URL)throws{
   var nested=second;nested.id="preview-nested";nested.name=L("Archiv");nested.folder=demo.folder+"/Archiv"
   topics.list=[demo,second,nested,cloudTopic];topics.editingID=nested.id;topics.reloadFolders();exportDesignWindow(topics.window,name:"folder-nested")
   // Chybějící adresář složky: cloudová a lokální varianta dotazu.
+  // Přestat synchronizovat: nastavení cloudové složky, odpojená týmová kopie a varianty potvrzení.
+  topics.list=[demo,cloudTopic,cloudSeparate];topics.editingID=cloudSeparate.id;topics.reloadFolders();exportDesignWindow(topics.window,name:"stop-sync-settings")
+  var copy=demo;copy.id="preview-copy";copy.name=L("Sdílené podklady");copy.detail="";copy.folder="/Users/example/Pictures/Shared";copy.formerCloudFolderID=UUID();copy.formerCloudOwnerID=UUID();copy.formerCloudOwnerName="Studio";copy.detachedCopy=true
+  topics.list=[demo,cloudTopic,copy];topics.editingID=copy.id;topics.reloadFolders();exportDesignWindow(topics.window,name:"stop-sync-detached-copy")
+  var teamTopic=cloudSeparate;teamTopic.cloudTeam=true;teamTopic.cloudOwnerName="Studio";teamTopic.cloudRole="member"
+  for (topic,pending,online,name) in [(cloudSeparate,0,true,"stop-sync-personal"),(cloudSeparate,2,true,"stop-sync-personal-pending"),(cloudSeparate,2,false,"stop-sync-personal-offline"),(teamTopic,0,true,"stop-sync-team"),(teamTopic,3,true,"stop-sync-team-pending")]{let alert=FolderDialogs.stopSyncAlert(topic,pending:pending,online:online);alert.window.appearance=NSAppearance(named:appearance);alert.layout();alert.window.orderFront(nil);alert.window.displayIfNeeded();exportDesignWindow(alert.window,name:name);alert.window.orderOut(nil)}
   for (topic,name) in [(cloudTopic,"missing-cloud-folder"),(demo,"missing-local-folder")]{let alert=FolderDialogs.missingAlert(topic,capture:false);alert.window.appearance=NSAppearance(named:appearance);alert.layout();alert.window.orderFront(nil);alert.window.displayIfNeeded();exportDesignWindow(alert.window,name:name);alert.window.orderOut(nil)}
   _ = MarkdownEditor().run(title:L("Šablona Markdownu"),tabs:[(L("Šablona relace"),defaultMarkdownTemplate,sessionTemplateHint),(L("Šablona souboru"),defaultCombinedTemplate,fileTemplateHint)],apply:L("Použít šablonu"))
   let fileTab=MarkdownEditor();_ = fileTab.run(title:L("Šablona Markdownu"),tabs:[(L("Šablona relace"),defaultMarkdownTemplate,sessionTemplateHint),(L("Šablona souboru"),defaultCombinedTemplate,fileTemplateHint)],apply:L("Použít šablonu"),present:false)

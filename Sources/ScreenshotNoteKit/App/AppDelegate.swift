@@ -160,6 +160,8 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
    if library.needsRepair{return}
    // Běžící průchod může ještě čekat na AI název; stahování počká na jeho konec.
    if library.syncing || library.pendingCount>0{await library.sync()}
+   // Plné stažení pokryje i složky změněné nahráním; další uložení je nestahuje znovu.
+   _ = library.takeChangedFolders()
    await FolderTransfers.shared.resume()
    // Po chybě složky počkají na Retry-After nebo rostoucí odstup.
    if Date()>=CloudFolders.shared.retryAt{await CloudFolders.shared.refresh(library.connection)}

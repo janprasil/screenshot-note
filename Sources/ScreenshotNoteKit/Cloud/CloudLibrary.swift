@@ -609,7 +609,8 @@ final class CloudLibrary {
  func takeChangedFolders()->Set<UUID>?{defer{uploadedFolders=[];changedAll=false};return changedAll ? nil:uploadedFolders}
  @MainActor func sync() async {
   if syncing { syncAgain = true; await withCheckedContinuation { syncWaiters.append($0) }; return }
-  repeat { syncAgain = false; await syncPass() } while syncAgain
+  // Opakuje se jen při zbývající práci; průchod mohl nové úlohy nahrát sám.
+  repeat { syncAgain = false; await syncPass() } while syncAgain && pendingCount > 0
   // Čekající volající pokračují až po posledním průchodu, aby nestahovali relace před AI názvem.
   let waiting = syncWaiters; syncWaiters = []
   for waiter in waiting { waiter.resume() }

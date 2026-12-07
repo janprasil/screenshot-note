@@ -1415,8 +1415,8 @@ final class CloudFolders {
   let (note,stamp,digest)=try await fetchNote(id,endpoint:endpoint,token:token)
   let created=stamp?.created_at ?? item.created_at
   if record==nil{record=migrateSeparate(id,note:note,created:created,topic:topic,base:base,endpoint:endpoint,owner:owner)}
-  if var saved=record,saved.digest==digest,saved.render==cloudRenderVersion,fallbackCurrent(saved),present(saved) {
-   saved.updated=stamp?.updated_at ?? item.updated_at;saved.created=saved.created ?? created;saved.revision=stamp?.revision?.value ?? saved.revision
+  if var saved=record,saved.digest==digest,Self.renderCurrent(saved,note),fallbackCurrent(saved),present(saved) {
+   saved.updated=stamp?.updated_at ?? item.updated_at;saved.created=saved.created ?? created;saved.revision=stamp?.revision?.value ?? saved.revision;saved.render=cloudRenderVersion
    if saved != record{index.put(saved)};return
   }
   let data=try await images(note,topic:topic,endpoint:endpoint,token:token),shas=data.map(sessionFingerprint)
@@ -1516,6 +1516,8 @@ final class CloudFolders {
   guard isCurrent(topic,token:token),let owner=topic.cloudOwnerID,let folderID=topic.cloudFolderID else{throw CloudFailure.invalid}
   let index=SessionIndex.shared,name=validCombinedFile(topic.combinedFile) ? topic.combinedFile:defaultCombinedFile
   var sections:[(SessionRecord,Int)]=[],refreshed=Set<String>(),relocated=Set<String>(),failure:Error?
+  // Štítky bloku, který v souboru zůstává; nové patří až novému bloku.
+  var blockTags:[String:[String]?]=[:]
   // Obrázky relace leží v assets/ vedle jejího společného souboru (kořen nebo podsložka).
   func assetsOf(_ r:SessionRecord)->URL{home(r,base:base).appendingPathComponent("assets",isDirectory:true)}
   func present(_ r:SessionRecord)->Bool{r.note != nil && !r.images.isEmpty && r.images.allSatisfy{fm.fileExists(atPath:assetsOf(r).appendingPathComponent($0).path)}}
@@ -1547,8 +1549,8 @@ final class CloudFolders {
    let (note,stamp,digest)=fetched
    let created=stamp?.created_at ?? item.created_at
    if record==nil{record=migrateCombined(item.id,created:created,topic:topic,base:base,endpoint:endpoint,owner:owner)}
-   if var saved=record,saved.digest==digest,saved.render==cloudRenderVersion,present(saved) {
-    saved.updated=stamp?.updated_at ?? item.updated_at;saved.created=saved.created ?? created;saved.revision=stamp?.revision?.value ?? saved.revision;index.put(saved);markFallback(&saved);sections.append((saved,order));continue
+   if var saved=record,saved.digest==digest,Self.renderCurrent(saved,note),present(saved) {
+    saved.updated=stamp?.updated_at ?? item.updated_at;saved.created=saved.created ?? created;saved.revision=stamp?.revision?.value ?? saved.revision;saved.render=cloudRenderVersion;index.put(saved);markFallback(&saved);sections.append((saved,order));continue
    }
    let data:[Data]
    let contexts:[Int:[String:Data]]
@@ -1583,7 +1585,7 @@ final class CloudFolders {
    next.subfolder=item.subfolder;next.location=item.location_revision?.value ?? record?.location
    // Metadata čtení patří bloku v souboru; nová se zapíšou až s novým blokem.
    next.render=cloudRenderVersion;next.imageTemplate=record?.imageTemplate ?? note.image_template;next.imageComments=record.map{$0.imageComments} ?? cloudImageComments(note,images:names)
-   if let saved=record{next.start=saved.start;next.length=saved.length;next.hash=saved.hash;next.heading=saved.heading;next.footer=saved.footer}
+   if let saved=record{blockTags[saved.id]=saved.tags;next.start=saved.start;next.length=saved.length;next.hash=saved.hash;next.heading=saved.heading;next.footer=saved.footer}
    // Obsahově shodná relace (jen nové porovnání) se nebere jako změna.
    let same=record.map{$0.note.map{old in old.title==note.title && old.comment==note.comment && old.captions==note.captions && old.template==note.template && (!note.template.contains("{author}") || old.author==note.author)
     && old.comments==note.comments && old.comment_template==note.comment_template && old.image_template==note.image_template && old.issues==note.issues && old.tags==note.tags} ?? false && $0.render==cloudRenderVersion && $0.shas==next.shas} ?? false
@@ -1635,7 +1637,7 @@ final class CloudFolders {
      // Bloky z ručně upraveného hlavního souboru se dál hlídají v něm a drží svou pozici.
      var next=record;next.combined=true
      // Přesunutá relace vždy ukazuje tam, kam se její blok zapsal.
-     if record.file==mainKey && (covered || SessionIndex.key(target) != mainKey) && !relocated.contains(record.id){index.put(next);continue}
+     if record.file==mainKey && (covered || SessionIndex.key(target) != mainKey) && !relocated.contains(record.id){if let kept=blockTags[record.id]{next.tags=kept};index.put(next);continue}
      if let note=next.note{next.imageTemplate=note.image_template;next.imageComments=cloudImageComments(note,images:next.images)}
      next.file=SessionIndex.key(target);next.start=start;next.length=(body as NSString).length;next.hash=sessionFingerprint(Data(body.utf8))
      next.heading=firstLine(body);next.footer=footer;index.put(next)
@@ -1687,6 +1689,8 @@ final class CloudFolders {
   guard let text=String(data:data,encoding:.utf8),let split=text.firstIndex(of:"\n") else{return nil}
   return DownloadReceipt(fingerprint:String(text[..<split]),name:String(text[text.index(after:split)...]))
  }
+ /// Vykreslení je aktuální; relace bez štítků z verze 4 vypadá stejně a obrázky se znovu nestahují.
+ static func renderCurrent(_ record:SessionRecord,_ note:RemoteNote)->Bool{record.render==cloudRenderVersion || (record.render==4 && note.tags==nil)}
  private func fetchNote(_ id:UUID,endpoint:CloudEndpoint,token:String)async throws->(RemoteNote,RemoteNoteStamp?,String) {
   let path="/api/v1/sessions/"+id.uuidString.lowercased()
   let data=try await request(endpoint,path,token,CloudTransport.jsonLimit)

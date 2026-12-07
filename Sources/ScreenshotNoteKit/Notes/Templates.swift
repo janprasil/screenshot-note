@@ -137,12 +137,15 @@ func indexedSessionCount(_ topic:Topic)->Int {
 func refreshedTags(_ r:SessionRecord,in ns:NSString,avoid:[NSRange]=[])->SessionRecord? {
  guard let (range,_)=locateSession(r,in:ns,avoid:avoid) else{return nil}
  let text=ns.substring(with:range)
- guard let raw=extractTemplateValues(r.template,from:text)?["{tags}"],!raw.contains("{"),!raw.contains("\n") else{return nil}
+ guard let values=extractTemplateValues(r.template,from:text,tags:r.tags ?? []) else{return nil}
+ // Chybějící řádek je jiný případ než prázdný řádek „Tags: “.
+ let raw=values["{tags}"]
+ guard raw.map({!$0.contains("{") && !$0.contains("\n")}) ?? true else{return nil}
  // Porovnání s původním zápisem a doslovným řádkem štítků; pořadí se srovná až přegenerováním.
- let literal=raw.isEmpty ? templateWithoutTags(effectiveSessionTemplate(r.template)):effectiveSessionTemplate(r.template).replacingOccurrences(of:"{tags}",with:raw)
+ let literal=raw.map{effectiveSessionTemplate(r.template).replacingOccurrences(of:"{tags}",with:$0)} ?? templateWithoutTags(effectiveSessionTemplate(r.template))
  let rendered=screenshotsWithContext(r.images,r.images.map{r.notes[$0] ?? ""},assets:r.directory.appendingPathComponent("assets"),imageTemplate:r.imageTemplate)
  guard renderSessionTemplate(literal,title:r.title,screenshots:rendered.screenshots,text:r.comment,context:rendered.context)==text else{return nil}
- let tags=sortedTags(parseTagsValue(raw))
+ let tags=sortedTags(parseTagsValue(raw ?? ""))
  var next=r;next.start=range.location;next.length=range.length;next.hash=sessionFingerprint(Data(text.utf8));next.heading=firstLine(text);next.tags=tags.isEmpty ? nil:tags
  return next
 }

@@ -71,10 +71,16 @@ struct RemoteNote:Codable,Equatable {
  struct Issue:Codable,Equatable{let url:String;let label:String;let title:String?}
  // Šablony položek ze složky (nil = vestavěná) a odkazy; starší server je neposílá.
  var comment_template:String? = nil;var image_template:String? = nil;var issues:[Issue]? = nil
- // Popisky štítků; prázdný seznam je nil, aby se otisk relací bez štítků nezměnil.
- var tags:[String]? = nil
+ /// Štítek z detailu relace; drží se jen popisek, barva a ikona do .md nepatří a otisk nemění.
+ struct Tag:Codable,Equatable{
+  let label:String
+  init(label:String){self.label=label}
+  enum CodingKeys:String,CodingKey{case label}
+ }
+ // Prázdný seznam je nil, aby se otisk relací bez štítků nezměnil.
+ var tags:[Tag]? = nil
  /// Platné štítky ze serveru v pořadí pro {tags}.
- var markdownTags:[String]{sortedTags((tags ?? []).compactMap(validTagLabel))}
+ var markdownTags:[String]{sortedTags((tags ?? []).map(\.label).compactMap(validTagLabel))}
 }
 
 /// Revize jako řetězec, i když ji server pošle jako číslo.

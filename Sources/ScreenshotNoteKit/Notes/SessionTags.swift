@@ -36,18 +36,21 @@ func parseTagsValue(_ value:String)->[String] {
  value.components(separatedBy:",").map{$0.trimmingCharacters(in:.whitespaces)}.filter{!$0.isEmpty}.map{validTagLabel($0) ?? $0}
 }
 
-/// Šablona bez řádků s {tags}: s řádkem zmizí následující prázdný, jinak předchozí prázdný.
+/// Šablona bez řádků s {tags}: s řádkem zmizí následující prázdný, jinak předchozí prázdný (jako webové dropTagLines).
 func templateWithoutTags(_ template:String)->String {
  guard template.contains("{tags}") else{return template}
- var lines=template.components(separatedBy:"\n"),i=0
+ // Řádky i se znakem konce řádku; prázdný řádek je právě "\n".
+ var lines:[String]=[],current=""
+ for scalar in template.unicodeScalars{current.unicodeScalars.append(scalar);if scalar=="\n"{lines.append(current);current=""}}
+ if !current.isEmpty{lines.append(current)}
+ var i=0
  while i<lines.count {
   guard lines[i].contains("{tags}") else{i+=1;continue}
   lines.remove(at:i)
-  // Poslední prvek za koncovým \n není řádek.
-  if i<lines.count,lines[i].trimmingCharacters(in:.whitespaces).isEmpty,i<lines.count-1{lines.remove(at:i)}
-  else if i>0,lines[i-1].trimmingCharacters(in:.whitespaces).isEmpty{lines.remove(at:i-1);i-=1}
+  if i<lines.count,lines[i]=="\n"{lines.remove(at:i)}
+  else if i>0,lines[i-1]=="\n"{lines.remove(at:i-1);i-=1}
  }
- return lines.joined(separator:"\n")
+ return lines.joined()
 }
 
 /// Dřívější vestavěná šablona (s {comments}, bez štítků) se vykresluje a čte jako současná.

@@ -125,8 +125,8 @@ func rewriteImageLinks(_ text:String,order:[String],rename:[String:String]=[:])-
 }
 /// Název, komentář, obrázky a popisky z bloku podle šablony.
 /// comments: vykreslené komentáře obrázků cloudové relace (z popisků se vynechají).
-func parsedSession(_ template:String,_ body:String,imageTemplate:String?=nil,comments:[String:String]?=nil)->ParsedSessionValues? {
- guard let values=extractTemplateValues(template,from:body),let screenshotText=values["{screenshots}"] else{return nil}
+func parsedSession(_ template:String,_ body:String,imageTemplate:String?=nil,comments:[String:String]?=nil,tags:[String]?=nil)->ParsedSessionValues? {
+ guard let values=extractTemplateValues(template,from:body,tags:tags),let screenshotText=values["{screenshots}"] else{return nil}
  let source=screenshotText as NSString,matches=imageLinks(screenshotText);var images:[String]=[],notes:[String:String]=[:]
  for(i,match) in matches.enumerated(){let name=linkName(match,in:source);images.append(name);let end=i+1<matches.count ? matches[i+1].range.location:source.length;let start=i>0 ? NSMaxRange(matches[i-1].range):0
   notes[name]=imageCaption(source.substring(with:NSRange(location:NSMaxRange(match.range),length:end-NSMaxRange(match.range))),before:source.substring(with:NSRange(location:start,length:match.range.location-start)),template:imageTemplate,next:i+1<matches.count ? i+2:nil,comments:comments?[name],previous:i>0 ? comments?[images[i-1]]:nil,following:i+1<matches.count ? comments?[linkName(matches[i+1],in:source)]:nil,first:i==0)}
@@ -143,7 +143,7 @@ func sessionSegments(_ ns:NSString)->[NSRange] {
  }
 }
 /// Hledá blok podle šablony; začátek i konec zkouší na hranicích řádků kolem kotvy.
-func fuzzyBlock(_ template:String,_ ns:NSString,segment:NSRange,anchor:Int?,footer:String="",imageTemplate:String?=nil,comments:[String:String]?=nil)->(NSRange,ParsedSessionValues)? {
+func fuzzyBlock(_ template:String,_ ns:NSString,segment:NSRange,anchor:Int?,footer:String="",imageTemplate:String?=nil,comments:[String:String]?=nil,tags:[String]?=nil)->(NSRange,ParsedSessionValues)? {
  var starts:[Int]=[]
  if let anchor {
   var position=anchor
@@ -171,7 +171,7 @@ func fuzzyBlock(_ template:String,_ ns:NSString,segment:NSRange,anchor:Int?,foot
   let range=NSRange(location:start,length:end-start),text=ns.substring(with:range)
   // Prázdný popis na konci souboru zkrátí prázdné řádky šablony; doplní se jen pro porovnání.
   for pad in end==NSMaxRange(segment) ? ["","\n","\n\n","\n\n\n"] : [""] {
-   if let values=parsedSession(template,text+pad,imageTemplate:imageTemplate,comments:comments){return (range,values)}
+   if let values=parsedSession(template,text+pad,imageTemplate:imageTemplate,comments:comments,tags:tags){return (range,values)}
   }
  }}
  return nil
@@ -199,14 +199,14 @@ func locateSession(_ record:SessionRecord,in ns:NSString,avoid:[NSRange])->(NSRa
  if !record.combined {
   let whole=NSRange(location:0,length:ns.length)
   guard free(whole) else{return nil}
-  return fuzzyBlock(record.template,ns,segment:whole,anchor:nil,footer:record.footer,imageTemplate:record.imageTemplate,comments:record.imageComments)
+  return fuzzyBlock(record.template,ns,segment:whole,anchor:nil,footer:record.footer,imageTemplate:record.imageTemplate,comments:record.imageComments,tags:record.tags ?? [])
  }
  for image in record.images {
   anchors+=imageLinkRanges(image,in:ns).map(\.location)
  }
  let segments=sessionSegments(ns)
  for anchor in anchors {
-  guard let segment=segments.first(where:{NSLocationInRange(anchor,$0)}),let found=fuzzyBlock(record.template,ns,segment:segment,anchor:anchor,footer:record.footer,imageTemplate:record.imageTemplate,comments:record.imageComments),free(found.0),
+  guard let segment=segments.first(where:{NSLocationInRange(anchor,$0)}),let found=fuzzyBlock(record.template,ns,segment:segment,anchor:anchor,footer:record.footer,imageTemplate:record.imageTemplate,comments:record.imageComments,tags:record.tags ?? []),free(found.0),
         found.1.2.contains(where:{record.images.contains($0)}) else{continue}
   return found
  }
@@ -250,13 +250,18 @@ func checkedPreviousFile(_ target:PreviousSessionTarget)throws->String{
 // {context} bere jen řádky souhrnu kontextu, aby nespolkl obrázky ani text vedle sebe.
 private let contextSummaryLine="- Screenshot [0-9]+: [^\\n]*\\]\\(<assets/[^>\\n]+\\.context\\.json>\\)"
 private let contextSummaryPattern="((?:"+contextSummaryLine+"(?:\\n"+contextSummaryLine+")*)?)"
-func extractTemplateValues(_ template:String,from body:String)->[String:String]?{
+/// tags: uložené štítky relace; rozhodnou, když text sedí na šablonu s řádkem štítků i bez něj.
+/// Chybějící řádek štítků znamená žádné štítky a klíč {tags} pak ve výsledku není.
+func extractTemplateValues(_ template:String,from body:String,tags hint:[String]?=nil)->[String:String]?{
  let template=effectiveSessionTemplate(template)
- // Bez štítků se řádek s {tags} vynechá; chybějící řádek znamená žádné štítky.
  guard template.contains("{tags}") else{return extractCommentValues(template,from:body)}
- if let values=extractCommentValues(template,from:body){return values}
- guard var values=extractCommentValues(templateWithoutTags(template),from:body) else{return nil}
- values["{tags}"]="";return values
+ let with=extractCommentValues(template,from:body),without=extractCommentValues(templateWithoutTags(template),from:body)
+ guard let with,let without else{return with ?? without}
+ // Obě čtení sedí: řádek s vlastním textem („Tags: “) a jednořádkový název mají přednost.
+ let anchored=template.components(separatedBy:"\n").contains{$0.contains("{tags}") && !$0.replacingOccurrences(of:"{tags}",with:"").trimmingCharacters(in:.whitespaces).isEmpty}
+ if anchored || without["{title}"]?.contains("\n")==true{return with}
+ // Samostatný řádek {tags}: text se za štítky nebere, ledaže odpovídají uloženým.
+ return hint.map{Set(parseTagsValue(with["{tags}"] ?? ""))==Set($0)} == true ? with:without
 }
 private func extractCommentValues(_ template:String,from body:String)->[String:String]?{
  // Šablona s {comments} se zkusí i ve tvaru bez komentářů (oříznutý konec).

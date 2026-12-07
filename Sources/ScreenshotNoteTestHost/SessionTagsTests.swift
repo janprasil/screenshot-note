@@ -14,6 +14,8 @@ import AppKit
  assert(templateWithoutTags("Tags: {tags}\n\n# {title}\n")=="# {title}\n")
  assert(templateWithoutTags("# {title}\n\n{text}\n\nTags: {tags}\n")=="# {title}\n\n{text}\n")
  assert(templateWithoutTags("A\nTags: {tags}\nB\n")=="A\nB\n")
+ // Prázdný řádek je jen přesně "\n", stejně jako webové dropTagLines.
+ assert(templateWithoutTags("A\n\n{tags}")=="A\n" && templateWithoutTags("A\n \nTags: {tags}\nB")=="A\n \nB")
  print("PASS: tag labels, web compareTags order and tag line removal rule")
 
  // Vykreslení a čtení vestavěné, předchozí i starší šablony.
@@ -33,14 +35,25 @@ import AppKit
  assert(customBody=="## C\nŠtítky: a\nY\n\n![Screenshot 1](<assets/a.png>)\n" && parsedSession(custom,customBody)?.4==["a"])
  let customBare=renderSessionTemplate(custom,title:"C",screenshots:"![Screenshot 1](<assets/a.png>)",text:"Y")
  assert(customBare=="## C\nY\n\n![Screenshot 1](<assets/a.png>)\n" && parsedSession(custom,customBare)?.1=="Y")
+ // Samostatný řádek {tags}: popis bez štítků se nečte jako štítky, uložené štítky rozhodnou.
+ let loose="## {title}\n\n{screenshots}\n\n{tags}\n\n{text}\n",looseBody="## C\n\n![Screenshot 1](<assets/a.png>)\n\ntodo\n\nDruhý odstavec\n"
+ assert(parsedSession(loose,looseBody)?.4==[] && parsedSession(loose,looseBody)?.1=="todo\n\nDruhý odstavec")
+ assert(parsedSession(loose,looseBody,tags:["todo"])?.4==["todo"] && parsedSession(loose,looseBody,tags:["todo"])?.1=="Druhý odstavec")
  print("PASS: {tags} renders sorted, omitted line without tags, old built-in template aliased, parse with and without tag line")
 
  // Cloudová relace: štítky ze serveru, neplatné se vynechají, bez štítků se otisk nemění.
  var note=RemoteNote(id:UUID(),title:"T",comment:"",template:previousDefaultMarkdownTemplate,captions:["A"],images:[.init(index:1,path:"/1")])
  assert(!String(data:try! JSONEncoder().encode(note),encoding:.utf8)!.contains("tags"))
  assert(!cloudSessionBody(note,images:["S-1.png"]).contains("Tags:"))
- note.tags=["bug","stav:vyřešeno","zlý\n# nadpis"]
+ // Detail relace posílá štítky jako objekty; do otisku jde jen popisek.
+ let json="{\"id\":\"\(note.id.uuidString)\",\"title\":\"T\",\"comment\":\"\",\"template\":\"x\",\"captions\":[\"A\"],\"images\":[{\"index\":1,\"path\":\"/1\"}],\"tags\":[{\"id\":\"a\",\"label\":\"bug\",\"group\":null,\"name\":\"bug\",\"color\":\"mint\",\"icon\":\"none\"},{\"id\":\"b\",\"label\":\"stav:vyřešeno\",\"group\":\"stav\",\"name\":\"vyřešeno\",\"color\":\"sky\",\"icon\":\"check\"}]}"
+ let decoded=try JSONDecoder().decode(RemoteNote.self,from:Data(json.utf8))
+ assert(decoded.markdownTags==["stav:vyřešeno","bug"] && !String(data:try! JSONEncoder().encode(decoded),encoding:.utf8)!.contains("mint"))
+ note.tags=["bug","stav:vyřešeno","zlý\n# nadpis"].map{RemoteNote.Tag(label:$0)}
  assert(cloudSessionBody(note,images:["S-1.png"]).hasPrefix("# T\n\nTags: stav:vyřešeno, bug\n\n# Screenshots\n"))
+ // Po aktualizaci se znovu vykreslí jen relace se štítky; ostatní obrázky znovu nestahují.
+ var stored=SessionRecord(id:"x",file:"",start:0,length:0,hash:"",heading:"",title:"",comment:"",template:"",images:[],notes:[:],combined:false,footer:"",files:[:],seen:0);stored.render=4
+ assert(CloudFolders.renderCurrent(stored,RemoteNote(id:note.id,title:"T",comment:"",template:"",captions:[],images:[])) && !CloudFolders.renderCurrent(stored,note))
  print("PASS: cloud session body renders server tags, drops invalid labels, unchanged encoding without tags")
 
  // Místní relace: štítky jdou z .md do indexu, znovuotevření je zachová a ruční změna přežije přegenerování.
@@ -80,5 +93,15 @@ import AppKit
   var again=changed;again.markdownTemplate=defaultMarkdownTemplate
   assert(rerenderFolder(again,previous:changed).edited>=1)
  }
+ // Smazání posledního štítku bez smazání řádku je úprava jen štítků.
+ let clear=Topic(id:"clear",name:"Bez štítků",detail:"",folder:root.appendingPathComponent("clear").path,combined:false,combinedFile:"All.md")
+ try Data([1]).write(to:capture.appendingPathComponent("s.png"))
+ var cleared=Draft(images:["s.png"],comment:"Text",title:"Vyřešeno",topic:clear);cleared.tags=["bug"];try finishSession(cleared,root:capture)
+ let clearedFile=URL(fileURLWithPath:try previousSessions(for:clear)[0].target.path)
+ try String(contentsOf:clearedFile,encoding:.utf8).replacingOccurrences(of:"Tags: bug",with:"Tags: ").write(to:clearedFile,atomically:true,encoding:.utf8)
+ var plain=clear;plain.markdownTemplate="# {title}\n\nTags: {tags}\n\n{text}\n\n{screenshots}\n"
+ let clearedResult=rerenderFolder(plain,previous:clear)
+ assert(clearedResult.updated==1 && clearedResult.edited==0 && !(try! String(contentsOf:clearedFile,encoding:.utf8)).contains("Tags"),"\(clearedResult)")
+ assert(SessionIndex.shared.all.first{$0.title=="Vyřešeno"}?.tags==nil)
  print("PASS: local sessions keep tags from .md in separate and combined files, reopen and re-render keep hand-edited tags")
 }

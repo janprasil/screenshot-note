@@ -98,7 +98,7 @@ final class LinkHost:@unchecked Sendable{
  private var devices:[LinkDevice]
  /// Klíčenka se nenačetla; do dalšího úspěšného načtení se nepáruje.
  private var loadFailed=false
- private var retryingLoad=false
+ private var retryingLoad=false;private var loadRetryDelay:TimeInterval=60
  /// Poslední potvrzení selhalo na zápisu zařízení.
  private var saveFailed=false
  /// iPhony, jejichž poslední pokus o spojení měl jinou verzi protokolu.
@@ -156,10 +156,19 @@ final class LinkHost:@unchecked Sendable{
    devices=try store.load();loadFailed=false;notifyDevicesChanged()
   }catch{
    NSLog("Screenshot Note: paired iPhones could not be loaded: %@",String(describing:error))
-   // Spárované iPhony bez načtení nefungují; další pokus za minutu.
+   // Odmítnutý přístup se znovu nezkouší, jinak by se dotaz Klíčenky opakoval; zbytek s rostoucím odstupem.
+   if let e=error as? LinkStoreError,e.status == errSecAuthFailed || e.status == errSecUserCanceled{return}
    guard !retryingLoad else{return}
    retryingLoad=true
-   queue.asyncAfter(deadline:.now()+60){[weak self] in self?.retryingLoad=false;self?.reloadIfNeeded();self?.refresh()}
+   let delay=loadRetryDelay;loadRetryDelay=min(loadRetryDelay*2,3600)
+   queue.asyncAfter(deadline:.now()+delay){[weak self] in
+    guard let self else{return}
+    self.retryingLoad=false
+    guard self.loadFailed else{return}
+    self.reloadIfNeeded()
+    // Listener se mění jen po úspěšném načtení.
+    if !self.loadFailed{self.refresh()}
+   }
   }
  }
 
@@ -174,7 +183,9 @@ final class LinkHost:@unchecked Sendable{
  func stop(){
   sync{
    enabled=false
-   for c in connections.values{c.link.cancel()}
+   // Při ukončení appky se zavření spojení už nezpracuje; poslední spojení se zapíše tady.
+   let now=Date()
+   for c in connections.values{if let peer=c.peer,isValid(peer){store.lastSeen[peer.deviceID]=now};c.link.cancel()}
    connections.removeAll();pendingPair=nil
    refresh()
   }

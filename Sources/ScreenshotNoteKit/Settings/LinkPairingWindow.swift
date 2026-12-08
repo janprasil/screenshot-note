@@ -79,6 +79,7 @@ final class LinkPairingWindow:NSObject,NSWindowDelegate {
    case .expired:(symbol,title,detail)=("clock",L("Kód vypršel"),L("Vytvoř nový kód a naskenuj ho iPhonem do 5 minut."))
    case .declined:(symbol,title,detail)=("xmark.circle",L("Párování odmítnuto"),L("iPhone se nespároval. Pokud to byl tvůj iPhone, zkus to znovu s novým kódem."))
    case .interrupted:(symbol,title,detail)=("exclamationmark.triangle",L("Párování se přerušilo"),L("iPhone se odpojil dřív, než párování skončilo. Zkus to znovu s novým kódem."))
+   case .unavailable:(symbol,title,detail)=("wifi.exclamationmark",L("Mac teď nepřijímá spojení"),L("Spojení pro iPhone se nepodařilo spustit. Zkus to znovu s novým kódem."))
    }
    renderResult(symbol:symbol,tint:AppPalette.accent,title:title,detail:detail,button:L("Nový kód"),action:#selector(newCode))
   }

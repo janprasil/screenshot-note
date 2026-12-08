@@ -64,6 +64,8 @@ final class LinkHost:@unchecked Sendable{
  var onListening:((NWEndpoint.Port?)->Void)?
  /// Systém zamítl přístup k místní síti (true), nebo listener zase běží (false).
  var onLocalNetworkDenied:((Bool)->Void)?
+ /// Listener se nepodařilo spustit ani znovu.
+ var onListenerFailed:(()->Void)?
 
  /// `received`/`released`: pořadí rámců; limit se uvolňuje jen za souvislou řadu hotových.
  /// `pairing`: spojení párování nepodléhá limitu na ověření, dokud párování neskončí.
@@ -121,8 +123,8 @@ final class LinkHost:@unchecked Sendable{
  var localNetworkDenied:Bool{sync{networkDenied}}
 
  /// Obsluha párování pro okno; nastavuje se na frontě hosta, nil ji odebere.
- func observePairing(request:((LinkPairingRequest)->Void)?,ended:(()->Void)?,paired:((LinkDevice)->Void)?,localNetwork:((Bool)->Void)?){
-  sync{onPairingRequest=request;onPairingEnded=ended;onPaired=paired;onLocalNetworkDenied=localNetwork}
+ func observePairing(request:((LinkPairingRequest)->Void)?,ended:(()->Void)?,paired:((LinkDevice)->Void)?,localNetwork:((Bool)->Void)?,failed:(()->Void)?=nil){
+  sync{onPairingRequest=request;onPairingEnded=ended;onPaired=paired;onLocalNetworkDenied=localNetwork;onListenerFailed=failed}
  }
 
  /// Zamítnutý přístup k místní síti hlásí Bonjour jako PolicyDenied.
@@ -321,7 +323,7 @@ final class LinkHost:@unchecked Sendable{
       self.listener=nil;self.listening=false;l.cancel()
       // Port mohl mezitím obsadit někdo jiný; iPhone najde Mac přes Bonjour i na novém.
       if retry && self.port != .any{self.port = .any;self.startListener(retry:false)}
-      else{self.onListening?(nil);self.flush(false)}
+      else{self.onListening?(nil);self.flush(false);self.onListenerFailed?()}
      default:break
      }
     }
@@ -338,7 +340,7 @@ final class LinkHost:@unchecked Sendable{
    l.start()
   }catch{
    NSLog("iPhone link listener: %@",error.localizedDescription)
-   onListening?(nil);flush(false)
+   onListening?(nil);flush(false);onListenerFailed?()
   }
  }
 

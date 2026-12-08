@@ -1013,3 +1013,5 @@
 "iPhone" = "iPhone";
 "Spravovat iPhony…" = "Manage iPhones…";
 "Spojení s appkou Screenshot Note pro iPhone. Spárované: %ld." = "Connection to the Screenshot Note iPhone app. Paired: %ld.";
+"Mac teď nepřijímá spojení" = "This Mac isn’t accepting connections";
+"Spojení pro iPhone se nepodařilo spustit. Zkus to znovu s novým kódem." = "The iPhone connection couldn’t start. Try again with a new code.";

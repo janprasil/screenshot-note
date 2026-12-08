@@ -15,7 +15,7 @@ extension Notification.Name {
 }
 
 /// Proč párování skončilo bez spárování.
-enum LinkPairingEnd:Equatable{case expired,declined,interrupted}
+enum LinkPairingEnd:Equatable{case expired,declined,interrupted,unavailable}
 
 enum LinkPairingState:Equatable {
  case idle
@@ -51,10 +51,12 @@ final class LinkPairingSession {
    func current(_ work:@escaping (LinkPairingSession)->Void){DispatchQueue.main.async{[weak self] in if let self,self.generation == g{work(self)}}}
    host.observePairing(
     request:{r in current{$0.received(r)}},
-    ended:{current{$0.pairingEnded()}},
+    // Neúspěšné potvrzení vrací zařízení zpět; počet v nastavení se musí obnovit i po zavření okna.
+    ended:{Self.devicesChanged();current{$0.pairingEnded()}},
     // Seznam zařízení se mění i po zavření okna; oznámení jde mimo generaci.
-    paired:{d in DispatchQueue.main.async{NotificationCenter.default.post(name:.linkDevicesChanged,object:nil)};current{$0.paired(d)}},
-    localNetwork:{denied in current{$0.localNetwork(denied:denied)}})
+    paired:{d in Self.devicesChanged();current{$0.paired(d)}},
+    localNetwork:{denied in current{$0.localNetwork(denied:denied)}},
+    failed:{current{$0.listenerFailed()}})
    localNetworkDenied=host.localNetworkDenied
   }
   newInvite()
@@ -83,7 +85,7 @@ final class LinkPairingSession {
   guard active else{return}
   active=false;generation+=1
   // Na hlavní frontě: pozorovatel čte hosta a fronta hosta nesmí čekat na hlavní vlákno.
-  host.observePairing(request:nil,ended:nil,paired:{_ in DispatchQueue.main.async{NotificationCenter.default.post(name:.linkDevicesChanged,object:nil)}},localNetwork:nil)
+  host.observePairing(request:nil,ended:{Self.devicesChanged()},paired:{_ in Self.devicesChanged()},localNetwork:nil)
   host.closePairing()
   invite=nil;state = .idle
  }
@@ -116,6 +118,15 @@ final class LinkPairingSession {
   default:break
   }
  }
+
+ /// QR bez běžícího listeneru je k ničemu; okno nabídne nový pokus.
+ func listenerFailed(){
+  guard active,case .invite=state else{return}
+  end(.unavailable)
+ }
+
+ /// Na hlavní frontě: pozorovatel čte hosta a fronta hosta nesmí čekat na hlavní vlákno.
+ static func devicesChanged(){DispatchQueue.main.async{NotificationCenter.default.post(name:.linkDevicesChanged,object:nil)}}
 
  func localNetwork(denied:Bool){
   guard active else{return}

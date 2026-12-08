@@ -131,6 +131,12 @@ func linkPairingSessionTests()async throws{
  try check(onMain({session.localNetworkDenied}) && changes.get >= 2,"denied state not shown")
  onMain{session.localNetwork(denied:false)}
  try check(!onMain({session.localNetworkDenied}),"denied state stuck")
+ // Listener nejde spustit: QR zmizí, nový kód zkusí znovu.
+ onMain{session.listenerFailed()}
+ try check(state() == .ended(.unavailable),"after listener failure: \(state())")
+ onMain{session.newInvite()}
+ _=try invite()
+ try check(await until{host.listeningPort == port},"listener not back on \(port) after retry")
  onMain{session.close()}
  print("PASS: Local Network PolicyDenied is recognised and shown in the pairing window until access returns")
 }

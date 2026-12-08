@@ -247,7 +247,7 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
   guard alert.runModal() == .alertFirstButtonReturn else{window.makeKeyAndOrderFront(nil);return}
   window.makeKeyAndOrderFront(nil)
   let name=cleanSubfolderName(field.stringValue),parentKey=parent.indexOfSelectedItem>0 ? parents[parent.indexOfSelectedItem-1].key:nil
-  guard validSubfolderName(name) else{showError(CloudFolders.invalidSubfolderName.message);return}
+  guard validNewSubfolderName(name) else{showError(L("Název podsložky: nejvýš 50 písmen, číslic, mezer, pomlček nebo podtržítek. „assets“ je vyhrazený pro složku obrázků."));return}
   if topic.cloudFolderID != nil {
    subfolderLink.isEnabled=false
    Task{@MainActor in

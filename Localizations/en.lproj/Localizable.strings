@@ -984,3 +984,4 @@
 "Řádek s {tags} nesmí obsahovat jinou proměnnou relace." = "A line with {tags} must not contain another session variable.";
 "Server odmítl štítky relace „%@“: %@" = "The server rejected the tags of session “%@”: %@";
 "Štítky relace „%@“ v týmové složce smí měnit jen autor nebo správce. Změna je v Odložených." = "Only the author or an admin can change the tags of session “%@” in a team folder. The change is in Set Aside.";
+"Název podsložky: nejvýš 50 písmen, číslic, mezer, pomlček nebo podtržítek. „assets“ je vyhrazený pro složku obrázků." = "Subfolder name: up to 50 letters, numbers, spaces, hyphens or underscores. “assets” is reserved for the images folder.";

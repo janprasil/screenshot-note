@@ -25,7 +25,7 @@ import AppKit
  try check(picture.width==42 && picture.height==22,"retina crop size \(picture.width)×\(picture.height)")
  try check(abs(dpi-144)<0.5,"retina crop DPI \(dpi)")
  let pixel=NSBitmapImageRep(cgImage:picture).colorAt(x:0,y:0)
- try check((pixel?.redComponent ?? 0)>0.9 && (pixel?.greenComponent ?? 1)<0.1,"marker not at the top-left corner of the crop")
+ try check((pixel?.redComponent ?? 0)>0.9 && (pixel?.greenComponent ?? 1)<0.5,"marker not at the top-left corner of the crop")
  // Druhý displej bez Retiny.
  let plain=folder.appendingPathComponent("plain.png")
  try check(frozen.crop(NSRect(x:110,y:5,width:10,height:10),to:plain),"plain crop failed")

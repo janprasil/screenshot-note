@@ -56,7 +56,10 @@ final class RegionSelector:NSPanel {
   selection.fillColor=NSColor.white.withAlphaComponent(0.15).cgColor;selection.strokeColor=NSColor.white.cgColor;selection.lineWidth=1.5
   if let frozen {
    // Zmrazená obrazovka pod stejným ztmavením jako živý překryv.
-   isOpaque=true;view.layer?.contents=frozen
+   // Vlastní vrstva: obsah záložní vrstvy pohledu si AppKit při kreslení přepíše.
+   isOpaque=true
+   let picture=CALayer();picture.frame=view.bounds;picture.autoresizingMask=[.layerWidthSizable,.layerHeightSizable];picture.contents=frozen
+   view.layer?.addSublayer(picture)
    let dim=CALayer();dim.frame=view.bounds;dim.autoresizingMask=[.layerWidthSizable,.layerHeightSizable];dim.backgroundColor=NSColor.black.withAlphaComponent(0.25).cgColor
    view.layer?.addSublayer(dim)
   }

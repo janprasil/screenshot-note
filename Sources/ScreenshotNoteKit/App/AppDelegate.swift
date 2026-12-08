@@ -522,7 +522,11 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
        // Escape: stejné chování jako zrušený screencapture -i (soubor nevznikne).
        guard let rect else{self.capturing=false;restoreWindows();restoreComposerSize();if active == nil{try? fm.removeItem(at:root)};finish(.cancelled);return}
        region=quartzRect(rect)
-       if let frozen{handle(frozen.crop(rect,to:file) ? 0:1);return}
+       if let frozen{
+        // Nepovedený zápis nesmí nechat částečný PNG, který by se bral jako snímek.
+        if !frozen.crop(rect,to:file){try? fm.removeItem(at:file);handle(1)}else{handle(0)}
+        return
+       }
        // Bez zmrazení (snímek displeje selhal) se výřez sejme až teď, jako dřív.
        process.arguments=["-x","-R",[region!.minX,region!.minY,region!.width,region!.height].map{String(Int($0.rounded()))}.joined(separator:","),file.path]
        run()

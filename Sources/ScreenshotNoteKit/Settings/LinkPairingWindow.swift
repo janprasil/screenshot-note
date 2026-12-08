@@ -123,6 +123,8 @@ final class LinkPairingWindow:NSObject,NSWindowDelegate {
  /// Vysvětlení oprávnění Místní síť; po zamítnutí s cestou do Nastavení systému.
  private func renderNetwork(){
   network.subviews.forEach{$0.removeFromSuperview()}
+  // Oprávnění Místní síť má macOS až od verze 15.
+  guard #available(macOS 15,*) else{return}
   let denied=session.localNetworkDenied
   let box=DesignSurface(frame:NSRect(x:28,y:0,width:504,height:80),fill:denied ? NSColor.systemOrange.withAlphaComponent(0.12):AppPalette.paper,radius:10)
   box.border=denied ? NSColor.systemOrange.withAlphaComponent(0.5):AppPalette.stroke;network.addSubview(box)

@@ -746,7 +746,7 @@
 "Adresář %@ není podsložka v cloudu. Vytvoř ji v aplikaci nebo na webu." = "Directory %@ is not a cloud subfolder. Create it in the app or on the web.";
 "Bez podsložky" = "No subfolder";
 "Název podsložky" = "Subfolder name";
-"Název podsložky může mít 1–100 znaků bez / \\ : * ? \" < > |, nesmí začínat tečkou ani to být „assets“." = "A subfolder name can have 1–100 characters without / \\ : * ? \" < > |, can’t start with a dot and can’t be “assets”.";
+"Název podsložky může mít 1–100 znaků bez / \\ : * ? \" < > |, nesmí začínat tečkou a „assets“ je vyhrazený pro složku obrázků." = "A subfolder name can have 1–100 characters without / \\ : * ? \" < > |, can’t start with a dot, and “assets” is reserved for the images folder.";
 "Neplatný název podsložky." = "Invalid subfolder name.";
 "Nová podsložka" = "New subfolder";
 "Nová podsložka…" = "New subfolder…";

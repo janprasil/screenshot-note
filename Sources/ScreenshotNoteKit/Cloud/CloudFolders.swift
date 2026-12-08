@@ -2167,7 +2167,7 @@ extension CloudFolders {
   if let url=resolvedSubfolders[SessionIndex.key(base)]?[id],fm.fileExists(atPath:url.path){return url}
   return SessionIndex.shared.subfolderLinks(base:base)[id].flatMap{fm.fileExists(atPath:$0.path) ? URL(fileURLWithPath:$0.path,isDirectory:true):nil}
  }
- static var invalidSubfolderName:CloudFailure{CloudFailure(L("Název podsložky může mít 1–100 znaků bez / \\ : * ? \" < > |, nesmí začínat tečkou ani to být „assets“."),status:400,code:"invalid_subfolder_name")}
+ static var invalidSubfolderName:CloudFailure{CloudFailure(L("Název podsložky může mít 1–100 znaků bez / \\ : * ? \" < > |, nesmí začínat tečkou a „assets“ je vyhrazený pro složku obrázků."),status:400,code:"invalid_subfolder_name")}
  static var subfolderForbidden:CloudFailure{CloudFailure(L("Podsložky týmové složky spravuje jen vlastník nebo správce týmu."),status:403,code:"role_forbidden")}
  static func friendlySubfolder(_ failure:CloudFailure)->CloudFailure {
   switch failure.code {

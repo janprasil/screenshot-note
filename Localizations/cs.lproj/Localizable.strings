@@ -746,7 +746,7 @@
 "Adresář %@ není podsložka v cloudu. Vytvoř ji v aplikaci nebo na webu." = "Adresář %@ není podsložka v cloudu. Vytvoř ji v aplikaci nebo na webu.";
 "Bez podsložky" = "Bez podsložky";
 "Název podsložky" = "Název podsložky";
-"Název podsložky může mít 1–100 znaků bez / \\ : * ? \" < > |, nesmí začínat tečkou ani to být „assets“." = "Název podsložky může mít 1–100 znaků bez / \\ : * ? \" < > |, nesmí začínat tečkou ani to být „assets“.";
+"Název podsložky může mít 1–100 znaků bez / \\ : * ? \" < > |, nesmí začínat tečkou a „assets“ je vyhrazený pro složku obrázků." = "Název podsložky může mít 1–100 znaků bez / \\ : * ? \" < > |, nesmí začínat tečkou a „assets“ je vyhrazený pro složku obrázků.";
 "Neplatný název podsložky." = "Neplatný název podsložky.";
 "Nová podsložka" = "Nová podsložka";
 "Nová podsložka…" = "Nová podsložka…";

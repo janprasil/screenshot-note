@@ -68,16 +68,17 @@ final class LinkPairingSession {
  }
 
  func decline(){
-  guard active,case .confirm=state else{return}
-  host.declinePairing()
-  state = .ended(.declined)
+  guard active,case .confirm(let r)=state else{return}
+  // Zobrazený požadavek mezitím mohl skončit; jiný iPhone se odmítnutím netrefí.
+  state=host.declinePairing(r) ? .ended(.declined):.ended(endReason())
  }
 
  /// Okno se zavřelo: pozvánka končí, obsluha se odpojí. Už potvrzené párování doběhne.
  func close(){
   guard active else{return}
   active=false
-  host.observePairing(request:nil,ended:nil,paired:{_ in NotificationCenter.default.post(name:.linkDevicesChanged,object:nil)},localNetwork:nil)
+  // Na hlavní frontě: pozorovatel čte hosta a fronta hosta nesmí čekat na hlavní vlákno.
+  host.observePairing(request:nil,ended:nil,paired:{_ in DispatchQueue.main.async{NotificationCenter.default.post(name:.linkDevicesChanged,object:nil)}},localNetwork:nil)
   host.closePairing()
   invite=nil;state = .idle
  }

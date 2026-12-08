@@ -51,7 +51,9 @@ final class SettingsController:NSObject {
  @objc func showPhones(){linkPairing.show()}
  private func updatePhoneDetail(){
   guard LinkFeature.enabled else{return}
-  phoneDetail.stringValue=LF("Vzdálená spoušť a nahrávání z iPhonu. Spárované: %ld.",LinkHost.shared.pairedDevices.count)
+  // Export designu nesmí založit skutečné ID Macu.
+  let count=isExportingDesign ? 1:LinkHost.shared.pairedDevices.count
+  phoneDetail.stringValue=LF("Vzdálená spoušť a nahrávání z iPhonu. Spárované: %ld.",count)
  }
  @objc func showAbout(){AboutController.shared.show()}
  @objc func toggleBrowserBridge(){

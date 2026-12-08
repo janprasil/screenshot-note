@@ -230,6 +230,14 @@ final class LinkHost:@unchecked Sendable{
   store.save(devices);closeStale();refresh()
  }
 
+ /// Odmítne jen zobrazený požadavek; jiný čekající iPhone zůstane.
+ @discardableResult func declinePairing(_ request:LinkPairingRequest)->Bool{
+  sync{
+   guard let p=pendingPair,p.request.phoneID == request.phoneID,digits(p.code) == digits(request.code) else{return false}
+   declinePairing();return true
+  }
+ }
+
  func declinePairing(){
   sync{
    guard let p=pendingPair else{return}

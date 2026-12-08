@@ -61,6 +61,7 @@ func linkPairingSessionTests()async throws{
  try check(await until{host.listeningPort == port},"listener left \(port)")
  async let declined=PhoneLink(deviceID:UUID(),deviceName:"Cizí").pair(invite:second,endpoint:endpoint(port)){_ in}
  try check(await until{shown() != nil},"declined request not shown: \(state())")
+ try check(!host.declinePairing(LinkPairingRequest(phoneID:UUID(),phoneName:"Jiný",code:shown()!.code)),"decline hit another iPhone")
  onMain{session.decline()}
  do{_=try await declined;throw PairingTestError(message:"declined pairing succeeded")}
  catch PhoneLinkError.rejected(let code){try check(code == .pairingDeclined,"declined: \(code)")}

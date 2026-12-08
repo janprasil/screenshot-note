@@ -147,3 +147,7 @@ PASS: restarts run one after another on the same port; re-pairing closes connect
 PASS: a connection stops reading at the receive budget while its oldest frame is unfinished and resumes once it is processed
 PASS: revoking an iPhone closes its connections; the listener stops without paired devices
 iPhone link self-test passed
+PASS: pairing window shows the QR invite, then the iPhone's code; approval is bound to the shown iPhone and ends paired
+PASS: declined and expired pairings end with their own state; the expired invite no longer pairs
+PASS: a disconnect during confirmation shows interrupted; closing the window ends the invite and ignores late events
+PASS: Local Network PolicyDenied is recognised and shown in the pairing window until access returns

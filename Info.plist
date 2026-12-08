@@ -33,5 +33,11 @@
 	<true/>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Screenshot Note finds your paired iPhone on the local network so it can take screenshots on this Mac.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_snlink._tcp</string>
+	</array>
 </dict>
 </plist>

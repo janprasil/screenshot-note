@@ -1017,8 +1017,6 @@
 "Spojení pro iPhone se nepodařilo spustit. Zkus to znovu s novým kódem." = "The iPhone connection couldn’t start. Try again with a new code.";
 "Klíč se nepodařilo uložit" = "Couldn’t save the key";
 "Klíčenka spárování neuložila, iPhone spárovaný není. Zkus to znovu s novým kódem." = "Keychain didn’t save the pairing, so the iPhone isn’t paired. Try again with a new code.";
-"SPÁROVANÉ IPHONY" = "PAIRED IPHONES";
-"Zatím žádný spárovaný iPhone." = "No paired iPhone yet.";
 "Odebrat „%@“" = "Remove “%@”";
 "Aktualizuj appku na Macu" = "Update the Mac app";
 "Aktualizuj appku na iPhonu" = "Update the iPhone app";
@@ -1030,3 +1028,7 @@
 "iPhone se hned odpojí. Pro další spojení s tímto Macem ho bude potřeba znovu spárovat." = "The iPhone disconnects right away. To connect it to this Mac again, pair it again.";
 "Klíč se nepodařilo odebrat z Klíčenky" = "Couldn’t remove the key from Keychain";
 "iPhone je odpojený, ale po restartu appky se může znovu připojit. Zkus ho odebrat znovu." = "The iPhone is disconnected, but it may reconnect after the app relaunches. Try removing it again.";
+"iPhony" = "iPhones";
+"iPhony spárované s tímto Macem." = "iPhones paired with this Mac.";
+"Spárované iPhony" = "Paired iPhones";
+"Přidat iPhone" = "Add iPhone";

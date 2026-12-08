@@ -142,7 +142,7 @@ final class LinkHost:@unchecked Sendable{
   queue.async{[self] in
    guard enabled,!stopping else{return}
    if listener == nil{startListener()}
-   else if networkDenied && !listening{refresh()}
+   else if networkDenied{refresh()}
   }
  }
 
@@ -322,7 +322,8 @@ final class LinkHost:@unchecked Sendable{
       self.flush(true);self.onListening?(self.port)
      case .waiting(let error):
       NSLog("iPhone link listener waiting: %@","\(error)")
-      if Self.isPolicyDenied(error){self.setNetworkDenied(true)}
+      // Bez Místní sítě listener nepřijímá; restart po povolení ho musí vyměnit.
+      if Self.isPolicyDenied(error){self.listening=false;self.setNetworkDenied(true)}
      case .failed(let error):
       NSLog("iPhone link listener failed: %@","\(error)")
       if Self.isPolicyDenied(error){self.setNetworkDenied(true)}

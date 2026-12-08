@@ -95,6 +95,8 @@ final class LinkPairingWindow:NSObject,NSWindowDelegate {
   content.addSubview(wrapping(L("Kód platí 5 minut a jen pro jedno spárování."),NSRect(x:284,y:124,width:248,height:34),size:11,color:AppPalette.secondary))
   let left=designLabel("",NSRect(x:284,y:94,width:248,height:20),size:12,weight:.medium,color:AppPalette.accent);content.addSubview(left)
   countdown=left;updateCountdown()
+  // iPhone mohl kód načíst, ale Mac nenašel; nový kód jde vytvořit hned.
+  content.addSubview(styledButton(L("Nový kód"),symbol:"arrow.clockwise",role:.quiet,frame:NSRect(x:280,y:40,width:130,height:32),target:self,action:#selector(newCode)))
  }
 
  private func renderConfirm(_ r:LinkPairingRequest,busy:Bool){

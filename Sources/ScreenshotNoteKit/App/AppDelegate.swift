@@ -522,10 +522,12 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
        self.cancelPendingCapture=nil
        // Escape: stejné chování jako zrušený screencapture -i (soubor nevznikne).
        guard let rect else{self.capturing=false;restoreWindows();restoreComposerSize();if active == nil{try? fm.removeItem(at:root)};finish(.cancelled);return}
-       region=quartzRect(rect)
+       // Celé body jako výřez ze zmrazeného snímku, aby element mapa seděla na pixel.
+       let whole=rect.integral
+       region=quartzRect(whole)
        if let frozen{
         // Nepovedený zápis nesmí nechat částečný PNG, který by se bral jako snímek.
-        if !frozen.crop(rect,to:file){try? fm.removeItem(at:file);handle(1)}else{handle(0)}
+        if !frozen.crop(whole,to:file){try? fm.removeItem(at:file);handle(1)}else{handle(0)}
         return
        }
        // Bez zmrazení (snímek displeje selhal) se výřez sejme až teď, jako dřív.

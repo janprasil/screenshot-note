@@ -50,6 +50,8 @@ final class RegionSelector:NSPanel {
  fileprivate convenience init(screen:NSScreen,minimum:CGFloat,group:RegionSelection,frozen:CGImage?=nil) {
   self.init(contentRect:screen.frame,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
   becomesKeyOnlyIfNeeded=false
+  // Výběr musí fungovat i nad modálním dialogem appky (NSAlert, runModal), jinak klik jen pípne.
+  worksWhenModal=true
   self.group=group;self.minimum=minimum;level = .screenSaver;isOpaque=false;backgroundColor=NSColor.black.withAlphaComponent(0.25)
   ignoresMouseEvents=false;isReleasedWhenClosed=false;collectionBehavior=[.canJoinAllSpaces,.fullScreenAuxiliary];acceptsMouseMovedEvents=true
   let view=CrosshairView(frame:NSRect(origin:.zero,size:screen.frame.size));view.wantsLayer=true

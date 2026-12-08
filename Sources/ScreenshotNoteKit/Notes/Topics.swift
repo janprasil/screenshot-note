@@ -345,7 +345,9 @@ final class TopicSettings:NSObject,NSTableViewDataSource,NSTableViewDelegate,NST
   // Zrušený výběr uložené složky vrátí uložené hodnoty, aby formulář neukazoval zahozené změny.
   else if let saved=list.first(where:{$0.id==editingID}),hasUnsavedChanges{load(saved)}
  }
- func selectionShouldChange(in tableView:NSTableView)->Bool{confirmLeave()}
+ /// Programové zrušení výběru (Nová složka) se na neuložené změny znovu neptá.
+ private var skipLeaveCheck=false
+ func selectionShouldChange(in tableView:NSTableView)->Bool{skipLeaveCheck || confirmLeave()}
  func windowShouldClose(_ sender:NSWindow)->Bool{confirmLeave()}
  /// Hodnoty formuláře; u cloudové složky se kontext a výchozí název ukládají hned, proto se nepočítají.
  private func formState()->[String] {
@@ -433,7 +435,7 @@ final class TopicSettings:NSObject,NSTableViewDataSource,NSTableViewDelegate,NST
  }
  @objc func addTopic(){
   guard confirmLeave() else{return}
-  saveStatus.stringValue="";editingID=nil;pendingDefault=false;(template,fileTemplate)=defaults.newFolderTemplates;commentTemplate=defaults.comment;imageTemplate=defaults.image;contextPolicy=ContextPolicy();defaultTitleValue=nil;table.deselectAll(nil);detail.isEnabled=true;folder.isEnabled=true;chooseFolderButton.isEnabled=true;saveButton.isEnabled=true
+  saveStatus.stringValue="";editingID=nil;pendingDefault=false;(template,fileTemplate)=defaults.newFolderTemplates;commentTemplate=defaults.comment;imageTemplate=defaults.image;contextPolicy=ContextPolicy();defaultTitleValue=nil;skipLeaveCheck=true;table.deselectAll(nil);skipLeaveCheck=false;detail.isEnabled=true;folder.isEnabled=true;chooseFolderButton.isEnabled=true;saveButton.isEnabled=true
   name.stringValue="";detail.stringValue="";folder.stringValue="";file.stringValue=defaultCombinedFile;mode.selectItem(at:0);showCombinedChoice(false);updateMode();markLoaded();beginNameEdit()
  }
  /// Jeden společný Markdown je zatím schovaný; složka, která ho už má, ho vidí a může přepnout zpět.

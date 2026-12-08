@@ -76,6 +76,8 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
   // Nová instalace žádné starší značky nemá; čtení výchozí složky v ~/Documents by hned spustilo dotaz na přístup.
   if !showGuide{for topic in Topics.local where topic.savesLocally{migrateLegacyMarkers(in:topic.destination);migrateImageLinks(in:topic.destination)}}
   NativeHostRegistration.applyStoredSetting()
+  // Listener pro iPhony běží jen se spárovaným zařízením nebo otevřeným párováním.
+  if !CommandLine.arguments.contains(where:{$0.hasSuffix("-test")}){LinkHost.shared.start()}
   Updates.shared.start()
   settings=SettingsController(hotkeys:hotkeys)
   item=NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength);item.button?.image=NSImage(systemSymbolName:"camera.viewfinder",accessibilityDescription:"Screenshot Note")
@@ -297,6 +299,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
   let unsaved=unsavedQuickSessions().count;unsavedEntry?.isHidden=unsaved == 0;unsavedEntry?.title=LF("Neuložené relace (%d)…",unsaved)
   updateEntry?.title=Updates.shared.updateWaiting ? L("Nainstalovat aktualizaci…"):L("Zkontrolovat aktualizace…")
  }
+ func applicationWillTerminate(_ notification:Notification){LinkHost.shared.stop()}
  /// Ukončení aplikace (i odhlášení systému) odloží otevřenou poznámku jako rozpracovanou.
  func applicationShouldTerminate(_ sender:NSApplication)->NSApplication.TerminateReply {
   guard let composer,let root=session else{return .terminateNow}

@@ -1,6 +1,14 @@
 {
   "pins" : [
     {
+      "identity" : "screenshot-note-ios",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/janprasil/screenshot-note-ios",
+      "state" : {
+        "revision" : "a795b67d8cc4691275d6eacb055c83fa1297e4fb"
+      }
+    },
+    {
       "identity" : "sparkle",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/sparkle-project/Sparkle",

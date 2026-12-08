@@ -38,7 +38,8 @@ final class LinkPeer:@unchecked Sendable{
 }
 
 /// iPhone čeká na potvrzení kódu na Macu.
-struct LinkPairingRequest:Equatable{let phoneID:UUID;let phoneName:String;let code:String}
+/// `inviteID` váže požadavek na QR kód, ze kterého přišel.
+struct LinkPairingRequest:Equatable{let phoneID:UUID;let phoneName:String;let code:String;var inviteID:UUID?=nil}
 
 /// Listener pro iPhony: Bonjour `_snlink._tcp` i peer-to-peer, ověření zařízení a párování.
 /// Stav žije na sériové frontě `queue`; zpětná volání běží na ní.
@@ -172,7 +173,7 @@ final class LinkHost:@unchecked Sendable{
  /// Schválí jen zobrazený požadavek: tentýž iPhone i kód.
  @discardableResult func confirmPairing(_ request:LinkPairingRequest)->Bool{
   sync{
-   guard let p=pendingPair,p.request.phoneID == request.phoneID else{return false}
+   guard let p=pendingPair,p.request.phoneID == request.phoneID,request.inviteID.map({$0 == p.inviteID}) ?? true else{return false}
    return confirmPairing(code:request.code)
   }
  }
@@ -248,7 +249,7 @@ final class LinkHost:@unchecked Sendable{
  /// Odmítne jen zobrazený požadavek; jiný čekající iPhone zůstane.
  @discardableResult func declinePairing(_ request:LinkPairingRequest)->Bool{
   sync{
-   guard let p=pendingPair,p.request.phoneID == request.phoneID,digits(p.code) == digits(request.code) else{return false}
+   guard let p=pendingPair,p.request.phoneID == request.phoneID,digits(p.code) == digits(request.code),request.inviteID.map({$0 == p.inviteID}) ?? true else{return false}
    declinePairing();return true
   }
  }
@@ -427,7 +428,7 @@ final class LinkHost:@unchecked Sendable{
   connections[id]?.pairing=true
   pendingPair=PendingPair(token:id,link:c,request:r,inviteID:invite.inviteID,deviceKey:deviceKey,code:code)
   c.send(Frame(.pairChallenge(macNonce:macNonce,macKey:macKey)))
-  onPairingRequest?(LinkPairingRequest(phoneID:r.phoneID,phoneName:r.phoneName,code:code))
+  onPairingRequest?(LinkPairingRequest(phoneID:r.phoneID,phoneName:r.phoneName,code:code,inviteID:invite.inviteID))
  }
 
  private func hello(_ h:Hello,id:Int){

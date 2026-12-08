@@ -99,7 +99,8 @@ final class LinkPairingSession {
  func received(_ r:LinkPairingRequest){
   guard active else{return}
   // Okno požadavek neukazuje; iPhone nesmí čekat na potvrzení, které nepřijde.
-  guard case .invite=state else{host.declinePairing(r);return}
+  // Požadavek k nahrazenému QR kódu okno nepřepíše.
+  guard case .invite(let shown)=state,r.inviteID == shown.inviteID else{host.declinePairing(r);return}
   state = .confirm(r)
  }
 

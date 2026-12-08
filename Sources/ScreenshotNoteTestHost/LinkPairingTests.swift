@@ -45,7 +45,7 @@ func linkPairingSessionTests()async throws{
  async let pairing=PhoneLink(deviceID:phoneID,deviceName:"Session iPhone").pair(invite:first,endpoint:endpoint(port)){code in phoneCode.set(code)}
  try check(await until{shown() != nil},"request not shown: \(state())")
  let request=shown()!
- try check(request.phoneID == phoneID && request.phoneName == "Session iPhone","shown request \(request)")
+ try check(request.phoneID == phoneID && request.phoneName == "Session iPhone" && request.inviteID == first.inviteID,"shown request \(request)")
  try check(!host.confirmPairing(LinkPairingRequest(phoneID:UUID(),phoneName:request.phoneName,code:request.code)),"approval for another iPhone with the same code accepted")
  try check(await until{phoneCode.get != nil},"iPhone got no code")
  try check(phoneCode.get == request.code,"codes differ: \(String(describing:phoneCode.get)) vs \(request.code)")
@@ -78,6 +78,9 @@ func linkPairingSessionTests()async throws{
  // Vypršení: okno ukáže vypršelý kód a pozvánka už nespáruje.
  onMain{session.newInvite()}
  let third=try invite()
+ // Požadavek k nahrazenému QR kódu nové QR nepřepíše.
+ onMain{session.received(LinkPairingRequest(phoneID:UUID(),phoneName:"Starý QR",code:"123 456",inviteID:second.inviteID))}
+ try check(state() == .invite(third),"request for a replaced invite shown: \(state())")
  onMain{session.tick(now:third.expiresAt.addingTimeInterval(-1))}
  try check(state() == .invite(third),"invite ended early: \(state())")
  onMain{session.tick(now:third.expiresAt)}

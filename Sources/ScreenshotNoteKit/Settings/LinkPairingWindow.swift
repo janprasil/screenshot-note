@@ -72,7 +72,7 @@ final class LinkPairingWindow:NSObject,NSWindowDelegate {
   case .confirm(let r):renderConfirm(r,busy:false)
   case .confirming(let r):renderConfirm(r,busy:true)
   case .paired(let name):
-   renderResult(symbol:"checkmark.circle.fill",tint:AppPalette.success,title:LF("„%@“ je spárovaný.",name),detail:L("iPhone se k Macu připojí sám, když jsou poblíž."),button:L("Hotovo"),action:#selector(done))
+   renderResult(symbol:"checkmark.circle.fill",tint:AppPalette.success,title:LF("„%@“ je spárovaný.",name),detail:session.host.store is MemoryLinkDeviceStore ? L("Spárování platí do ukončení appky. Po novém spuštění spáruj iPhone znovu."):L("iPhone se k Macu připojí sám, když jsou poblíž."),button:L("Hotovo"),action:#selector(done))
   case .ended(let reason):
    let (symbol,title,detail):(String,String,String)
    switch reason{

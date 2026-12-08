@@ -50,6 +50,11 @@ final class LinkPairingWindow:NSObject,NSWindowDelegate {
   presentAppWindow(w)
  }
 
+ /// Panel nemusí appku aktivovat; i návrat do něj zkusí listener znovu.
+ func windowDidBecomeKey(_ notification:Notification){
+  if session.localNetworkDenied{session.host.restartListener()}
+ }
+
  func windowWillClose(_ notification:Notification){
   timer?.invalidate();timer=nil
   if let activation{NotificationCenter.default.removeObserver(activation);self.activation=nil}

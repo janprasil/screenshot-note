@@ -52,7 +52,8 @@ final class LinkPairingSession {
    host.observePairing(
     request:{r in current{$0.received(r)}},
     ended:{current{$0.pairingEnded()}},
-    paired:{d in current{$0.paired(d)}},
+    // Seznam zařízení se mění i po zavření okna; oznámení jde mimo generaci.
+    paired:{d in DispatchQueue.main.async{NotificationCenter.default.post(name:.linkDevicesChanged,object:nil)};current{$0.paired(d)}},
     localNetwork:{denied in current{$0.localNetwork(denied:denied)}})
    localNetworkDenied=host.localNetworkDenied
   }
@@ -109,7 +110,6 @@ final class LinkPairingSession {
  }
 
  func paired(_ device:LinkDevice){
-  NotificationCenter.default.post(name:.linkDevicesChanged,object:nil)
   guard active else{return}
   switch state{
   case .confirming(let r) where r.phoneID == device.id:state = .paired(name:device.name)

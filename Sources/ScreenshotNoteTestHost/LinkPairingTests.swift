@@ -47,6 +47,9 @@ func linkPairingSessionTests()async throws{
  let request=shown()!
  try check(request.phoneID == phoneID && request.phoneName == "Session iPhone" && request.inviteID == first.inviteID,"shown request \(request)")
  try check(!host.confirmPairing(LinkPairingRequest(phoneID:UUID(),phoneName:request.phoneName,code:request.code)),"approval for another iPhone with the same code accepted")
+ // Konec jiného požadavku zobrazené párování neukončí.
+ onMain{session.pairingEnded(LinkPairingEnded(phoneID:UUID(),inviteID:first.inviteID))}
+ try check(shown() == request,"foreign end event closed the shown request: \(state())")
  try check(await until{phoneCode.get != nil},"iPhone got no code")
  try check(phoneCode.get == request.code,"codes differ: \(String(describing:phoneCode.get)) vs \(request.code)")
  onMain{session.confirm()}
@@ -130,19 +133,28 @@ func linkPairingSessionTests()async throws{
  try check(LinkHost.isPolicyDenied(.dns(DNSServiceErrorType(kDNSServiceErr_PolicyDenied))),"PolicyDenied not recognised")
  try check(!LinkHost.isPolicyDenied(.posix(.ECONNREFUSED)) && !LinkHost.isPolicyDenied(.dns(DNSServiceErrorType(kDNSServiceErr_NoSuchRecord))),"other errors read as denied")
  let changes=Slot(0)
- onMain{session.onChange={changes.set(changes.get+1)};session.start();session.localNetwork(denied:true)}
- try check(onMain({session.localNetworkDenied}) && changes.get >= 2,"denied state not shown")
- onMain{session.localNetwork(denied:false)}
- try check(!onMain({session.localNetworkDenied}),"denied state stuck")
- // Hlášení o selhání staršího listeneru nový QR nezruší, když host běží.
+ onMain{session.onChange={changes.set(changes.get+1)};session.start()}
  let current=try invite()
- try check(await until{host.listeningPort == port} && !host.listenerFailed,"listener not running for the stale failure check")
+ try check(await until{host.listeningPort == port} && !host.listenerFailed,"listener not running for the denial check")
+ // Host přejde do PolicyDenied stejnou cestou jako stav waiting listeneru.
+ host.handleListenerWaiting(.dns(DNSServiceErrorType(kDNSServiceErr_PolicyDenied)))
+ try check(host.localNetworkDenied && host.listeningPort == nil,"host did not enter the denied state")
+ try check(await until{onMain({session.localNetworkDenied})} && changes.get >= 2,"denied state not shown")
+ // Hlášení o selhání staršího listeneru nový QR nezruší, když host listener nevzdal.
  onMain{session.listenerFailed()}
  try check(state() == .invite(current),"stale listener failure ended the invite: \(state())")
- // Čekající listener jde po návratu z Nastavení recyklovat; pozvánka zůstane.
+ // Po návratu z Nastavení se čekající listener vymění; pozvánka zůstane.
  host.restartListener()
  try check(await until{host.listeningPort == port},"listener not back on \(port) after restart")
+ try check(await until{!onMain({session.localNetworkDenied})} && !host.localNetworkDenied,"denied state stuck after restart")
  try check(state() == .invite(current),"restart ended the invite: \(state())")
+ // Pozvánka po restartu pořád páruje.
+ let late=Slot<String?>(nil)
+ async let recovered=PhoneLink(deviceID:UUID(),deviceName:"Po povolení").pair(invite:current,endpoint:endpoint(port)){code in late.set(code)}
+ try check(await until{shown()?.phoneName == "Po povolení"},"request after restart not shown: \(state())")
+ onMain{session.confirm()}
+ _=try await recovered
+ try check(await until{state() == .paired(name:"Po povolení")},"not paired after restart: \(state())")
  onMain{session.close()}
  print("PASS: Local Network PolicyDenied is recognised and shown in the pairing window until access returns")
 }

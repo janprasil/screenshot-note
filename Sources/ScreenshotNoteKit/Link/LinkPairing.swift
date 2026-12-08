@@ -52,7 +52,7 @@ final class LinkPairingSession {
    host.observePairing(
     request:{r in current{$0.received(r)}},
     // Neúspěšné potvrzení vrací zařízení zpět; počet v nastavení se musí obnovit i po zavření okna.
-    ended:{Self.devicesChanged();current{$0.pairingEnded()}},
+    ended:{e in Self.devicesChanged();current{$0.pairingEnded(e)}},
     // Seznam zařízení se mění i po zavření okna; oznámení jde mimo generaci.
     paired:{d in Self.devicesChanged();current{$0.paired(d)}},
     localNetwork:{denied in current{$0.localNetwork(denied:denied)}},
@@ -85,7 +85,7 @@ final class LinkPairingSession {
   guard active else{return}
   active=false;generation+=1
   // Na hlavní frontě: pozorovatel čte hosta a fronta hosta nesmí čekat na hlavní vlákno.
-  host.observePairing(request:nil,ended:{Self.devicesChanged()},paired:{_ in Self.devicesChanged()},localNetwork:nil)
+  host.observePairing(request:nil,ended:{_ in Self.devicesChanged()},paired:{_ in Self.devicesChanged()},localNetwork:nil)
   host.closePairing()
   invite=nil;state = .idle
  }
@@ -104,10 +104,12 @@ final class LinkPairingSession {
   state = .confirm(r)
  }
 
- func pairingEnded(){
+ /// Konec jiného požadavku (třeba z dřívějšího okna) zobrazené párování neukončí.
+ func pairingEnded(_ ended:LinkPairingEnded){
   guard active else{return}
   switch state{
-  case .confirm,.confirming:end(endReason())
+  case .confirm(let r),.confirming(let r):
+   if r.phoneID == ended.phoneID && r.inviteID == ended.inviteID{end(endReason())}
   default:break
   }
  }

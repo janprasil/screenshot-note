@@ -27,7 +27,7 @@ final class SettingsController:NSObject {
   for y in [CGFloat(318),236,154,72]+(updates ? [-10]:[]){view.addSubview(DesignDivider(NSRect(x:78,y:y+extra,width:554,height:1)))}
   login.frame=NSRect(x:584,y:184+extra,width:48,height:28);login.target=self;login.action=#selector(toggleLogin);login.state=SMAppService.mainApp.status == .enabled ? .on:.off;view.addSubview(login)
   browserBridge.frame=NSRect(x:584,y:102+extra,width:48,height:28);browserBridge.target=self;browserBridge.action=#selector(toggleBrowserBridge);browserBridge.state=NativeHostRegistration.isEnabled ? .on:.off;view.addSubview(browserBridge)
-  captureSound.frame=NSRect(x:584,y:20+extra,width:48,height:28);captureSound.target=self;captureSound.action=#selector(toggleCaptureSound);captureSound.state=CaptureSound.enabled ? .on:.off;view.addSubview(captureSound)
+  captureSound.frame=NSRect(x:584,y:20+extra,width:48,height:28);captureSound.target=self;captureSound.action=#selector(toggleCaptureSound);captureSound.state=CaptureSound.enabled ? .on:.off;captureSound.setAccessibilityLabel(L("Zvuk při snímku"));view.addSubview(captureSound)
   if updates {
    automaticUpdates.frame=NSRect(x:584,y:102,width:48,height:28);automaticUpdates.target=self;automaticUpdates.action=#selector(toggleAutomaticUpdates);automaticUpdates.state=Updates.shared.automaticChecks ? .on:.off;view.addSubview(automaticUpdates)
    releaseCandidates.frame=NSRect(x:76,y:62,width:330,height:20);releaseCandidates.target=self;releaseCandidates.action=#selector(toggleReleaseCandidates);releaseCandidates.state=Updates.shared.releaseCandidates ? .on:.off;view.addSubview(releaseCandidates)

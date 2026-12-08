@@ -60,7 +60,8 @@ final class LinkHost:@unchecked Sendable{
  /// Listener přijímá (port), nebo neběží (nil).
  var onListening:((NWEndpoint.Port?)->Void)?
 
- private struct Connection{let link:LinkConnection;var peer:LinkPeer?;var nonce:Data?}
+ /// `received`/`released`: pořadí rámců; limit se uvolňuje jen za souvislou řadu hotových.
+ private struct Connection{let link:LinkConnection;var peer:LinkPeer?;var nonce:Data?;var received=0;var released=0;var completed:Set<Int>=[]}
  private struct PendingPair{let link:LinkConnection;let request:PairRequest;let inviteID:UUID;let deviceKey:Data;let code:String}
 
  private var devices:[LinkDevice]
@@ -130,20 +131,35 @@ final class LinkHost:@unchecked Sendable{
    pendingPair=nil
    guard let invite,p.inviteID == invite.inviteID,!invite.isExpired(),!inviteUsed else{reject(p.link,.inviteExpired);onPairingEnded?();return false}
    let r=p.request
+   let previous=devices.first{$0.id == r.phoneID}
    let device=LinkDevice(id:r.phoneID,name:r.phoneName,key:p.deviceKey,pairedAt:Date())
+   // Spojení se starým klíčem končí až po úspěchu; při selhání zůstane platný starý klíč.
+   let oldConnections=connections.filter{$0.value.peer?.deviceID == r.phoneID}.map(\.key)
    devices.removeAll{$0.id == r.phoneID};devices.append(device);store.save(devices)
-   // Spojení se starým klíčem téhož iPhonu končí.
-   closeConnections(of:r.phoneID)
    inviteUsed=true
    let macID=store.macID,macName=macName
    // Klíč platí dřív, než se iPhone dozví, že je spárovaný.
    refresh{[weak self] ok in
-    guard ok else{self?.reject(p.link,.inviteExpired);return}
-    p.link.send(Frame(.pairAccepted(PairAccepted(macID:macID,macName:macName))))
-    self?.onPaired?(device)
+    guard let self else{return}
+    guard ok else{self.rollback(device,to:previous);self.reject(p.link,.inviteExpired);self.onPairingEnded?();return}
+    p.link.send(Frame(.pairAccepted(PairAccepted(macID:macID,macName:macName)))){[weak self] error in
+     self?.queue.async{
+      guard let self else{return}
+      if error != nil{self.rollback(device,to:previous);self.onPairingEnded?();return}
+      for id in oldConnections{self.connections.removeValue(forKey:id)?.link.cancel()}
+      self.onPaired?(device)
+     }
+    }
    }
    return true
   }
+ }
+
+ /// Vrátí předchozí klíč iPhonu, pokud mezitím nepřišlo jiné párování nebo odebrání.
+ private func rollback(_ device:LinkDevice,to previous:LinkDevice?){
+  guard let i=devices.firstIndex(where:{$0.id == device.id}),devices[i] == device else{return}
+  if let previous{devices[i]=previous}else{devices.remove(at:i)}
+  store.save(devices);refresh()
  }
 
  func declinePairing(){
@@ -184,8 +200,6 @@ final class LinkHost:@unchecked Sendable{
   if stopping{return}
   if let old=listener{
    listener=nil;listening=false;stopping=true
-   // Spojení přijaté během rušení nemá obsluhu.
-   old.onConnection={$0.cancel()}
    old.onState={[weak self] state in
     guard case .cancelled=state else{return}
     old.onState=nil
@@ -219,7 +233,14 @@ final class LinkHost:@unchecked Sendable{
      }
     }
    }
-   l.onConnection={[weak self] c in self?.queue.sync{self?.attach(c)}}
+   // Spojení od listeneru, který mezitím skončil, se zavře.
+   l.onConnection={[weak self,weak l] c in
+    guard let self else{c.cancel();return}
+    self.queue.sync{
+     guard self.enabled,let l,self.listener === l else{c.cancel();return}
+     self.attach(c)
+    }
+   }
    listener=l
    l.start()
   }catch{
@@ -238,33 +259,43 @@ final class LinkHost:@unchecked Sendable{
   c.receiveBudget=Self.receiveBudget
   connections[id]=Connection(link:c)
   c.onFrame={[weak self] frame in self?.queue.async{self?.handle(frame,id:id)}}
+  // Zpětná volání drží jen ID; spojení samo sebe nesmí držet.
   c.onClose={[weak self] _ in
    self?.queue.async{
     guard let self else{return}
     self.connections[id]=nil
-    if let p=self.pendingPair,p.link === c{self.pendingPair=nil;self.onPairingEnded?()}
+    if let p=self.pendingPair,ObjectIdentifier(p.link) == id{self.pendingPair=nil;self.onPairingEnded?()}
    }
   }
   queue.asyncAfter(deadline:.now()+Self.authTimeout){[weak self] in
-   guard let self,let conn=self.connections[id],conn.peer == nil,self.pendingPair?.link !== c else{return}
-   c.cancel()
+   guard let self,let conn=self.connections[id],conn.peer == nil,self.pendingPair.map({ObjectIdentifier($0.link) != id}) ?? true else{return}
+   conn.link.cancel()
   }
  }
 
  private func handle(_ frame:Frame,id:ObjectIdentifier){
   guard let conn=connections[id] else{return}
-  let c=conn.link
+  let c=conn.link,seq=conn.received
+  connections[id]?.received+=1
   switch frame.message{
   case .pairRequest(let r):
-   c.processed();pairRequest(r,from:c)
+   complete(seq,id:id);pairRequest(r,from:c)
   case .hello(let h):
-   c.processed();hello(h,id:id)
+   complete(seq,id:id);hello(h,id:id)
   default:
    // Zařízení mohlo být mezitím odebrané.
-   guard let peer=conn.peer,devices.contains(where:{$0.id == peer.deviceID}) else{c.processed();reject(c,.notPaired);return}
-   guard let onRequest else{c.processed();return}
-   onRequest(frame,peer){c.processed()}
+   guard let peer=conn.peer,devices.contains(where:{$0.id == peer.deviceID}) else{complete(seq,id:id);reject(c,.notPaired);return}
+   guard let onRequest else{complete(seq,id:id);return}
+   onRequest(frame,peer){[weak self] in self?.queue.async{self?.complete(seq,id:id)}}
   }
+ }
+
+ /// Rámec je hotový; spojení dostane zpět limit za souvislou řadu od nejstaršího.
+ private func complete(_ seq:Int,id:ObjectIdentifier){
+  guard var conn=connections[id],seq >= conn.released else{return}
+  conn.completed.insert(seq)
+  while conn.completed.remove(conn.released) != nil{conn.released+=1;conn.link.processed()}
+  connections[id]=conn
  }
 
  private func pairRequest(_ r:PairRequest,from c:LinkConnection){

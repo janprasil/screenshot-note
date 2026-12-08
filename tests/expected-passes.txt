@@ -144,6 +144,6 @@ PASS: hand-edited or deleted tag line in a cloud .md is queued as a diff once, o
 PASS: iPhone pairing needs the shown code, stores the device and keeps the listener on its port
 PASS: paired iPhone authenticates with a proof; forged keys and unknown devices are refused; requests reach the handler
 PASS: restarts run one after another on the same port; re-pairing closes connections with the old key
-PASS: a connection stops reading at the receive budget and resumes once frames are processed
+PASS: a connection stops reading at the receive budget while its oldest frame is unfinished and resumes once it is processed
 PASS: revoking an iPhone closes its connections; the listener stops without paired devices
 iPhone link self-test passed

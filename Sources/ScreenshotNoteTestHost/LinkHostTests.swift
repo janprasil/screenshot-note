@@ -114,8 +114,12 @@ func linkHostTests()async throws{
  // Příjmový limit: bez potvrzení obsluhou se dál nečte, po potvrzení dojde vše.
  let held=Box<[()->Void]>([])
  let chunks=Box(0)
+ // Drží se jen první kousek; pozdější hotové rámce limit neuvolní, dokud není hotový nejstarší.
  host.onRequest={frame,_,done in
-  if case .chunk=frame.message{chunks.set{$0+=1};held.set{$0.append(done)}}else{done()}
+  guard case .chunk=frame.message else{done();return}
+  var first=false
+  chunks.set{$0+=1;first = $0 == 1}
+  if first{held.set{$0.append(done)}}else{done()}
  }
  let raw=LinkConnection(endpoint:endpoint(port),parameters:LinkTransport.clientParameters(identity:LinkCrypto.deviceIdentity(phoneID),key:LinkCrypto.devicePSK(mac2.deviceKey)))
  let total=48,size=FrameCodec.chunkSize
@@ -132,14 +136,9 @@ func linkHostTests()async throws{
  try? await Task.sleep(nanoseconds:800_000_000)
  let budgetFrames=LinkHost.receiveBudget/size+1
  try check(chunks.get <= budgetFrames,"read past the receive budget: \(chunks.get) frames held")
- for _ in 0..<total{
-  let pending=held.get;held.set{$0.removeAll()}
-  for done in pending{done()}
-  if chunks.get == total{break}
-  try? await Task.sleep(nanoseconds:50_000_000)
- }
- try check(await until{held.get.forEach{$0()};held.set{$0.removeAll()};return chunks.get == total},"only \(chunks.get) of \(total) chunks arrived after release")
- print("PASS: a connection stops reading at the receive budget and resumes once frames are processed")
+ for done in held.get{done()}
+ try check(await until{chunks.get == total},"only \(chunks.get) of \(total) chunks arrived after release")
+ print("PASS: a connection stops reading at the receive budget while its oldest frame is unfinished and resumes once it is processed")
 
  // Odebrání iPhonu zavře jeho spojení a bez zařízení listener končí.
  let closed2=Box(false)

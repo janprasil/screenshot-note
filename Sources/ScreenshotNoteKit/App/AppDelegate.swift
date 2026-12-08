@@ -469,6 +469,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
      if full && status != 0{showError(L("Screenshot se nepodařilo pořídit. Zkontroluj oprávnění pro záznam obrazovky."))}
      return
     }
+    CaptureSound.play()
     // Na kontext se po snímku čeká nejvýš 1 s, pak se pokračuje bez něj.
     let deliver={(files:CaptureContextFiles?) in
     self.capturing=false

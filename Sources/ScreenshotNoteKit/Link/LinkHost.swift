@@ -173,7 +173,12 @@ final class LinkHost:@unchecked Sendable{
  }
 
  func closePairing(){
-  sync{invite=nil;endPendingPair(.inviteExpired);refresh()}
+  sync{
+   // Použitá pozvánka už klíč v listeneru nemá; restart by odmítl první připojení nového iPhonu.
+   let live=invite != nil && !inviteUsed
+   invite=nil;endPendingPair(.inviteExpired)
+   if live{refresh()}
+  }
  }
 
  /// Schválí jen zobrazený požadavek: tentýž iPhone i kód.
@@ -309,8 +314,8 @@ final class LinkHost:@unchecked Sendable{
 
  private func startListener(retry:Bool=true){
   failed=false
-  // Bez listeneru není co ověřit; zamítnutí se zjistí znovu s dalším startem.
-  guard shouldRun else{setNetworkDenied(false);onListening?(nil);flush(false);return}
+  // Poslední známé zamítnutí zůstává; smaže ho až připravený listener.
+  guard shouldRun else{onListening?(nil);flush(false);return}
   do{
    let l=try LinkListener(macID:store.macID,macName:macName,keys:keys(),port:port,advertise:advertise)
    l.onState={[weak self,weak l] state in

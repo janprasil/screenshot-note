@@ -156,7 +156,7 @@ func linkPairingSessionTests()async throws{
  _=try await recovered
  try check(await until{state() == .paired(name:"Po povolení")},"not paired after restart: \(state())")
  onMain{session.close()}
- // Bez spárovaného iPhonu a bez pozvánky listener končí a zamítnutí nezůstane viset.
+ // Bez listeneru zůstane poslední známé zamítnutí; nový kód ho po startu listeneru smaže.
  let lone=LinkHost(store:MemoryLinkDeviceStore(macID:UUID()),macName:"Lone Mac",advertise:false)
  lone.start();defer{lone.stop()}
  _=lone.openPairing()
@@ -164,6 +164,9 @@ func linkPairingSessionTests()async throws{
  lone.handleListenerWaiting(.dns(DNSServiceErrorType(kDNSServiceErr_PolicyDenied)))
  try check(lone.localNetworkDenied,"lone host not denied")
  lone.closePairing()
- try check(await until{!lone.localNetworkDenied && lone.listeningPort == nil},"denial stuck without a listener")
+ try check(await until{lone.listeningPort == nil},"lone listener kept running")
+ try check(lone.localNetworkDenied,"denial cleared without a listener")
+ _=lone.openPairing()
+ try check(await until{lone.listeningPort != nil && !lone.localNetworkDenied},"denial stuck after the listener came back")
  print("PASS: Local Network PolicyDenied is recognised and shown in the pairing window until access returns")
 }

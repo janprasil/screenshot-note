@@ -121,7 +121,8 @@ final class LinkPairingSession {
 
  /// QR bez běžícího listeneru je k ničemu; okno nabídne nový pokus.
  func listenerFailed(){
-  guard active,case .invite=state else{return}
+  // Selhání staršího pokusu se nepočítá, pokud mezitím vznikl nový listener.
+  guard active,case .invite=state,host.listenerFailed else{return}
   end(.unavailable)
  }
 

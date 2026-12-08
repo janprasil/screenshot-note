@@ -92,6 +92,8 @@ final class LinkHost:@unchecked Sendable{
  private var waiters:[(Bool)->Void]=[]
  private var enabled=false
  private var networkDenied=false
+ /// Poslední pokus o listener selhal a další neběží.
+ private var failed=false
 
  init(store:LinkDeviceStore,macName:String,advertise:Bool=true){
   self.store=store;self.macName=macName;self.advertise=advertise;devices=store.load()
@@ -121,6 +123,8 @@ final class LinkHost:@unchecked Sendable{
  var pairedDevices:[LinkDevice]{sync{devices}}
  var listeningPort:NWEndpoint.Port?{sync{listening ? port:nil}}
  var localNetworkDenied:Bool{sync{networkDenied}}
+ /// Listener selhal a od té doby se znovu nespouštěl.
+ var listenerFailed:Bool{sync{failed}}
 
  /// Obsluha párování pro okno; nastavuje se na frontě hosta, nil ji odebere.
  func observePairing(request:((LinkPairingRequest)->Void)?,ended:(()->Void)?,paired:((LinkDevice)->Void)?,localNetwork:((Bool)->Void)?,failed:(()->Void)?=nil){
@@ -133,11 +137,12 @@ final class LinkHost:@unchecked Sendable{
   return false
  }
 
- /// Znovu spustí listener, který skončil (např. po zamítnutí Místní sítě).
+ /// Znovu spustí listener, který skončil nebo čeká na Místní síť; klíče a pozvánka zůstávají.
  func restartListener(){
   queue.async{[self] in
-   guard enabled,listener == nil,!stopping else{return}
-   startListener()
+   guard enabled,!stopping else{return}
+   if listener == nil{startListener()}
+   else if networkDenied && !listening{refresh()}
   }
  }
 
@@ -296,6 +301,7 @@ final class LinkHost:@unchecked Sendable{
  }
 
  private func startListener(retry:Bool=true){
+  failed=false
   guard shouldRun else{onListening?(nil);flush(false);return}
   do{
    let l=try LinkListener(macID:store.macID,macName:macName,keys:keys(),port:port,advertise:advertise)
@@ -323,7 +329,7 @@ final class LinkHost:@unchecked Sendable{
       self.listener=nil;self.listening=false;l.cancel()
       // Port mohl mezitím obsadit někdo jiný; iPhone najde Mac přes Bonjour i na novém.
       if retry && self.port != .any{self.port = .any;self.startListener(retry:false)}
-      else{self.onListening?(nil);self.flush(false);self.onListenerFailed?()}
+      else{self.failed=true;self.onListening?(nil);self.flush(false);self.onListenerFailed?()}
      default:break
      }
     }
@@ -340,7 +346,7 @@ final class LinkHost:@unchecked Sendable{
    l.start()
   }catch{
    NSLog("iPhone link listener: %@",error.localizedDescription)
-   onListening?(nil);flush(false);onListenerFailed?()
+   failed=true;onListening?(nil);flush(false);onListenerFailed?()
   }
  }
 

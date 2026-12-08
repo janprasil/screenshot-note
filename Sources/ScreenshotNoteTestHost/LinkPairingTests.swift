@@ -131,12 +131,15 @@ func linkPairingSessionTests()async throws{
  try check(onMain({session.localNetworkDenied}) && changes.get >= 2,"denied state not shown")
  onMain{session.localNetwork(denied:false)}
  try check(!onMain({session.localNetworkDenied}),"denied state stuck")
- // Listener nejde spustit: QR zmizí, nový kód zkusí znovu.
+ // Hlášení o selhání staršího listeneru nový QR nezruší, když host běží.
+ let current=try invite()
+ try check(await until{host.listeningPort == port} && !host.listenerFailed,"listener not running for the stale failure check")
  onMain{session.listenerFailed()}
- try check(state() == .ended(.unavailable),"after listener failure: \(state())")
- onMain{session.newInvite()}
- _=try invite()
- try check(await until{host.listeningPort == port},"listener not back on \(port) after retry")
+ try check(state() == .invite(current),"stale listener failure ended the invite: \(state())")
+ // Čekající listener jde po návratu z Nastavení recyklovat; pozvánka zůstane.
+ host.restartListener()
+ try check(await until{host.listeningPort == port},"listener not back on \(port) after restart")
+ try check(state() == .invite(current),"restart ended the invite: \(state())")
  onMain{session.close()}
  print("PASS: Local Network PolicyDenied is recognised and shown in the pairing window until access returns")
 }

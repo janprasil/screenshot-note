@@ -75,11 +75,14 @@ func linkHostTests()async throws{
  do{_=try await phone.connect(to:forged,endpoint:endpoint(port));throw LinkTestError(message:"forged device key connected")}
  catch let error as LinkTestError{throw error}
  catch{}
- // Neznámé zařízení se známým klíčem: TLS projde, hello ne.
- let stranger=PhoneLink(deviceID:UUID(),deviceName:"Cizí")
- do{_=try await stranger.connect(to:mac,endpoint:endpoint(port));throw LinkTestError(message:"unknown device connected")}
- catch let error as LinkTestError{throw error}
- catch{}
+ // Neznámé zařízení s klíčem spárovaného iPhonu: TLS projde, hello ne.
+ let refused=Box<LinkErrorCode?>(nil)
+ let probe=LinkConnection(endpoint:endpoint(port),parameters:LinkTransport.clientParameters(identity:LinkCrypto.deviceIdentity(phoneID),key:LinkCrypto.devicePSK(mac.deviceKey)))
+ probe.onReady={probe.send(Frame(.hello(Hello(deviceID:UUID(),deviceName:"Cizí"))))}
+ probe.onFrame={if case .error(let code)=$0.message{refused.set{$0=code}}}
+ probe.start();defer{probe.cancel()}
+ try check(await until{refused.get != nil},"unknown device got no answer")
+ try check(refused.get == .notPaired,"unknown device: \(String(describing:refused.get))")
  print("PASS: paired iPhone authenticates with a proof; forged keys and unknown devices are refused; requests reach the handler")
 
  // Několik restartů za sebou skončí na stejném portu.

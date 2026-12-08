@@ -49,6 +49,7 @@ final class LinkHost:@unchecked Sendable{
  static let maxConnections=8
  /// Neověřené spojení se zavře; čekající párování ne, to má vlastní platnost pozvánky.
  static let authTimeout:TimeInterval=15
+ static let confirmTimeout:TimeInterval=30
 
  let queue=DispatchQueue(label:"cz.janprasil.screenshotnote.link-host")
  let store:LinkDeviceStore;let macName:String;let advertise:Bool
@@ -125,8 +126,10 @@ final class LinkHost:@unchecked Sendable{
    // Po vypršení pozvánky zmizí její klíč z listeneru.
    queue.asyncAfter(deadline:.now()+PairingInvite.lifetime+1){[weak self] in
     guard let self,self.invite?.inviteID == fresh.inviteID else{return}
-    // Pozvánka zmizí dřív než zpětné volání, které může otevřít novou.
-    self.invite=nil;self.endPendingPair(.inviteExpired);self.refresh()
+    // Použitá pozvánka už klíč v listeneru nemá; restart by zbytečně odmítl připojení.
+    let used=self.inviteUsed
+    self.invite=nil;self.endPendingPair(.inviteExpired)
+    if !used{self.refresh()}
    }
    return fresh
   }
@@ -148,6 +151,10 @@ final class LinkHost:@unchecked Sendable{
    // Spojení se starým klíčem končí až po úspěchu; při selhání zůstane platný starý klíč.
    devices.removeAll{$0.id == r.phoneID};devices.append(device);store.save(devices)
    inviteUsed=true;confirming=Confirming(token:p.token,device:device,previous:previous)
+   // Restart listeneru nesmí potvrzení blokovat donekonečna.
+   queue.asyncAfter(deadline:.now()+Self.confirmTimeout){[weak self] in
+    if self?.confirming?.token == p.token{self?.abortConfirmation(.inviteExpired)}
+   }
    let macID=store.macID,macName=macName
    // Klíč platí dřív, než se iPhone dozví, že je spárovaný.
    refresh{[weak self] ok in
@@ -180,10 +187,13 @@ final class LinkHost:@unchecked Sendable{
   endPairing(c.token)
  }
 
+ /// Až po dokončení operace; zpětné volání smí hned otevřít nové párování.
+ private func notifyPairingEnded(){queue.async{[weak self] in self?.onPairingEnded?()}}
+
  private func isCurrent(_ device:LinkDevice)->Bool{devices.first{$0.id == device.id} == device}
 
  /// Párování skončilo bez spárování; spojení už nemá výjimku z limitu na ověření.
- private func endPairing(_ token:Int){finishPairing(token);onPairingEnded?()}
+ private func endPairing(_ token:Int){finishPairing(token);notifyPairingEnded()}
 
  private func finishPairing(_ token:Int){
   guard connections[token]?.pairing == true else{return}
@@ -304,7 +314,7 @@ final class LinkHost:@unchecked Sendable{
    self?.queue.async{
     guard let self else{return}
     self.connections[id]=nil
-    if self.pendingPair?.token == id{self.pendingPair=nil;self.onPairingEnded?()}
+    if self.pendingPair?.token == id{self.pendingPair=nil;self.notifyPairingEnded()}
     if self.confirming?.token == id{self.abortConfirmation(nil)}
    }
   }
@@ -338,10 +348,12 @@ final class LinkHost:@unchecked Sendable{
 
  /// Rámec je hotový; spojení dostane zpět limit za souvislou řadu od nejstaršího.
  private func complete(_ seq:Int,id:Int){
-  guard var conn=connections[id],seq >= conn.released else{return}
-  conn.completed.insert(seq)
-  while conn.completed.remove(conn.released) != nil{conn.released+=1;conn.link.processed()}
-  connections[id]=conn
+  // Úprava přímo v záznamu; kopie by množinu kopírovala při každém rámci.
+  guard let released=connections[id]?.released,seq >= released else{return}
+  connections[id]!.completed.insert(seq)
+  while connections[id]!.completed.remove(connections[id]!.released) != nil{
+   connections[id]!.released+=1;connections[id]!.link.processed()
+  }
  }
 
  private func pairRequest(_ r:PairRequest,id:Int){

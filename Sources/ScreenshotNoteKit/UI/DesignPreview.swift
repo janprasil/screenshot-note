@@ -79,8 +79,12 @@ func exportDesignPreviews(to directory:URL)throws{
   // Párování iPhonu: QR, kód, výsledek a zamítnutá Místní síť.
   let previewHost=LinkHost(store:MemoryLinkDeviceStore(macID:UUID()),macName:"MacBook Pro",advertise:false)
   let request=LinkPairingRequest(phoneID:UUID(),phoneName:"iPhone 15 Pro",code:"482 913")
-  for (name,state,denied) in [("invite",LinkPairingState.invite(PairingInvite(macID:UUID(),macName:"MacBook Pro")),false),("confirm",.confirm(request),false),("paired",.paired(name:"iPhone 15 Pro"),false),("expired",.ended(.expired),false),("network-denied",.invite(PairingInvite(macID:UUID(),macName:"MacBook Pro")),true)]{
-   let pairing=LinkPairingWindow(host:previewHost);pairing.show(preview:(state,denied))
+  let now=Date()
+  let devices=[LinkDeviceStatus(id:UUID(),name:"iPhone 15 Pro",pairedAt:now,lastSeen:now,connected:true,outdated:nil),
+               LinkDeviceStatus(id:UUID(),name:"Testovací iPhone SE",pairedAt:now.addingTimeInterval(-9*86400),lastSeen:now.addingTimeInterval(-6*86400),connected:false,outdated:nil),
+               LinkDeviceStatus(id:UUID(),name:"iPhone 12 mini",pairedAt:now.addingTimeInterval(-30*86400),lastSeen:nil,connected:false,outdated:.phoneApp)]
+  for (name,state,denied,list) in [("invite",LinkPairingState.invite(PairingInvite(macID:UUID(),macName:"MacBook Pro")),false,devices),("confirm",.confirm(request),false,devices),("paired",.paired(name:"iPhone 15 Pro"),false,devices),("expired",.ended(.expired),false,[]),("network-denied",.invite(PairingInvite(macID:UUID(),macName:"MacBook Pro")),true,[])]{
+   let pairing=LinkPairingWindow(host:previewHost);pairing.show(preview:(state,denied,list))
    if let w=pairing.window{exportDesignWindow(w,name:"iphone-pairing-\(name)");w.orderOut(nil)}
   }
   // Průvodce prvním spuštěním: všechny kroky a čekání na párování.

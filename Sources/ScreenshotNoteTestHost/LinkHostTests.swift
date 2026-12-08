@@ -79,7 +79,7 @@ func linkHostTests()async throws{
  let refused=Box<LinkErrorCode?>(nil)
  let probe=LinkConnection(endpoint:endpoint(port),parameters:LinkTransport.clientParameters(identity:LinkCrypto.deviceIdentity(phoneID),key:LinkCrypto.devicePSK(mac.deviceKey)))
  probe.onReady={probe.send(Frame(.hello(Hello(deviceID:UUID(),deviceName:"Cizí"))))}
- probe.onFrame={if case .error(let code)=$0.message{refused.set{$0=code}}}
+ probe.onFrame={if case .error(let code,_)=$0.message{refused.set{$0=code}}}
  probe.start();defer{probe.cancel()}
  try check(await until{refused.get != nil},"unknown device got no answer")
  try check(refused.get == .notPaired,"unknown device: \(String(describing:refused.get))")

@@ -24,8 +24,8 @@ let package = Package(
   dependencies: [
     // Aktualizace appky; minor verze se zvedá ručně po kontrole změn.
     .package(url: "https://github.com/sparkle-project/Sparkle", .upToNextMinor(from: "2.10.1")),
-    // Sdílený protokol s iPhone appkou; připnutý commit, dokud balík nemá verze (ios #2).
-    .package(url: "https://github.com/janprasil/screenshot-note-ios", revision: "d9bf936e075f08e51d4eb47ab90df24f16e2f185"),
+    // Sdílený protokol s iPhone appkou; minor verze se zvedá ručně podle CHANGELOG balíku.
+    .package(url: "https://github.com/janprasil/screenshot-note-ios", .upToNextMinor(from: "0.1.0")),
   ],
   targets: [
     .target(name: "BridgeWire", swiftSettings: unoptimized),

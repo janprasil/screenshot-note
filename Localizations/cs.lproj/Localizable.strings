@@ -491,6 +491,8 @@
 "Tým %@" = "Tým %@";
 "Propojení s prohlížečem" = "Propojení s prohlížečem";
 "Rozšíření pro Chrome přikládá ke snímku kontext stránky." = "Rozšíření pro Chrome přikládá ke snímku kontext stránky.";
+"Zvuk při snímku" = "Zvuk při snímku";
+"Po pořízení snímku zahraje systémový zvuk." = "Po pořízení snímku zahraje systémový zvuk.";
 "Nenašel jsem Chrome, Edge, Brave, Arc ani Chromium. Propojení se zapíše, až prohlížeč nainstaluješ a znovu spustíš appku." = "Nenašel jsem Chrome, Edge, Brave, Arc ani Chromium. Propojení se zapíše, až prohlížeč nainstaluješ a znovu spustíš appku.";
 "bez těl" = "bez těl";
 "%ld request" = "%ld request";

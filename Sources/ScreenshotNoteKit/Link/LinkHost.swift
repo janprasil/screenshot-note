@@ -7,24 +7,40 @@ import SystemConfiguration
 /// Spárovaný iPhone. Klíč je tajný.
 struct LinkDevice:Equatable{let id:UUID;var name:String;var key:Data;var pairedAt:Date}
 
-/// Spárované iPhony a stálé ID Macu.
+/// Spárované iPhony a stálé ID Macu. Volá se jen z fronty hosta.
 protocol LinkDeviceStore:AnyObject{
  var macID:UUID{get}
- func load()->[LinkDevice]
- func save(_ devices:[LinkDevice])
+ func load() throws->[LinkDevice]
+ /// Selhání zápisu musí párování zastavit.
+ func save(_ devices:[LinkDevice]) throws
+ /// Poslední ověřené spojení každého iPhonu.
+ var lastSeen:[UUID:Date]{get set}
 }
 
-/// Zařízení jen v paměti; Klíčenka přijde s #116. ID Macu je stálé.
+/// Zařízení jen v paměti, pro testy a export designu.
 final class MemoryLinkDeviceStore:LinkDeviceStore{
  let macID:UUID;private var devices:[LinkDevice]=[]
- init(macID:UUID){self.macID=macID}
- static func standard()->MemoryLinkDeviceStore{
-  let key="linkMacID",defaults=UserDefaults.standard
-  if let raw=defaults.string(forKey:key),let id=UUID(uuidString:raw){return MemoryLinkDeviceStore(macID:id)}
-  let id=UUID();defaults.set(id.uuidString,forKey:key);return MemoryLinkDeviceStore(macID:id)
+ var lastSeen:[UUID:Date]=[:]
+ /// Další zápisy nebo načtení selžou (test).
+ var failSaves=false,failLoads=false
+ init(macID:UUID,devices:[LinkDevice]=[]){self.macID=macID;self.devices=devices}
+ func load() throws->[LinkDevice]{
+  if failLoads{throw LinkStoreError(status:errSecInteractionNotAllowed)}
+  return devices
  }
- func load()->[LinkDevice]{devices}
- func save(_ devices:[LinkDevice]){self.devices=devices}
+ func save(_ devices:[LinkDevice]) throws{
+  if failSaves{throw LinkStoreError(status:errSecIO)}
+  self.devices=devices
+ }
+}
+
+/// Stav spárovaného iPhonu pro seznam v okně.
+struct LinkDeviceStatus:Equatable{
+ let id:UUID;let name:String;let pairedAt:Date;let lastSeen:Date?
+ /// Má teď ověřené spojení.
+ let connected:Bool
+ /// Poslední pokus o spojení skončil nesouhlasem verzí.
+ let outdated:LinkOutdated?
 }
 
 /// Ověřené spojení s iPhonem.
@@ -47,7 +63,7 @@ struct LinkPairingRequest:Equatable{let phoneID:UUID;let phoneName:String;let co
 /// Listener pro iPhony: Bonjour `_snlink._tcp` i peer-to-peer, ověření zařízení a párování.
 /// Stav žije na sériové frontě `queue`; zpětná volání běží na ní.
 final class LinkHost:@unchecked Sendable{
- static let shared=LinkHost(store:MemoryLinkDeviceStore.standard(),macName:LinkHost.computerName())
+ static let shared=LinkHost(store:KeychainLinkDeviceStore.standard(),macName:LinkHost.computerName())
  /// Rozpracované rámce jednoho spojení; nad limitem se nečte.
  static let receiveBudget=8<<20
  static let maxConnections=8
@@ -80,6 +96,13 @@ final class LinkHost:@unchecked Sendable{
  }
 
  private var devices:[LinkDevice]
+ /// Klíčenka se nenačetla; do dalšího úspěšného načtení se nepáruje.
+ private var loadFailed=false
+ private var retryingLoad=false;private var loadRetryDelay:TimeInterval=60
+ /// Poslední potvrzení selhalo na zápisu zařízení.
+ private var saveFailed=false
+ /// iPhony, jejichž poslední pokus o spojení měl jinou verzi protokolu.
+ private var outdated:[UUID:LinkOutdated]=[:]
  private var invite:PairingInvite?;private var inviteUsed=false
  private var pendingPair:PendingPair?
  /// Potvrzené párování čeká na restart listeneru a odeslání pairAccepted; další párování počká.
@@ -103,7 +126,8 @@ final class LinkHost:@unchecked Sendable{
  private var failed=false
 
  init(store:LinkDeviceStore,macName:String,advertise:Bool=true){
-  self.store=store;self.macName=macName;self.advertise=advertise;devices=store.load()
+  self.store=store;self.macName=macName;self.advertise=advertise
+  do{devices=try store.load()}catch{devices=[];loadFailed=true;NSLog("Screenshot Note: paired iPhones could not be loaded: %@",String(describing:error))}
   queue.setSpecific(key:onQueue,value:())
  }
 
@@ -113,21 +137,71 @@ final class LinkHost:@unchecked Sendable{
 
  static func computerName()->String{(SCDynamicStoreCopyComputerName(nil,nil) as String?) ?? "Mac"}
 
+ /// Stálé ID tohoto Macu; iPhone podle něj Mac pozná.
+ static func standardMacID(defaults:UserDefaults = .standard)->UUID{
+  let key="linkMacID"
+  if let raw=defaults.string(forKey:key),let id=UUID(uuidString:raw){return id}
+  let id=UUID();defaults.set(id.uuidString,forKey:key);return id
+ }
+
  // MARK: Řízení
 
  /// Spustí listener, pokud je komu naslouchat; jinak čeká na párování.
- func start(){queue.async{[self] in enabled=true;refresh()}}
+ func start(){queue.async{[self] in enabled=true;reloadIfNeeded();refresh()}}
+
+ /// Klíčenka mohla být při spuštění nedostupná; zkusí ji načíst znovu.
+ private func reloadIfNeeded(){
+  guard loadFailed else{return}
+  do{
+   devices=try store.load();loadFailed=false;notifyDevicesChanged()
+  }catch{
+   NSLog("Screenshot Note: paired iPhones could not be loaded: %@",String(describing:error))
+   // Odmítnutý přístup se znovu nezkouší, jinak by se dotaz Klíčenky opakoval; zbytek s rostoucím odstupem.
+   if let e=error as? LinkStoreError,e.status == errSecAuthFailed || e.status == errSecUserCanceled{return}
+   guard !retryingLoad else{return}
+   retryingLoad=true
+   let delay=loadRetryDelay;loadRetryDelay=min(loadRetryDelay*2,3600)
+   queue.asyncAfter(deadline:.now()+delay){[weak self] in
+    guard let self else{return}
+    self.retryingLoad=false
+    guard self.loadFailed else{return}
+    self.reloadIfNeeded()
+    // Listener se mění jen po úspěšném načtení.
+    if !self.loadFailed{self.refresh()}
+   }
+  }
+ }
+
+ /// Uloží zařízení; chybu zapíše do logu, ať jde dohledat.
+ private func persist(_ list:[LinkDevice])->Bool{
+  // Nenačtený seznam by přepsal uložené klíče.
+  guard !loadFailed else{return false}
+  do{try store.save(list);return true}
+  catch{NSLog("Screenshot Note: paired iPhones could not be saved: %@",String(describing:error));return false}
+ }
 
  func stop(){
   sync{
    enabled=false
-   for c in connections.values{c.link.cancel()}
+   // Při ukončení appky se zavření spojení už nezpracuje; poslední spojení se zapíše tady.
+   let now=Date()
+   for c in connections.values{if let peer=c.peer,isValid(peer){store.lastSeen[peer.deviceID]=now};c.link.cancel()}
    connections.removeAll();pendingPair=nil
    refresh()
   }
  }
 
  var pairedDevices:[LinkDevice]{sync{devices}}
+ /// Spárované iPhony s posledním spojením, v pořadí spárování.
+ var deviceStatuses:[LinkDeviceStatus]{
+  sync{
+   let seen=store.lastSeen
+   let live=Set(connections.values.compactMap{$0.peer.flatMap{isValid($0) ? $0.deviceID:nil}})
+   return devices.map{LinkDeviceStatus(id:$0.id,name:$0.name,pairedAt:$0.pairedAt,lastSeen:seen[$0.id],connected:live.contains($0.id),outdated:outdated[$0.id])}
+  }
+ }
+ /// Poslední potvrzení se nepovedlo uložit do Klíčenky.
+ var pairingSaveFailed:Bool{sync{saveFailed}}
  var listeningPort:NWEndpoint.Port?{sync{listening ? port:nil}}
  var localNetworkDenied:Bool{sync{networkDenied}}
  /// Listener selhal a od té doby se znovu nespouštěl.
@@ -157,6 +231,7 @@ final class LinkHost:@unchecked Sendable{
  func openPairing()->PairingInvite{
   sync{
    endPendingPair(.inviteExpired)
+   saveFailed=false;reloadIfNeeded()
    let fresh=PairingInvite(macID:store.macID,macName:macName)
    invite=fresh;inviteUsed=false
    refresh()
@@ -199,7 +274,10 @@ final class LinkHost:@unchecked Sendable{
    let previous=devices.first{$0.id == r.phoneID}
    let device=LinkDevice(id:r.phoneID,name:r.phoneName,key:p.deviceKey,pairedAt:Date())
    // Spojení se starým klíčem končí až po úspěchu; při selhání zůstane platný starý klíč.
-   devices.removeAll{$0.id == r.phoneID};devices.append(device);store.save(devices)
+   var next=devices;next.removeAll{$0.id == r.phoneID};next.append(device)
+   // Bez uloženého klíče by se iPhone po restartu nepřipojil; párování se nepotvrdí.
+   guard !loadFailed,persist(next) else{saveFailed=true;reject(p.token,.inviteExpired);endPairing(p.token,p.ended);return false}
+   devices=next;notifyDevicesChanged()
    inviteUsed=true;confirming=Confirming(token:p.token,device:device,previous:previous,inviteID:p.inviteID)
    // Restart listeneru nesmí potvrzení blokovat donekonečna.
    queue.asyncAfter(deadline:.now()+Self.confirmTimeout){[weak self] in
@@ -254,7 +332,8 @@ final class LinkHost:@unchecked Sendable{
  private func rollback(_ device:LinkDevice,to previous:LinkDevice?){
   guard let i=devices.firstIndex(where:{$0.id == device.id}),devices[i] == device else{return}
   if let previous{devices[i]=previous}else{devices.remove(at:i)}
-  store.save(devices);closeStale();refresh()
+  // V paměti platí vrácený stav i při chybě zápisu; nový klíč iPhone nedostal.
+  _=persist(devices);notifyDevicesChanged();closeStale();refresh()
  }
 
  /// Odmítne jen zobrazený požadavek; jiný čekající iPhone zůstane.
@@ -272,16 +351,23 @@ final class LinkHost:@unchecked Sendable{
   }
  }
 
- /// Odebere iPhone; jeho otevřená spojení končí hned.
- func revoke(_ deviceID:UUID){
+ /// Odebere iPhone; jeho otevřená spojení končí hned. False: Klíčenka zápis odmítla, po restartu by se vrátil.
+ @discardableResult func revoke(_ deviceID:UUID)->Bool{
   sync{
-   devices.removeAll{$0.id == deviceID};store.save(devices)
+   devices.removeAll{$0.id == deviceID}
+   let saved=persist(devices)
+   outdated[deviceID]=nil;store.lastSeen[deviceID]=nil
+   defer{notifyDevicesChanged()}
    // Rozběhnuté párování téhož iPhonu končí bez vracení klíče.
    if let c=confirming,c.device.id == deviceID{confirming=nil;reject(c.token,.pairingDeclined);endPairing(c.token,LinkPairingEnded(phoneID:c.device.id,inviteID:c.inviteID))}
    closeStale()
    refresh()
+   return saved
   }
  }
+
+ /// Na hlavní frontě: pozorovatel čte hosta a fronta hosta nesmí čekat na hlavní vlákno.
+ private func notifyDevicesChanged(){DispatchQueue.main.async{NotificationCenter.default.post(name:.linkDevicesChanged,object:nil)}}
 
  // MARK: Listener
 
@@ -391,7 +477,10 @@ final class LinkHost:@unchecked Sendable{
   c.onClose={[weak self] _ in
    self?.queue.async{
     guard let self else{return}
+    let peer=self.connections[id]?.peer
     self.connections[id]=nil
+    // Poslední spojení je konec ověřeného spojení, ne jeho začátek.
+    if let peer{if self.isValid(peer){self.store.lastSeen[peer.deviceID]=Date()};self.notifyDevicesChanged()}
     if let p=self.pendingPair,p.token == id{self.pendingPair=nil;self.notifyPairingEnded(p.ended)}
     if self.confirming?.token == id{self.abortConfirmation(nil)}
    }
@@ -453,13 +542,18 @@ final class LinkHost:@unchecked Sendable{
  private func hello(_ h:Hello,id:Int){
   guard var conn=connections[id] else{return}
   let c=conn.link
-  guard h.version == linkProtocolVersion else{reject(id,.versionMismatch);return}
+  guard h.version == linkProtocolVersion else{
+   // Jen pro seznam v okně; ID ještě není ověřené, proto žádný jiný dopad.
+   if devices.contains(where:{$0.id == h.deviceID}),let side=LinkOutdated.between(phone:h.version,mac:linkProtocolVersion){outdated[h.deviceID]=side;notifyDevicesChanged()}
+   reject(id,.versionMismatch);return
+  }
   guard let device=devices.first(where:{$0.id == h.deviceID}) else{reject(id,.notPaired);return}
   if let proof=h.proof,let nonce=conn.nonce{
    conn.nonce=nil
    guard LinkCrypto.verify(proof:proof,deviceKey:device.key,nonce:nonce,deviceID:device.id) else{reject(id,.badProof);return}
    conn.peer=LinkPeer(deviceID:device.id,deviceName:device.name,link:c,key:device.key)
    connections[id]=conn
+   outdated[device.id]=nil;store.lastSeen[device.id]=Date();notifyDevicesChanged()
    c.send(Frame(.ready(macID:store.macID,macName:macName)))
   }else{
    let nonce=LinkCrypto.randomBytes(16)
@@ -488,7 +582,8 @@ final class LinkHost:@unchecked Sendable{
  private func reject(_ id:Int,_ code:LinkErrorCode){
   guard let c=connections[id]?.link else{return}
   connections[id]?.rejected=true
-  c.send(Frame(.error(code))){_ in c.cancel()}
+  // U nesouhlasu verzí Mac řekne svou, iPhone pak ví, kterou appku aktualizovat.
+  c.send(Frame(.error(code,macVersion:code == .versionMismatch ? linkProtocolVersion:nil))){_ in c.cancel()}
  }
 
  private func digits(_ s:String)->String{s.filter(\.isNumber)}

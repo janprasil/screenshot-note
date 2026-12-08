@@ -15,7 +15,8 @@ extension Notification.Name {
 }
 
 /// Proč párování skončilo bez spárování.
-enum LinkPairingEnd:Equatable{case expired,declined,interrupted,unavailable}
+/// `saveFailed`: Klíčenka klíč neuložila, iPhone spárovaný není.
+enum LinkPairingEnd:Equatable{case expired,declined,interrupted,unavailable,saveFailed}
 
 enum LinkPairingState:Equatable {
  case idle
@@ -146,5 +147,8 @@ final class LinkPairingSession {
   state = .ended(reason)
  }
 
- private func endReason()->LinkPairingEnd{invite.map{$0.isExpired()} == true ? .expired:.interrupted}
+ private func endReason()->LinkPairingEnd{
+  if host.pairingSaveFailed{return .saveFailed}
+  return invite.map{$0.isExpired()} == true ? .expired:.interrupted
+ }
 }

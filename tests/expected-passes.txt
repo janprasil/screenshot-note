@@ -151,3 +151,7 @@ PASS: pairing window shows the QR invite, then the iPhone's code; approval is bo
 PASS: declined and expired pairings end with their own state; the expired invite no longer pairs
 PASS: a disconnect during confirmation shows interrupted; closing the window ends the invite and ignores late events
 PASS: Local Network PolicyDenied is recognised and shown in the pairing window until access returns
+PASS: paired iPhones persist in the Keychain; nothing is written before a successful load and an empty list removes the item
+PASS: a failed Keychain write blocks pairing with its own state; an unread Keychain is never overwritten and reloads; the next code pairs
+PASS: paired iPhones list shows connection and last seen; removing one closes its connection at once and reports a failed write
+PASS: a version mismatch sends the Mac's protocol version and the list says which app to update until a matching connection

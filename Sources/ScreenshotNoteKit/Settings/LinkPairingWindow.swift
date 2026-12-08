@@ -14,33 +14,40 @@ func linkQRImage(_ text:String,side:CGFloat)->NSImage?{
  return NSImage(cgImage:cg,size:NSSize(width:side,height:side))
 }
 
-/// Okno párování iPhonu: QR pozvánka, ověřovací kód a stav oprávnění Místní síť.
+/// Řádky seznamu odshora.
+private final class LinkDeviceRows:NSView{override var isFlipped:Bool{true}}
+
+/// Okno párování iPhonu: QR pozvánka, ověřovací kód, spárované iPhony a stav oprávnění Místní síť.
 final class LinkPairingWindow:NSObject,NSWindowDelegate {
  static let localNetworkSettings=URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork")!
  private(set) var window:NSWindow?
  private let session:LinkPairingSession
- private var content=NSView();private var network=NSView()
+ private var content=NSView();private var network=NSView();private var deviceList=NSView()
  private var countdown:NSTextField?
  private var timer:Timer?
- private var activation:NSObjectProtocol?
+ private var activation:NSObjectProtocol?;private var devicesObserver:NSObjectProtocol?
+ /// Pevný seznam pro export designu.
+ private var previewDevices:[LinkDeviceStatus]?
 
  init(host:LinkHost=LinkHost.shared){session=LinkPairingSession(host:host)}
 
  /// `preview` ukáže pevný stav bez párování (export designu).
- func show(preview:(state:LinkPairingState,denied:Bool)?=nil){
+ func show(preview:(state:LinkPairingState,denied:Bool,devices:[LinkDeviceStatus])?=nil){
   if let window,window.isVisible,preview == nil{presentAppWindow(window);return}
-  let w=ScreenshotPanel(contentRect:NSRect(x:0,y:0,width:560,height:560),styleMask:[.titled,.closable,.nonactivatingPanel],backing:.buffered,defer:false)
+  let w=ScreenshotPanel(contentRect:NSRect(x:0,y:0,width:560,height:730),styleMask:[.titled,.closable,.nonactivatingPanel],backing:.buffered,defer:false)
   w.title=L("Spárovat iPhone");w.isReleasedWhenClosed=false;w.delegate=self
   let view=installDesignRoot(w,headerHeight:96)
-  view.addSubview(designLabel(L("Spárovat iPhone"),NSRect(x:28,y:498,width:440,height:31),size:24,weight:.semibold))
-  view.addSubview(designLabel(L("Spojení s appkou Screenshot Note pro iPhone."),NSRect(x:28,y:474,width:440,height:20),size:12,color:AppPalette.secondary))
-  content=NSView(frame:NSRect(x:0,y:150,width:560,height:314));view.addSubview(content)
+  view.addSubview(designLabel(L("Spárovat iPhone"),NSRect(x:28,y:668,width:440,height:31),size:24,weight:.semibold))
+  view.addSubview(designLabel(L("Spojení s appkou Screenshot Note pro iPhone."),NSRect(x:28,y:644,width:440,height:20),size:12,color:AppPalette.secondary))
+  content=NSView(frame:NSRect(x:0,y:320,width:560,height:314));view.addSubview(content)
+  deviceList=NSView(frame:NSRect(x:0,y:154,width:560,height:158));view.addSubview(deviceList)
   network=NSView(frame:NSRect(x:0,y:62,width:560,height:80));view.addSubview(network)
   view.addSubview(designLabel(L("Spojení jen v místní síti, šifrované."),NSRect(x:28,y:22,width:504,height:20),size:11,color:AppPalette.secondary))
   window=w
   session.onChange={[weak self] in self?.render()}
-  if let preview{session.preview(preview.state,localNetworkDenied:preview.denied);render();presentAppWindow(w);return}
+  if let preview{previewDevices=preview.devices;session.preview(preview.state,localNetworkDenied:preview.denied);render();presentAppWindow(w);return}
   session.start()
+  devicesObserver=NotificationCenter.default.addObserver(forName:.linkDevicesChanged,object:nil,queue:.main){[weak self] _ in self?.renderDevices()}
   // Po návratu z Nastavení systému zkusí listener znovu.
   activation=NotificationCenter.default.addObserver(forName:NSApplication.didBecomeActiveNotification,object:nil,queue:.main){[weak self] _ in
    if self?.session.localNetworkDenied == true{self?.session.host.restartListener()}
@@ -58,6 +65,7 @@ final class LinkPairingWindow:NSObject,NSWindowDelegate {
  func windowWillClose(_ notification:Notification){
   timer?.invalidate();timer=nil
   if let activation{NotificationCenter.default.removeObserver(activation);self.activation=nil}
+  if let devicesObserver{NotificationCenter.default.removeObserver(devicesObserver);self.devicesObserver=nil}
   session.onChange=nil;session.close()
   window=nil
  }
@@ -72,7 +80,7 @@ final class LinkPairingWindow:NSObject,NSWindowDelegate {
   case .confirm(let r):renderConfirm(r,busy:false)
   case .confirming(let r):renderConfirm(r,busy:true)
   case .paired(let name):
-   renderResult(symbol:"checkmark.circle.fill",tint:AppPalette.success,title:LF("„%@“ je spárovaný.",name),detail:session.host.store is MemoryLinkDeviceStore ? L("Spárování platí do ukončení appky. Po novém spuštění spáruj iPhone znovu."):L("iPhone se k Macu připojí sám, když jsou poblíž."),button:L("Hotovo"),action:#selector(done))
+   renderResult(symbol:"checkmark.circle.fill",tint:AppPalette.success,title:LF("„%@“ je spárovaný.",name),detail:L("iPhone se k Macu připojí sám, když jsou poblíž."),button:L("Hotovo"),action:#selector(done))
   case .ended(let reason):
    let (symbol,title,detail):(String,String,String)
    switch reason{
@@ -80,11 +88,56 @@ final class LinkPairingWindow:NSObject,NSWindowDelegate {
    case .declined:(symbol,title,detail)=("xmark.circle",L("Párování odmítnuto"),L("iPhone se nespároval. Pokud to byl tvůj iPhone, zkus to znovu s novým kódem."))
    case .interrupted:(symbol,title,detail)=("exclamationmark.triangle",L("Párování se přerušilo"),L("iPhone se odpojil dřív, než párování skončilo. Zkus to znovu s novým kódem."))
    case .unavailable:(symbol,title,detail)=("wifi.exclamationmark",L("Mac teď nepřijímá spojení"),L("Spojení pro iPhone se nepodařilo spustit. Zkus to znovu s novým kódem."))
+   case .saveFailed:(symbol,title,detail)=("key",L("Klíč se nepodařilo uložit"),L("Klíčenka spárování neuložila, iPhone spárovaný není. Zkus to znovu s novým kódem."))
    }
    renderResult(symbol:symbol,tint:AppPalette.accent,title:title,detail:detail,button:L("Nový kód"),action:#selector(newCode))
   }
   renderNetwork()
+  renderDevices()
  }
+
+ /// Spárované iPhony s posledním spojením a odebráním.
+ private func renderDevices(){
+  deviceList.subviews.forEach{$0.removeFromSuperview()}
+  let devices=previewDevices ?? session.host.deviceStatuses
+  deviceList.addSubview(designLabel(L("SPÁROVANÉ IPHONY"),NSRect(x:28,y:136,width:504,height:16),size:11,weight:.semibold,color:AppPalette.secondary))
+  let box=DesignSurface(frame:NSRect(x:28,y:0,width:504,height:128),fill:AppPalette.paper,radius:10);box.border=AppPalette.stroke;deviceList.addSubview(box)
+  guard !devices.isEmpty else{
+   box.addSubview(designLabel(L("Zatím žádný spárovaný iPhone."),NSRect(x:14,y:54,width:476,height:20),size:13,color:AppPalette.secondary))
+   return
+  }
+  let rowHeight:CGFloat=42
+  let scroll=NSScrollView(frame:NSRect(x:1,y:1,width:502,height:126));scroll.drawsBackground=false;scroll.hasVerticalScroller=devices.count > 3;scroll.autohidesScrollers=true
+  let doc=LinkDeviceRows(frame:NSRect(x:0,y:0,width:502,height:max(126,rowHeight*CGFloat(devices.count))))
+  for (i,d) in devices.enumerated(){
+   let y=rowHeight*CGFloat(i)
+   let name=designLabel(d.name,NSRect(x:13,y:y+11,width:220,height:20),size:13,weight:.medium);doc.addSubview(name)
+   let (text,color)=detail(d)
+   doc.addSubview(designLabel(text,NSRect(x:240,y:y+11,width:166,height:20),size:12,color:color))
+   let remove=styledButton(L("Odebrat"),role:.quiet,frame:NSRect(x:410,y:y+5,width:84,height:32),target:self,action:#selector(removeDevice(_:)))
+   remove.identifier=NSUserInterfaceItemIdentifier(d.id.uuidString);remove.setAccessibilityLabel(LF("Odebrat „%@“",d.name));doc.addSubview(remove)
+   if i < devices.count-1{let line=NSBox(frame:NSRect(x:13,y:y+rowHeight-1,width:476,height:1));line.boxType = .separator;doc.addSubview(line)}
+  }
+  scroll.documentView=doc;box.addSubview(scroll)
+ }
+
+ /// Stav vpravo od jména: nesouhlas verzí, spojení teď, nebo kdy naposledy.
+ private func detail(_ d:LinkDeviceStatus)->(String,NSColor){
+  // Živé spojení platí víc než starší nesouhlas verzí.
+  if d.connected{return (L("připojený teď"),AppPalette.success)}
+  switch d.outdated{
+  case .macApp?:return (L("Aktualizuj appku na Macu"),.systemOrange)
+  case .phoneApp?:return (L("Aktualizuj appku na iPhonu"),.systemOrange)
+  case .unknown?:return (L("Aktualizuj obě appky"),.systemOrange)
+  case nil:break
+  }
+  guard let seen=d.lastSeen else{return (LF("spárovaný %@",Self.day(d.pairedAt)),AppPalette.secondary)}
+  return (LF("naposledy %@",Calendar.current.isDateInToday(seen) ? seen.formatted(Date.FormatStyle(date:.omitted,time:.shortened).locale(Self.locale)):Self.day(seen)),AppPalette.secondary)
+ }
+
+ /// Data v jazyce appky, ne systému.
+ private static var locale:Locale{Locale(identifier:AppLanguage.current)}
+ private static func day(_ date:Date)->String{date.formatted(Date.FormatStyle().day().month().locale(locale))}
 
  private func renderInvite(_ invite:PairingInvite){
   let frame=DesignSurface(frame:NSRect(x:28,y:40,width:232,height:232),fill:.white,radius:12);frame.border=AppPalette.stroke;content.addSubview(frame)
@@ -159,4 +212,19 @@ final class LinkPairingWindow:NSObject,NSWindowDelegate {
  @objc private func newCode(){session.newInvite()}
  @objc private func done(){window?.close()}
  @objc private func openNetworkSettings(){NSWorkspace.shared.open(Self.localNetworkSettings)}
+
+ @objc private func removeDevice(_ sender:NSButton){
+  guard previewDevices == nil,let raw=sender.identifier?.rawValue,let id=UUID(uuidString:raw),let window,
+        let device=session.host.deviceStatuses.first(where:{$0.id == id}) else{return}
+  let alert=NSAlert();alert.messageText=LF("Odebrat „%@“?",device.name)
+  alert.informativeText=L("iPhone se hned odpojí. Pro další spojení s tímto Macem ho bude potřeba znovu spárovat.")
+  alert.addButton(withTitle:L("Odebrat"));alert.addButton(withTitle:L("Zrušit"))
+  alert.beginSheetModal(for:window){[weak self] response in
+   guard response == .alertFirstButtonReturn,let self,let window=self.window else{return}
+   if self.session.host.revoke(id){return}
+   let failed=NSAlert();failed.messageText=L("Klíč se nepodařilo odebrat z Klíčenky")
+   failed.informativeText=L("iPhone je odpojený, ale po restartu appky se může znovu připojit. Zkus ho odebrat znovu.")
+   failed.beginSheetModal(for:window)
+  }
+ }
 }

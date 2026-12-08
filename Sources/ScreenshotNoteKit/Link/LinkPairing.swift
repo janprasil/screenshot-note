@@ -36,6 +36,8 @@ final class LinkPairingSession {
  private(set) var localNetworkDenied=false{didSet{if localNetworkDenied != oldValue{onChange?()}}}
  var onChange:(()->Void)?
  private var active=false
+ /// Každé otevření okna má vlastní generaci; zpětná volání starších se zahodí.
+ private var generation=0
  /// Pozvánka, ke které patří zobrazený požadavek.
  private var invite:PairingInvite?
 
@@ -44,12 +46,14 @@ final class LinkPairingSession {
  /// Připojí obsluhu a ukáže novou pozvánku.
  func start(){
   if !active{
-   active=true
+   active=true;generation+=1
+   let g=generation
+   func current(_ work:@escaping (LinkPairingSession)->Void){DispatchQueue.main.async{[weak self] in if let self,self.generation == g{work(self)}}}
    host.observePairing(
-    request:{[weak self] r in DispatchQueue.main.async{self?.received(r)}},
-    ended:{[weak self] in DispatchQueue.main.async{self?.pairingEnded()}},
-    paired:{[weak self] d in DispatchQueue.main.async{self?.paired(d)}},
-    localNetwork:{[weak self] denied in DispatchQueue.main.async{self?.localNetwork(denied:denied)}})
+    request:{r in current{$0.received(r)}},
+    ended:{current{$0.pairingEnded()}},
+    paired:{d in current{$0.paired(d)}},
+    localNetwork:{denied in current{$0.localNetwork(denied:denied)}})
    localNetworkDenied=host.localNetworkDenied
   }
   newInvite()
@@ -76,7 +80,7 @@ final class LinkPairingSession {
  /// Okno se zavřelo: pozvánka končí, obsluha se odpojí. Už potvrzené párování doběhne.
  func close(){
   guard active else{return}
-  active=false
+  active=false;generation+=1
   // Na hlavní frontě: pozorovatel čte hosta a fronta hosta nesmí čekat na hlavní vlákno.
   host.observePairing(request:nil,ended:nil,paired:{_ in DispatchQueue.main.async{NotificationCenter.default.post(name:.linkDevicesChanged,object:nil)}},localNetwork:nil)
   host.closePairing()

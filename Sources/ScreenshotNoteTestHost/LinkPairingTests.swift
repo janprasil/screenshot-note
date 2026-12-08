@@ -112,6 +112,15 @@ func linkPairingSessionTests()async throws{
  catch PhoneLinkError.rejected(let code){try check(code == .inviteUsed || code == .inviteExpired,"closed invite: \(code)")}
  catch let error as PairingTestError{throw error}
  catch{}
+ // Událost zařazená předchozím otevřením okna nové QR nepřepíše.
+ onMain{session.start()}
+ let stale=host.onPairingRequest
+ onMain{session.close();session.start()}
+ let reopened=try invite()
+ stale?(LinkPairingRequest(phoneID:UUID(),phoneName:"Staré okno",code:"111 111"))
+ try? await Task.sleep(nanoseconds:100_000_000)
+ try check(state() == .invite(reopened),"stale callback changed the reopened window: \(state())")
+ onMain{session.close()}
  print("PASS: a disconnect during confirmation shows interrupted; closing the window ends the invite and ignores late events")
 
  // Místní síť: PolicyDenied znamená zamítnuté oprávnění, okno to ukáže.

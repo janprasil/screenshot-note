@@ -985,7 +985,7 @@
 "Server odmítl štítky relace „%@“: %@" = "Server odmítl štítky relace „%@“: %@";
 "Štítky relace „%@“ v týmové složce smí měnit jen autor nebo správce. Změna je v Odložených." = "Štítky relace „%@“ v týmové složce smí měnit jen autor nebo správce. Změna je v Odložených.";
 "Spárovat iPhone" = "Spárovat iPhone";
-"Vzdálená spoušť a nahrávání z iPhonu." = "Vzdálená spoušť a nahrávání z iPhonu.";
+"Spojení s appkou Screenshot Note pro iPhone." = "Spojení s appkou Screenshot Note pro iPhone.";
 "Spojení jen v místní síti, šifrované." = "Spojení jen v místní síti, šifrované.";
 "„%@“ je spárovaný." = "„%@“ je spárovaný.";
 "iPhone se k Macu připojí sám, když jsou poblíž." = "iPhone se k Macu připojí sám, když jsou poblíž.";
@@ -1001,7 +1001,7 @@
 "V appce Screenshot Note na iPhonu zvol Přidat Mac a naskenuj tento kód." = "V appce Screenshot Note na iPhonu zvol Přidat Mac a naskenuj tento kód.";
 "Kód platí 5 minut a jen pro jedno spárování." = "Kód platí 5 minut a jen pro jedno spárování.";
 "Spárovat „%@“?" = "Spárovat „%@“?";
-"Zkontroluj, že iPhone ukazuje stejný kód. Spárovaný iPhone bude moct fotit tuhle obrazovku a posílat snímky do tvých relací." = "Zkontroluj, že iPhone ukazuje stejný kód. Spárovaný iPhone bude moct fotit tuhle obrazovku a posílat snímky do tvých relací.";
+"Zkontroluj, že iPhone ukazuje stejný kód. Spáruj jen svůj iPhone: spárovaný iPhone se k tomuto Macu připojí bez dalšího potvrzení." = "Zkontroluj, že iPhone ukazuje stejný kód. Spáruj jen svůj iPhone: spárovaný iPhone se k tomuto Macu připojí bez dalšího potvrzení.";
 "Ověřovací kód %@" = "Ověřovací kód %@";
 "Dokončuji párování…" = "Dokončuji párování…";
 "Odmítnout" = "Odmítnout";
@@ -1012,4 +1012,4 @@
 "Platí ještě %@" = "Platí ještě %@";
 "iPhone" = "iPhone";
 "Spravovat iPhony…" = "Spravovat iPhony…";
-"Vzdálená spoušť a nahrávání z iPhonu. Spárované: %ld." = "Vzdálená spoušť a nahrávání z iPhonu. Spárované: %ld.";
+"Spojení s appkou Screenshot Note pro iPhone. Spárované: %ld." = "Spojení s appkou Screenshot Note pro iPhone. Spárované: %ld.";

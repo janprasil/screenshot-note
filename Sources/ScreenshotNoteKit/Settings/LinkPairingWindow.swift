@@ -22,6 +22,7 @@ final class LinkPairingWindow:NSObject,NSWindowDelegate {
  private var content=NSView();private var network=NSView()
  private var countdown:NSTextField?
  private var timer:Timer?
+ private var activation:NSObjectProtocol?
 
  init(host:LinkHost=LinkHost.shared){session=LinkPairingSession(host:host)}
 
@@ -32,7 +33,7 @@ final class LinkPairingWindow:NSObject,NSWindowDelegate {
   w.title=L("Spárovat iPhone");w.isReleasedWhenClosed=false;w.delegate=self
   let view=installDesignRoot(w,headerHeight:96)
   view.addSubview(designLabel(L("Spárovat iPhone"),NSRect(x:28,y:498,width:440,height:31),size:24,weight:.semibold))
-  view.addSubview(designLabel(L("Vzdálená spoušť a nahrávání z iPhonu."),NSRect(x:28,y:474,width:440,height:20),size:12,color:AppPalette.secondary))
+  view.addSubview(designLabel(L("Spojení s appkou Screenshot Note pro iPhone."),NSRect(x:28,y:474,width:440,height:20),size:12,color:AppPalette.secondary))
   content=NSView(frame:NSRect(x:0,y:150,width:560,height:314));view.addSubview(content)
   network=NSView(frame:NSRect(x:0,y:62,width:560,height:80));view.addSubview(network)
   view.addSubview(designLabel(L("Spojení jen v místní síti, šifrované."),NSRect(x:28,y:22,width:504,height:20),size:11,color:AppPalette.secondary))
@@ -40,6 +41,10 @@ final class LinkPairingWindow:NSObject,NSWindowDelegate {
   session.onChange={[weak self] in self?.render()}
   if let preview{session.preview(preview.state,localNetworkDenied:preview.denied);render();presentAppWindow(w);return}
   session.start()
+  // Po návratu z Nastavení systému zkusí listener znovu.
+  activation=NotificationCenter.default.addObserver(forName:NSApplication.didBecomeActiveNotification,object:nil,queue:.main){[weak self] _ in
+   if self?.session.localNetworkDenied == true{self?.session.host.restartListener()}
+  }
   timer=Timer.scheduledTimer(withTimeInterval:1,repeats:true){[weak self] _ in self?.session.tick();self?.updateCountdown()}
   render()
   presentAppWindow(w)
@@ -47,6 +52,7 @@ final class LinkPairingWindow:NSObject,NSWindowDelegate {
 
  func windowWillClose(_ notification:Notification){
   timer?.invalidate();timer=nil
+  if let activation{NotificationCenter.default.removeObserver(activation);self.activation=nil}
   session.onChange=nil;session.close()
   window=nil
  }
@@ -88,7 +94,7 @@ final class LinkPairingWindow:NSObject,NSWindowDelegate {
  private func renderConfirm(_ r:LinkPairingRequest,busy:Bool){
   let card=DesignSurface(frame:NSRect(x:28,y:30,width:504,height:254),fill:AppPalette.paper,radius:12);card.border=AppPalette.stroke;content.addSubview(card)
   card.addSubview(designLabel(LF("Spárovat „%@“?",r.phoneName),NSRect(x:20,y:206,width:464,height:28),size:20,weight:.semibold))
-  card.addSubview(wrapping(L("Zkontroluj, že iPhone ukazuje stejný kód. Spárovaný iPhone bude moct fotit tuhle obrazovku a posílat snímky do tvých relací."),NSRect(x:20,y:140,width:464,height:58),size:13,color:AppPalette.secondary))
+  card.addSubview(wrapping(L("Zkontroluj, že iPhone ukazuje stejný kód. Spáruj jen svůj iPhone: spárovaný iPhone se k tomuto Macu připojí bez dalšího potvrzení."),NSRect(x:20,y:140,width:464,height:58),size:13,color:AppPalette.secondary))
   let code=designLabel("",NSRect(x:20,y:84,width:464,height:44))
   code.attributedStringValue=NSAttributedString(string:r.code,attributes:[.font:NSFont.monospacedDigitSystemFont(ofSize:32,weight:.semibold),.foregroundColor:AppPalette.accent,.kern:4])
   code.setAccessibilityLabel(LF("Ověřovací kód %@",r.code));card.addSubview(code)

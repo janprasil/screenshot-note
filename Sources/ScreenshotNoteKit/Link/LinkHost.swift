@@ -131,6 +131,14 @@ final class LinkHost:@unchecked Sendable{
   return false
  }
 
+ /// Znovu spustí listener, který skončil (např. po zamítnutí Místní sítě).
+ func restartListener(){
+  queue.async{[self] in
+   guard enabled,listener == nil,!stopping else{return}
+   startListener()
+  }
+ }
+
  /// Nová pozvánka do QR kódu; předchozí a čekající párování končí.
  func openPairing()->PairingInvite{
   sync{

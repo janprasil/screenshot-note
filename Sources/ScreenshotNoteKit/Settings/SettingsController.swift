@@ -53,7 +53,7 @@ final class SettingsController:NSObject {
   guard LinkFeature.enabled else{return}
   // Export designu nesmí založit skutečné ID Macu.
   let count=isExportingDesign ? 1:LinkHost.shared.pairedDevices.count
-  phoneDetail.stringValue=LF("Vzdálená spoušť a nahrávání z iPhonu. Spárované: %ld.",count)
+  phoneDetail.stringValue=LF("Spojení s appkou Screenshot Note pro iPhone. Spárované: %ld.",count)
  }
  @objc func showAbout(){AboutController.shared.show()}
  @objc func toggleBrowserBridge(){

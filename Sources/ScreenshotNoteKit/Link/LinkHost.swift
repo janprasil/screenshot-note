@@ -309,7 +309,8 @@ final class LinkHost:@unchecked Sendable{
 
  private func startListener(retry:Bool=true){
   failed=false
-  guard shouldRun else{onListening?(nil);flush(false);return}
+  // Bez listeneru není co ověřit; zamítnutí se zjistí znovu s dalším startem.
+  guard shouldRun else{setNetworkDenied(false);onListening?(nil);flush(false);return}
   do{
    let l=try LinkListener(macID:store.macID,macName:macName,keys:keys(),port:port,advertise:advertise)
    l.onState={[weak self,weak l] state in

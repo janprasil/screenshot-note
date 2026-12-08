@@ -1,0 +1,123 @@
+import Foundation
+import ScreenshotNoteLink
+
+/// Spojení s iPhonem je jen v buildech s flagem; produkce ho nemá.
+enum LinkFeature {
+ static func isEnabled(info:[String:Any]?)->Bool{
+  info?["ScreenshotNoteLinkEnabled"] as? Bool == true && info?["ScreenshotNoteEnvironment"] as? String != "production"
+ }
+ static let enabled=isEnabled(info:Bundle.main.infoDictionary)
+}
+
+extension Notification.Name {
+ /// Změnil se seznam spárovaných iPhonů.
+ static let linkDevicesChanged=Notification.Name("ScreenshotNoteLinkDevicesChanged")
+}
+
+/// Proč párování skončilo bez spárování.
+enum LinkPairingEnd:Equatable{case expired,declined,interrupted}
+
+enum LinkPairingState:Equatable {
+ case idle
+ /// QR kód s pozvánkou.
+ case invite(PairingInvite)
+ /// iPhone čeká na potvrzení kódu.
+ case confirm(LinkPairingRequest)
+ /// Potvrzeno, čeká se na dokončení.
+ case confirming(LinkPairingRequest)
+ case paired(name:String)
+ case ended(LinkPairingEnd)
+}
+
+/// Párování pro okno: obsluha `LinkHost` převedená na stav. Běží na hlavním vlákně.
+final class LinkPairingSession {
+ let host:LinkHost
+ private(set) var state:LinkPairingState = .idle{didSet{if state != oldValue{onChange?()}}}
+ private(set) var localNetworkDenied=false{didSet{if localNetworkDenied != oldValue{onChange?()}}}
+ var onChange:(()->Void)?
+ private var active=false
+ /// Pozvánka, ke které patří zobrazený požadavek.
+ private var invite:PairingInvite?
+
+ init(host:LinkHost){self.host=host}
+
+ /// Připojí obsluhu a ukáže novou pozvánku.
+ func start(){
+  if !active{
+   active=true
+   host.observePairing(
+    request:{[weak self] r in DispatchQueue.main.async{self?.received(r)}},
+    ended:{[weak self] in DispatchQueue.main.async{self?.pairingEnded()}},
+    paired:{[weak self] d in DispatchQueue.main.async{self?.paired(d)}},
+    localNetwork:{[weak self] denied in DispatchQueue.main.async{self?.localNetwork(denied:denied)}})
+   localNetworkDenied=host.localNetworkDenied
+  }
+  newInvite()
+ }
+
+ func newInvite(){
+  guard active else{return}
+  let fresh=host.openPairing()
+  invite=fresh;state = .invite(fresh)
+ }
+
+ /// Schválí právě zobrazený požadavek.
+ func confirm(){
+  guard active,case .confirm(let r)=state else{return}
+  state=host.confirmPairing(r) ? .confirming(r):.ended(endReason())
+ }
+
+ func decline(){
+  guard active,case .confirm=state else{return}
+  host.declinePairing()
+  state = .ended(.declined)
+ }
+
+ /// Okno se zavřelo: pozvánka končí, obsluha se odpojí. Už potvrzené párování doběhne.
+ func close(){
+  guard active else{return}
+  active=false
+  host.observePairing(request:nil,ended:nil,paired:{_ in NotificationCenter.default.post(name:.linkDevicesChanged,object:nil)},localNetwork:nil)
+  host.closePairing()
+  invite=nil;state = .idle
+ }
+
+ /// Kontrola platnosti pozvánky; volá ji časovač okna.
+ func tick(now:Date=Date()){
+  guard active,case .invite(let i)=state,i.isExpired(at:now) else{return}
+  host.closePairing()
+  state = .ended(.expired)
+ }
+
+ func received(_ r:LinkPairingRequest){
+  guard active,case .invite=state else{return}
+  state = .confirm(r)
+ }
+
+ func pairingEnded(){
+  guard active else{return}
+  switch state{
+  case .confirm,.confirming:state = .ended(endReason())
+  default:break
+  }
+ }
+
+ func paired(_ device:LinkDevice){
+  NotificationCenter.default.post(name:.linkDevicesChanged,object:nil)
+  guard active else{return}
+  switch state{
+  case .confirming(let r) where r.phoneID == device.id:state = .paired(name:device.name)
+  default:break
+  }
+ }
+
+ func localNetwork(denied:Bool){
+  guard active else{return}
+  localNetworkDenied=denied
+ }
+
+ /// Pevný stav pro export designu; s hostem nic nedělá.
+ func preview(_ state:LinkPairingState,localNetworkDenied:Bool){self.state=state;self.localNetworkDenied=localNetworkDenied}
+
+ private func endReason()->LinkPairingEnd{invite.map{$0.isExpired()} == true ? .expired:.interrupted}
+}

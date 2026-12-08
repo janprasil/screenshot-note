@@ -62,6 +62,8 @@ final class LinkHost:@unchecked Sendable{
  var onPaired:((LinkDevice)->Void)?
  /// Listener přijímá (port), nebo neběží (nil).
  var onListening:((NWEndpoint.Port?)->Void)?
+ /// Systém zamítl přístup k místní síti (true), nebo listener zase běží (false).
+ var onLocalNetworkDenied:((Bool)->Void)?
 
  /// `received`/`released`: pořadí rámců; limit se uvolňuje jen za souvislou řadu hotových.
  /// `pairing`: spojení párování nepodléhá limitu na ověření, dokud párování neskončí.
@@ -87,6 +89,7 @@ final class LinkHost:@unchecked Sendable{
  private var listening=false
  private var waiters:[(Bool)->Void]=[]
  private var enabled=false
+ private var networkDenied=false
 
  init(store:LinkDeviceStore,macName:String,advertise:Bool=true){
   self.store=store;self.macName=macName;self.advertise=advertise;devices=store.load()
@@ -115,6 +118,18 @@ final class LinkHost:@unchecked Sendable{
 
  var pairedDevices:[LinkDevice]{sync{devices}}
  var listeningPort:NWEndpoint.Port?{sync{listening ? port:nil}}
+ var localNetworkDenied:Bool{sync{networkDenied}}
+
+ /// Obsluha párování pro okno; nastavuje se na frontě hosta, nil ji odebere.
+ func observePairing(request:((LinkPairingRequest)->Void)?,ended:(()->Void)?,paired:((LinkDevice)->Void)?,localNetwork:((Bool)->Void)?){
+  sync{onPairingRequest=request;onPairingEnded=ended;onPaired=paired;onLocalNetworkDenied=localNetwork}
+ }
+
+ /// Zamítnutý přístup k místní síti hlásí Bonjour jako PolicyDenied.
+ static func isPolicyDenied(_ error:NWError)->Bool{
+  if case .dns(let code)=error{return code == DNSServiceErrorType(kDNSServiceErr_PolicyDenied)}
+  return false
+ }
 
  /// Nová pozvánka do QR kódu; předchozí a čekající párování končí.
  func openPairing()->PairingInvite{
@@ -137,6 +152,14 @@ final class LinkHost:@unchecked Sendable{
 
  func closePairing(){
   sync{invite=nil;endPendingPair(.inviteExpired);refresh()}
+ }
+
+ /// Schválí jen zobrazený požadavek: tentýž iPhone i kód.
+ @discardableResult func confirmPairing(_ request:LinkPairingRequest)->Bool{
+  sync{
+   guard let p=pendingPair,p.request.phoneID == request.phoneID else{return false}
+   return confirmPairing(code:request.code)
+  }
  }
 
  /// Potvrzení musí jmenovat zobrazený kód. Vrací false, když kód nesedí nebo párování už neplatí.
@@ -270,10 +293,15 @@ final class LinkHost:@unchecked Sendable{
      case .ready:
       if let p=l.port{self.port=p}
       self.listening=true
+      self.setNetworkDenied(false)
       // Čekatelé dřív než zpětné volání, které může listener hned restartovat.
       self.flush(true);self.onListening?(self.port)
+     case .waiting(let error):
+      NSLog("iPhone link listener waiting: %@","\(error)")
+      if Self.isPolicyDenied(error){self.setNetworkDenied(true)}
      case .failed(let error):
       NSLog("iPhone link listener failed: %@","\(error)")
+      if Self.isPolicyDenied(error){self.setNetworkDenied(true)}
       self.listener=nil;self.listening=false;l.cancel()
       // Port mohl mezitím obsadit někdo jiný; iPhone najde Mac přes Bonjour i na novém.
       if retry && self.port != .any{self.port = .any;self.startListener(retry:false)}
@@ -296,6 +324,11 @@ final class LinkHost:@unchecked Sendable{
    NSLog("iPhone link listener: %@",error.localizedDescription)
    onListening?(nil);flush(false)
   }
+ }
+
+ private func setNetworkDenied(_ denied:Bool){
+  guard networkDenied != denied else{return}
+  networkDenied=denied;onLocalNetworkDenied?(denied)
  }
 
  private func flush(_ ok:Bool){let w=waiters;waiters.removeAll();for f in w{f(ok)}}

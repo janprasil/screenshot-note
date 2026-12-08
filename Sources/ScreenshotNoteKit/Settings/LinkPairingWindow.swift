@@ -1,0 +1,146 @@
+import AppKit
+import CoreImage
+import ScreenshotNoteLink
+
+/// QR kód s ostrými moduly v zadané velikosti bodů.
+func linkQRImage(_ text:String,side:CGFloat)->NSImage?{
+ guard let filter=CIFilter(name:"CIQRCodeGenerator") else{return nil}
+ filter.setValue(Data(text.utf8),forKey:"inputMessage");filter.setValue("M",forKey:"inputCorrectionLevel")
+ guard let code=filter.outputImage,code.extent.width > 0 else{return nil}
+ // Celočíselné zvětšení bez vyhlazení, ať čtečka vidí ostré hrany.
+ let scale=max(1,floor(side*2/code.extent.width))
+ let scaled=code.samplingNearest().transformed(by:CGAffineTransform(scaleX:scale,y:scale))
+ guard let cg=CIContext().createCGImage(scaled,from:scaled.extent) else{return nil}
+ return NSImage(cgImage:cg,size:NSSize(width:side,height:side))
+}
+
+/// Okno párování iPhonu: QR pozvánka, ověřovací kód a stav oprávnění Místní síť.
+final class LinkPairingWindow:NSObject,NSWindowDelegate {
+ static let localNetworkSettings=URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork")!
+ private(set) var window:NSWindow?
+ private let session:LinkPairingSession
+ private var content=NSView();private var network=NSView()
+ private var countdown:NSTextField?
+ private var timer:Timer?
+
+ init(host:LinkHost=LinkHost.shared){session=LinkPairingSession(host:host)}
+
+ /// `preview` ukáže pevný stav bez párování (export designu).
+ func show(preview:(state:LinkPairingState,denied:Bool)?=nil){
+  if let window,window.isVisible,preview == nil{presentAppWindow(window);return}
+  let w=ScreenshotPanel(contentRect:NSRect(x:0,y:0,width:560,height:560),styleMask:[.titled,.closable,.nonactivatingPanel],backing:.buffered,defer:false)
+  w.title=L("Spárovat iPhone");w.isReleasedWhenClosed=false;w.delegate=self
+  let view=installDesignRoot(w,headerHeight:96)
+  view.addSubview(designLabel(L("Spárovat iPhone"),NSRect(x:28,y:498,width:440,height:31),size:24,weight:.semibold))
+  view.addSubview(designLabel(L("Vzdálená spoušť a nahrávání z iPhonu."),NSRect(x:28,y:474,width:440,height:20),size:12,color:AppPalette.secondary))
+  content=NSView(frame:NSRect(x:0,y:150,width:560,height:314));view.addSubview(content)
+  network=NSView(frame:NSRect(x:0,y:62,width:560,height:80));view.addSubview(network)
+  view.addSubview(designLabel(L("Spojení jen v místní síti, šifrované."),NSRect(x:28,y:22,width:504,height:20),size:11,color:AppPalette.secondary))
+  window=w
+  session.onChange={[weak self] in self?.render()}
+  if let preview{session.preview(preview.state,localNetworkDenied:preview.denied);render();presentAppWindow(w);return}
+  session.start()
+  timer=Timer.scheduledTimer(withTimeInterval:1,repeats:true){[weak self] _ in self?.session.tick();self?.updateCountdown()}
+  render()
+  presentAppWindow(w)
+ }
+
+ func windowWillClose(_ notification:Notification){
+  timer?.invalidate();timer=nil
+  session.onChange=nil;session.close()
+  window=nil
+ }
+
+ // MARK: Vykreslení
+
+ private func render(){
+  content.subviews.forEach{$0.removeFromSuperview()};countdown=nil
+  switch session.state{
+  case .idle:break
+  case .invite(let invite):renderInvite(invite)
+  case .confirm(let r):renderConfirm(r,busy:false)
+  case .confirming(let r):renderConfirm(r,busy:true)
+  case .paired(let name):
+   renderResult(symbol:"checkmark.circle.fill",tint:AppPalette.success,title:LF("„%@“ je spárovaný.",name),detail:L("iPhone se k Macu připojí sám, když jsou poblíž."),button:L("Hotovo"),action:#selector(done))
+  case .ended(let reason):
+   let (symbol,title,detail):(String,String,String)
+   switch reason{
+   case .expired:(symbol,title,detail)=("clock",L("Kód vypršel"),L("Vytvoř nový kód a naskenuj ho iPhonem do 5 minut."))
+   case .declined:(symbol,title,detail)=("xmark.circle",L("Párování odmítnuto"),L("iPhone se nespároval. Pokud to byl tvůj iPhone, zkus to znovu s novým kódem."))
+   case .interrupted:(symbol,title,detail)=("exclamationmark.triangle",L("Párování se přerušilo"),L("iPhone se odpojil dřív, než párování skončilo. Zkus to znovu s novým kódem."))
+   }
+   renderResult(symbol:symbol,tint:AppPalette.accent,title:title,detail:detail,button:L("Nový kód"),action:#selector(newCode))
+  }
+  renderNetwork()
+ }
+
+ private func renderInvite(_ invite:PairingInvite){
+  let frame=DesignSurface(frame:NSRect(x:28,y:40,width:232,height:232),fill:.white,radius:12);frame.border=AppPalette.stroke;content.addSubview(frame)
+  let qr=NSImageView(frame:NSRect(x:12,y:12,width:208,height:208));qr.imageScaling = .scaleNone
+  qr.image=linkQRImage(invite.url.absoluteString,side:208);qr.setAccessibilityLabel(L("QR kód pro spárování"));frame.addSubview(qr)
+  content.addSubview(designLabel(L("Naskenuj kód iPhonem"),NSRect(x:284,y:236,width:248,height:24),size:16,weight:.semibold))
+  content.addSubview(wrapping(L("V appce Screenshot Note na iPhonu zvol Přidat Mac a naskenuj tento kód."),NSRect(x:284,y:166,width:248,height:62),size:13))
+  content.addSubview(wrapping(L("Kód platí 5 minut a jen pro jedno spárování."),NSRect(x:284,y:124,width:248,height:34),size:11,color:AppPalette.secondary))
+  let left=designLabel("",NSRect(x:284,y:94,width:248,height:20),size:12,weight:.medium,color:AppPalette.accent);content.addSubview(left)
+  countdown=left;updateCountdown()
+ }
+
+ private func renderConfirm(_ r:LinkPairingRequest,busy:Bool){
+  let card=DesignSurface(frame:NSRect(x:28,y:30,width:504,height:254),fill:AppPalette.paper,radius:12);card.border=AppPalette.stroke;content.addSubview(card)
+  card.addSubview(designLabel(LF("Spárovat „%@“?",r.phoneName),NSRect(x:20,y:206,width:464,height:28),size:20,weight:.semibold))
+  card.addSubview(wrapping(L("Zkontroluj, že iPhone ukazuje stejný kód. Spárovaný iPhone bude moct fotit tuhle obrazovku a posílat snímky do tvých relací."),NSRect(x:20,y:140,width:464,height:58),size:13,color:AppPalette.secondary))
+  let code=designLabel("",NSRect(x:20,y:84,width:464,height:44))
+  code.attributedStringValue=NSAttributedString(string:r.code,attributes:[.font:NSFont.monospacedDigitSystemFont(ofSize:32,weight:.semibold),.foregroundColor:AppPalette.accent,.kern:4])
+  code.setAccessibilityLabel(LF("Ověřovací kód %@",r.code));card.addSubview(code)
+  if busy{
+   card.addSubview(designLabel(L("Dokončuji párování…"),NSRect(x:20,y:26,width:464,height:20),size:12,color:AppPalette.secondary))
+  }else{
+   card.addSubview(styledButton(L("Odmítnout"),frame:NSRect(x:226,y:18,width:120,height:34),target:self,action:#selector(decline)))
+   let confirm=styledButton(L("Potvrdit"),role:.primary,frame:NSRect(x:356,y:18,width:128,height:34),target:self,action:#selector(confirm))
+   card.addSubview(confirm)
+  }
+ }
+
+ private func renderResult(symbol:String,tint:NSColor,title:String,detail:String,button:String,action:Selector){
+  let icon=NSImageView(frame:NSRect(x:28,y:230,width:36,height:36))
+  icon.image=NSImage(systemSymbolName:symbol,accessibilityDescription:nil)?.withSymbolConfiguration(.init(pointSize:30,weight:.regular));icon.contentTintColor=tint;content.addSubview(icon)
+  content.addSubview(designLabel(title,NSRect(x:76,y:236,width:456,height:26),size:18,weight:.semibold))
+  content.addSubview(wrapping(detail,NSRect(x:76,y:176,width:456,height:52),size:13,color:AppPalette.secondary))
+  content.addSubview(styledButton(button,role:.primary,frame:NSRect(x:76,y:126,width:150,height:34),target:self,action:action))
+ }
+
+ /// Vysvětlení oprávnění Místní síť; po zamítnutí s cestou do Nastavení systému.
+ private func renderNetwork(){
+  network.subviews.forEach{$0.removeFromSuperview()}
+  let denied=session.localNetworkDenied
+  let box=DesignSurface(frame:NSRect(x:28,y:0,width:504,height:80),fill:denied ? NSColor.systemOrange.withAlphaComponent(0.12):AppPalette.paper,radius:10)
+  box.border=denied ? NSColor.systemOrange.withAlphaComponent(0.5):AppPalette.stroke;network.addSubview(box)
+  let icon=NSImageView(frame:NSRect(x:14,y:denied ? 47:37,width:20,height:20))
+  icon.image=NSImage(systemSymbolName:denied ? "exclamationmark.triangle.fill":"network",accessibilityDescription:nil);icon.contentTintColor=denied ? .systemOrange:AppPalette.accent;box.addSubview(icon)
+  if denied{
+   box.addSubview(designLabel(L("Přístup k místní síti je zamítnutý"),NSRect(x:44,y:48,width:280,height:18),size:13,weight:.semibold))
+   box.addSubview(wrapping(L("Povol Screenshot Note v Nastavení systému › Soukromí a zabezpečení › Místní síť."),NSRect(x:44,y:12,width:280,height:32),size:11,color:AppPalette.secondary))
+   box.addSubview(styledButton(L("Otevřít Nastavení…"),frame:NSRect(x:336,y:23,width:154,height:34),target:self,action:#selector(openNetworkSettings)))
+  }else{
+   box.addSubview(wrapping(L("Při prvním párování se macOS zeptá na přístup k místní síti. Povol ho, jinak iPhone tenhle Mac nenajde."),NSRect(x:44,y:20,width:446,height:36),size:12,color:AppPalette.secondary))
+  }
+ }
+
+ private func wrapping(_ text:String,_ frame:NSRect,size:CGFloat,color:NSColor = .labelColor)->NSTextField{
+  let f=NSTextField(wrappingLabelWithString:text);f.frame=frame;f.font = .systemFont(ofSize:size);f.textColor=color;return f
+ }
+
+ private func updateCountdown(){
+  guard let countdown,case .invite(let invite)=session.state else{return}
+  let left=max(0,Int(invite.expiresAt.timeIntervalSinceNow.rounded(.up)))
+  countdown.stringValue=LF("Platí ještě %@",String(format:"%d:%02d",left/60,left%60))
+ }
+
+ // MARK: Akce
+
+ @objc private func confirm(){session.confirm()}
+ @objc private func decline(){session.decline()}
+ @objc private func newCode(){session.newInvite()}
+ @objc private func done(){window?.close()}
+ @objc private func openNetworkSettings(){NSWorkspace.shared.open(Self.localNetworkSettings)}
+}

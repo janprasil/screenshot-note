@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 
 PRODUCTION = "https://screenshotnote.com"
 UPDATE_KEYS = ("SUFeedURL", "SUPublicEDKey", "SURequireSignedFeed", "SUVerifyUpdateBeforeExtraction")
+LINK_KEYS = ("NSLocalNetworkUsageDescription", "NSBonjourServices")
 
 
 def configuration(environment, override):
@@ -70,6 +71,16 @@ def updates(environment, feed, key):
     return {"SUFeedURL": feed, "SUPublicEDKey": key, "SURequireSignedFeed": True, "SUVerifyUpdateBeforeExtraction": True}
 
 
+def link(environment, flag):
+    """Spojení s iPhonem: zapnuté v lokálním buildu, jinde jen přes SCREENSHOT_NOTE_LINK=1, v produkci nikdy."""
+    if flag not in (None, "0", "1"):
+        raise ValueError("SCREENSHOT_NOTE_LINK must be 0 or 1")
+    enabled = environment == "local" if flag is None else flag == "1"
+    if enabled and environment == "production":
+        raise ValueError("iPhone link is not allowed in production builds")
+    return enabled
+
+
 if __name__ == "__main__":
     try:
         environment, origin = configuration(os.environ.get("SCREENSHOT_NOTE_ENV", "production"), os.environ.get("SCREENSHOT_NOTE_WEB_ORIGIN"))
@@ -77,11 +88,16 @@ if __name__ == "__main__":
         data = plistlib.loads(path.read_bytes())
         release = version(os.environ.get("SCREENSHOT_NOTE_VERSION"), os.environ.get("SCREENSHOT_NOTE_BUILD"))
         feed = updates(environment, os.environ.get("SCREENSHOT_NOTE_FEED_URL"), os.environ.get("SCREENSHOT_NOTE_ED_PUBLIC_KEY"))
+        phone = link(environment, os.environ.get("SCREENSHOT_NOTE_LINK"))
         # Kopie produkčního bundlu (staging) nesmí zdědit jeho update feed.
         for name in UPDATE_KEYS:
             data.pop(name, None)
-        data.update(ScreenshotNoteEnvironment=environment, ScreenshotNoteWebOrigin=origin, **release, **feed)
+        # Bez spojení s iPhonem appka nežádá o místní síť.
+        if not phone:
+            for name in LINK_KEYS:
+                data.pop(name, None)
+        data.update(ScreenshotNoteEnvironment=environment, ScreenshotNoteWebOrigin=origin, ScreenshotNoteLinkEnabled=phone, **release, **feed)
         path.write_bytes(plistlib.dumps(data))
-        print(f"Build environment: {environment}; web origin: {origin}; version: {data['CFBundleShortVersionString']} ({data['CFBundleVersion']}); update feed: {feed.get('SUFeedURL', 'none')}")
+        print(f"Build environment: {environment}; web origin: {origin}; version: {data['CFBundleShortVersionString']} ({data['CFBundleVersion']}); update feed: {feed.get('SUFeedURL', 'none')}; iPhone link: {'on' if phone else 'off'}")
     except (ValueError, IndexError) as error:
         sys.exit(str(error))

@@ -50,5 +50,16 @@ class BuildConfiguration(unittest.TestCase):
         key = "A" * 43 + "="
         self.assertEqual(set(config.updates("production", "https://example.invalid/appcast.xml", key)), set(config.UPDATE_KEYS))
 
+    def test_iphone_link_flag(self):
+        self.assertTrue(config.link("local", None))
+        self.assertFalse(config.link("test", None))
+        self.assertFalse(config.link("production", None))
+        self.assertTrue(config.link("test", "1"))
+        self.assertFalse(config.link("local", "0"))
+        self.assertFalse(config.link("production", "0"))
+        for environment, flag in [("production", "1"), ("local", "yes"), ("test", "")]:
+            with self.subTest(environment=environment, flag=flag), self.assertRaises(ValueError):
+                config.link(environment, flag)
+
 
 unittest.main()

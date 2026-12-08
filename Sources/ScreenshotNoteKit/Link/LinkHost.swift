@@ -30,7 +30,9 @@ final class MemoryLinkDeviceStore:LinkDeviceStore{
 /// Ověřené spojení s iPhonem.
 final class LinkPeer:@unchecked Sendable{
  let deviceID:UUID;let deviceName:String;fileprivate let link:LinkConnection
- fileprivate init(deviceID:UUID,deviceName:String,link:LinkConnection){self.deviceID=deviceID;self.deviceName=deviceName;self.link=link}
+ /// Klíč, kterým se spojení ověřilo; po jeho výměně nebo vrácení spojení končí.
+ fileprivate let key:Data
+ fileprivate init(deviceID:UUID,deviceName:String,link:LinkConnection,key:Data){self.deviceID=deviceID;self.deviceName=deviceName;self.link=link;self.key=key}
  func send(_ frame:Frame){link.send(frame)}
  func close(){link.cancel()}
 }
@@ -62,12 +64,14 @@ final class LinkHost:@unchecked Sendable{
 
  /// `received`/`released`: pořadí rámců; limit se uvolňuje jen za souvislou řadu hotových.
  /// `pairing`: spojení párování nepodléhá limitu na ověření, dokud párování neskončí.
- private struct Connection{let link:LinkConnection;var peer:LinkPeer?;var nonce:Data?;var pairing=false;var received=0;var released=0;var completed:Set<Int>=[]}
+ private struct Connection{let link:LinkConnection;var peer:LinkPeer?;var nonce:Data?;var pairing=false;var rejected=false;var received=0;var released=0;var completed:Set<Int>=[]}
  private struct PendingPair{let token:Int;let link:LinkConnection;let request:PairRequest;let inviteID:UUID;let deviceKey:Data;let code:String}
 
  private var devices:[LinkDevice]
  private var invite:PairingInvite?;private var inviteUsed=false
  private var pendingPair:PendingPair?
+ /// Potvrzené párování čeká na restart listeneru a odeslání pairAccepted; další párování počká.
+ private var confirming=false
  /// Klíčem je pořadové číslo spojení; adresa objektu se může po uvolnění opakovat.
  private var connections:[Int:Connection]=[:];private var nextToken=0
  private var listener:LinkListener?
@@ -134,25 +138,26 @@ final class LinkHost:@unchecked Sendable{
   sync{
    guard let p=pendingPair,digits(code) == digits(p.code) else{return false}
    pendingPair=nil
-   guard let invite,p.inviteID == invite.inviteID,!invite.isExpired(),!inviteUsed else{reject(p.link,.inviteExpired);endPairing(p.token);return false}
+   guard let invite,p.inviteID == invite.inviteID,!invite.isExpired(),!inviteUsed else{reject(p.token,.inviteExpired);endPairing(p.token);return false}
    let r=p.request
    let previous=devices.first{$0.id == r.phoneID}
    let device=LinkDevice(id:r.phoneID,name:r.phoneName,key:p.deviceKey,pairedAt:Date())
    // Spojení se starým klíčem končí až po úspěchu; při selhání zůstane platný starý klíč.
-   let oldConnections=connections.filter{$0.value.peer?.deviceID == r.phoneID}.map(\.key)
    devices.removeAll{$0.id == r.phoneID};devices.append(device);store.save(devices)
-   inviteUsed=true
+   inviteUsed=true;confirming=true
    let macID=store.macID,macName=macName
    // Klíč platí dřív, než se iPhone dozví, že je spárovaný.
    refresh{[weak self] ok in
     guard let self else{return}
-    guard ok,self.isCurrent(device) else{self.rollback(device,to:previous);self.reject(p.link,.inviteExpired);self.endPairing(p.token);return}
+    guard ok,self.listening,self.isCurrent(device) else{self.confirming=false;self.rollback(device,to:previous);self.reject(p.token,.inviteExpired);self.endPairing(p.token);return}
     p.link.send(Frame(.pairAccepted(PairAccepted(macID:macID,macName:macName)))){[weak self] error in
      self?.queue.async{
       guard let self else{return}
+      self.confirming=false
       if error != nil{self.rollback(device,to:previous);self.endPairing(p.token);return}
       self.finishPairing(p.token)
-      for id in oldConnections{self.connections.removeValue(forKey:id)?.link.cancel()}
+      // Spojení se starým klíčem téhož iPhonu končí.
+      self.closeStale()
       // Zařízení mohlo být mezitím odebrané nebo znovu spárované.
       if self.isCurrent(device){self.onPaired?(device)}
      }
@@ -176,13 +181,13 @@ final class LinkHost:@unchecked Sendable{
  private func rollback(_ device:LinkDevice,to previous:LinkDevice?){
   guard let i=devices.firstIndex(where:{$0.id == device.id}),devices[i] == device else{return}
   if let previous{devices[i]=previous}else{devices.remove(at:i)}
-  store.save(devices);refresh()
+  store.save(devices);closeStale();refresh()
  }
 
  func declinePairing(){
   sync{
    guard let p=pendingPair else{return}
-   pendingPair=nil;reject(p.link,.pairingDeclined);endPairing(p.token)
+   pendingPair=nil;reject(p.token,.pairingDeclined);endPairing(p.token)
   }
  }
 
@@ -190,7 +195,7 @@ final class LinkHost:@unchecked Sendable{
  func revoke(_ deviceID:UUID){
   sync{
    devices.removeAll{$0.id == deviceID};store.save(devices)
-   closeConnections(of:deviceID)
+   closeStale()
    refresh()
   }
  }
@@ -240,7 +245,8 @@ final class LinkHost:@unchecked Sendable{
      case .ready:
       if let p=l.port{self.port=p}
       self.listening=true
-      self.onListening?(self.port);self.flush(true)
+      // Čekatelé dřív než zpětné volání, které může listener hned restartovat.
+      self.flush(true);self.onListening?(self.port)
      case .failed(let error):
       NSLog("iPhone link listener failed: %@","\(error)")
       self.listener=nil;self.listening=false;l.cancel()
@@ -298,8 +304,8 @@ final class LinkHost:@unchecked Sendable{
  }
 
  private func handle(_ frame:Frame,id:Int){
-  guard let conn=connections[id] else{return}
-  let c=conn.link,seq=conn.received
+  guard let conn=connections[id],!conn.rejected else{return}
+  let seq=conn.received
   connections[id]?.received+=1
   switch frame.message{
   case .pairRequest(let r):
@@ -308,7 +314,7 @@ final class LinkHost:@unchecked Sendable{
    complete(seq,id:id);hello(h,id:id)
   default:
    // Zařízení mohlo být mezitím odebrané.
-   guard let peer=conn.peer,devices.contains(where:{$0.id == peer.deviceID}) else{complete(seq,id:id);reject(c,.notPaired);return}
+   guard let peer=conn.peer,isValid(peer) else{complete(seq,id:id);reject(id,.notPaired);return}
    guard let onRequest else{complete(seq,id:id);return}
    onRequest(frame,peer){[weak self] in self?.queue.async{self?.complete(seq,id:id)}}
   }
@@ -324,13 +330,13 @@ final class LinkHost:@unchecked Sendable{
 
  private func pairRequest(_ r:PairRequest,id:Int){
   guard let c=connections[id]?.link else{return}
-  guard let invite,r.inviteID == invite.inviteID else{reject(c,.inviteUsed);return}
-  guard !invite.isExpired() else{reject(c,.inviteExpired);return}
-  guard !inviteUsed,pendingPair == nil else{reject(c,.inviteUsed);return}
+  guard let invite,r.inviteID == invite.inviteID else{reject(id,.inviteUsed);return}
+  guard !invite.isExpired() else{reject(id,.inviteExpired);return}
+  guard !inviteUsed,!confirming,pendingPair == nil else{reject(id,.inviteUsed);return}
   let macNonce=LinkCrypto.randomBytes(16)
   let ephemeral=Curve25519.KeyAgreement.PrivateKey()
   let macKey=ephemeral.publicKey.rawRepresentation
-  guard let deviceKey=try? LinkCrypto.deviceKey(privateKey:ephemeral,peerKey:r.phoneKey,secret:invite.secret,phoneKey:r.phoneKey,macKey:macKey) else{reject(c,.malformed);return}
+  guard let deviceKey=try? LinkCrypto.deviceKey(privateKey:ephemeral,peerKey:r.phoneKey,secret:invite.secret,phoneKey:r.phoneKey,macKey:macKey) else{reject(id,.malformed);return}
   let code=LinkCrypto.verificationCode(secret:invite.secret,phoneNonce:r.phoneNonce,macNonce:macNonce,phoneKey:r.phoneKey,macKey:macKey)
   connections[id]?.pairing=true
   pendingPair=PendingPair(token:id,link:c,request:r,inviteID:invite.inviteID,deviceKey:deviceKey,code:code)
@@ -341,12 +347,12 @@ final class LinkHost:@unchecked Sendable{
  private func hello(_ h:Hello,id:Int){
   guard var conn=connections[id] else{return}
   let c=conn.link
-  guard h.version == linkProtocolVersion else{reject(c,.versionMismatch);return}
-  guard let device=devices.first(where:{$0.id == h.deviceID}) else{reject(c,.notPaired);return}
+  guard h.version == linkProtocolVersion else{reject(id,.versionMismatch);return}
+  guard let device=devices.first(where:{$0.id == h.deviceID}) else{reject(id,.notPaired);return}
   if let proof=h.proof,let nonce=conn.nonce{
    conn.nonce=nil
-   guard LinkCrypto.verify(proof:proof,deviceKey:device.key,nonce:nonce,deviceID:device.id) else{reject(c,.badProof);return}
-   conn.peer=LinkPeer(deviceID:device.id,deviceName:device.name,link:c)
+   guard LinkCrypto.verify(proof:proof,deviceKey:device.key,nonce:nonce,deviceID:device.id) else{reject(id,.badProof);return}
+   conn.peer=LinkPeer(deviceID:device.id,deviceName:device.name,link:c,key:device.key)
    connections[id]=conn
    c.send(Frame(.ready(macID:store.macID,macName:macName)))
   }else{
@@ -356,16 +362,25 @@ final class LinkHost:@unchecked Sendable{
   }
  }
 
- private func closeConnections(of deviceID:UUID){
-  for (id,conn) in connections where conn.peer?.deviceID == deviceID{connections[id]=nil;conn.link.cancel()}
+ /// Ověřené spojení platí, jen dokud iPhone má tentýž klíč.
+ private func isValid(_ peer:LinkPeer)->Bool{devices.contains{$0.id == peer.deviceID && $0.key == peer.key}}
+
+ /// Zavře ověřená spojení odebraných iPhonů a spojení s vyměněným klíčem.
+ private func closeStale(){
+  for (id,conn) in connections{if let peer=conn.peer,!isValid(peer){connections[id]=nil;conn.link.cancel()}}
  }
 
  private func endPendingPair(_ code:LinkErrorCode){
   guard let p=pendingPair else{return}
-  pendingPair=nil;reject(p.link,code);endPairing(p.token)
+  pendingPair=nil;reject(p.token,code);endPairing(p.token)
  }
 
- private func reject(_ c:LinkConnection,_ code:LinkErrorCode){c.send(Frame(.error(code))){_ in c.cancel()}}
+ /// Odmítnuté spojení už nic dalšího nezpracuje; zavře se po odeslání chyby.
+ private func reject(_ id:Int,_ code:LinkErrorCode){
+  guard let c=connections[id]?.link else{return}
+  connections[id]?.rejected=true
+  c.send(Frame(.error(code))){_ in c.cancel()}
+ }
 
  private func digits(_ s:String)->String{s.filter(\.isNumber)}
 }

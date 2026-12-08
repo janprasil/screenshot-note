@@ -40,6 +40,13 @@ if CommandLine.arguments.contains("--bridge-self-test") {
  dispatchMain()
 }
 
+if CommandLine.arguments.contains("--link-self-test") {
+ _ = NSApplication.shared;NSApp.setActivationPolicy(.prohibited)
+ DispatchQueue.global().asyncAfter(deadline:.now()+60){fputs("iPhone link test timed out after 60 s.\n",stderr);exit(1)}
+ Task{do{try await linkHostTests();exit(0)}catch{fputs("iPhone link test failed: \(error)\n",stderr);exit(1)}}
+ dispatchMain()
+}
+
 if CommandLine.arguments.contains("--context-self-test") {
  _ = NSApplication.shared;NSApp.setActivationPolicy(.prohibited)
  Task{@MainActor in do{try await captureContextTests();try elementMappingTests();try elementAnnotationTests();try curvedArrowTests();try textFitTests();try cloudAttachmentTests();try cloudAttachmentPolicyTests();print("Capture context self-test passed");exit(0)}catch{fputs("Capture context test failed: \(error)\n",stderr);exit(1)}}

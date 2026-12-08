@@ -24,14 +24,16 @@ let package = Package(
   dependencies: [
     // Aktualizace appky; minor verze se zvedá ručně po kontrole změn.
     .package(url: "https://github.com/sparkle-project/Sparkle", .upToNextMinor(from: "2.10.1")),
+    // Sdílený protokol s iPhone appkou; připnutý commit, dokud balík nemá verze (ios #2).
+    .package(url: "https://github.com/janprasil/screenshot-note-ios", revision: "d9bf936e075f08e51d4eb47ab90df24f16e2f185"),
   ],
   targets: [
     .target(name: "BridgeWire", swiftSettings: unoptimized),
     .executableTarget(name: "ScreenshotNoteBridge", dependencies: ["BridgeWire"], swiftSettings: unoptimized),
-    .target(name: "ScreenshotNoteKit", dependencies: ["BridgeWire", .product(name: "Sparkle", package: "Sparkle")], swiftSettings: testable),
+    .target(name: "ScreenshotNoteKit", dependencies: ["BridgeWire", .product(name: "Sparkle", package: "Sparkle"), .product(name: "ScreenshotNoteLink", package: "screenshot-note-ios")], swiftSettings: testable),
     .executableTarget(name: "ScreenshotNote", dependencies: ["ScreenshotNoteKit"], swiftSettings: intents, linkerSettings: frameworks),
     // Testy mimo produkční binárku; do .app se nebalí.
-    .executableTarget(name: "ScreenshotNoteTestHost", dependencies: ["ScreenshotNoteKit", "BridgeWire"], swiftSettings: unoptimized, linkerSettings: frameworks),
+    .executableTarget(name: "ScreenshotNoteTestHost", dependencies: ["ScreenshotNoteKit", "BridgeWire", .product(name: "ScreenshotNoteLink", package: "screenshot-note-ios")], swiftSettings: unoptimized, linkerSettings: frameworks),
   ],
   swiftLanguageVersions: [.v5]
 )

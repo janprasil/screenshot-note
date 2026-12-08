@@ -138,6 +138,7 @@ Tests are not part of the app binary. `./build.sh` builds the `ScreenshotNoteTes
 "/path/to/Screenshot Note Tests.app/Contents/MacOS/ScreenshotNote" --self-test
 "/path/to/Screenshot Note Tests.app/Contents/MacOS/ScreenshotNote" --folder-transfer-self-test
 "/path/to/Screenshot Note Tests.app/Contents/MacOS/ScreenshotNote" --bridge-self-test
+"/path/to/Screenshot Note Tests.app/Contents/MacOS/ScreenshotNote" --link-self-test
 "/path/to/Screenshot Note Tests.app/Contents/MacOS/ScreenshotNote" --context-self-test
 python3 tests/cloud-rest.py "/path/to/Screenshot Note Tests.app/Contents/MacOS/ScreenshotNote"
 ```

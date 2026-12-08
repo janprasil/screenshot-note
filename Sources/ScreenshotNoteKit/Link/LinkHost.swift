@@ -21,10 +21,13 @@ protocol LinkDeviceStore:AnyObject{
 final class MemoryLinkDeviceStore:LinkDeviceStore{
  let macID:UUID;private var devices:[LinkDevice]=[]
  var lastSeen:[UUID:Date]=[:]
- /// Další zápisy selžou (test).
- var failSaves=false
+ /// Další zápisy nebo načtení selžou (test).
+ var failSaves=false,failLoads=false
  init(macID:UUID,devices:[LinkDevice]=[]){self.macID=macID;self.devices=devices}
- func load()->[LinkDevice]{devices}
+ func load() throws->[LinkDevice]{
+  if failLoads{throw LinkStoreError(status:errSecInteractionNotAllowed)}
+  return devices
+ }
  func save(_ devices:[LinkDevice]) throws{
   if failSaves{throw LinkStoreError(status:errSecIO)}
   self.devices=devices
@@ -95,6 +98,7 @@ final class LinkHost:@unchecked Sendable{
  private var devices:[LinkDevice]
  /// Klíčenka se nenačetla; do dalšího úspěšného načtení se nepáruje.
  private var loadFailed=false
+ private var retryingLoad=false
  /// Poslední potvrzení selhalo na zápisu zařízení.
  private var saveFailed=false
  /// iPhony, jejichž poslední pokus o spojení měl jinou verzi protokolu.
@@ -123,7 +127,7 @@ final class LinkHost:@unchecked Sendable{
 
  init(store:LinkDeviceStore,macName:String,advertise:Bool=true){
   self.store=store;self.macName=macName;self.advertise=advertise
-  do{devices=try store.load()}catch{devices=[];loadFailed=true}
+  do{devices=try store.load()}catch{devices=[];loadFailed=true;NSLog("Screenshot Note: paired iPhones could not be loaded: %@",String(describing:error))}
   queue.setSpecific(key:onQueue,value:())
  }
 
@@ -147,8 +151,24 @@ final class LinkHost:@unchecked Sendable{
 
  /// Klíčenka mohla být při spuštění nedostupná; zkusí ji načíst znovu.
  private func reloadIfNeeded(){
-  guard loadFailed,let loaded=try? store.load() else{return}
-  loadFailed=false;devices=loaded;notifyDevicesChanged()
+  guard loadFailed else{return}
+  do{
+   devices=try store.load();loadFailed=false;notifyDevicesChanged()
+  }catch{
+   NSLog("Screenshot Note: paired iPhones could not be loaded: %@",String(describing:error))
+   // Spárované iPhony bez načtení nefungují; další pokus za minutu.
+   guard !retryingLoad else{return}
+   retryingLoad=true
+   queue.asyncAfter(deadline:.now()+60){[weak self] in self?.retryingLoad=false;self?.reloadIfNeeded();self?.refresh()}
+  }
+ }
+
+ /// Uloží zařízení; chybu zapíše do logu, ať jde dohledat.
+ private func persist(_ list:[LinkDevice])->Bool{
+  // Nenačtený seznam by přepsal uložené klíče.
+  guard !loadFailed else{return false}
+  do{try store.save(list);return true}
+  catch{NSLog("Screenshot Note: paired iPhones could not be saved: %@",String(describing:error));return false}
  }
 
  func stop(){
@@ -245,7 +265,7 @@ final class LinkHost:@unchecked Sendable{
    // Spojení se starým klíčem končí až po úspěchu; při selhání zůstane platný starý klíč.
    var next=devices;next.removeAll{$0.id == r.phoneID};next.append(device)
    // Bez uloženého klíče by se iPhone po restartu nepřipojil; párování se nepotvrdí.
-   guard !loadFailed,(try? store.save(next)) != nil else{saveFailed=true;reject(p.token,.inviteExpired);endPairing(p.token,p.ended);return false}
+   guard !loadFailed,persist(next) else{saveFailed=true;reject(p.token,.inviteExpired);endPairing(p.token,p.ended);return false}
    devices=next;notifyDevicesChanged()
    inviteUsed=true;confirming=Confirming(token:p.token,device:device,previous:previous,inviteID:p.inviteID)
    // Restart listeneru nesmí potvrzení blokovat donekonečna.
@@ -302,7 +322,7 @@ final class LinkHost:@unchecked Sendable{
   guard let i=devices.firstIndex(where:{$0.id == device.id}),devices[i] == device else{return}
   if let previous{devices[i]=previous}else{devices.remove(at:i)}
   // V paměti platí vrácený stav i při chybě zápisu; nový klíč iPhone nedostal.
-  try? store.save(devices);notifyDevicesChanged();closeStale();refresh()
+  _=persist(devices);notifyDevicesChanged();closeStale();refresh()
  }
 
  /// Odmítne jen zobrazený požadavek; jiný čekající iPhone zůstane.
@@ -324,7 +344,7 @@ final class LinkHost:@unchecked Sendable{
  @discardableResult func revoke(_ deviceID:UUID)->Bool{
   sync{
    devices.removeAll{$0.id == deviceID}
-   let saved=(try? store.save(devices)) != nil
+   let saved=persist(devices)
    outdated[deviceID]=nil;store.lastSeen[deviceID]=nil
    defer{notifyDevicesChanged()}
    // Rozběhnuté párování téhož iPhonu končí bez vracení klíče.
@@ -446,9 +466,10 @@ final class LinkHost:@unchecked Sendable{
   c.onClose={[weak self] _ in
    self?.queue.async{
     guard let self else{return}
-    let wasPeer=self.connections[id]?.peer != nil
+    let peer=self.connections[id]?.peer
     self.connections[id]=nil
-    if wasPeer{self.notifyDevicesChanged()}
+    // Poslední spojení je konec ověřeného spojení, ne jeho začátek.
+    if let peer{if self.isValid(peer){self.store.lastSeen[peer.deviceID]=Date()};self.notifyDevicesChanged()}
     if let p=self.pendingPair,p.token == id{self.pendingPair=nil;self.notifyPairingEnded(p.ended)}
     if self.confirming?.token == id{self.abortConfirmation(nil)}
    }

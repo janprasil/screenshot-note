@@ -123,18 +123,21 @@ final class LinkPairingWindow:NSObject,NSWindowDelegate {
 
  /// Stav vpravo od jména: nesouhlas verzí, spojení teď, nebo kdy naposledy.
  private func detail(_ d:LinkDeviceStatus)->(String,NSColor){
+  // Živé spojení platí víc než starší nesouhlas verzí.
+  if d.connected{return (L("připojený teď"),AppPalette.success)}
   switch d.outdated{
   case .macApp?:return (L("Aktualizuj appku na Macu"),.systemOrange)
   case .phoneApp?:return (L("Aktualizuj appku na iPhonu"),.systemOrange)
   case .unknown?:return (L("Aktualizuj obě appky"),.systemOrange)
   case nil:break
   }
-  if d.connected{return (L("připojený teď"),AppPalette.success)}
   guard let seen=d.lastSeen else{return (LF("spárovaný %@",Self.day(d.pairedAt)),AppPalette.secondary)}
-  return (LF("naposledy %@",Calendar.current.isDateInToday(seen) ? seen.formatted(date:.omitted,time:.shortened):Self.day(seen)),AppPalette.secondary)
+  return (LF("naposledy %@",Calendar.current.isDateInToday(seen) ? seen.formatted(Date.FormatStyle(date:.omitted,time:.shortened).locale(Self.locale)):Self.day(seen)),AppPalette.secondary)
  }
 
- private static func day(_ date:Date)->String{date.formatted(.dateTime.day().month())}
+ /// Data v jazyce appky, ne systému.
+ private static var locale:Locale{Locale(identifier:AppLanguage.current)}
+ private static func day(_ date:Date)->String{date.formatted(Date.FormatStyle().day().month().locale(locale))}
 
  private func renderInvite(_ invite:PairingInvite){
   let frame=DesignSurface(frame:NSRect(x:28,y:40,width:232,height:232),fill:.white,radius:12);frame.border=AppPalette.stroke;content.addSubview(frame)

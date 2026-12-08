@@ -76,7 +76,18 @@ func linkDevicesTests()async throws{
  try check(await until{state() == .paired(name:"Testovací iPhone")},"not paired after the store recovered: \(state())")
  try check(memory.load().map(\.id) == [phoneID],"device not saved")
  onMain{session.close()}
- print("PASS: a failed Keychain write blocks pairing with its own state; the next code pairs once the write works")
+ // Nenačtená Klíčenka: nic se nepřepíše, odebrání selže, další otevření párování ji načte.
+ let unread=MemoryLinkDeviceStore(macID:UUID(),devices:[stored]);unread.failLoads=true
+ let blocked=LinkHost(store:unread,macName:"Test Mac",advertise:false)
+ blocked.start();defer{blocked.stop()}
+ try check(blocked.pairedDevices.isEmpty,"devices listed without a load")
+ try check(!blocked.revoke(stored.id),"revoke saved over an unread store")
+ unread.failLoads=false
+ try check(try unread.load() == [stored],"unread store was overwritten")
+ _=blocked.openPairing()
+ try check(blocked.pairedDevices == [stored],"store not reloaded when pairing opened")
+ blocked.closePairing()
+ print("PASS: a failed Keychain write blocks pairing with its own state; an unread Keychain is never overwritten and reloads; the next code pairs")
 
  // Seznam: připojený teď, po odpojení poslední spojení; odebrání zavře spojení hned, i když zápis selže.
  try check(host.deviceStatuses.first.map{!$0.connected && $0.lastSeen == nil} == true,"status before connecting: \(host.deviceStatuses)")

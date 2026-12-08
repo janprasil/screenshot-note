@@ -64,13 +64,13 @@ final class LinkPairingSession {
  /// Schválí právě zobrazený požadavek.
  func confirm(){
   guard active,case .confirm(let r)=state else{return}
-  state=host.confirmPairing(r) ? .confirming(r):.ended(endReason())
+  if host.confirmPairing(r){state = .confirming(r)}else{end(endReason())}
  }
 
  func decline(){
   guard active,case .confirm(let r)=state else{return}
   // Zobrazený požadavek mezitím mohl skončit; jiný iPhone se odmítnutím netrefí.
-  state=host.declinePairing(r) ? .ended(.declined):.ended(endReason())
+  end(host.declinePairing(r) ? .declined:endReason())
  }
 
  /// Okno se zavřelo: pozvánka končí, obsluha se odpojí. Už potvrzené párování doběhne.
@@ -86,19 +86,20 @@ final class LinkPairingSession {
  /// Kontrola platnosti pozvánky; volá ji časovač okna.
  func tick(now:Date=Date()){
   guard active,case .invite(let i)=state,i.isExpired(at:now) else{return}
-  host.closePairing()
-  state = .ended(.expired)
+  end(.expired)
  }
 
  func received(_ r:LinkPairingRequest){
-  guard active,case .invite=state else{return}
+  guard active else{return}
+  // Okno požadavek neukazuje; iPhone nesmí čekat na potvrzení, které nepřijde.
+  guard case .invite=state else{host.declinePairing(r);return}
   state = .confirm(r)
  }
 
  func pairingEnded(){
   guard active else{return}
   switch state{
-  case .confirm,.confirming:state = .ended(endReason())
+  case .confirm,.confirming:end(endReason())
   default:break
   }
  }
@@ -119,6 +120,12 @@ final class LinkPairingSession {
 
  /// Pevný stav pro export designu; s hostem nic nedělá.
  func preview(_ state:LinkPairingState,localNetworkDenied:Bool){self.state=state;self.localNetworkDenied=localNetworkDenied}
+
+ /// Neúspěšný konec: stará pozvánka přestane platit, další pokus potřebuje nový kód.
+ private func end(_ reason:LinkPairingEnd){
+  host.closePairing()
+  state = .ended(reason)
+ }
 
  private func endReason()->LinkPairingEnd{invite.map{$0.isExpired()} == true ? .expired:.interrupted}
 }

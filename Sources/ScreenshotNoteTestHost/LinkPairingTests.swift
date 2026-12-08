@@ -67,6 +67,13 @@ func linkPairingSessionTests()async throws{
  catch PhoneLinkError.rejected(let code){try check(code == .pairingDeclined,"declined: \(code)")}
  try? await Task.sleep(nanoseconds:200_000_000)
  try check(state() == .ended(.declined),"after decline: \(state())")
+ // Po odmítnutí stará pozvánka neplatí; nový pokus hned selže.
+ try check(await until{host.listeningPort == port},"listener left \(port) after decline")
+ do{_=try await PhoneLink(deviceID:UUID(),deviceName:"Znovu").pair(invite:second,endpoint:endpoint(port)){_ in};throw PairingTestError(message:"declined invite paired again")}
+ catch PhoneLinkError.rejected(let code){try check(code == .inviteUsed || code == .inviteExpired,"retry after decline: \(code)")}
+ catch let error as PairingTestError{throw error}
+ catch{/* Bez klíče pozvánky TLS nenaváže. */}
+ try check(state() == .ended(.declined),"retry changed the window: \(state())")
 
  // Vypršení: okno ukáže vypršelý kód a pozvánka už nespáruje.
  onMain{session.newInvite()}

@@ -98,7 +98,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
    // Dávka z Fotek jde ke kontrole stejně jako série; volné okno ji hned ukáže.
    remote.batches.deliver={[weak self] batch in
     guard let self else{return false}
-    self.deliverRemote(RemoteCaptureService.Handover(device:batch.device,series:batch.batchID,target:batch.target,files:batch.files,directory:batch.directory,open:true,keys:batch.keys))
+    self.deliverRemote(RemoteCaptureService.Handover(device:batch.device,series:batch.batchID,target:batch.target,files:batch.files,directory:batch.directory,open:true,keys:batch.keys,notes:batch.notes))
     return true
    }
    remote.attach(to:LinkHost.shared)

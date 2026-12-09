@@ -167,3 +167,4 @@ PASS: a batch from iPhone Photos arrives in chunks, passes its checksums and goe
 PASS: a retried batch gets its stored result after a restart and items already delivered to the target are skipped as duplicates until their review is discarded
 PASS: an interrupted batch resumes from the bytes the Mac already has; a gap in the chunks ends the batch
 PASS: a corrupted item, a vanished target or a delivery the Mac did not take fails the batch without recording it; the retry then delivers
+PASS: a screen recording from iPhone becomes a Mac recording (20 fps, upright) and anything over 60 s is split into captioned parts

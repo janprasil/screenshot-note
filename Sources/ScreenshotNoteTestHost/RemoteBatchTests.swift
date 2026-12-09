@@ -1,3 +1,4 @@
+import AVFoundation
 import CryptoKit
 import Foundation
 import ImageIO
@@ -32,12 +33,12 @@ func remoteBatchTests()async throws{
   }}
  }
  func result(_ reply:LinkMessage?)->BatchResult?{if case .batchResult(let r)=reply{return r};return nil}
- func upload(_ receiver:RemoteBatchReceiver,_ header:BatchHeader,_ data:[String:Data],device:UUID,from offsets:[String:Int64]=[:])async{
+ func upload(_ receiver:RemoteBatchReceiver,_ header:BatchHeader,_ data:[String:Data],device:UUID,from offsets:[String:Int64]=[:],chunk size:Int=7)async{
   for item in header.items{
    let body=data[item.id]!,start=Int(offsets[item.id] ?? 0)
    var offset=start
    while offset<body.count{
-    let end=min(offset+7,body.count)
+    let end=min(offset+size,body.count)
     _ = await send(receiver,.chunk(ChunkHeader(batchID:header.batchID,itemID:item.id,offset:Int64(offset))),body:body.subdata(in:offset..<end),device:device)
     offset=end
    }
@@ -123,6 +124,57 @@ func remoteBatchTests()async throws{
  let video=BatchHeader(batchID:UUID(),target:target,items:[item("clip",clip,"mp4",at:6000,kind:.screenRecording)])
  _ = await send(receiver,.batchBegin(video),device:phone)
  await upload(receiver,video,["clip":clip],device:phone)
- try check(result(await send(receiver,.batchEnd(batchID:video.batchID),device:phone))?.failure == .internalError,"video not yet supported")
+ try check(result(await send(receiver,.batchEnd(batchID:video.batchID),device:phone))?.failure == .internalError,"unreadable video")
  print("PASS: a corrupted item, a vanished target or a delivery the Mac did not take fails the batch without recording it; the retry then delivers")
+
+ // Záznam z iPhonu na výšku (65 s, 30 fps): převod na 20 fps, otočení podle iPhonu, dvě části s popiskem.
+ let recording=try portraitRecording(seconds:65)
+ let movie=BatchHeader(batchID:UUID(),target:target,items:[item("recording",recording,"mov",at:7000,kind:.screenRecording),item("after",more,"png",at:8000)])
+ _ = await send(receiver,.batchBegin(movie),device:phone)
+ await upload(receiver,movie,["recording":recording,"after":more],device:phone,chunk:FrameCodec.chunkSize)
+ let movieResult=result(await send(receiver,.batchEnd(batchID:movie.batchID),device:phone))
+ try check(movieResult?.failure == nil && movieResult?.delivered == 2,"video batch: \(String(describing:movieResult))")
+ let parts=delivered.last!.files
+ try check(parts.count == 3,"two parts and the photo: \(parts.map(\.lastPathComponent))")
+ let infos=parts.prefix(2).map{readVideoInfo(videoSidecars($0)[1])}
+ try check(infos.allSatisfy{$0 != nil} && parts.prefix(2).allSatisfy{fm.fileExists(atPath:videoSidecars($0)[0].path)},"video sidecars")
+ let durations=infos.compactMap{$0?.durationMs}
+ try check(durations.count == 2 && abs(durations[0]-60000)<=100 && abs(durations[1]-5000)<=200,"part lengths: \(durations)")
+ try check(infos.allSatisfy{$0?.width == 128 && $0?.height == 256} && parts.prefix(2).allSatisfy{width($0) == 128},"portrait orientation: \(infos.map{($0?.width,$0?.height)})")
+ let asset=AVURLAsset(url:videoSidecars(parts[0])[0])
+ let fps=asset.tracks(withMediaType:.video).first?.nominalFrameRate ?? 0
+ try check(abs(fps-Float(RecordingLimits.fps))<1,"frame rate \(fps)")
+ let notes=delivered.last!.notes
+ try check(notes.count == 2 && notes[parts[0].lastPathComponent] != notes[parts[1].lastPathComponent] && notes[parts[2].lastPathComponent] == nil,"part captions: \(notes)")
+ // Stejné video znovu je duplicita; převedené části se smažou.
+ let deliveredBefore=delivered.count
+ let movieAgain=BatchHeader(batchID:UUID(),target:target,items:[movie.items[0]])
+ _ = await send(receiver,.batchBegin(movieAgain),device:phone)
+ await upload(receiver,movieAgain,["recording":recording],device:phone,chunk:FrameCodec.chunkSize)
+ let movieDupe=result(await send(receiver,.batchEnd(batchID:movieAgain.batchID),device:phone))
+ try check(movieDupe?.skippedDuplicates == 1 && movieDupe?.delivered == 0 && delivered.count == deliveredBefore,"video duplicate: \(String(describing:movieDupe))")
+ print("PASS: a screen recording from iPhone becomes a Mac recording (20 fps, upright) and anything over 60 s is split into captioned parts")
+}
+
+/// Záznam na výšku: buffer 256×128 s otočením o 90°, jako iPhone ukládá video z kamery.
+private func portraitRecording(seconds:Int)throws->Data{
+ let url=fm.temporaryDirectory.appendingPathComponent("portrait-\(UUID().uuidString).mov");defer{try? fm.removeItem(at:url)}
+ let width=256,height=128
+ let writer=try AVAssetWriter(outputURL:url,fileType:.mov)
+ let input=AVAssetWriterInput(mediaType:.video,outputSettings:[AVVideoCodecKey:AVVideoCodecType.h264,AVVideoWidthKey:width,AVVideoHeightKey:height])
+ input.transform=CGAffineTransform(rotationAngle:.pi/2)
+ let adaptor=AVAssetWriterInputPixelBufferAdaptor(assetWriterInput:input,sourcePixelBufferAttributes:[kCVPixelBufferPixelFormatTypeKey as String:kCVPixelFormatType_32BGRA,kCVPixelBufferWidthKey as String:width,kCVPixelBufferHeightKey as String:height])
+ writer.add(input);guard writer.startWriting() else{throw writer.error ?? CocoaError(.fileWriteUnknown)};writer.startSession(atSourceTime:.zero)
+ for frame in 0..<(seconds*30){
+  while !input.isReadyForMoreMediaData{Thread.sleep(forTimeInterval:0.002)}
+  var buffer:CVPixelBuffer?;CVPixelBufferPoolCreatePixelBuffer(nil,adaptor.pixelBufferPool!,&buffer);guard let buffer else{throw CocoaError(.fileWriteUnknown)}
+  CVPixelBufferLockBaseAddress(buffer,[]);let base=CVPixelBufferGetBaseAddress(buffer)!.assumingMemoryBound(to:UInt8.self)
+  // Scéna se mění každé 3 s, aby vznikly klíčové snímky.
+  memset(base,Int32((frame/90)*37%256),CVPixelBufferGetBytesPerRow(buffer)*height)
+  CVPixelBufferUnlockBaseAddress(buffer,[])
+  adaptor.append(buffer,withPresentationTime:CMTime(value:CMTimeValue(frame),timescale:30))
+ }
+ input.markAsFinished();let done=DispatchSemaphore(value:0);writer.finishWriting{done.signal()};done.wait()
+ guard writer.status == .completed else{throw writer.error ?? CocoaError(.fileWriteUnknown)}
+ return try Data(contentsOf:url)
 }

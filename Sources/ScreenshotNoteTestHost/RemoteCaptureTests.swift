@@ -127,16 +127,25 @@ func remoteCaptureTests()async throws{
  await onMain{done in system.hung?();system.hung=nil;done(())}
  await onMain{done in DispatchQueue.main.async{done(())}}
  system.hangs=nil;service.displayListDeadline=8
+ // Seznam, který čekal ve frontě skoro celý limit iPhonu, přijde hned a bez snímání.
+ let queuedList=system.captures
+ let lateList:LinkMessage=await onMain{done in service.handle(.listDisplays,device:UUID(),reply:done,waited:11.5)}
+ if case .displays(let list)=lateList{try check(list.count == 2 && system.captures == queuedList,"late display list captured")}else{throw RemoteTestError(message:"late list: \(lateList)")}
  // Odebraný iPhone: další displeje se už nesnímají.
  let unwanted=system.captures
  displays=await onMain{service.listDisplays(wanted:{false},$0)}
  try check(system.captures == unwanted && displays.count == 2 && displays.allSatisfy{$0.thumbnail == nil},"refresh for a revoked iPhone kept capturing")
- // Složky ukončených instancí appky zmizí, běžící zůstanou.
+ // Složky jiných instancí: zamčená zůstane, nezamčená (spadlá appka, i se znovupoužitým PID) zmizí.
  let root=staging.appendingPathComponent("instances")
- for name in ["2147483000","1","notes"]{try FileManager.default.createDirectory(at:root.appendingPathComponent(name),withIntermediateDirectories:true)}
- RemoteCaptureService.removeAbandoned(besides:root.appendingPathComponent(String(ProcessInfo.processInfo.processIdentifier)))
+ for name in ["live","crashed","1"]{try FileManager.default.createDirectory(at:root.appendingPathComponent(name),withIntermediateDirectories:true)}
+ let held=RemoteCaptureService.lockOwnership(of:root.appendingPathComponent("live"))
+ FileManager.default.createFile(atPath:root.appendingPathComponent("crashed/.owner").path,contents:nil)
+ let own=root.appendingPathComponent("own")
+ try FileManager.default.createDirectory(at:own,withIntermediateDirectories:true)
+ RemoteCaptureService.removeAbandoned(besides:own)
+ close(held)
  let instances=Set(try FileManager.default.contentsOfDirectory(atPath:root.path))
- try check(instances == ["1","notes"],"abandoned staging: \(instances)")
+ try check(held >= 0 && instances == ["live","own"],"abandoned staging: \(instances)")
  try FileManager.default.removeItem(at:root)
  // Displej připojený během snímání náhledů je v odpovědi; dávka náhledů se zahodí.
  let plugged=RemoteDisplay(id:9,name:"Projektor",bounds:CGRect(x:756,y:0,width:800,height:600),pixelWidth:800,pixelHeight:600)
@@ -246,7 +255,7 @@ func remoteCaptureTests()async throws{
  busy=false
  // Požadavek, který čekal ve frontě po limitu, snímek nespustí.
  let queuedBefore=system.captures
- let late:LinkMessage=await onMain{done in service.handle(.capture(ScreenshotNoteLink.CaptureRequest(seriesID:UUID(),displayID:1,target:target)),device:phone,reply:done,late:true)}
+ let late:LinkMessage=await onMain{done in service.handle(.capture(ScreenshotNoteLink.CaptureRequest(seriesID:UUID(),displayID:1,target:target)),device:phone,reply:done,waited:9)}
  if case .captureResult(let r)=late{try check(r.failure == .tooSoon && system.captures == queuedBefore,"late queued shot: \(r)")}else{throw RemoteTestError(message:"late queued shot: \(late)")}
  // Odstup mezi snímky hlídá i Mac.
  let throttled=UUID()

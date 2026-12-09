@@ -94,7 +94,13 @@ final class RemoteCaptureService{
  /// Vzdálený snímek začal (true) nebo skončil; místní snímání mezitím čeká.
  var onCapturing:(Bool)->Void={_ in}
  /// Monotónní čas; posun systémových hodin nesmí zastavit spoušť ani úklid.
- var now:()->Date={Date(timeIntervalSinceReferenceDate:ProcessInfo.processInfo.systemUptime)}
+ var now:()->Date={Date(timeIntervalSinceReferenceDate:RemoteCaptureService.uptime())}
+ /// Monotónní čas včetně spánku Macu; iPhone mezitím čeká dál.
+ static func uptime()->TimeInterval{Double(clock_gettime_nsec_np(CLOCK_MONOTONIC))/1e9}
+ /// Na seznam displejů iPhone čeká 15 s; odpověď musí odejít dřív, i když požadavek čekal ve frontě.
+ static let listBudget:TimeInterval=12
+ /// Zámek, kterým tahle instance drží svou složku; úklid jiných instancí ji tak nesmaže.
+ private var ownerLock:Int32 = -1
  /// Náhledy displejů se znovu snímají nejdřív po této době; mezitím se vrací uložené.
  var thumbnailReuse:TimeInterval=5
  /// Nejvýš tolik bajtů snímků čeká v dočasné složce.
@@ -141,6 +147,8 @@ final class RemoteCaptureService{
  func attach(to host:LinkHost){
   attached=true
   try? FileManager.default.removeItem(at:staging)
+  try? FileManager.default.createDirectory(at:staging,withIntermediateDirectories:true)
+  ownerLock=Self.lockOwnership(of:staging)
   Self.removeAbandoned(besides:staging)
   host.handleRequests{[weak self,weak host] frame,peer,request in
    let message=frame.message
@@ -148,25 +156,38 @@ final class RemoteCaptureService{
    // Zahlcující iPhone přijde o spojení; jinak by drobné rámce dál plnily frontu.
    guard let release=self.admit(device:peer.deviceID,release:request) else{request();peer.close();return}
    // Požadavky jednoho iPhonu jdou po sobě; odpovědi a uvolnění limitu tak drží pořadí rámců.
-   let admitted=ProcessInfo.processInfo.systemUptime
+   let admitted=Self.uptime()
    DispatchQueue.main.async{
     self.enqueue(peer.deviceID){next in
      let done={release();next()}
      // iPhone mohl být mezitím odebraný nebo odpojený; jeho požadavek už nic nespustí.
      guard host?.isAuthorized(peer) == true else{done();return}
-     let late=ProcessInfo.processInfo.systemUptime-admitted>Self.queueLimit
-     self.handle(message,device:peer.deviceID,reply:{peer.send(Frame($0),sent:done)},finished:done,authorized:{host?.isAuthorized(peer) == true},late:late)
+     self.handle(message,device:peer.deviceID,reply:{peer.send(Frame($0),sent:done)},finished:done,authorized:{host?.isAuthorized(peer) == true},waited:Self.uptime()-admitted)
     }
    }
   }
  }
 
- /// Smaže složky jiných instancí, jejichž proces už neběží.
+ /// Zamkne složku pro tuhle instanci; zámek drží otevřený soubor a zmizí s procesem.
+ static func lockOwnership(of directory:URL)->Int32{
+  let fd=open(directory.appendingPathComponent(".owner").path,O_RDWR|O_CREAT|O_CLOEXEC,0o600)
+  guard fd >= 0 else{return -1}
+  if flock(fd,LOCK_EX|LOCK_NB) != 0{close(fd);return -1}
+  return fd
+ }
+
+ /// Smaže složky jiných instancí, které nikdo nedrží zamčené; PID se může opakovat, zámek ne.
  static func removeAbandoned(besides staging:URL){
   let parent=staging.deletingLastPathComponent()
-  for name in (try? FileManager.default.contentsOfDirectory(atPath:parent.path)) ?? []{
-   guard let pid=Int32(name),pid != ProcessInfo.processInfo.processIdentifier,kill(pid,0) != 0,errno == ESRCH else{continue}
-   try? FileManager.default.removeItem(at:parent.appendingPathComponent(name))
+  for name in (try? FileManager.default.contentsOfDirectory(atPath:parent.path)) ?? [] where name != staging.lastPathComponent{
+   let directory=parent.appendingPathComponent(name)
+   let fd=open(directory.appendingPathComponent(".owner").path,O_RDONLY|O_CLOEXEC)
+   if fd >= 0{
+    let held=flock(fd,LOCK_EX|LOCK_NB) != 0
+    close(fd)
+    if held{continue}
+   }
+   try? FileManager.default.removeItem(at:directory)
   }
  }
 
@@ -204,13 +225,13 @@ final class RemoteCaptureService{
 
  /// Každý požadavek skončí právě jednou: odpovědí `reply`, nebo bez ní voláním `finished`.
  /// `authorized`: iPhone pořád smí; seznam displejů bez oprávněného čekatele další náhledy nesnímá.
- /// `late`: požadavek čekal ve frontě příliš dlouho; snímek se nepořídí.
- func handle(_ message:LinkMessage,device:UUID,reply:@escaping (LinkMessage)->Void,finished:@escaping ()->Void={},authorized:@escaping ()->Bool={true},late:Bool=false){
+ /// `waited`: jak dlouho požadavek čekal ve frontě; zkracuje limit obnovy a starý snímek nespustí.
+ func handle(_ message:LinkMessage,device:UUID,reply:@escaping (LinkMessage)->Void,finished:@escaping ()->Void={},authorized:@escaping ()->Bool={true},waited:TimeInterval=0){
   dispatchPrecondition(condition:.onQueue(.main))
   switch message{
-  case .listDisplays:listDisplays(wanted:authorized){reply(.displays($0))}
+  case .listDisplays:listDisplays(wanted:authorized,within:Self.listBudget-waited){reply(.displays($0))}
   case .capture(let request):
-   if late{reply(.captureResult(CaptureResult(requestID:request.requestID,failure:.tooSoon)));return}
+   if waited>Self.queueLimit{reply(.captureResult(CaptureResult(requestID:request.requestID,failure:.tooSoon)));return}
    capture(request,device:device,authorized:authorized){reply(.captureResult($0))}
   // iPhone čeká na knihovnu hned po displejích; relace a složky doplní tiché ukládání do relace.
   case .listLibrary:reply(.library(LibrarySnapshot(sessions:[],folders:[])))
@@ -223,6 +244,7 @@ final class RemoteCaptureService{
   guard attached else{return}
   ScreenCapture.terminateAll()
   series.removeAll();orphans.removeAll();thumbnailCache=nil;try? FileManager.default.removeItem(at:staging)
+  if ownerLock >= 0{close(ownerLock);ownerLock = -1}
  }
 
  /// Snímky série v pořadí pořízení.
@@ -230,20 +252,24 @@ final class RemoteCaptureService{
 
  // MARK: Displeje
 
- func listDisplays(wanted:@escaping ()->Bool={true},_ completion:@escaping ([DisplayInfo])->Void){
+ /// `within`: kolik času zbývá do limitu iPhonu; bez rezervy přijde hned seznam bez snímání.
+ func listDisplays(wanted:@escaping ()->Bool={true},within:TimeInterval=listBudget,_ completion:@escaping ([DisplayInfo])->Void){
+  let plain={completion(Self.fitted(self.system.displays().map{$0.info(thumbnail:self.cachedThumbnail($0))}))}
+  guard within >= 1 else{plain();return}
   // Souběžné obnovy sdílí jedno snímání; procesy se nehromadí.
   if displayWaiters != nil{
-   guard displayWaiters!.count<Self.maxDisplayWaiters else{completion(system.displays().map{$0.info(thumbnail:nil)});return}
+   // Rozběhnutá obnova skončí do svého limitu; kdo má méně času, dostane seznam hned.
+   guard displayWaiters!.count<Self.maxDisplayWaiters,within >= displayListDeadline else{plain();return}
    displayWaiters!.append((wanted,completion));return
   }
   displayWaiters=[(wanted,completion)]
-  collectDisplays(wanted:{[weak self] in self?.displayWaiters?.contains{$0.wanted()} ?? false}){[self] list in
+  collectDisplays(deadline:min(displayListDeadline,within-0.5),wanted:{[weak self] in self?.displayWaiters?.contains{$0.wanted()} ?? false}){[self] list in
    let waiters=displayWaiters ?? [];displayWaiters=nil
    for waiter in waiters{waiter.completion(list)}
   }
  }
 
- private func collectDisplays(wanted:@escaping ()->Bool,_ completion:@escaping ([DisplayInfo])->Void){
+ private func collectDisplays(deadline:TimeInterval,wanted:@escaping ()->Bool,_ completion:@escaping ([DisplayInfo])->Void){
   let displays=system.displays()
   // Bez oprávnění, na zamčeném Macu nebo s plným diskem přijde seznam bez náhledů.
   guard system.hasScreenAccess,!system.isLocked,stagedBytes<stagingBudget,hasFreeSpace(),previewsRunning == 0 else{completion(Self.fitted(displays.map{$0.info(thumbnail:cachedThumbnail($0))}));return}
@@ -259,7 +285,7 @@ final class RemoteCaptureService{
   var done=false,blocked=false
   let locks=system.lockCount,layout=system.layoutCount
   // Celá obnova má jeden limit, iPhone na odpověď čeká 15 s; po něm jdou hotové náhledy.
-  DispatchQueue.main.asyncAfter(deadline:.now()+displayListDeadline){finish()}
+  DispatchQueue.main.asyncAfter(deadline:.now()+deadline){finish()}
   func next(){
    guard !done else{return}
    // Zamčení nebo ztráta oprávnění během obnovy zahodí celou dávku, i když se mezitím vrátí.

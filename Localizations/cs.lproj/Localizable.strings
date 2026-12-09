@@ -1017,8 +1017,6 @@
 "Spojení pro iPhone se nepodařilo spustit. Zkus to znovu s novým kódem." = "Spojení pro iPhone se nepodařilo spustit. Zkus to znovu s novým kódem.";
 "Klíč se nepodařilo uložit" = "Klíč se nepodařilo uložit";
 "Klíčenka spárování neuložila, iPhone spárovaný není. Zkus to znovu s novým kódem." = "Klíčenka spárování neuložila, iPhone spárovaný není. Zkus to znovu s novým kódem.";
-"SPÁROVANÉ IPHONY" = "SPÁROVANÉ IPHONY";
-"Zatím žádný spárovaný iPhone." = "Zatím žádný spárovaný iPhone.";
 "Odebrat „%@“" = "Odebrat „%@“";
 "Aktualizuj appku na Macu" = "Aktualizuj appku na Macu";
 "Aktualizuj appku na iPhonu" = "Aktualizuj appku na iPhonu";
@@ -1030,3 +1028,7 @@
 "iPhone se hned odpojí. Pro další spojení s tímto Macem ho bude potřeba znovu spárovat." = "iPhone se hned odpojí. Pro další spojení s tímto Macem ho bude potřeba znovu spárovat.";
 "Klíč se nepodařilo odebrat z Klíčenky" = "Klíč se nepodařilo odebrat z Klíčenky";
 "iPhone je odpojený, ale po restartu appky se může znovu připojit. Zkus ho odebrat znovu." = "iPhone je odpojený, ale po restartu appky se může znovu připojit. Zkus ho odebrat znovu.";
+"iPhony" = "iPhony";
+"iPhony spárované s tímto Macem." = "iPhony spárované s tímto Macem.";
+"Spárované iPhony" = "Spárované iPhony";
+"Přidat iPhone" = "Přidat iPhone";

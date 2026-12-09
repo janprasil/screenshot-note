@@ -17,49 +17,70 @@ func linkQRImage(_ text:String,side:CGFloat)->NSImage?{
 /// Řádky seznamu odshora.
 private final class LinkDeviceRows:NSView{override var isFlipped:Bool{true}}
 
-/// Okno párování iPhonu: QR pozvánka, ověřovací kód, spárované iPhony a stav oprávnění Místní síť.
+/// Okno iPhonů: seznam spárovaných, nebo párování (QR pozvánka a ověřovací kód); vždy se stavem oprávnění Místní síť.
+/// Bez spárovaného iPhonu se otevře rovnou párování.
 final class LinkPairingWindow:NSObject,NSWindowDelegate {
  static let localNetworkSettings=URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork")!
  private(set) var window:NSWindow?
  private let session:LinkPairingSession
- private var content=NSView();private var network=NSView();private var deviceList=NSView()
+ private var content=NSView();private var network=NSView()
+ private var title=NSTextField(),subtitle=NSTextField()
+ /// Tlačítko zpět na seznam pod párováním; jen když nějaký iPhone spárovaný je.
+ private var back:NSButton?
+ /// Seznam, nebo párování.
+ private var pairing=false
  private var countdown:NSTextField?
  private var timer:Timer?
  private var activation:NSObjectProtocol?;private var devicesObserver:NSObjectProtocol?
  /// Pevný seznam pro export designu.
  private var previewDevices:[LinkDeviceStatus]?
+ private var previewDenied=false
+ /// Stav sítě, který banner právě ukazuje.
+ private var shownDenied=false
+ /// Při párování platí stav relace, jinak stav hostu.
+ private var localNetworkDenied:Bool{previewDevices != nil ? previewDenied:pairing ? session.localNetworkDenied:session.host.localNetworkDenied}
+ private var devices:[LinkDeviceStatus]{previewDevices ?? session.host.deviceStatuses}
 
  init(host:LinkHost=LinkHost.shared){session=LinkPairingSession(host:host)}
 
  /// `preview` ukáže pevný stav bez párování (export designu).
  func show(preview:(state:LinkPairingState,denied:Bool,devices:[LinkDeviceStatus])?=nil){
   if let window,window.isVisible,preview == nil{presentAppWindow(window);return}
-  let w=ScreenshotPanel(contentRect:NSRect(x:0,y:0,width:560,height:730),styleMask:[.titled,.closable,.nonactivatingPanel],backing:.buffered,defer:false)
-  w.title=L("Spárovat iPhone");w.isReleasedWhenClosed=false;w.delegate=self
+  let w=ScreenshotPanel(contentRect:NSRect(x:0,y:0,width:560,height:560),styleMask:[.titled,.closable,.nonactivatingPanel],backing:.buffered,defer:false)
+  w.title=L("iPhony");w.isReleasedWhenClosed=false;w.delegate=self
   let view=installDesignRoot(w,headerHeight:96)
-  view.addSubview(designLabel(L("Spárovat iPhone"),NSRect(x:28,y:668,width:440,height:31),size:24,weight:.semibold))
-  view.addSubview(designLabel(L("Spojení s appkou Screenshot Note pro iPhone."),NSRect(x:28,y:644,width:440,height:20),size:12,color:AppPalette.secondary))
-  content=NSView(frame:NSRect(x:0,y:320,width:560,height:314));view.addSubview(content)
-  deviceList=NSView(frame:NSRect(x:0,y:154,width:560,height:158));view.addSubview(deviceList)
+  title=designLabel("",NSRect(x:28,y:498,width:440,height:31),size:24,weight:.semibold);view.addSubview(title)
+  subtitle=designLabel("",NSRect(x:28,y:474,width:440,height:20),size:12,color:AppPalette.secondary);view.addSubview(subtitle)
+  content=NSView(frame:NSRect(x:0,y:150,width:560,height:314));view.addSubview(content)
   network=NSView(frame:NSRect(x:0,y:62,width:560,height:80));view.addSubview(network)
-  view.addSubview(designLabel(L("Spojení jen v místní síti, šifrované."),NSRect(x:28,y:22,width:504,height:20),size:11,color:AppPalette.secondary))
+  view.addSubview(designLabel(L("Spojení jen v místní síti, šifrované."),NSRect(x:28,y:22,width:330,height:20),size:11,color:AppPalette.secondary))
+  let back=styledButton(L("Spárované iPhony"),symbol:"chevron.left",role:.quiet,frame:NSRect(x:362,y:16,width:170,height:32),target:self,action:#selector(showList));view.addSubview(back);self.back=back
   window=w
   session.onChange={[weak self] in self?.render()}
-  if let preview{previewDevices=preview.devices;session.preview(preview.state,localNetworkDenied:preview.denied);render();presentAppWindow(w);return}
-  session.start()
-  devicesObserver=NotificationCenter.default.addObserver(forName:.linkDevicesChanged,object:nil,queue:.main){[weak self] _ in self?.renderDevices()}
+  if let preview{
+   previewDevices=preview.devices;previewDenied=preview.denied;pairing=preview.state != .idle
+   session.preview(preview.state,localNetworkDenied:preview.denied);render();presentAppWindow(w);return
+  }
+  pairing=false
+  if devices.isEmpty{startPairing()}
+  devicesObserver=NotificationCenter.default.addObserver(forName:.linkDevicesChanged,object:nil,queue:.main){[weak self] _ in self?.devicesChanged()}
   // Po návratu z Nastavení systému zkusí listener znovu.
   activation=NotificationCenter.default.addObserver(forName:NSApplication.didBecomeActiveNotification,object:nil,queue:.main){[weak self] _ in
-   if self?.session.localNetworkDenied == true{self?.session.host.restartListener()}
+   self?.retryListenerIfDenied()
   }
-  timer=Timer.scheduledTimer(withTimeInterval:1,repeats:true){[weak self] _ in self?.session.tick();self?.updateCountdown()}
+  timer=Timer.scheduledTimer(withTimeInterval:1,repeats:true){[weak self] _ in
+   guard let self else{return}
+   session.tick();updateCountdown()
+   // Seznam nemá pozorovatele sítě; banner obnoví při změně stavu hostu.
+   if localNetworkDenied != shownDenied{renderNetwork()}
+  }
   render()
   presentAppWindow(w)
  }
 
  /// Panel nemusí appku aktivovat; i návrat do něj zkusí listener znovu.
  func windowDidBecomeKey(_ notification:Notification){
-  if session.localNetworkDenied{session.host.restartListener()}
+  retryListenerIfDenied()
  }
 
  func windowWillClose(_ notification:Notification){
@@ -70,17 +91,45 @@ final class LinkPairingWindow:NSObject,NSWindowDelegate {
   window=nil
  }
 
+ private func retryListenerIfDenied(){
+  guard localNetworkDenied else{return}
+  session.host.restartListener();renderNetwork()
+ }
+
+ // MARK: Režimy
+
+ private func startPairing(){pairing=true;session.start();render()}
+
+ /// Zpět na seznam; rozběhnutá pozvánka končí.
+ @objc private func showList(){
+  guard previewDevices == nil else{return}
+  session.close()
+  if devices.isEmpty{startPairing();return}
+  pairing=false;render()
+ }
+
+ /// Po odebrání posledního iPhonu zbývá jen párování.
+ private func devicesChanged(){
+  if !pairing && devices.isEmpty{startPairing();return}
+  render()
+ }
+
  // MARK: Vykreslení
 
  private func render(){
   content.subviews.forEach{$0.removeFromSuperview()};countdown=nil
+  title.stringValue=pairing ? L("Spárovat iPhone"):L("iPhony")
+  subtitle.stringValue=pairing ? L("Spojení s appkou Screenshot Note pro iPhone."):L("iPhony spárované s tímto Macem.")
+  back?.isHidden = !pairing || devices.isEmpty
+  defer{renderNetwork()}
+  guard pairing else{renderDevices();return}
   switch session.state{
   case .idle:break
   case .invite(let invite):renderInvite(invite)
   case .confirm(let r):renderConfirm(r,busy:false)
   case .confirming(let r):renderConfirm(r,busy:true)
   case .paired(let name):
-   renderResult(symbol:"checkmark.circle.fill",tint:AppPalette.success,title:LF("„%@“ je spárovaný.",name),detail:L("iPhone se k Macu připojí sám, když jsou poblíž."),button:L("Hotovo"),action:#selector(done))
+   renderResult(symbol:"checkmark.circle.fill",tint:AppPalette.success,title:LF("„%@“ je spárovaný.",name),detail:L("iPhone se k Macu připojí sám, když jsou poblíž."),button:L("Hotovo"),action:#selector(showList))
   case .ended(let reason):
    let (symbol,title,detail):(String,String,String)
    switch reason{
@@ -92,23 +141,16 @@ final class LinkPairingWindow:NSObject,NSWindowDelegate {
    }
    renderResult(symbol:symbol,tint:AppPalette.accent,title:title,detail:detail,button:L("Nový kód"),action:#selector(newCode))
   }
-  renderNetwork()
-  renderDevices()
- }
-
- /// Spárované iPhony s posledním spojením a odebráním.
- private func renderDevices(){
-  deviceList.subviews.forEach{$0.removeFromSuperview()}
-  let devices=previewDevices ?? session.host.deviceStatuses
-  deviceList.addSubview(designLabel(L("SPÁROVANÉ IPHONY"),NSRect(x:28,y:136,width:504,height:16),size:11,weight:.semibold,color:AppPalette.secondary))
-  let box=DesignSurface(frame:NSRect(x:28,y:0,width:504,height:128),fill:AppPalette.paper,radius:10);box.border=AppPalette.stroke;deviceList.addSubview(box)
-  guard !devices.isEmpty else{
-   box.addSubview(designLabel(L("Zatím žádný spárovaný iPhone."),NSRect(x:14,y:54,width:476,height:20),size:13,color:AppPalette.secondary))
-   return
   }
+
+ /// Spárované iPhony s posledním spojením, odebráním a přidáním dalšího.
+ private func renderDevices(){
+  let devices=self.devices
+  let box=DesignSurface(frame:NSRect(x:28,y:62,width:504,height:220),fill:AppPalette.paper,radius:10);box.border=AppPalette.stroke;content.addSubview(box)
+  content.addSubview(styledButton(L("Přidat iPhone"),symbol:"plus",role:.primary,frame:NSRect(x:28,y:12,width:170,height:34),target:self,action:#selector(addPhone)))
   let rowHeight:CGFloat=42
-  let scroll=NSScrollView(frame:NSRect(x:1,y:1,width:502,height:126));scroll.drawsBackground=false;scroll.hasVerticalScroller=devices.count > 3;scroll.autohidesScrollers=true
-  let doc=LinkDeviceRows(frame:NSRect(x:0,y:0,width:502,height:max(126,rowHeight*CGFloat(devices.count))))
+  let scroll=NSScrollView(frame:NSRect(x:1,y:1,width:502,height:218));scroll.drawsBackground=false;scroll.hasVerticalScroller=devices.count > 5;scroll.autohidesScrollers=true
+  let doc=LinkDeviceRows(frame:NSRect(x:0,y:0,width:502,height:max(218,rowHeight*CGFloat(devices.count))))
   for (i,d) in devices.enumerated(){
    let y=rowHeight*CGFloat(i)
    let name=designLabel(d.name,NSRect(x:13,y:y+11,width:220,height:20),size:13,weight:.medium);doc.addSubview(name)
@@ -181,7 +223,8 @@ final class LinkPairingWindow:NSObject,NSWindowDelegate {
   network.subviews.forEach{$0.removeFromSuperview()}
   // Oprávnění Místní síť má macOS až od verze 15.
   guard #available(macOS 15,*) else{return}
-  let denied=session.localNetworkDenied
+  // Mimo párování sleduje stav přímo host.
+  let denied=localNetworkDenied;shownDenied=denied
   let box=DesignSurface(frame:NSRect(x:28,y:0,width:504,height:80),fill:denied ? NSColor.systemOrange.withAlphaComponent(0.12):AppPalette.paper,radius:10)
   box.border=denied ? NSColor.systemOrange.withAlphaComponent(0.5):AppPalette.stroke;network.addSubview(box)
   let icon=NSImageView(frame:NSRect(x:14,y:denied ? 47:37,width:20,height:20))
@@ -210,7 +253,7 @@ final class LinkPairingWindow:NSObject,NSWindowDelegate {
  @objc private func confirm(){session.confirm()}
  @objc private func decline(){session.decline()}
  @objc private func newCode(){session.newInvite()}
- @objc private func done(){window?.close()}
+ @objc private func addPhone(){startPairing()}
  @objc private func openNetworkSettings(){NSWorkspace.shared.open(Self.localNetworkSettings)}
 
  @objc private func removeDevice(_ sender:NSButton){

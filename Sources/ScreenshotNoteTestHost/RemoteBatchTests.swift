@@ -173,15 +173,16 @@ func remoteTargetTests()throws{
  try check(sessions.count == 1 && sessions[0].trashed && sessions[0].folderID == topic.id,"trashed sessions: \(sessions)")
  var library=DeliveryLibrary(sessions:sessions,liveFolders:[topic.id],liveSubfolders:[:])
  var replacements:[String:String]=[:]
- let first=RemoteTargets.resolve(.existing(id:trashedID),in:library,replacements:&replacements,records:records,cloudFolders:[folder.uuidString.lowercased()])
- let second=RemoteTargets.resolve(.existing(id:trashedID),in:library,replacements:&replacements,records:records,cloudFolders:[folder.uuidString.lowercased()])
+ let first=RemoteTargets.resolve(.existing(id:trashedID),in:library,replacements:&replacements,records:records,lostFolders:[])
+ let second=RemoteTargets.resolve(.existing(id:trashedID),in:library,replacements:&replacements,records:records,lostFolders:[])
  guard case .create(let id,let title,let into,_,let notices)=first else{throw BatchTestError(message:"trashed target: \(first)")}
  try check(title == "Bug z iPhonu" && into == topic.id && notices == [.sessionWasTrashed] && first == second && replacements == [trashedID:id],"stable replacement: \(first) \(second)")
  // Uložená náhrada dostává další dávky.
  library=DeliveryLibrary(sessions:sessions+[DeliveryLibrary.Session(id:id,title:title,folderID:topic.id)],liveFolders:[topic.id],liveSubfolders:[:],replacements:replacements)
- try check(RemoteTargets.resolve(.existing(id:trashedID),in:library,replacements:&replacements,records:records,cloudFolders:[]) == .append(sessionID:id,notices:[.sessionWasTrashed]),"saved replacement")
- try check(RemoteTargets.resolve(.existing(id:lostID),in:library,replacements:&replacements,records:records,cloudFolders:[folder.uuidString.lowercased()]) == .reject(.noAccess),"lost team")
- try check(RemoteTargets.resolve(.existing(id:"unknown"),in:library,replacements:&replacements,records:records,cloudFolders:[]) == .reject(.unknownSession),"unknown session")
+ try check(RemoteTargets.resolve(.existing(id:trashedID),in:library,replacements:&replacements,records:records,lostFolders:[]) == .append(sessionID:id,notices:[.sessionWasTrashed]),"saved replacement")
+ try check(RemoteTargets.resolve(.existing(id:lostID),in:library,replacements:&replacements,records:records,lostFolders:[records[1].folder!]) == .reject(.noAccess),"lost team")
+ try check(RemoteTargets.resolve(.existing(id:lostID),in:library,replacements:&replacements,records:records,lostFolders:[]) == .reject(.unknownSession),"folder still loading is not noAccess")
+ try check(RemoteTargets.resolve(.existing(id:"unknown"),in:library,replacements:&replacements,records:records,lostFolders:[]) == .reject(.unknownSession),"unknown session")
  print("PASS: a batch for a session in the Trash goes to one stable replacement with the same name, saved or not; a session from a lost team asks the iPhone for another")
 }
 

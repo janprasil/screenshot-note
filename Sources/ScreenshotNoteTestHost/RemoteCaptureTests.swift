@@ -261,6 +261,18 @@ func remoteCaptureTests()async throws{
  clock=clock.addingTimeInterval(1)
  let pastDeadline:CaptureResult=await onMain{done in service.capture(ScreenshotNoteLink.CaptureRequest(seriesID:UUID(),displayID:1,target:target),device:phone,deadline:RemoteCaptureService.uptime()-1,completion:done)}
  try check(pastDeadline.failure != nil && pastDeadline.thumbnail == nil,"shot past the iPhone deadline: \(pastDeadline)")
+ // Výsledek snímku se nepodařilo odeslat: snímek se ze série vrátí, další dostane stejné pořadí.
+ clock=clock.addingTimeInterval(1)
+ let ackSeries=UUID()
+ let first:CaptureResult=await onMain{done in service.capture(ScreenshotNoteLink.CaptureRequest(seriesID:ackSeries,displayID:1,target:target),device:phone,completion:done)}
+ await onMain{done in service.acknowledge(first.requestID,delivered:true);done(())}
+ clock=clock.addingTimeInterval(1)
+ let lost:CaptureResult=await onMain{done in service.capture(ScreenshotNoteLink.CaptureRequest(seriesID:ackSeries,displayID:1,target:target),device:phone,completion:done)}
+ await onMain{done in service.acknowledge(lost.requestID,delivered:false);done(())}
+ clock=clock.addingTimeInterval(1)
+ let again:CaptureResult=await onMain{done in service.capture(ScreenshotNoteLink.CaptureRequest(seriesID:ackSeries,displayID:1,target:target),device:phone,completion:done)}
+ let ackFiles=await onMain{done in done(service.files(device:phone,series:ackSeries).count)}
+ try check(first.indexInSeries == 1 && lost.indexInSeries == 2 && again.indexInSeries == 2 && ackFiles == 2,"undelivered shot stayed: \(first.indexInSeries) \(lost.indexInSeries) \(again.indexInSeries) \(ackFiles)")
  // Odstup mezi snímky hlídá i Mac.
  let throttled=UUID()
  _=await shoot(series:throttled)

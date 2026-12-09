@@ -50,8 +50,8 @@ final class LinkPeer:@unchecked Sendable{
  fileprivate let key:Data
  fileprivate init(deviceID:UUID,deviceName:String,link:LinkConnection,key:Data){self.deviceID=deviceID;self.deviceName=deviceName;self.link=link;self.key=key}
  func send(_ frame:Frame){link.send(frame)}
- /// `sent` až po zpracování odeslání sítí, i při chybě.
- func send(_ frame:Frame,sent:@escaping ()->Void){link.send(frame){_ in sent()}}
+ /// `sent` až po zpracování odeslání sítí, na hlavní frontě; `false` = odeslání selhalo.
+ func send(_ frame:Frame,sent:@escaping (Bool)->Void){link.send(frame){error in DispatchQueue.main.async{sent(error == nil)}}}
  func close(){link.cancel()}
 }
 

@@ -79,7 +79,15 @@ func remoteBatchTests()async throws{
  await upload(receiver,again,["photo-late":png],device:phone)
  let dupe=result(await send(receiver,.batchEnd(batchID:again.batchID),device:phone))
  try check(dupe?.delivered == 0 && dupe?.skippedDuplicates == 1 && dupe?.notices == [.duplicatesSkipped] && delivered.count == 1,"duplicates: \(String(describing:dupe))")
- print("PASS: a retried batch gets its stored result after a restart and items already delivered to the target are skipped as duplicates")
+ // Zahozená kontrola uvolní otisky; stejnou fotku pak jde poslat znovu.
+ try check(delivered[0].keys.count == 2 && delivered[0].keys.allSatisfy{$0.hasPrefix("session-1\n")},"keys: \(delivered[0].keys)")
+ receiver.release(delivered[0].keys)
+ let resent=BatchHeader(batchID:UUID(),target:target,items:[late])
+ _ = await send(receiver,.batchBegin(resent),device:phone)
+ await upload(receiver,resent,["photo-late":png],device:phone)
+ try check(result(await send(receiver,.batchEnd(batchID:resent.batchID),device:phone))?.delivered == 1 && delivered.count == 2,"released item delivered again")
+ delivered.removeLast()
+ print("PASS: a retried batch gets its stored result after a restart and items already delivered to the target are skipped as duplicates until their review is discarded")
 
  // Přerušený přenos naváže od přijatých bajtů.
  let more=image(width:40,type:.png),next=item("photo-next",more,"png",at:3000)

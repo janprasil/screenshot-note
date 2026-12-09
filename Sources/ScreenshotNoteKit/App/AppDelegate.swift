@@ -98,7 +98,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
    // Dávka z Fotek jde ke kontrole stejně jako série; volné okno ji hned ukáže.
    remote.batches.deliver={[weak self] batch in
     guard let self else{return false}
-    self.deliverRemote(RemoteCaptureService.Handover(device:batch.device,series:batch.batchID,target:batch.target,files:batch.files,directory:batch.directory,open:true))
+    self.deliverRemote(RemoteCaptureService.Handover(device:batch.device,series:batch.batchID,target:batch.target,files:batch.files,directory:batch.directory,open:true,keys:batch.keys))
     return true
    }
    remote.attach(to:LinkHost.shared)
@@ -588,7 +588,11 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
    do {
     if upload { try CloudLibrary.shared.requireAccount() }
     // Zahodit maže i odložený koncept, jinak by ho další snímek znovu otevřel.
-    if result == 3 { discardParkedDraft() }
+    if result == 3 {
+     discardParkedDraft()
+     // Zahozené položky z Fotek půjde poslat znovu.
+     if let keys=draft.remoteKeys,!keys.isEmpty{RemoteCaptureService.shared.batches.release(keys)}
+    }
     else if result != 0 {
      try self.persist(draft,root:root)
      // Uložený koncept je novější než záloha; ta by ho po pádu přepsala.

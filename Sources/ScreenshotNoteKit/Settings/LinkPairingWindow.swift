@@ -35,6 +35,10 @@ final class LinkPairingWindow:NSObject,NSWindowDelegate {
  /// Pevný seznam pro export designu.
  private var previewDevices:[LinkDeviceStatus]?
  private var previewDenied=false
+ /// Stav sítě, který banner právě ukazuje.
+ private var shownDenied=false
+ /// Při párování platí stav relace, jinak stav hostu.
+ private var localNetworkDenied:Bool{previewDevices != nil ? previewDenied:pairing ? session.localNetworkDenied:session.host.localNetworkDenied}
  private var devices:[LinkDeviceStatus]{previewDevices ?? session.host.deviceStatuses}
 
  init(host:LinkHost=LinkHost.shared){session=LinkPairingSession(host:host)}
@@ -57,20 +61,26 @@ final class LinkPairingWindow:NSObject,NSWindowDelegate {
    previewDevices=preview.devices;previewDenied=preview.denied;pairing=preview.state != .idle
    session.preview(preview.state,localNetworkDenied:preview.denied);render();presentAppWindow(w);return
   }
+  pairing=false
   if devices.isEmpty{startPairing()}
   devicesObserver=NotificationCenter.default.addObserver(forName:.linkDevicesChanged,object:nil,queue:.main){[weak self] _ in self?.devicesChanged()}
   // Po návratu z Nastavení systému zkusí listener znovu.
   activation=NotificationCenter.default.addObserver(forName:NSApplication.didBecomeActiveNotification,object:nil,queue:.main){[weak self] _ in
-   if self?.session.localNetworkDenied == true{self?.session.host.restartListener()}
+   self?.retryListenerIfDenied()
   }
-  timer=Timer.scheduledTimer(withTimeInterval:1,repeats:true){[weak self] _ in self?.session.tick();self?.updateCountdown()}
+  timer=Timer.scheduledTimer(withTimeInterval:1,repeats:true){[weak self] _ in
+   guard let self else{return}
+   session.tick();updateCountdown()
+   // Seznam nemá pozorovatele sítě; banner obnoví při změně stavu hostu.
+   if localNetworkDenied != shownDenied{renderNetwork()}
+  }
   render()
   presentAppWindow(w)
  }
 
  /// Panel nemusí appku aktivovat; i návrat do něj zkusí listener znovu.
  func windowDidBecomeKey(_ notification:Notification){
-  if session.localNetworkDenied{session.host.restartListener()}
+  retryListenerIfDenied()
  }
 
  func windowWillClose(_ notification:Notification){
@@ -79,6 +89,11 @@ final class LinkPairingWindow:NSObject,NSWindowDelegate {
   if let devicesObserver{NotificationCenter.default.removeObserver(devicesObserver);self.devicesObserver=nil}
   session.onChange=nil;session.close()
   window=nil
+ }
+
+ private func retryListenerIfDenied(){
+  guard localNetworkDenied else{return}
+  session.host.restartListener();renderNetwork()
  }
 
  // MARK: Režimy
@@ -209,7 +224,7 @@ final class LinkPairingWindow:NSObject,NSWindowDelegate {
   // Oprávnění Místní síť má macOS až od verze 15.
   guard #available(macOS 15,*) else{return}
   // Mimo párování sleduje stav přímo host.
-  let denied=previewDevices != nil ? previewDenied:pairing ? session.localNetworkDenied:session.host.localNetworkDenied
+  let denied=localNetworkDenied;shownDenied=denied
   let box=DesignSurface(frame:NSRect(x:28,y:0,width:504,height:80),fill:denied ? NSColor.systemOrange.withAlphaComponent(0.12):AppPalette.paper,radius:10)
   box.border=denied ? NSColor.systemOrange.withAlphaComponent(0.5):AppPalette.stroke;network.addSubview(box)
   let icon=NSImageView(frame:NSRect(x:14,y:denied ? 47:37,width:20,height:20))

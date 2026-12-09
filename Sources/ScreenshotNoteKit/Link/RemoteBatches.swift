@@ -127,6 +127,9 @@ final class RemoteBatchReceiver {
       try Self.writePNG(from:part.url,to:file)
       converted.append((part.item,file))
      }
+    }catch let error as CocoaError where error.code == .fileReadCorruptFile{
+     // Ověřená data, která nejde přečíst jako obrázek; opakování nepomůže.
+     failure = .internalError
     }catch{failure = .diskFull}
    }
    DispatchQueue.main.async{
@@ -134,6 +137,7 @@ final class RemoteBatchReceiver {
     var result:BatchResult
     if let failure{
      // Poškozené části se smažou, celé zůstanou pro další pokus.
+     if failure == .internalError{self.removeParts(header,device:device)}
      for part in (failure == .checksumMismatch ? bad:[]){try? FileManager.default.removeItem(at:part.url)}
      try? FileManager.default.removeItem(at:directory)
      result=BatchResult(batchID:batchID,sessionID:nil,delivered:0,failure:failure)
@@ -213,7 +217,10 @@ final class RemoteBatchReceiver {
   for url in (try? fm.contentsOfDirectory(at:partsRoot,includingPropertiesForKeys:[.contentModificationDateKey])) ?? []{
    if let date=(try? url.resourceValues(forKeys:[.contentModificationDateKey]))?.contentModificationDate,date<limit{try? fm.removeItem(at:url)}
   }
-  for url in (try? fm.contentsOfDirectory(at:root,includingPropertiesForKeys:nil)) ?? [] where url.lastPathComponent.hasPrefix("Ready-"){try? fm.removeItem(at:url)}
+  // Nepředané převody jen po stejné době; z nepřesunuté složky může uživatel fotky ještě zachraňovat.
+  for url in (try? fm.contentsOfDirectory(at:root,includingPropertiesForKeys:[.contentModificationDateKey])) ?? [] where url.lastPathComponent.hasPrefix("Ready-"){
+   if let date=(try? url.resourceValues(forKeys:[.contentModificationDateKey]))?.contentModificationDate,date<limit{try? fm.removeItem(at:url)}
+  }
  }
 
  private func removeParts(_ header:BatchHeader,device:UUID){for item in header.items{try? FileManager.default.removeItem(at:partURL(device,header.batchID,item))}}

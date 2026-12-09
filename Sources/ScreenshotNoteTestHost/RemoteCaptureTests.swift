@@ -53,6 +53,9 @@ func remoteCaptureTests()async throws{
  var capturingStates:[Bool]=[]
  service.isBusy={busy}
  service.onCapturing={capturingStates.append($0)}
+ // Hodiny posouvá test; odstup 0,25 s mezi snímky tak platí jen tam, kde se zkouší.
+ var clock=Date()
+ service.now={clock}
 
  // Seznam displejů: název, rozlišení v pixelech a malý JPEG náhled.
  var displays:[DisplayInfo]=await onMain{service.listDisplays($0)}
@@ -88,13 +91,26 @@ func remoteCaptureTests()async throws{
   for _ in 0..<3{service.listDisplays{lists.append($0);if lists.count == 3{done(lists)}}}
  }
  try check(both.allSatisfy{$0.count == 2 && $0.allSatisfy{$0.thumbnail != nil}} && system.captures-shared == 2,"overlapping refreshes captured \(system.captures-shared) times")
+ // Displej přesunutý během snímání náhledu: bez náhledu, ostatní ano.
+ system.duringCapture={if let i=system.list.firstIndex(where:{$0.id == 7}){system.list[i]=RemoteDisplay(id:7,name:"LG UltraFine",bounds:CGRect(x:756,y:0,width:640,height:360),pixelWidth:640,pixelHeight:360)}}
+ displays=await onMain{service.listDisplays($0)}
+ try check(displays.first{$0.id == 1}?.thumbnail != nil && displays.first{$0.id == 7}?.thumbnail == nil,"moved display kept its thumbnail")
+ system.duringCapture=nil;system.list=[builtIn,external]
+ // Nad limitem čekatelů přijde seznam hned, bez náhledů.
+ let many:[[DisplayInfo]]=await onMain{done in
+  var lists:[[DisplayInfo]]=[]
+  let total=RemoteCaptureService.maxDisplayWaiters+2
+  for _ in 0..<total{service.listDisplays{lists.append($0);if lists.count == total{done(lists)}}}
+ }
+ try check(many.filter{$0.allSatisfy{$0.thumbnail == nil}}.count == 2 && many.filter{$0.allSatisfy{$0.thumbnail != nil}}.count == RemoteCaptureService.maxDisplayWaiters,"display waiters over the limit")
  print("PASS: iPhone display list: name, pixel size and a small JPEG thumbnail; none when asleep, locked or without permission")
 
  // Snímek: pořadí v sérii a náhled; soubory zůstávají pro uložení do relace.
  let phone=UUID(),seriesID=UUID()
  let target=SessionRef.new(id:UUID().uuidString,title:"Onboarding",folderID:nil,subfolderID:nil)
- func shoot(_ display:UInt32=1,series:UUID=seriesID,target:SessionRef=target)async->CaptureResult{
-  await onMain{service.capture(ScreenshotNoteLink.CaptureRequest(seriesID:series,displayID:display,target:target),device:phone,completion:$0)}
+ func shoot(_ display:UInt32=1,series:UUID=seriesID,target:SessionRef=target,after gap:TimeInterval=1)async->CaptureResult{
+  clock=clock.addingTimeInterval(gap)
+  return await onMain{service.capture(ScreenshotNoteLink.CaptureRequest(seriesID:series,displayID:display,target:target),device:phone,completion:$0)}
  }
  var result=await shoot()
  try check(result.failure == nil && result.indexInSeries == 1 && pixelSize(result.thumbnail) != nil,"first shot: \(result)")
@@ -104,6 +120,7 @@ func remoteCaptureTests()async throws{
  try check(files.count == 2 && files.allSatisfy{FileManager.default.fileExists(atPath:$0.path)},"series files: \(files)")
  try check(capturingStates == [true,false,true,false],"local capture not held during remote shots: \(capturingStates)")
  // Jiný iPhone se stejným ID série má vlastní sérii.
+ clock=clock.addingTimeInterval(1)
  let other=await onMain{service.capture(ScreenshotNoteLink.CaptureRequest(seriesID:seriesID,displayID:1,target:target),device:UUID(),completion:$0)}
  try check(other.indexInSeries == 1,"series shared across iPhones: \(other)")
  print("PASS: remote shot captures the whole display into the series, returns its index and a thumbnail, and holds local capture meanwhile")
@@ -146,20 +163,24 @@ func remoteCaptureTests()async throws{
  result=await shoot()
  try check(result.failure == .tooSoon,"busy Mac: \(result)")
  busy=false
+ // Odstup mezi snímky hlídá i Mac.
+ let throttled=UUID()
+ _=await shoot(series:throttled)
+ result=await shoot(series:throttled,after:0.1)
+ try check(result.failure == .tooSoon,"shot within 0.25 s: \(result)")
  result=await shoot(target:.new(id:"not-a-uuid",title:"x",folderID:nil,subfolderID:nil))
  try check(result.failure == .targetUnavailable,"malformed target: \(result)")
  let count=await onMain{done in done(service.files(device:phone,series:seriesID).count)}
  try check(count == 2,"failed shots added files: \(count)")
  try check(Set(try FileManager.default.contentsOfDirectory(atPath:files[0].deletingLastPathComponent().path)).count == 2,"failed shots left files behind")
  // Dva požadavky naráz: druhý čeká na první, nepřekryjí se.
+ clock=clock.addingTimeInterval(1)
  let pair:[CaptureResult]=await onMain{done in
   var results:[CaptureResult]=[]
   for _ in 0..<2{service.capture(ScreenshotNoteLink.CaptureRequest(seriesID:seriesID,displayID:1,target:target),device:phone){results.append($0);if results.count == 2{done(results)}}}
  }
  try check(pair.compactMap(\.failure) == [.tooSoon] && pair.compactMap{$0.failure == nil ? $0.indexInSeries:nil} == [3],"overlapping shots: \(pair)")
  // Opuštěné série se zahodí i se soubory; nad limitem ustoupí nejstarší.
- var clock=Date()
- service.now={clock}
  let seriesDirectory=files[0].deletingLastPathComponent()
  clock=clock.addingTimeInterval(service.seriesLifetime+1)
  let fresh=UUID()
@@ -168,11 +189,23 @@ func remoteCaptureTests()async throws{
  try check(expired && !FileManager.default.fileExists(atPath:seriesDirectory.path),"abandoned series kept its files")
  service.maxSeries=2
  let second=UUID(),third=UUID()
- clock=clock.addingTimeInterval(1);_=await shoot(series:second)
- clock=clock.addingTimeInterval(1);_=await shoot(series:third)
+ _=await shoot(series:second)
+ _=await shoot(series:third)
  let kept=await onMain{done in done([fresh,second,third].map{service.files(device:phone,series:$0).count})}
  try check(kept == [0,1,1],"series over the limit: \(kept)")
- print("PASS: remote shot errors are typed: locked or asleep Mac, missing permission, unplugged or moved display, failed capture, busy Mac, bad target")
+ // Plná série další snímek odmítne.
+ service.maxShotsPerSeries=1
+ result=await shoot(series:third)
+ try check(result.failure == .internalError,"full series: \(result)")
+ service.maxShotsPerSeries=500
+ // Prošlá série se zahodí i bez dalšího snímku a navázaný snímek začne znovu od jedničky.
+ clock=clock.addingTimeInterval(service.seriesLifetime+1)
+ await onMain{done in service.expireSeries();done(())}
+ let left=await onMain{done in done([second,third].map{service.files(device:phone,series:$0).count})}
+ try check(left == [0,0],"expired series without a new shot: \(left)")
+ result=await shoot(series:third)
+ try check(result.indexInSeries == 1,"resumed expired series: \(result)")
+ print("PASS: remote shot errors are typed: locked or asleep Mac, missing permission, unplugged or moved display, failed capture, busy Mac, shots under 0.25 s apart, full series, bad target; idle series expire with their files")
 
  // Celá cesta přes listener: spárovaný iPhone dostane displeje i snímek.
  let host=LinkHost(store:MemoryLinkDeviceStore(macID:UUID()),macName:"Test Mac",advertise:false)

@@ -157,5 +157,5 @@ PASS: paired iPhones list shows connection and last seen; removing one closes it
 PASS: a version mismatch sends the Mac's protocol version and the list says which app to update until a matching connection
 PASS: iPhone display list: name, pixel size and a small JPEG thumbnail; none when asleep, locked or without permission
 PASS: remote shot captures the whole display into the series, returns its index and a thumbnail, and holds local capture meanwhile
-PASS: remote shot errors are typed: locked or asleep Mac, missing permission, unplugged or moved display, failed capture, busy Mac, bad target
+PASS: remote shot errors are typed: locked or asleep Mac, missing permission, unplugged or moved display, failed capture, busy Mac, shots under 0.25 s apart, full series, bad target; idle series expire with their files
 PASS: paired iPhone lists displays and takes remote shots through the listener; errors arrive typed

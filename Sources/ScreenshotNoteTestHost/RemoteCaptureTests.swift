@@ -264,11 +264,11 @@ func remoteCaptureTests()async throws{
  // Výsledek snímku se nepodařilo odeslat: snímek se ze série vrátí, další dostane stejné pořadí.
  clock=clock.addingTimeInterval(1)
  let ackSeries=UUID()
- let first:CaptureResult=await onMain{done in service.capture(ScreenshotNoteLink.CaptureRequest(seriesID:ackSeries,displayID:1,target:target),device:phone,completion:done)}
- await onMain{done in service.acknowledge(first.requestID,delivered:true);done(())}
+ let first:CaptureResult=await onMain{done in service.capture(ScreenshotNoteLink.CaptureRequest(seriesID:ackSeries,displayID:1,target:target),device:phone,awaitsDelivery:true,completion:done)}
+ await onMain{done in service.acknowledge(first.requestID,device:phone,delivered:true);done(())}
  clock=clock.addingTimeInterval(1)
- let lost:CaptureResult=await onMain{done in service.capture(ScreenshotNoteLink.CaptureRequest(seriesID:ackSeries,displayID:1,target:target),device:phone,completion:done)}
- await onMain{done in service.acknowledge(lost.requestID,delivered:false);done(())}
+ let lost:CaptureResult=await onMain{done in service.capture(ScreenshotNoteLink.CaptureRequest(seriesID:ackSeries,displayID:1,target:target),device:phone,awaitsDelivery:true,completion:done)}
+ await onMain{done in service.acknowledge(lost.requestID,device:phone,delivered:false);done(())}
  clock=clock.addingTimeInterval(1)
  let again:CaptureResult=await onMain{done in service.capture(ScreenshotNoteLink.CaptureRequest(seriesID:ackSeries,displayID:1,target:target),device:phone,completion:done)}
  let ackFiles=await onMain{done in done(service.files(device:phone,series:ackSeries).count)}

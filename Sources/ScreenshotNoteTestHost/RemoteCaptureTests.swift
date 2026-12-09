@@ -76,6 +76,18 @@ func remoteCaptureTests()async throws{
  try check(displays.count == 2 && displays.allSatisfy{$0.thumbnail == nil} && system.captures == before,"locked Mac captured thumbnails")
  system.isLocked=false
  try check(!FileManager.default.fileExists(atPath:staging.path) || (try FileManager.default.contentsOfDirectory(atPath:staging.path)).isEmpty,"display thumbnails left files behind")
+ // Zamčení během snímání náhledů: seznam přijde bez nich.
+ system.duringCapture={system.isLocked=true}
+ displays=await onMain{service.listDisplays($0)}
+ try check(displays.count == 2 && displays.allSatisfy{$0.thumbnail == nil},"thumbnails sent after the Mac locked")
+ system.duringCapture=nil;system.isLocked=false
+ // Souběžné obnovy sdílí jedno snímání.
+ let shared=system.captures
+ let both:[[DisplayInfo]]=await onMain{done in
+  var lists:[[DisplayInfo]]=[]
+  for _ in 0..<3{service.listDisplays{lists.append($0);if lists.count == 3{done(lists)}}}
+ }
+ try check(both.allSatisfy{$0.count == 2 && $0.allSatisfy{$0.thumbnail != nil}} && system.captures-shared == 2,"overlapping refreshes captured \(system.captures-shared) times")
  print("PASS: iPhone display list: name, pixel size and a small JPEG thumbnail; none when asleep, locked or without permission")
 
  // Snímek: pořadí v sérii a náhled; soubory zůstávají pro uložení do relace.
@@ -145,6 +157,21 @@ func remoteCaptureTests()async throws{
   for _ in 0..<2{service.capture(ScreenshotNoteLink.CaptureRequest(seriesID:seriesID,displayID:1,target:target),device:phone){results.append($0);if results.count == 2{done(results)}}}
  }
  try check(pair.compactMap(\.failure) == [.tooSoon] && pair.compactMap{$0.failure == nil ? $0.indexInSeries:nil} == [3],"overlapping shots: \(pair)")
+ // Opuštěné série se zahodí i se soubory; nad limitem ustoupí nejstarší.
+ var clock=Date()
+ service.now={clock}
+ let seriesDirectory=files[0].deletingLastPathComponent()
+ clock=clock.addingTimeInterval(service.seriesLifetime+1)
+ let fresh=UUID()
+ _=await shoot(series:fresh)
+ let expired=await onMain{done in done(service.files(device:phone,series:seriesID).isEmpty)}
+ try check(expired && !FileManager.default.fileExists(atPath:seriesDirectory.path),"abandoned series kept its files")
+ service.maxSeries=2
+ let second=UUID(),third=UUID()
+ clock=clock.addingTimeInterval(1);_=await shoot(series:second)
+ clock=clock.addingTimeInterval(1);_=await shoot(series:third)
+ let kept=await onMain{done in done([fresh,second,third].map{service.files(device:phone,series:$0).count})}
+ try check(kept == [0,1,1],"series over the limit: \(kept)")
  print("PASS: remote shot errors are typed: locked or asleep Mac, missing permission, unplugged or moved display, failed capture, busy Mac, bad target")
 
  // Celá cesta přes listener: spárovaný iPhone dostane displeje i snímek.

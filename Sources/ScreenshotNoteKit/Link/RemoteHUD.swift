@@ -1,4 +1,5 @@
 import AppKit
+import ScreenshotNoteLink
 
 /// Nastavení vzdálených snímků z iPhonu.
 enum RemoteSettings {
@@ -81,6 +82,79 @@ final class RemoteHUD:NSObject {
   hideTimer=Self.timer(Self.shotVisible){[weak self] in self?.hide()}
  }
 
+ // MARK: Dávka z Fotek
+
+ /// Jak dlouho zůstane vidět výsledek dávky; s upozorněním déle.
+ static let resultVisible:TimeInterval=5,noticeVisible:TimeInterval=9
+ private var lastProgress:TimeInterval=0
+ private var progressBar:NSProgressIndicator?
+ private var receivingFrom:UUID?
+
+ /// Karta příjmu s průběhem; překresluje se nejvýš čtyřikrát za sekundu.
+ func receiving(device:UUID,name:String,received:Int64,total:Int64,items:Int,session:String?){
+  guard question == nil else{return}
+  let fraction=total>0 ? Double(received)/Double(total):1
+  if receivingFrom == device,let bar=progressBar,isShowing{
+   guard now()-lastProgress >= 0.25 || received >= total else{return}
+   lastProgress=now();bar.doubleValue=fraction;return
+  }
+  lastProgress=now();receivingFrom=device
+  let card=DesignSurface(frame:NSRect(x:0,y:0,width:Self.width,height:78),fill:AppPalette.paper,radius:14);card.border=AppPalette.stroke
+  let icon=NSImageView(frame:NSRect(x:14,y:40,width:24,height:24));icon.image=NSImage(systemSymbolName:"square.and.arrow.down.on.square",accessibilityDescription:nil);icon.contentTintColor=AppPalette.accent;card.addSubview(icon)
+  card.addSubview(designLabel(LF("Přijímám z %@",name),NSRect(x:50,y:50,width:296,height:18),weight:.semibold))
+  let detail=[LF("%ld položek",items),session].compactMap{$0}.filter{!$0.isEmpty}.joined(separator:" · ")
+  card.addSubview(designLabel(detail,NSRect(x:50,y:31,width:296,height:16),size:12,color:AppPalette.secondary))
+  let bar=NSProgressIndicator(frame:NSRect(x:50,y:12,width:282,height:12));bar.isIndeterminate=false;bar.minValue=0;bar.maxValue=1;bar.doubleValue=fraction;bar.style = .bar
+  card.addSubview(bar);progressBar=bar
+  hideTimer?.invalidate();hideTimer=nil
+  present(card,interactive:false)
+ }
+
+ /// Výsledek dávky: kolik položek čeká na kontrolu a co se cestou stalo.
+ func delivered(device:UUID,name:String,result:BatchResult,session:String?){
+  if receivingFrom == device{receivingFrom=nil;progressBar=nil}
+  guard question == nil else{return}
+  let lines=Self.lines(result)
+  let title:String
+  if result.failure != nil{title=LF("Dávku z %@ se nepodařilo přijmout",name)}
+  else if result.delivered == 0{title=LF("Z %@ nepřišlo nic nového",name)}
+  else{title=LF("Z %@ přišlo %ld položek ke kontrole",name,result.delivered)}
+  let detail=result.failure == nil ? session:nil
+  let height=CGFloat(56+(detail == nil ? 0:18)+lines.count*18)
+  let card=DesignSurface(frame:NSRect(x:0,y:0,width:Self.width,height:height),fill:AppPalette.paper,radius:14);card.border=AppPalette.stroke
+  let icon=NSImageView(frame:NSRect(x:14,y:height-42,width:24,height:24))
+  icon.image=NSImage(systemSymbolName:result.failure == nil ? "checkmark.circle":"exclamationmark.triangle",accessibilityDescription:nil)
+  icon.contentTintColor=result.failure == nil ? AppPalette.accent:.systemOrange;card.addSubview(icon)
+  var y=height-36
+  card.addSubview(designLabel(title,NSRect(x:50,y:y,width:296,height:18),weight:.semibold))
+  if let detail,!detail.isEmpty{y-=18;card.addSubview(designLabel(detail,NSRect(x:50,y:y,width:296,height:16),size:12,color:AppPalette.secondary))}
+  for line in lines{y-=18;card.addSubview(designLabel(line,NSRect(x:50,y:y,width:296,height:16),size:12,color:AppPalette.secondary))}
+  present(card,interactive:false)
+  hideTimer?.invalidate()
+  hideTimer=Self.timer(lines.isEmpty ? Self.resultVisible:Self.noticeVisible){[weak self] in self?.hide()}
+ }
+
+ /// Upozornění a důvod chyby pro kartu dávky.
+ static func lines(_ result:BatchResult)->[String]{
+  if let failure=result.failure{
+   switch failure{
+   case .diskFull:return [L("Na Macu dochází místo. iPhone to zkusí znovu.")]
+   case .checksumMismatch:return [L("Přenos se poškodil. iPhone dávku pošle znovu.")]
+   case .unknownSession,.noAccess:return [L("Cílová relace není dostupná. Vyber na iPhonu jinou.")]
+   case .internalError:return [L("Položky se nepodařilo převést.")]
+   }
+  }
+  return result.notices.map{notice in
+   switch notice{
+   case .sessionWasTrashed:return L("Relace je v Koši, položky čekají v nové se stejným názvem.")
+   case .folderMissing:return L("Složka už neexistuje, položky čekají ve výchozí složce.")
+   case .subfolderMissing:return L("Podsložka už neexistuje, položky čekají v kořeni složky.")
+   case .duplicatesSkipped:return LF("Přeskočeno %ld položek, které už v relaci jsou.",result.skippedDuplicates)
+   case .itemsMissingOnPhone:return L("Některé vybrané položky už v iPhonu nejsou.")
+   }
+  }
+ }
+
  /// Před snímkem zmizí, aby nebyl na obrázku; dotaz tou dobou už je zodpovězený.
  func hideForCapture(){guard question == nil else{return};hide()}
 
@@ -119,7 +193,7 @@ final class RemoteHUD:NSObject {
   panel=p;return p
  }
 
- private func hide(){hideTimer?.invalidate();hideTimer=nil;isShowing=false;panel?.orderOut(nil)}
+ private func hide(){hideTimer?.invalidate();hideTimer=nil;isShowing=false;receivingFrom=nil;progressBar=nil;panel?.orderOut(nil)}
  /// Časovač běží i při otevřeném menu nebo modálním okně.
  private static func timer(_ interval:TimeInterval,_ fire:@escaping ()->Void)->Timer{
   let t=Timer(timeInterval:interval,repeats:false){_ in fire()};RunLoop.main.add(t,forMode:.common);return t

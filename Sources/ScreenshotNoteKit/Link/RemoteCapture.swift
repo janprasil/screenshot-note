@@ -131,7 +131,7 @@ final class RemoteCaptureService{
 
  private struct SeriesKey:Hashable{let device:UUID;let series:UUID}
  /// Hotová série předaná k uložení; `directory` od té chvíle patří příjemci.
- struct Handover{let device:UUID;let series:UUID;let target:SessionRef;let files:[URL];let directory:URL;let open:Bool;var keys:[String]=[];var notes:[String:String]=[:]}
+ struct Handover{let device:UUID;let series:UUID;let target:SessionRef;let files:[URL];let directory:URL;let open:Bool;var keys:[String]=[];var notes:[String:String]=[:];var fileKeys:[String:String]=[:]}
  /// Dávky z Fotek iPhonu; záznamy jsou v Application Support, test si podstrčí vlastní složku.
  var batches=RemoteBatchReceiver(root:draftRoot.deletingLastPathComponent().appendingPathComponent("iPhone Batches",isDirectory:true))
  /// Knihovna pro iPhone; bez appky prázdná.

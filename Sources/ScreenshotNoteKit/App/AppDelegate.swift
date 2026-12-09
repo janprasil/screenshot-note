@@ -95,10 +95,16 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
    remote.acceptsTarget={[weak self] in self?.remoteAccepts($0) ?? false}
    remote.deliver={[weak self] in self?.deliverRemote($0)}
    remote.batches.resolve={[weak self] in self?.remoteDecision($0) ?? .reject(.internalError)}
+   remote.batches.onProgress={[weak self] device,header,received,total in
+    RemoteHUD.shared.receiving(device:device,name:phoneName(device),received:received,total:total,items:header.items.count,session:self?.remoteSessionTitle(header.target,series:header.batchID))
+   }
+   remote.batches.onResult={[weak self] device,header,result in
+    RemoteHUD.shared.delivered(device:device,name:phoneName(device),result:result,session:self?.remoteSessionTitle(header.target,series:header.batchID))
+   }
    // Dávka z Fotek jde ke kontrole stejně jako série; volné okno ji hned ukáže.
    remote.batches.deliver={[weak self] batch in
     guard let self else{return false}
-    return self.deliverRemote(RemoteCaptureService.Handover(device:batch.device,series:batch.batchID,target:batch.target,files:batch.files,directory:batch.directory,open:true,keys:batch.keys,notes:batch.notes),quiet:true)
+    return self.deliverRemote(RemoteCaptureService.Handover(device:batch.device,series:batch.batchID,target:batch.target,files:batch.files,directory:batch.directory,open:true,keys:batch.keys,notes:batch.notes,fileKeys:batch.fileKeys),quiet:true)
    }
    remote.attach(to:LinkHost.shared)
    LinkHost.shared.start()

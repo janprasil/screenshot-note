@@ -1045,3 +1045,8 @@
 "Zapnuté potvrzování vzdálených snímků." = "Confirming remote shots is on.";
 "Povolit na 10 min" = "Allow for 10 min";
 "Povolit" = "Allow";
+"Relace ještě není stažená nebo je synchronizace pozastavená." = "The session is not downloaded yet, or sync is paused.";
+"Cílovou relaci teď nejde otevřít." = "The target session cannot be opened right now.";
+"Snímky z iPhonu můžeš otevřít jako novou relaci, nebo počkat a zkusit to později z menu Neuložené relace." = "You can open the iPhone shots as a new session, or wait and try again later from the Unsaved sessions menu.";
+"Otevřít jako novou relaci" = "Open as a new session";
+"Počkat" = "Wait";

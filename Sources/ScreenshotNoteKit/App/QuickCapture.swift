@@ -125,7 +125,15 @@ extension AppDelegate {
  func presentUnsaved(_ draft:Draft,root:URL){
   var draft=draft
   if draft.appendTo != nil{
-   do{draft=try materializeRemote(draft,root:root)}catch{showError(error.localizedDescription);return}
+   do{draft=try materializeRemote(draft,root:root)}
+   catch{
+    // Snímky se nezaseknou: jdou otevřít jako nová relace, nebo počkají.
+    NSApp.activate(ignoringOtherApps:true)
+    let alert=NSAlert();alert.messageText=L("Cílovou relaci teď nejde otevřít.");alert.informativeText=error.localizedDescription+"\n\n"+L("Snímky z iPhonu můžeš otevřít jako novou relaci, nebo počkat a zkusit to později z menu Neuložené relace.")
+    alert.addButton(withTitle:L("Otevřít jako novou relaci"));alert.addButton(withTitle:L("Počkat"))
+    guard alert.runModal() == .alertFirstButtonReturn else{return}
+    draft.appendTo=nil
+   }
   }
   // Aktuální podoba složky (adresář se mohl změnit); zmizelá složka se nahradí výchozí.
   if let live=draft.topic.flatMap({saved in Topics.all.first{$0.id==saved.id && !Topics.hasNoLocalDirectory($0) && !FolderDialogs.isMissing($0)}}){draft.topic=live}

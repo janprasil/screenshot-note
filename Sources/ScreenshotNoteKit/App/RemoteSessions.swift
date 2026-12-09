@@ -88,7 +88,9 @@ extension AppDelegate {
    if appendToPending(images,root:root,id:id,open:handover.open){return}
    let topic=folder.flatMap{f in remoteTopics.first{$0.id==f}} ?? Topics.initialTopic
    draft=Draft(images:images,comment:"",title:title.isEmpty ? nil:title,topic:topic)
-   draft.sessionID=id
+   // Relace uložená z dřívější série je v cloudu, jen ještě nestažená; další snímky ji doplní.
+   if let folder=topic.cloudFolderID,let uuid=UUID(uuidString:id),CloudLibrary.shared.isCommitted(uuid,folder:folder){draft.appendTo=id}
+   else{draft.sessionID=id}
    if let subfolder,subfolder.hasPrefix(topic.id+"/"){draft.subfolder=String(subfolder.dropFirst(topic.id.count+1))}
   case .reject:break
   }
@@ -181,7 +183,11 @@ extension AppDelegate {
  /// Čekající snímky + aktuální verze cílové relace; smazaná relace z nich udělá novou.
  func materializeRemote(_ draft:Draft,root:URL)throws->Draft{
   guard let id=draft.appendTo else{return draft}
-  guard let found=remoteSessions().first(where:{$0.id==id}) else{var draft=draft;draft.appendTo=nil;return draft}
+  guard let found=remoteSessions().first(where:{$0.id==id}) else{
+   // Cloudová relace se může ještě stahovat nebo mít pozastavenou synchronizaci; o novou relaci rozhodne uživatel.
+   if let topic=draft.topic,topic.cloudFolderID != nil,remoteTopics.contains(where:{$0.id==topic.id}){throw CloudFailure(L("Relace ještě není stažená nebo je synchronizace pozastavená."))}
+   var draft=draft;draft.appendTo=nil;return draft
+  }
   var working=try workingDraft(from:found.session,topic:found.topic,root:root)
   working.images+=draft.images
   return working

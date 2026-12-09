@@ -644,6 +644,9 @@ final class CloudLibrary {
  static func merge(_ local:CloudEdit.Fields,base:CloudEdit.Fields,remote:CloudEdit.Fields)->CloudEdit.Fields? {
   func pick(_ mine:String,_ old:String,_ theirs:String)->String?{mine==old ? theirs:(theirs==old || theirs==mine ? mine:nil)}
   guard let title=pick(local.title,base.title,remote.title),let comment=pick(local.comment,base.comment,remote.comment) else{return nil}
+  // Ubyly snímky (smazání na webu): čísla se posunula a popisky po pozicích by trefily jiný snímek.
+  // Přidání jde jen na konec, takže pozice zůstávají; smazání a pak přidání počet nepozná (chce identitu snímků).
+  if remote.captions.count<base.captions.count && local.captions != base.captions{return nil}
   var captions=remote.captions
   for i in local.captions.indices where i<captions.count{guard let value=pick(local.captions[i],i<base.captions.count ? base.captions[i]:"",captions[i]) else{return nil};captions[i]=value}
   return CloudEdit.Fields(title:title,comment:comment,captions:captions)

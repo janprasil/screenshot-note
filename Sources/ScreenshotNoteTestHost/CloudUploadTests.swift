@@ -139,6 +139,10 @@ import AppKit
  let shots=root.appendingPathComponent("shots");try fm.createDirectory(at:shots,withIntermediateDirectories:true)
  let png=cloudFixturePNG(0.4);try png.write(to:shots.appendingPathComponent("s.png"));let shas=[sessionFingerprint(png)],id=UUID()
  typealias Fields=CloudLibrary.CloudEdit.Fields
+ // Snímek smazaný jinde: změněný popisek je konflikt, beze změny popisků se převezme stav serveru.
+ let three=Fields(title:"T",comment:"C",captions:["","",""]),afterDelete=Fields(title:"T",comment:"C",captions:["",""])
+ assert(CloudLibrary.merge(Fields(title:"T",comment:"C",captions:["","","Můj"]),base:three,remote:afterDelete)==nil)
+ assert(CloudLibrary.merge(Fields(title:"Nový",comment:"C",captions:["","",""]),base:three,remote:afterDelete)==Fields(title:"Nový",comment:"C",captions:["",""]))
  EditStub.remote=["id":id.uuidString,"title":"Původní","comment":"Text","captions":[""],"revision":"3"]
  let unchanged=try library.enqueueEdit(Draft(images:["s.png"],comment:"Text",title:"Původní"),root:shots,sessionID:id,base:shas,original:Fields(title:"Původní",comment:"Text",captions:[""]),revision:"3");assert(!unchanged)
  try library.enqueueEdit(Draft(images:["s.png"],comment:"Text",title:"Nový"),root:shots,sessionID:id,base:shas,original:Fields(title:"Původní",comment:"Text",captions:[""]),revision:"3")

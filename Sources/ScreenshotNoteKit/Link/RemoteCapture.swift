@@ -410,7 +410,8 @@ final class RemoteCaptureService{
    // Výčet displejů mohl trvat; zámek a oprávnění znovu těsně před odpovědí.
    let permitted=allowed && !system.isLocked && system.hasScreenAccess
    let kept=thumbnails.filter{id,_ in permitted && displays.contains{$0.id == id && current.contains($0)}}
-   thumbnailCache=permitted ? (now(),current,kept,locks,layout):nil
+   // Obnova bez jediného náhledu se neukládá; další požadavek to zkusí znovu.
+   thumbnailCache=permitted && !kept.isEmpty ? (now(),current,kept,locks,layout):nil
    completion(Self.fitted(current.map{$0.info(thumbnail:kept[$0.id])}))
   }
   next()
@@ -485,9 +486,12 @@ final class RemoteCaptureService{
   guard ownsStaging,current.files.count<maxShotsPerSeries,stagedBytes<stagingBudget,hasFreeSpace() else{fail(.internalError);return}
   // Odstup se hlídá i na Macu, nejen na iPhonu.
   guard throttle.allow(at:now()) else{fail(.tooSoon);return}
-  // iPhone mohl přestat čekat už během příprav (spánek, pomalý disk); snímek se pak nespustí.
-  guard Self.uptime() <= deadline else{fail(.internalError);return}
   do{try FileManager.default.createDirectory(at:current.directory,withIntermediateDirectories:true)}catch{fail(.internalError);return}
+  // Příprava mohla trvat (spánek, pomalý disk): těsně před spuštěním znovu limit, oprávnění a zámek.
+  guard Self.uptime() <= deadline,authorized(),!system.isLocked,system.hasScreenAccess else{
+   if series[key] == nil{discard(current.directory)}
+   fail(system.isLocked ? .macLocked:(system.hasScreenAccess ? .internalError:.noScreenPermission));return
+  }
   let file=current.directory.appendingPathComponent(UUID().uuidString+".png")
   capturing=true;inFlight=key;onCapturing(true)
   let locks=system.lockCount,layout=system.layoutCount

@@ -112,6 +112,17 @@ func remoteCaptureTests()async throws{
  displays=await onMain{service.listDisplays($0)}
  try check(Date().timeIntervalSince(started)<3 && displays.count == 2 && displays[0].thumbnail != nil && displays[1].thumbnail == nil,"stalled refresh: \(displays.map{$0.thumbnail != nil})")
  system.hangs=nil;service.displayListDeadline=8
+ // Odebraný iPhone: další displeje se už nesnímají.
+ let unwanted=system.captures
+ displays=await onMain{service.listDisplays(wanted:{false},$0)}
+ try check(system.captures == unwanted && displays.count == 2 && displays.allSatisfy{$0.thumbnail == nil},"refresh for a revoked iPhone kept capturing")
+ // Složky ukončených instancí appky zmizí, běžící zůstanou.
+ let root=staging.appendingPathComponent("instances")
+ for name in ["2147483000","1","notes"]{try FileManager.default.createDirectory(at:root.appendingPathComponent(name),withIntermediateDirectories:true)}
+ RemoteCaptureService.removeAbandoned(besides:root.appendingPathComponent(String(ProcessInfo.processInfo.processIdentifier)))
+ let instances=Set(try FileManager.default.contentsOfDirectory(atPath:root.path))
+ try check(instances == ["1","notes"],"abandoned staging: \(instances)")
+ try FileManager.default.removeItem(at:root)
  // Displej připojený během snímání náhledů je v odpovědi, jen bez náhledu.
  let plugged=RemoteDisplay(id:9,name:"Projektor",bounds:CGRect(x:756,y:0,width:800,height:600),pixelWidth:800,pixelHeight:600)
  system.duringCapture={if !system.list.contains(plugged){system.list.append(plugged)}}

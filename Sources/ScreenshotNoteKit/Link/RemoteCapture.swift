@@ -59,7 +59,8 @@ final class LiveRemoteCaptureSystem:RemoteCaptureSystem{
 /// Vzdálená spoušť z iPhonu: seznam displejů s náhledy a snímek celého displeje.
 /// Běží na hlavní frontě.
 final class RemoteCaptureService{
- static let shared=RemoteCaptureService(system:LiveRemoteCaptureSystem(),staging:FileManager.default.temporaryDirectory.appendingPathComponent("ScreenshotNote-Remote"))
+ /// Každý proces appky má vlastní složku; pojmenovanou podle PID, aby šly poznat složky ukončených instancí.
+ static let shared=RemoteCaptureService(system:LiveRemoteCaptureSystem(),staging:FileManager.default.temporaryDirectory.appendingPathComponent("ScreenshotNote-Remote").appendingPathComponent(String(ProcessInfo.processInfo.processIdentifier)))
  /// Delší strana náhledu v pixelech.
  static let thumbnailPixels=320
  /// Nejvýš tolik čekatelů na jeden seznam displejů; další dostanou seznam bez náhledů.
@@ -98,7 +99,9 @@ final class RemoteCaptureService{
  private var inFlight:SeriesKey?
  private var throttle=CaptureThrottle()
  /// Rozběhnutý seznam displejů; další požadavky dostanou jeho výsledek.
- private var displayWaiters:[([DisplayInfo])->Void]?
+ private var displayWaiters:[(wanted:()->Bool,completion:([DisplayInfo])->Void)]?
+ /// Soubory, které se nepodařilo smazat; počítají se do rozpočtu a úklid je zkouší znovu.
+ private var orphans:[URL:Int64]=[:]
  private var cleanupScheduled=false
  /// Rozpracované obnovy seznamu displejů po iPhonech.
  private let pendingLock=NSLock()
@@ -118,17 +121,29 @@ final class RemoteCaptureService{
  func attach(to host:LinkHost){
   attached=true
   try? FileManager.default.removeItem(at:staging)
+  Self.removeAbandoned(besides:staging)
   host.handleRequests{[weak self,weak host] frame,peer,request in
    let message=frame.message
-   guard let self,let admitted=self.admit(message,device:peer.deviceID,release:request) else{request();return}
+   guard let self else{request();return}
+   // Zahlcující iPhone přijde o spojení; jinak by drobné rámce dál plnily frontu.
+   guard let admitted=self.admit(message,device:peer.deviceID,release:request) else{request();peer.close();return}
    // Příjmový limit se uvolní až po odeslání odpovědi; iPhone tak nezahltí ani odchozí frontu.
    let done=admitted.release
    DispatchQueue.main.async{
     // iPhone mohl být mezitím odebraný; jeho požadavek už nic nespustí.
     guard host?.isAuthorized(peer) == true else{done();return}
     if admitted.plain{peer.send(Frame(.displays(self.system.displays().map{$0.info(thumbnail:nil)})),sent:done);return}
-    self.handle(message,device:peer.deviceID,reply:{peer.send(Frame($0),sent:done)},finished:done)
+    self.handle(message,device:peer.deviceID,reply:{peer.send(Frame($0),sent:done)},finished:done,authorized:{host?.isAuthorized(peer) == true})
    }
+  }
+ }
+
+ /// Smaže složky jiných instancí, jejichž proces už neběží.
+ static func removeAbandoned(besides staging:URL){
+  let parent=staging.deletingLastPathComponent()
+  for name in (try? FileManager.default.contentsOfDirectory(atPath:parent.path)) ?? []{
+   guard let pid=Int32(name),pid != ProcessInfo.processInfo.processIdentifier,kill(pid,0) != 0,errno == ESRCH else{continue}
+   try? FileManager.default.removeItem(at:parent.appendingPathComponent(name))
   }
  }
 
@@ -154,10 +169,11 @@ final class RemoteCaptureService{
  }
 
  /// Každý požadavek skončí právě jednou: odpovědí `reply`, nebo bez ní voláním `finished`.
- func handle(_ message:LinkMessage,device:UUID,reply:@escaping (LinkMessage)->Void,finished:@escaping ()->Void={}){
+ /// `authorized`: iPhone pořád smí; seznam displejů bez oprávněného čekatele další náhledy nesnímá.
+ func handle(_ message:LinkMessage,device:UUID,reply:@escaping (LinkMessage)->Void,finished:@escaping ()->Void={},authorized:@escaping ()->Bool={true}){
   dispatchPrecondition(condition:.onQueue(.main))
   switch message{
-  case .listDisplays:listDisplays{reply(.displays($0))}
+  case .listDisplays:listDisplays(wanted:authorized){reply(.displays($0))}
   case .capture(let request):capture(request,device:device){reply(.captureResult($0))}
   // iPhone čeká na knihovnu hned po displejích; relace a složky doplní tiché ukládání do relace.
   case .listLibrary:reply(.library(LibrarySnapshot(sessions:[],folders:[])))
@@ -169,7 +185,7 @@ final class RemoteCaptureService{
  func clear(){
   guard attached else{return}
   ScreenCapture.terminateAll()
-  series.removeAll();thumbnailCache=nil;try? FileManager.default.removeItem(at:staging)
+  series.removeAll();orphans.removeAll();thumbnailCache=nil;try? FileManager.default.removeItem(at:staging)
  }
 
  /// Snímky série v pořadí pořízení.
@@ -177,20 +193,20 @@ final class RemoteCaptureService{
 
  // MARK: Displeje
 
- func listDisplays(_ completion:@escaping ([DisplayInfo])->Void){
+ func listDisplays(wanted:@escaping ()->Bool={true},_ completion:@escaping ([DisplayInfo])->Void){
   // Souběžné obnovy sdílí jedno snímání; procesy se nehromadí.
   if displayWaiters != nil{
    guard displayWaiters!.count<Self.maxDisplayWaiters else{completion(system.displays().map{$0.info(thumbnail:nil)});return}
-   displayWaiters!.append(completion);return
+   displayWaiters!.append((wanted,completion));return
   }
-  displayWaiters=[completion]
-  collectDisplays{[self] list in
+  displayWaiters=[(wanted,completion)]
+  collectDisplays(wanted:{[weak self] in self?.displayWaiters?.contains{$0.wanted()} ?? false}){[self] list in
    let waiters=displayWaiters ?? [];displayWaiters=nil
-   for waiter in waiters{waiter(list)}
+   for waiter in waiters{waiter.completion(list)}
   }
  }
 
- private func collectDisplays(_ completion:@escaping ([DisplayInfo])->Void){
+ private func collectDisplays(wanted:@escaping ()->Bool,_ completion:@escaping ([DisplayInfo])->Void){
   let displays=system.displays()
   // Bez oprávnění, na zamčeném Macu nebo s plným diskem přijde seznam bez náhledů.
   guard system.hasScreenAccess,!system.isLocked,hasFreeSpace() else{completion(displays.map{$0.info(thumbnail:nil)});return}
@@ -210,14 +226,15 @@ final class RemoteCaptureService{
    guard !done else{return}
    // Zamčení nebo ztráta oprávnění během obnovy zahodí celou dávku, i když se mezitím vrátí.
    if system.isLocked || !system.hasScreenAccess{blocked=true}
-   guard !blocked,!queue.isEmpty else{finish();return}
+   // Bez oprávněného čekatele (odebraný iPhone) se další displej nesnímá.
+   guard !blocked,!queue.isEmpty,wanted() else{finish();return}
    let display=queue.removeFirst()
    let file=directory.appendingPathComponent("\(display.id).png")
    system.capture(display,to:file){[self] ok in
     // Displej, který se mezitím přesunul, by v náhledu ukázal jiný obsah.
-    guard ok,isUnchanged(display) else{try? FileManager.default.removeItem(at:file);next();return}
+    guard ok,isUnchanged(display) else{discard(file);next();return}
     Self.makeThumbnail(file){thumbnail in
-     try? FileManager.default.removeItem(at:file)
+     discard(file)
      if !done{thumbnails[display.id]=thumbnail}
      next()
     }
@@ -226,7 +243,7 @@ final class RemoteCaptureService{
   func finish(){
    guard !done else{return}
    done=true
-   try? FileManager.default.removeItem(at:directory)
+   discard(directory)
    // Mac se mohl mezitím zamknout nebo přeskládat displeje; takové náhledy nejdou ven.
    let allowed = !blocked && system.hasScreenAccess && !system.isLocked
    // Odpověď z čerstvého seznamu; náhled jen u displeje, který se nezměnil.
@@ -290,9 +307,9 @@ final class RemoteCaptureService{
    let size=Int64((try? file.resourceValues(forKeys:[.fileSizeKey]).fileSize) ?? 0)
    // Snímek se přijme jen z odemčeného Macu s oprávněním, z nezměněného displeje a v bajtovém limitu.
    guard ok,isUnchanged(display),!system.isLocked,system.hasScreenAccess,stagedBytes+size <= stagingBudget else{
-    try? FileManager.default.removeItem(at:file)
+    discard(file,bytes:size)
     // Série bez jediného snímku by složku nechala ležet mimo úklid.
-    if series[key] == nil{try? FileManager.default.removeItem(at:current.directory)}
+    if series[key] == nil{discard(current.directory)}
     fail(failure(for:display))
     return
    }
@@ -312,7 +329,18 @@ final class RemoteCaptureService{
   }
  }
 
- var stagedBytes:Int64{series.values.reduce(0){$0+$1.bytes}}
+ var stagedBytes:Int64{series.values.reduce(0){$0+$1.bytes}+orphans.values.reduce(0,+)}
+
+ /// Smaže soubor nebo složku; co nejde smazat, zůstane v rozpočtu a úklid to zkusí znovu.
+ func discard(_ url:URL,bytes:Int64=0){
+  do{try FileManager.default.removeItem(at:url);orphans[url]=nil}
+  catch where FileManager.default.fileExists(atPath:url.path){
+   NSLog("Screenshot Note: remote capture staging not removed: %@",error.localizedDescription)
+   orphans[url]=max(orphans[url] ?? 0,bytes)
+   scheduleCleanup()
+  }
+  catch{orphans[url]=nil}
+ }
 
  private func hasFreeSpace()->Bool{
   let values=try? staging.deletingLastPathComponent().resourceValues(forKeys:[.volumeAvailableCapacityForImportantUsageKey])
@@ -327,12 +355,13 @@ final class RemoteCaptureService{
    guard let self else{return}
    self.cleanupScheduled=false
    self.expireSeries()
-   if !self.series.isEmpty{self.scheduleCleanup()}
+   if !self.series.isEmpty || !self.orphans.isEmpty{self.scheduleCleanup()}
   }
  }
 
  /// Zahodí série bez snímku déle než `seriesLifetime`, i se soubory; rozběhnutou nechá.
  func expireSeries(){
+  for (url,bytes) in orphans{discard(url,bytes:bytes)}
   let limit=now().addingTimeInterval(-seriesLifetime)
   for (old,s) in series where old != inFlight && s.lastShot<limit{remove(old,s)}
  }

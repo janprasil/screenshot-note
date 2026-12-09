@@ -81,7 +81,7 @@ if CommandLine.arguments.contains("--self-test") {
   let saved=(UserDefaults.standard.object(forKey:RemoteSettings.confirmKey),UserDefaults.standard.object(forKey:RemoteSettings.soundKey))
   defer{UserDefaults.standard.set(saved.0,forKey:RemoteSettings.confirmKey);UserDefaults.standard.set(saved.1,forKey:RemoteSettings.soundKey)}
   RemoteSettings.shutterSound=false
-  let hud=RemoteHUD(),phone=UUID()
+  let hud=RemoteHUD(),phone=UUID();hud.presents=false
   var answers:[Bool]=[]
   RemoteSettings.confirmEach=false
   assert(!hud.needsConfirmation(phone));hud.confirm(device:phone,name:"iPhone",within:5){answers.append($0)};assert(answers == [true] && !hud.isAsking)
@@ -91,7 +91,7 @@ if CommandLine.arguments.contains("--self-test") {
   // Druhý dotaz naráz se odmítne.
   hud.confirm(device:UUID(),name:"iPhone 2",within:5){answers.append($0)};assert(answers == [true,false])
   hud.answerForTest(true,allowFor:RemoteHUD.allowWindow);assert(answers == [true,false,true] && !hud.isAsking && !hud.isVisible && !hud.needsConfirmation(phone))
-  hud.now={Date().addingTimeInterval(RemoteHUD.allowWindow+1)};assert(hud.needsConfirmation(phone))
+  hud.now={RemoteCaptureService.uptime()+RemoteHUD.allowWindow+1};assert(hud.needsConfirmation(phone))
   hud.confirm(device:phone,name:"iPhone",within:0.05){answers.append($0)}
   let until=Date().addingTimeInterval(2);while hud.isAsking && Date()<until{RunLoop.main.run(until:Date().addingTimeInterval(0.02))}
   assert(answers == [true,false,true,false])

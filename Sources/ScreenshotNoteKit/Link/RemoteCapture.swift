@@ -141,6 +141,8 @@ final class RemoteCaptureService{
  var confirm:((_ device:UUID,_ within:TimeInterval,_ answer:@escaping (Bool)->Void)->Void)?
  /// Zda se tenhle iPhone teď musí ptát; bez dotazu se potvrzení přeskočí.
  var needsConfirmation:(UUID)->Bool={_ in true}
+ /// Na Macu je otevřený dotaz na povolení snímku.
+ var isAsking:()->Bool={false}
  /// Snímek je v sérii: indikátor a zvuk závěrky.
  var shotTaken:(_ device:UUID,_ series:UUID,_ index:Int,_ target:SessionRef)->Void={_,_,_,_ in}
  /// Na odpověď z Macu zbude tolik času před limitem iPhonu, aby se stihl snímek i náhled.
@@ -536,7 +538,8 @@ final class RemoteCaptureService{
   guard request.target.isWellFormed else{fail(.targetUnavailable);return}
   // Cíl se ověří prvním snímkem série; další snímky ho jen převezmou.
   guard series[key] != nil || acceptsTarget(request.target) else{fail(.targetUnavailable);return}
-  guard !capturing,!isBusy() else{fail(.tooSoon);return}
+  // Otevřený dotaz na Macu: další snímek by ho zachytil, nebo by se ptal přes něj.
+  guard !capturing,!isBusy(),!isAsking() else{fail(.tooSoon);return}
   guard !system.isLocked else{fail(.macLocked);return}
   guard system.hasScreenAccess else{fail(.noScreenPermission);return}
   guard let display=system.displays().first(where:{$0.id == request.displayID}) else{fail(.displayGone);return}

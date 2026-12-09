@@ -277,6 +277,8 @@ final class LinkPairingWindow:NSObject,NSWindowDelegate {
   alert.addButton(withTitle:L("Odebrat"));alert.addButton(withTitle:L("Zrušit"))
   alert.beginSheetModal(for:window){[weak self] response in
    guard response == .alertFirstButtonReturn,let self,let window=self.window else{return}
+   // Odebraný iPhone přijde i o dočasné povolení snímků.
+   RemoteHUD.shared.forget(id)
    if self.session.host.revoke(id){return}
    let failed=NSAlert();failed.messageText=L("Klíč se nepodařilo odebrat z Klíčenky")
    failed.informativeText=L("iPhone je odpojený, ale po restartu appky se může znovu připojit. Zkus ho odebrat znovu.")

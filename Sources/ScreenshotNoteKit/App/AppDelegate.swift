@@ -92,6 +92,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
    remote.onCapturing={[weak self] in self?.capturing=$0;if $0{RemoteHUD.shared.hideForCapture()}}
    let phoneName={(device:UUID)->String in LinkHost.shared.deviceStatuses.first{$0.id == device}?.name ?? "iPhone"}
    remote.needsConfirmation={RemoteHUD.shared.needsConfirmation($0)}
+   remote.isAsking={RemoteHUD.shared.isAsking}
    remote.confirm={device,within,answer in RemoteHUD.shared.confirm(device:device,name:phoneName(device),within:within,answer:answer)}
    remote.shotTaken={[weak self] device,series,index,target in RemoteHUD.shared.shot(name:phoneName(device),index:index,session:self?.remoteSessionTitle(target,series:series))}
    remote.library={[weak self] in self?.remoteLibrary() ?? LibrarySnapshot(sessions:[],folders:[])}

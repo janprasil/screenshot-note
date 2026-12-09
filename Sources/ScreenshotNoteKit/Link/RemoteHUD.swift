@@ -27,8 +27,12 @@ final class RemoteHUD:NSObject {
  private var hideTimer:Timer?
  private var question:(answer:(Bool)->Void,device:UUID,timer:Timer)?
  /// Do kdy iPhone smí fotit bez dotazu.
- private(set) var allowedUntil:[UUID:Date]=[:]
- var now:()->Date={Date()}
+ /// Monotónní čas; změna hodin systému povolení neprodlouží.
+ private(set) var allowedUntil:[UUID:TimeInterval]=[:]
+ var now:()->TimeInterval={RemoteCaptureService.uptime()}
+ /// Test: karta se na obrazovku nekreslí.
+ var presents=true
+ private(set) var isShowing=false
 
  // MARK: Potvrzení
 
@@ -41,7 +45,7 @@ final class RemoteHUD:NSObject {
   if let until=allowedUntil[device],until>now(){answer(true);return}
   // Druhý dotaz naráz by předchozí zakryl; odmítne se.
   guard question == nil else{answer(false);return}
-  let timer=Timer.scheduledTimer(withTimeInterval:within,repeats:false){[weak self] _ in self?.answerQuestion(false)}
+  let timer=Self.timer(within){[weak self] in self?.answerQuestion(false)}
   question=(answer,device,timer)
   showQuestion(name)
  }
@@ -49,7 +53,7 @@ final class RemoteHUD:NSObject {
  private func answerQuestion(_ ok:Bool,allowFor:TimeInterval?=nil){
   guard let q=question else{return}
   q.timer.invalidate();question=nil
-  if let allowFor{allowedUntil[q.device]=now().addingTimeInterval(allowFor)}
+  if let allowFor{allowedUntil[q.device]=now()+allowFor}
   hide()
   q.answer(ok)
  }
@@ -74,7 +78,7 @@ final class RemoteHUD:NSObject {
   card.addSubview(designLabel(detail,NSRect(x:50,y:13,width:296,height:16),size:12,color:AppPalette.secondary))
   present(card,interactive:false)
   hideTimer?.invalidate()
-  hideTimer=Timer.scheduledTimer(withTimeInterval:Self.shotVisible,repeats:false){[weak self] _ in self?.hide()}
+  hideTimer=Self.timer(Self.shotVisible){[weak self] in self?.hide()}
  }
 
  /// Před snímkem zmizí, aby nebyl na obrázku; dotaz tou dobou už je zodpovězený.
@@ -93,6 +97,8 @@ final class RemoteHUD:NSObject {
  }
 
  private func present(_ card:NSView,interactive:Bool){
+  isShowing=true
+  guard presents else{return}
   let p=panel ?? makePanel()
   p.contentView=card
   p.ignoresMouseEvents = !interactive
@@ -113,11 +119,15 @@ final class RemoteHUD:NSObject {
   panel=p;return p
  }
 
- private func hide(){hideTimer?.invalidate();hideTimer=nil;panel?.orderOut(nil)}
+ private func hide(){hideTimer?.invalidate();hideTimer=nil;isShowing=false;panel?.orderOut(nil)}
+ /// Časovač běží i při otevřeném menu nebo modálním okně.
+ private static func timer(_ interval:TimeInterval,_ fire:@escaping ()->Void)->Timer{
+  let t=Timer(timeInterval:interval,repeats:false){_ in fire()};RunLoop.main.add(t,forMode:.common);return t
+ }
 
  /// Stav pro test: dotaz otevřený a zda je karta vidět.
  var isAsking:Bool{question != nil}
- var isVisible:Bool{panel?.isVisible ?? false}
+ var isVisible:Bool{isShowing}
  /// Test: odpověď jako kliknutím.
  func answerForTest(_ ok:Bool,allowFor:TimeInterval?=nil){answerQuestion(ok,allowFor:allowFor)}
 }

@@ -361,7 +361,12 @@ func remoteCaptureTests()async throws{
  // Bez času na odpověď se Mac neptá.
  result=await onMain{done in clock=clock.addingTimeInterval(1);service.capture(ScreenshotNoteLink.CaptureRequest(seriesID:confirmSeries,displayID:1,target:target),device:phone,deadline:RemoteCaptureService.uptime()+RemoteCaptureService.captureReserve,completion:done)}
  try check(result.failure == .tooSoon && asked.count == 2,"no time left to confirm: \(result)")
- await onMain{done in service.confirm=nil;service.shotTaken={_,_,_,_ in};done(())}
+ // Otevřený dotaz jiného iPhonu: snímek se nespustí ani se nebude ptát podruhé.
+ await onMain{done in service.isAsking={true};done(())}
+ let beforeAsking=system.captures
+ result=await onMain{done in clock=clock.addingTimeInterval(1);service.capture(ScreenshotNoteLink.CaptureRequest(seriesID:confirmSeries,displayID:1,target:target),device:phone,deadline:RemoteCaptureService.uptime()+RemoteCaptureService.captureBudget,completion:done)}
+ try check(result.failure == .tooSoon && asked.count == 2 && system.captures == beforeAsking,"shot while the Mac asks: \(result)")
+ await onMain{done in service.confirm=nil;service.isAsking={false};service.shotTaken={_,_,_,_ in};done(())}
  print("PASS: confirming remote shots on the Mac: declining answers declinedOnMac without a shot, allowing takes it and shows the indicator, the question ends before the iPhone gives up")
 
  // Celá cesta přes listener: spárovaný iPhone dostane displeje i snímek.

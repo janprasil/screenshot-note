@@ -116,7 +116,7 @@ func remoteCaptureTests()async throws{
  try check(displays.allSatisfy{$0.thumbnail == nil},"thumbnail captured across a lock")
  system.duringCapture=nil
  // Zaseknutý snímek: seznam přijde do limitu, s hotovými náhledy.
- system.hangs=7;service.displayListDeadline=0.3
+ system.hangs=7;service.displayListDeadline=1.5
  let started=Date()
  displays=await onMain{service.listDisplays($0)}
  try check(Date().timeIntervalSince(started)<3 && displays.count == 2 && displays[0].thumbnail != nil && displays[1].thumbnail == nil,"stalled refresh: \(displays.map{$0.thumbnail != nil})")

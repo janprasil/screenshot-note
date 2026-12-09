@@ -35,6 +35,19 @@ extension AppDelegate {
  }
  static let remoteSessionLimit=200
 
+ /// Název cíle série pro indikátor; zjišťuje se jednou za sérii.
+ func remoteSessionTitle(_ target:SessionRef,series:UUID)->String?{
+  if let title=remoteTitles[series]{return title}
+  let title:String?
+  switch target{
+  case .new(_,let value,_,_):title=value
+  case .existing(let id):title=remoteSessions().first{$0.id==id.lowercased()}?.session.title
+  }
+  if remoteTitles.count>=50{remoteTitles.removeAll()}
+  if let title{remoteTitles[series]=title}
+  return title
+ }
+
  /// Stav knihovny pro rozhodnutí o cíli; ID relací malými písmeny.
  private func deliveryLibrary()->DeliveryLibrary{
   let topics=remoteTopics

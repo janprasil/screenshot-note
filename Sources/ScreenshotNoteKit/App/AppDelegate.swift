@@ -20,6 +20,8 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
  var remoteCreated:[String:(title:String,folder:String)]=[:]
  /// Dávky čekající na další pokus o doručení.
  var remoteRetries:[UUID:RemoteCaptureService.Handover]=[:]
+ /// Název cílové relace po sériích pro indikátor.
+ var remoteTitles:[UUID:String]=[:]
  private var folderTimer:Timer?;private var nextFolderRefresh=Date.distantPast
  let recording=RecordingController();var stopEntry:NSMenuItem?;var recordEntry:NSMenuItem?
  /// Okno prohlížeče v popředí při startu záznamu; kontext se po stopu žádá od něj.
@@ -87,7 +89,12 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
   if LinkFeature.enabled && !CommandLine.arguments.contains(where:{$0.hasSuffix("-test")}){
    let remote=RemoteCaptureService.shared
    remote.isBusy={[weak self] in self?.isBusy ?? true}
-   remote.onCapturing={[weak self] in self?.capturing=$0}
+   remote.onCapturing={[weak self] in self?.capturing=$0;if $0{RemoteHUD.shared.hideForCapture()}}
+   let phoneName={(device:UUID)->String in LinkHost.shared.deviceStatuses.first{$0.id == device}?.name ?? "iPhone"}
+   remote.needsConfirmation={RemoteHUD.shared.needsConfirmation($0)}
+   remote.isAsking={RemoteHUD.shared.isAsking}
+   remote.confirm={device,within,answer in RemoteHUD.shared.confirm(device:device,name:phoneName(device),within:within,answer:answer)}
+   remote.shotTaken={[weak self] device,series,index,target in RemoteHUD.shared.shot(name:phoneName(device),index:index,session:self?.remoteSessionTitle(target,series:series))}
    remote.library={[weak self] in self?.remoteLibrary() ?? LibrarySnapshot(sessions:[],folders:[])}
    remote.acceptsTarget={[weak self] in self?.remoteAccepts($0) ?? false}
    remote.deliver={[weak self] in self?.deliverRemote($0)}

@@ -342,6 +342,33 @@ func remoteCaptureTests()async throws{
  try check(result.indexInSeries == 1,"resumed expired series: \(result)")
  print("PASS: remote shot errors are typed: locked or asleep Mac, missing permission, unplugged or moved display, failed capture, busy Mac, shots under 0.25 s apart, full series, bad target; idle series expire with their files")
 
+ // Potvrzování na Macu: odmítnutí vrátí declinedOnMac bez snímku, povolení snímek pořídí a ohlásí indikátoru.
+ var asked:[TimeInterval]=[],taken:[Int]=[],allowShot=false
+ let confirmSeries=UUID()
+ await onMain{done in
+  service.confirm={_,within,answer in asked.append(within);DispatchQueue.main.async{answer(allowShot)}}
+  service.shotTaken={_,_,index,_ in taken.append(index)}
+  done(())
+ }
+ let capturesBefore=system.captures
+ result=await onMain{done in clock=clock.addingTimeInterval(1);service.capture(ScreenshotNoteLink.CaptureRequest(seriesID:confirmSeries,displayID:1,target:target),device:phone,deadline:RemoteCaptureService.uptime()+RemoteCaptureService.captureBudget,completion:done)}
+ try check(result.failure == .declinedOnMac && system.captures == capturesBefore && taken.isEmpty,"declined on Mac: \(result)")
+ allowShot=true
+ result=await onMain{done in clock=clock.addingTimeInterval(1);service.capture(ScreenshotNoteLink.CaptureRequest(seriesID:confirmSeries,displayID:1,target:target),device:phone,deadline:RemoteCaptureService.uptime()+RemoteCaptureService.captureBudget,completion:done)}
+ try check(result.failure == nil && result.indexInSeries == 1 && taken == [1],"allowed on Mac: \(result) \(taken)")
+ // Dotaz musí skončit dřív než limit iPhonu, se zbytkem na snímek.
+ try check(asked.count == 2 && asked.allSatisfy{$0 <= RemoteCaptureService.confirmLimit && $0 <= RemoteCaptureService.captureBudget-RemoteCaptureService.captureReserve},"confirmation window: \(asked)")
+ // Bez času na odpověď se Mac neptá.
+ result=await onMain{done in clock=clock.addingTimeInterval(1);service.capture(ScreenshotNoteLink.CaptureRequest(seriesID:confirmSeries,displayID:1,target:target),device:phone,deadline:RemoteCaptureService.uptime()+RemoteCaptureService.captureReserve,completion:done)}
+ try check(result.failure == .tooSoon && asked.count == 2,"no time left to confirm: \(result)")
+ // Otevřený dotaz jiného iPhonu: snímek se nespustí ani se nebude ptát podruhé.
+ await onMain{done in service.isAsking={true};done(())}
+ let beforeAsking=system.captures
+ result=await onMain{done in clock=clock.addingTimeInterval(1);service.capture(ScreenshotNoteLink.CaptureRequest(seriesID:confirmSeries,displayID:1,target:target),device:phone,deadline:RemoteCaptureService.uptime()+RemoteCaptureService.captureBudget,completion:done)}
+ try check(result.failure == .tooSoon && asked.count == 2 && system.captures == beforeAsking,"shot while the Mac asks: \(result)")
+ await onMain{done in service.confirm=nil;service.isAsking={false};service.shotTaken={_,_,_,_ in};done(())}
+ print("PASS: confirming remote shots on the Mac: declining answers declinedOnMac without a shot, allowing takes it and shows the indicator, the question ends before the iPhone gives up")
+
  // Celá cesta přes listener: spárovaný iPhone dostane displeje i snímek.
  let host=LinkHost(store:MemoryLinkDeviceStore(macID:UUID()),macName:"Test Mac",advertise:false)
  defer{host.stop()}

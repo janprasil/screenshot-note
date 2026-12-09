@@ -17,6 +17,8 @@ struct RemoteDisplay:Equatable{
 protocol RemoteCaptureSystem:AnyObject{
  func displays()->[RemoteDisplay]
  var isLocked:Bool{get}
+ /// Roste s každým zamčením obrazovky; zachytí i zamčení a odemčení mezi dvěma dotazy.
+ var lockCount:Int{get}
  var hasScreenAccess:Bool{get}
  /// Celý displej do souboru; `completion` na hlavní frontě.
  func capture(_ display:RemoteDisplay,to file:URL,completion:@escaping (Bool)->Void)
@@ -24,6 +26,11 @@ protocol RemoteCaptureSystem:AnyObject{
 
 /// Skutečný Mac: displeje z CoreGraphics, snímek přes snímací pipeline appky.
 final class LiveRemoteCaptureSystem:RemoteCaptureSystem{
+ private(set) var lockCount=0
+ private var observer:NSObjectProtocol?
+ init(){
+  observer=DistributedNotificationCenter.default().addObserver(forName:Notification.Name("com.apple.screenIsLocked"),object:nil,queue:.main){[weak self] _ in self?.lockCount+=1}
+ }
  func displays()->[RemoteDisplay]{
   var names:[CGDirectDisplayID:String]=[:]
   for screen in NSScreen.screens{
@@ -209,7 +216,7 @@ final class RemoteCaptureService{
  private func collectDisplays(wanted:@escaping ()->Bool,_ completion:@escaping ([DisplayInfo])->Void){
   let displays=system.displays()
   // Bez oprávnění, na zamčeném Macu nebo s plným diskem přijde seznam bez náhledů.
-  guard system.hasScreenAccess,!system.isLocked,hasFreeSpace() else{completion(displays.map{$0.info(thumbnail:nil)});return}
+  guard system.hasScreenAccess,!system.isLocked,stagedBytes<stagingBudget,hasFreeSpace() else{completion(displays.map{$0.info(thumbnail:nil)});return}
   // Častá obnova dostane nedávné náhledy, pokud se rozložení displejů nezměnilo.
   if let cache=thumbnailCache,now().timeIntervalSince(cache.at)<thumbnailReuse,cache.displays == displays{
    completion(Self.fitted(displays.map{$0.info(thumbnail:cache.thumbnails[$0.id])}));return
@@ -220,21 +227,23 @@ final class RemoteCaptureService{
   // Displeje jeden po druhém; na disku leží nejvýš jeden plný snímek.
   var queue=displays.filter{!$0.asleep}
   var done=false,blocked=false
+  let locks=system.lockCount
   // Celá obnova má jeden limit, iPhone na odpověď čeká 15 s; po něm jdou hotové náhledy.
   DispatchQueue.main.asyncAfter(deadline:.now()+displayListDeadline){finish()}
   func next(){
    guard !done else{return}
    // Zamčení nebo ztráta oprávnění během obnovy zahodí celou dávku, i když se mezitím vrátí.
-   if system.isLocked || !system.hasScreenAccess{blocked=true}
+   if system.isLocked || system.lockCount != locks || !system.hasScreenAccess{blocked=true}
    // Bez oprávněného čekatele (odebraný iPhone) se další displej nesnímá.
    guard !blocked,!queue.isEmpty,wanted() else{finish();return}
    let display=queue.removeFirst()
    let file=directory.appendingPathComponent("\(display.id).png")
    system.capture(display,to:file){[self] ok in
     // Displej, který se mezitím přesunul, by v náhledu ukázal jiný obsah.
-    guard ok,isUnchanged(display) else{discard(file);next();return}
+    let size=Int64((try? file.resourceValues(forKeys:[.fileSizeKey]).fileSize) ?? 0)
+    guard ok,isUnchanged(display) else{discard(file,bytes:size);next();return}
     Self.makeThumbnail(file){thumbnail in
-     discard(file)
+     discard(file,bytes:size)
      if !done{thumbnails[display.id]=thumbnail}
      next()
     }
@@ -245,7 +254,7 @@ final class RemoteCaptureService{
    done=true
    discard(directory)
    // Mac se mohl mezitím zamknout nebo přeskládat displeje; takové náhledy nejdou ven.
-   let allowed = !blocked && system.hasScreenAccess && !system.isLocked
+   let allowed = !blocked && system.lockCount == locks && system.hasScreenAccess && !system.isLocked
    // Odpověď z čerstvého seznamu; náhled jen u displeje, který se nezměnil.
    let current=system.displays()
    let kept=thumbnails.filter{id,_ in allowed && displays.contains{$0.id == id && current.contains($0)}}
@@ -301,16 +310,17 @@ final class RemoteCaptureService{
   do{try FileManager.default.createDirectory(at:current.directory,withIntermediateDirectories:true)}catch{fail(.internalError);return}
   let file=current.directory.appendingPathComponent(UUID().uuidString+".png")
   capturing=true;inFlight=key;onCapturing(true)
+  let locks=system.lockCount
   system.capture(display,to:file){[self] ok in
    capturing=false;inFlight=nil;onCapturing(false)
    // Displej se mohl během snímku odpojit nebo přeskládat; snímek by pak ukazoval něco jiného.
    let size=Int64((try? file.resourceValues(forKeys:[.fileSizeKey]).fileSize) ?? 0)
    // Snímek se přijme jen z odemčeného Macu s oprávněním, z nezměněného displeje a v bajtovém limitu.
-   guard ok,isUnchanged(display),!system.isLocked,system.hasScreenAccess,stagedBytes+size <= stagingBudget else{
+   guard ok,isUnchanged(display),!system.isLocked,system.lockCount == locks,system.hasScreenAccess,stagedBytes+size <= stagingBudget else{
     discard(file,bytes:size)
     // Série bez jediného snímku by složku nechala ležet mimo úklid.
     if series[key] == nil{discard(current.directory)}
-    fail(failure(for:display))
+    fail(failure(for:display,locks:locks))
     return
    }
    var updated=series[key] ?? current
@@ -323,7 +333,7 @@ final class RemoteCaptureService{
    let index=updated.files.count
    Self.makeThumbnail(file){[self] thumbnail in
     // Snímek vznikl na odemčeném Macu; náhled po zamčení už nejde ven.
-    let allowed=system.hasScreenAccess && !system.isLocked
+    let allowed=system.hasScreenAccess && !system.isLocked && system.lockCount == locks
     completion(CaptureResult(requestID:request.requestID,indexInSeries:index,thumbnail:allowed ? thumbnail:nil))
    }
   }
@@ -343,7 +353,10 @@ final class RemoteCaptureService{
  }
 
  private func hasFreeSpace()->Bool{
-  let values=try? staging.deletingLastPathComponent().resourceValues(forKeys:[.volumeAvailableCapacityForImportantUsageKey])
+  // Dotaz na neexistující složku selže; měří se na nejbližší existující nadřazené.
+  var probe=staging
+  while !FileManager.default.fileExists(atPath:probe.path),probe.pathComponents.count>1{probe=probe.deletingLastPathComponent()}
+  let values=try? probe.resourceValues(forKeys:[.volumeAvailableCapacityForImportantUsageKey])
   return (values?.volumeAvailableCapacityForImportantUsage).map{$0 >= Self.minimumFreeBytes} ?? true
  }
 
@@ -380,8 +393,8 @@ final class RemoteCaptureService{
  }
 
  /// Proč snímek nevznikl, podle stavu Macu po pokusu.
- private func failure(for display:RemoteDisplay,fallback:CaptureFailure = .internalError)->CaptureFailure{
-  if system.isLocked{return .macLocked}
+ private func failure(for display:RemoteDisplay,locks:Int,fallback:CaptureFailure = .internalError)->CaptureFailure{
+  if system.isLocked || system.lockCount != locks{return .macLocked}
   if !system.hasScreenAccess{return .noScreenPermission}
   guard let live=system.displays().first(where:{$0.id == display.id}),live.bounds == display.bounds else{return .displayGone}
   return live.asleep ? .macLocked:fallback

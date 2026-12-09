@@ -9,7 +9,8 @@ private struct RemoteTestError:LocalizedError{let message:String;var errorDescri
 /// Mac pro testy: displeje, zámek a oprávnění se mění ručně, snímek je PNG velikosti displeje.
 private final class FakeRemoteSystem:RemoteCaptureSystem{
  var list:[RemoteDisplay]=[]
- var isLocked=false
+ var isLocked=false{didSet{if isLocked && !oldValue{lockCount+=1}}}
+ private(set) var lockCount=0
  var hasScreenAccess=true
  var captureFails=false
  /// Spustí se po zápisu souboru, před dokončením (třeba odpojení displeje).
@@ -106,6 +107,11 @@ func remoteCaptureTests()async throws{
  displays=await onMain{service.listDisplays($0)}
  try check(displays.count == 2 && displays.allSatisfy{$0.thumbnail == nil},"thumbnail from a lock window reached the reply")
  system.duringCapture=nil;system.isLocked=false
+ // Zamčení a odemčení během jednoho snímku náhledu: bez náhledů.
+ system.duringCapture={system.isLocked=true;system.isLocked=false}
+ displays=await onMain{service.listDisplays($0)}
+ try check(displays.allSatisfy{$0.thumbnail == nil},"thumbnail captured across a lock")
+ system.duringCapture=nil
  // Zaseknutý snímek: seznam přijde do limitu, s hotovými náhledy.
  system.hangs=7;service.displayListDeadline=0.3
  let started=Date()
@@ -206,6 +212,11 @@ func remoteCaptureTests()async throws{
  result=await shoot()
  try check(result.failure == .macLocked,"locked during the shot: \(result)")
  system.duringCapture=nil;system.isLocked=false
+ // Zamčení a odemčení během snímku: snímek se zahodí.
+ system.duringCapture={system.isLocked=true;system.isLocked=false}
+ result=await shoot()
+ try check(result.failure == .macLocked,"shot across a lock: \(result)")
+ system.duringCapture=nil
  // Oprávnění odebrané během snímku.
  system.duringCapture={system.hasScreenAccess=false}
  result=await shoot()

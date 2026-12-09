@@ -195,7 +195,7 @@ final class LinkHost:@unchecked Sendable{
 
  var pairedDevices:[LinkDevice]{sync{devices}}
  /// Spojení pořád patří spárovanému iPhonu s tímtéž klíčem.
- func isAuthorized(_ peer:LinkPeer)->Bool{sync{isValid(peer)}}
+ func isAuthorized(_ peer:LinkPeer)->Bool{sync{isValid(peer) && connections.values.contains{$0.peer === peer}}}
  /// Spárované iPhony s posledním spojením, v pořadí spárování.
  var deviceStatuses:[LinkDeviceStatus]{
   sync{

@@ -1056,10 +1056,8 @@
 "Obnovit původní a sloučit" = "Obnovit původní a sloučit";
 "Nechat novou relaci" = "Nechat novou relaci";
 "Přijímám z %@" = "Přijímám z %@";
-"%ld položek" = "%ld položek";
 "Dávku z %@ se nepodařilo přijmout" = "Dávku z %@ se nepodařilo přijmout";
 "Z %@ nepřišlo nic nového" = "Z %@ nepřišlo nic nového";
-"Z %@ přišlo %ld položek ke kontrole" = "Z %@ přišlo %ld položek ke kontrole";
 "Na Macu dochází místo. iPhone to zkusí znovu." = "Na Macu dochází místo. iPhone to zkusí znovu.";
 "Přenos se poškodil. iPhone dávku pošle znovu." = "Přenos se poškodil. iPhone dávku pošle znovu.";
 "Cílová relace není dostupná. Vyber na iPhonu jinou." = "Cílová relace není dostupná. Vyber na iPhonu jinou.";
@@ -1067,5 +1065,7 @@
 "Relace je v Koši, položky čekají v nové se stejným názvem." = "Relace je v Koši, položky čekají v nové se stejným názvem.";
 "Složka už neexistuje, položky čekají ve výchozí složce." = "Složka už neexistuje, položky čekají ve výchozí složce.";
 "Podsložka už neexistuje, položky čekají v kořeni složky." = "Podsložka už neexistuje, položky čekají v kořeni složky.";
-"Přeskočeno %ld položek, které už v relaci jsou." = "Přeskočeno %ld položek, které už v relaci jsou.";
 "Některé vybrané položky už v iPhonu nejsou." = "Některé vybrané položky už v iPhonu nejsou.";
+"Položky: %ld" = "Položky: %ld";
+"Z %@ přišly položky ke kontrole: %ld" = "Z %@ přišly položky ke kontrole: %ld";
+"Přeskočené položky, které už v relaci jsou: %ld" = "Přeskočené položky, které už v relaci jsou: %ld";

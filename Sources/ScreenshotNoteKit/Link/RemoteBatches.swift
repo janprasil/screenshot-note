@@ -108,6 +108,7 @@ final class RemoteBatchReceiver {
   var received:[String:Int64]=[:]
   for item in header.items{received[item.id]=min(partSize(device,header.batchID,item),item.byteCount)}
   let have=received.values.reduce(0,+),total=header.items.reduce(Int64(0)){$0+$1.byteCount}
+  guard total <= stagingLimit else{reply(Self.failed(header.batchID,.internalError));return}
   guard makeRoom(device:device,keeping:header.batchID,total:total,missing:total-have) else{reply(Self.failed(header.batchID,.diskFull));return}
   open[device]=header
   progress[device]=(header,have,total)
@@ -130,11 +131,19 @@ final class RemoteBatchReceiver {
  }
 
  /// Jen souvislý zápis v rámci ohlášené velikosti; jinak dávka končí chybou a další části se tiše zahodí.
+ /// Chyba zápisu ukončí dávku i kartu příjmu.
+ private func abort(_ header:BatchHeader,device:UUID,_ failure:DeliveryFailure)->LinkMessage{
+  open[device]=nil;progress[device]=nil
+  let result=BatchResult(batchID:header.batchID,sessionID:nil,delivered:0,failure:failure)
+  onResult?(device,header,result)
+  return .batchResult(result)
+ }
+
  private func write(_ chunk:ChunkHeader,body:Data,device:UUID)->LinkMessage?{
   guard let header=open[device],header.batchID == chunk.batchID else{return nil}
-  guard let item=header.items.first(where:{$0.id == chunk.itemID}) else{open[device]=nil;return Self.failed(chunk.batchID,.internalError)}
+  guard let item=header.items.first(where:{$0.id == chunk.itemID}) else{return abort(header,device:device,.internalError)}
   let url=partURL(device,header.batchID,item)
-  guard chunk.offset == partSize(device,header.batchID,item),chunk.offset+Int64(body.count) <= item.byteCount else{open[device]=nil;return Self.failed(chunk.batchID,.internalError)}
+  guard chunk.offset == partSize(device,header.batchID,item),chunk.offset+Int64(body.count) <= item.byteCount else{return abort(header,device:device,.internalError)}
   do{
    try FileManager.default.createDirectory(at:batchDirectory(device,header.batchID),withIntermediateDirectories:true)
    if !FileManager.default.fileExists(atPath:url.path){FileManager.default.createFile(atPath:url.path,contents:nil)}
@@ -142,7 +151,7 @@ final class RemoteBatchReceiver {
    defer{try? handle.close()}
    try handle.seekToEnd()
    try handle.write(contentsOf:body)
-  }catch{open[device]=nil;return Self.failed(chunk.batchID,.diskFull)}
+  }catch{return abort(header,device:device,.diskFull)}
   if var current=progress[device],current.header.batchID == header.batchID{
    current.received+=Int64(body.count);progress[device]=current
    onProgress?(device,header,current.received,current.total)
@@ -297,11 +306,8 @@ final class RemoteBatchReceiver {
   lastSweep=now()
   let fm=FileManager.default,limit=now().addingTimeInterval(-Self.partLifetime)
   for entry in (try? fm.contentsOfDirectory(at:partsRoot,includingPropertiesForKeys:[.isDirectoryKey,.contentModificationDateKey])) ?? []{
-   // Starší rozložení: části přímo v Parts.
-   guard (try? entry.resourceValues(forKeys:[.isDirectoryKey]))?.isDirectory == true else{
-    if let date=(try? entry.resourceValues(forKeys:[.contentModificationDateKey]))?.contentModificationDate,date<limit{try? fm.removeItem(at:entry)}
-    continue
-   }
+   // Starší rozložení (části přímo v Parts) už nejde navázat.
+   guard (try? entry.resourceValues(forKeys:[.isDirectoryKey]))?.isDirectory == true else{try? fm.removeItem(at:entry);continue}
    // Dávka zmizí, když se do žádné její části týden nezapsalo.
    for batch in (try? fm.contentsOfDirectory(at:entry,includingPropertiesForKeys:[.contentModificationDateKey])) ?? [] where Self.latest(batch)<limit{try? fm.removeItem(at:batch)}
    if ((try? fm.contentsOfDirectory(atPath:entry.path)) ?? []).isEmpty{try? fm.removeItem(at:entry)}

@@ -78,6 +78,7 @@ final class RemoteHUD:NSObject {
   card.addSubview(designLabel(LF("%@ vyfotil obrazovku",name),NSRect(x:50,y:33,width:296,height:18),weight:.semibold))
   card.addSubview(designLabel(detail,NSRect(x:50,y:13,width:296,height:16),size:12,color:AppPalette.secondary))
   present(card,interactive:false)
+  receivingFrom=nil;progressBar=nil;showingShot=true
   hideTimer?.invalidate()
   hideTimer=Self.timer(Self.shotVisible){[weak self] in self?.hide()}
  }
@@ -89,24 +90,28 @@ final class RemoteHUD:NSObject {
  private var lastProgress:TimeInterval=0
  private var progressBar:NSProgressIndicator?
  private var receivingFrom:UUID?
+ /// Karta snímku je vidět; průběh příjmu ji nepřebije.
+ private var showingShot=false
+ /// Karta příjmu bez další zprávy zmizí; přerušený přenos ji tak nenechá viset.
+ static let receiveIdle:TimeInterval=15
 
  /// Karta příjmu s průběhem; překresluje se nejvýš čtyřikrát za sekundu.
  func receiving(device:UUID,name:String,received:Int64,total:Int64,items:Int,session:String?){
-  guard question == nil else{return}
+  guard question == nil,!showingShot else{return}
   let fraction=total>0 ? Double(received)/Double(total):1
-  if receivingFrom == device,let bar=progressBar,isShowing{
-   guard now()-lastProgress >= 0.25 || received >= total else{return}
-   lastProgress=now();bar.doubleValue=fraction;return
-  }
-  lastProgress=now();receivingFrom=device
+  guard now()-lastProgress >= 0.25 || received >= total || receivingFrom == nil else{return}
+  lastProgress=now()
+  hideTimer?.invalidate()
+  hideTimer=Self.timer(Self.receiveIdle){[weak self] in self?.hide()}
+  if receivingFrom == device,let bar=progressBar,isShowing{bar.doubleValue=fraction;return}
+  receivingFrom=device
   let card=DesignSurface(frame:NSRect(x:0,y:0,width:Self.width,height:78),fill:AppPalette.paper,radius:14);card.border=AppPalette.stroke
   let icon=NSImageView(frame:NSRect(x:14,y:40,width:24,height:24));icon.image=NSImage(systemSymbolName:"square.and.arrow.down.on.square",accessibilityDescription:nil);icon.contentTintColor=AppPalette.accent;card.addSubview(icon)
   card.addSubview(designLabel(LF("Přijímám z %@",name),NSRect(x:50,y:50,width:296,height:18),weight:.semibold))
-  let detail=[LF("%ld položek",items),session].compactMap{$0}.filter{!$0.isEmpty}.joined(separator:" · ")
+  let detail=[LF("Položky: %ld",items),session].compactMap{$0}.filter{!$0.isEmpty}.joined(separator:" · ")
   card.addSubview(designLabel(detail,NSRect(x:50,y:31,width:296,height:16),size:12,color:AppPalette.secondary))
   let bar=NSProgressIndicator(frame:NSRect(x:50,y:12,width:282,height:12));bar.isIndeterminate=false;bar.minValue=0;bar.maxValue=1;bar.doubleValue=fraction;bar.style = .bar
   card.addSubview(bar);progressBar=bar
-  hideTimer?.invalidate();hideTimer=nil
   present(card,interactive:false)
  }
 
@@ -114,11 +119,12 @@ final class RemoteHUD:NSObject {
  func delivered(device:UUID,name:String,result:BatchResult,session:String?){
   if receivingFrom == device{receivingFrom=nil;progressBar=nil}
   guard question == nil else{return}
+  showingShot=false
   let lines=Self.lines(result)
   let title:String
   if result.failure != nil{title=LF("Dávku z %@ se nepodařilo přijmout",name)}
   else if result.delivered == 0{title=LF("Z %@ nepřišlo nic nového",name)}
-  else{title=LF("Z %@ přišlo %ld položek ke kontrole",name,result.delivered)}
+  else{title=LF("Z %@ přišly položky ke kontrole: %ld",name,result.delivered)}
   let detail=result.failure == nil ? session:nil
   let height=CGFloat(56+(detail == nil ? 0:18)+lines.count*18)
   let card=DesignSurface(frame:NSRect(x:0,y:0,width:Self.width,height:height),fill:AppPalette.paper,radius:14);card.border=AppPalette.stroke
@@ -149,7 +155,7 @@ final class RemoteHUD:NSObject {
    case .sessionWasTrashed:return L("Relace je v Koši, položky čekají v nové se stejným názvem.")
    case .folderMissing:return L("Složka už neexistuje, položky čekají ve výchozí složce.")
    case .subfolderMissing:return L("Podsložka už neexistuje, položky čekají v kořeni složky.")
-   case .duplicatesSkipped:return LF("Přeskočeno %ld položek, které už v relaci jsou.",result.skippedDuplicates)
+   case .duplicatesSkipped:return LF("Přeskočené položky, které už v relaci jsou: %ld",result.skippedDuplicates)
    case .itemsMissingOnPhone:return L("Některé vybrané položky už v iPhonu nejsou.")
    }
   }
@@ -159,7 +165,7 @@ final class RemoteHUD:NSObject {
  func hideForCapture(){guard question == nil else{return};hide()}
 
  private func showQuestion(_ name:String){
-  hideTimer?.invalidate()
+  hideTimer?.invalidate();showingShot=false;receivingFrom=nil;progressBar=nil
   let card=DesignSurface(frame:NSRect(x:0,y:0,width:Self.width,height:110),fill:AppPalette.paper,radius:14);card.border=AppPalette.stroke
   card.addSubview(designLabel(LF("%@ chce vyfotit tuhle obrazovku",name),NSRect(x:14,y:80,width:332,height:18),weight:.semibold))
   card.addSubview(designLabel(L("Zapnuté potvrzování vzdálených snímků."),NSRect(x:14,y:60,width:332,height:16),size:12,color:AppPalette.secondary))
@@ -193,7 +199,7 @@ final class RemoteHUD:NSObject {
   panel=p;return p
  }
 
- private func hide(){hideTimer?.invalidate();hideTimer=nil;isShowing=false;receivingFrom=nil;progressBar=nil;panel?.orderOut(nil)}
+ private func hide(){hideTimer?.invalidate();hideTimer=nil;isShowing=false;receivingFrom=nil;progressBar=nil;showingShot=false;panel?.orderOut(nil)}
  /// Časovač běží i při otevřeném menu nebo modálním okně.
  private static func timer(_ interval:TimeInterval,_ fire:@escaping ()->Void)->Timer{
   let t=Timer(timeInterval:interval,repeats:false){_ in fire()};RunLoop.main.add(t,forMode:.common);return t

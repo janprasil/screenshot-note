@@ -205,7 +205,7 @@ func remoteStagingTests()async throws{
  try check(!fm.fileExists(atPath:receiver.batchDirectory(phone,abandoned).path),"abandoned batch removed over the limit")
  let huge=BatchHeader(batchID:UUID(),target:target,items:[item("a",pixel,at:4),item("b",other,at:5)])
  guard case .batchResult(let tooBig)=await send(receiver,.batchBegin(huge),device:phone) else{throw BatchTestError(message:"huge batch accepted")}
- try check(tooBig.failure == .diskFull,"over the limit: \(tooBig)")
+ try check(tooBig.failure == .internalError,"over the limit: \(tooBig)")
  receiver.stagingLimit=RemoteBatchReceiver.maxStagingPerDevice
  receiver.freeSpace={Int64(RemoteBatchReceiver.reserve)+10}
  guard case .batchResult(let full)=await send(receiver,.batchBegin(BatchHeader(batchID:UUID(),target:target,items:[item("c",pixel,at:6)])),device:phone) else{throw BatchTestError(message:"full disk accepted")}

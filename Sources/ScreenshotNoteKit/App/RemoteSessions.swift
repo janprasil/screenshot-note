@@ -287,6 +287,9 @@ extension AppDelegate {
   }
   var working=try workingDraft(from:found.session,topic:found.topic,root:root)
   working.images+=draft.images
+  // Popisky a otisky položek z Fotek jdou s čekajícími snímky.
+  if let notes=draft.imageNotes{working.imageNotes=(working.imageNotes ?? [:]).merging(notes){a,_ in a}}
+  working.remoteKeys=draft.remoteKeys;working.remoteFileKeys=draft.remoteFileKeys
   return working
  }
 

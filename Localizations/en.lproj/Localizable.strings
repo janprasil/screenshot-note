@@ -1051,3 +1051,7 @@
 "Otevřít jako novou relaci" = "Open as a new session";
 "Počkat" = "Wait";
 "Záznam z iPhonu, část %d z %d" = "iPhone recording, part %d of %d";
+"Relace „%@“ je v Koši." = "The session “%@” is in the Trash.";
+"Snímky z iPhonu čekají v nové relaci se stejným názvem. Původní relaci můžeš obnovit a snímky do ní přidat." = "The iPhone shots are waiting in a new session with the same name. You can restore the original session and add the shots to it.";
+"Obnovit původní a sloučit" = "Restore Original and Merge";
+"Nechat novou relaci" = "Keep New Session";

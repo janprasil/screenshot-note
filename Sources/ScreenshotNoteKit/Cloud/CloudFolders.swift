@@ -1173,10 +1173,11 @@ final class CloudFolders {
   NotificationCenter.default.post(name:.cloudFoldersChanged,object:nil)
  }
  /// Obnovení z notifikace: POST /restore a nové stažení.
- @MainActor func restoreFromNotification(_ id:UUID) async {
-  guard let c=currentConnection(),let endpoint=CloudEndpoint(c.endpoint) else{return}
-  do{_ = try await send(endpoint,"/api/v1/sessions/"+id.uuidString.lowercased()+"/restore","POST",c.token,Data("{}".utf8))}catch{say((error as? CloudFailure)?.message ?? error.localizedDescription);return}
+ @MainActor @discardableResult func restoreFromNotification(_ id:UUID) async->Bool {
+  guard let c=currentConnection(),let endpoint=CloudEndpoint(c.endpoint) else{return false}
+  do{_ = try await send(endpoint,"/api/v1/sessions/"+id.uuidString.lowercased()+"/restore","POST",c.token,Data("{}".utf8))}catch{say((error as? CloudFailure)?.message ?? error.localizedDescription);return false}
   await refresh(c)
+  return true
  }
  /// Složky se zadrženým hromadným smazáním.
  var heldFolders:[(Topic,Int)] {

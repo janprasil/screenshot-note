@@ -176,6 +176,12 @@ final class RemoteBatchReceiver {
   return .diskFull
  }
 
+ /// Méně než 200 MB volného místa bere Mac jako plný disk.
+ static func lowOnSpace(_ url:URL)->Bool{
+  let free=(try? url.resourceValues(forKeys:[.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage
+  return free.map{$0<200_000_000} ?? false
+ }
+
  private func commit(_ header:BatchHeader,device:UUID,converted:[Converted],directory:URL)->BatchResult{
   let batchID=header.batchID
   if let stored=ledger.results[Self.resultKey(device,batchID)]{try? FileManager.default.removeItem(at:directory);return stored.result}
@@ -212,7 +218,8 @@ final class RemoteBatchReceiver {
   if !fresh.isEmpty,!deliver(Delivery(device:device,batchID:batchID,target:header.target,files:fresh.flatMap(\.files),directory:directory,keys:keys.map{target+"\n"+$0},notes:notes)){
    ledger=previous;_ = saveLedger()
    try? FileManager.default.removeItem(at:directory)
-   return BatchResult(batchID:batchID,sessionID:nil,delivered:0,failure:.internalError)
+   // Odložení ke kontrole selže hlavně na plném disku; iPhone dávku pošle znovu.
+   return BatchResult(batchID:batchID,sessionID:nil,delivered:0,failure:Self.lowOnSpace(root) ? .diskFull:.internalError)
   }
   if fresh.isEmpty{try? FileManager.default.removeItem(at:directory)}
   removeParts(header,device:device)

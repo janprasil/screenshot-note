@@ -19,6 +19,8 @@ struct Draft: Codable { var images: [String]; var comment: String; var title: St
  var sessionID:String? = nil
  // Uložená relace, ke které čekají snímky z iPhonu; okno je spojí s její aktuální verzí až při otevření.
  var appendTo:String? = nil
+ // Relace v Koši, za kterou snímky z iPhonu dostala tahle nová; při otevření jde obnovit a sloučit.
+ var replacing:String? = nil
  // Otisky položek z Fotek iPhonu; zahození konceptu je uvolní, aby šly poslat znovu.
  var remoteKeys:[String]? = nil
  /// Původ snímků; starší koncept bez mapy ho odvodí z převzatých snímků vybrané relace.

@@ -590,7 +590,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
       let stored=try readDraft(draftRoot)
       if cloudOnly {
        if cloudFolder,let previous=stored.previous,let topic=stored.topic{try appendToCloudSession(stored,previous:previous,topic:topic,root:draftRoot)}
-       else{try CloudLibrary.shared.enqueue(stored,root:draftRoot)}
+       else{try CloudLibrary.shared.enqueue(stored,root:draftRoot,sessionID:cloudSessionID(stored))}
        clearDraft(stored,root:draftRoot)
       } else {
        try finishSession(stored,root:draftRoot)
@@ -605,7 +605,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
    Topics.rememberLast(draft.topic)
    if upload {
     do {
-     if !cloudOnly { try CloudLibrary.shared.enqueue(draft,root:root) }
+     if !cloudOnly { try CloudLibrary.shared.enqueue(draft,root:root,sessionID:cloudSessionID(draft)) }
      // Po uložení se stahuje jen složka snímku, ne všechny.
      let folder=draft.topic?.cloudFolderID
      Task { @MainActor in await CloudLibrary.shared.sync();await CloudFolders.shared.refresh(CloudLibrary.shared.connection,folders:folder.flatMap{f in CloudLibrary.shared.takeChangedFolders().map{$0.union([f])}}) }

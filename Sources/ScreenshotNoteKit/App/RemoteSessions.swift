@@ -78,17 +78,14 @@ extension AppDelegate {
   let root=handover.directory
   let images=handover.files.map(\.lastPathComponent).filter{fm.fileExists(atPath:root.appendingPathComponent($0).path)}
   guard !images.isEmpty else{try? fm.removeItem(at:root);return}
-  let target=Self.normalized(handover.target)
   var draft=Draft(images:images,comment:"",topic:Topics.initialTopic)
-  switch DeliveryResolver.resolve(target,in:deliveryLibrary()){
+  switch DeliveryResolver.resolve(Self.normalized(handover.target),in:deliveryLibrary()){
   case .append(let id,_):
-   if appendToOpenRemote(images,root:root,id:id,open:handover.open){return}
-   if let found=remoteSessions().first(where:{$0.id==id}){
-    // Kopie uložené relace s novými snímky na konci; uloží ji až uživatel.
-    do{var working=try workingDraft(from:found.session,topic:found.topic,root:root);working.images+=images;draft=working}
-    catch{draft=Draft(images:images,comment:"",title:found.session.title,topic:found.topic)}
-   }
+   if appendToPending(images,root:root,id:id,open:handover.open){return}
+   // Čekají jen nové snímky; s relací se spojí až při otevření, aby kopie nezastarala.
+   if let found=remoteSessions().first(where:{$0.id==id}){draft=Draft(images:images,comment:"",title:found.session.title,topic:found.topic);draft.appendTo=id}
   case .create(let id,let title,let folder,let subfolder,_):
+   if appendToPending(images,root:root,id:id,open:handover.open){return}
    let topic=folder.flatMap{f in remoteTopics.first{$0.id==f}} ?? Topics.initialTopic
    draft=Draft(images:images,comment:"",title:title.isEmpty ? nil:title,topic:topic)
    draft.sessionID=id
@@ -98,9 +95,12 @@ extension AppDelegate {
   reviewRemote(draft,root:root,open:handover.open)
  }
 
- /// Okno nebo odložený koncept s toutéž relací dostane snímky do sebe; uloží je uživatel.
- private func appendToOpenRemote(_ images:[String],root:URL,id:String,open:Bool)->Bool{
-  if let composer,!terminatingRemote,composer.draft.previous?.session?.lowercased() == id {
+ /// Cíl rozpracované nebo čekající práce: uložená relace, nebo předem dané ID nové.
+ private static func remoteKey(_ draft:Draft)->String?{(draft.previous?.session ?? draft.appendTo ?? draft.sessionID)?.lowercased()}
+
+ /// Okno, odložený koncept nebo čekající série se stejným cílem dostane snímky do sebe; uloží je uživatel.
+ private func appendToPending(_ images:[String],root:URL,id:String,open:Bool)->Bool{
+  if let composer,!terminatingRemote,Self.remoteKey(composer.draft) == id {
    var failed:[String]=[]
    for image in images{
     let name=UUID().uuidString+".png",moved=composer.root.appendingPathComponent(name)
@@ -109,25 +109,49 @@ extension AppDelegate {
    }
    if open{composer.reveal()}
    if failed.isEmpty{try? fm.removeItem(at:root)}
-   else{reviewRemote(Draft(images:failed,comment:"",title:composer.draft.title,topic:composer.draft.topic),root:root,open:false)}
+   else{
+    // Nepřidané snímky si nesou stejný cíl jako okno.
+    var rest=Draft(images:failed,comment:"",title:composer.draft.title,topic:composer.draft.topic)
+    rest.appendTo=composer.draft.previous?.session?.lowercased() ?? composer.draft.appendTo;rest.sessionID=composer.draft.sessionID
+    reviewRemote(rest,root:root,open:false)
+   }
    return true
   }
-  guard var parked=try? readDraft(draftRoot),parked.previous?.session?.lowercased() == id else{return false}
+  if let parked=try? readDraft(draftRoot),Self.remoteKey(parked) == id {
+   if !moveRemote(images,from:root,into:draftRoot,draft:parked){keepRest(root,like:parked)}
+   if open && !terminatingRemote && composer == nil && !isBusy{resume()}
+   return true
+  }
+  guard let pending=unsavedQuickSessions().first(where:{Self.remoteKey($0.draft) == id}) else{return false}
+  if !moveRemote(images,from:root,into:pending.root,draft:pending.draft){keepRest(root,like:pending.draft)}
+  if open,let updated=try? readDraft(pending.root){openReview(updated,root:pending.root)}
+  return true
+ }
+
+ /// Přesune snímky do složky konceptu a zapíše ho; při chybě se snímky vrátí.
+ private func moveRemote(_ images:[String],from root:URL,into folder:URL,draft:Draft)->Bool{
+  var draft=draft
   for image in images{
    let name=UUID().uuidString+".png"
-   guard (try? fm.moveItem(at:root.appendingPathComponent(image),to:draftRoot.appendingPathComponent(name))) != nil else{continue}
-   parked.images.append(name)
+   guard (try? fm.moveItem(at:root.appendingPathComponent(image),to:folder.appendingPathComponent(name))) != nil else{continue}
+   draft.images.append(name)
   }
-  do{try stage(parked,root:draftRoot)}catch{
-   // Koncept se nezapsal; přesunuté snímky se vrátí a počkají zvlášť.
-   NSLog("Screenshot Note: parked draft not updated: %@",error.localizedDescription)
-   let known=Set((try? readDraft(draftRoot))?.images ?? [])
-   for name in parked.images where !known.contains(name){try? fm.moveItem(at:draftRoot.appendingPathComponent(name),to:root.appendingPathComponent(name))}
+  do{try stage(draft,root:folder)}catch{
+   NSLog("Screenshot Note: pending draft not updated: %@",error.localizedDescription)
+   let known=Set((try? readDraft(folder))?.images ?? [])
+   for name in draft.images where !known.contains(name){try? fm.moveItem(at:folder.appendingPathComponent(name),to:root.appendingPathComponent(name))}
   }
   let left=((try? fm.contentsOfDirectory(atPath:root.path)) ?? []).filter{$0.hasSuffix(".png")}
-  if left.isEmpty{try? fm.removeItem(at:root)}else{reviewRemote(Draft(images:left,comment:"",title:parked.title,topic:parked.topic),root:root,open:false)}
-  if open && !terminatingRemote && composer == nil && !isBusy{resume()}
-  return true
+  if left.isEmpty{try? fm.removeItem(at:root);return true}
+  return false
+ }
+
+ /// Snímky, které se nepřidaly, počkají zvlášť se stejným cílem.
+ private func keepRest(_ root:URL,like draft:Draft){
+  let left=((try? fm.contentsOfDirectory(atPath:root.path)) ?? []).filter{$0.hasSuffix(".png")}
+  var rest=Draft(images:left,comment:"",title:draft.title,topic:draft.topic)
+  rest.appendTo=draft.previous?.session?.lowercased() ?? draft.appendTo;rest.sessionID=draft.sessionID
+  reviewRemote(rest,root:root,open:false)
  }
 
  /// Série jde do Neuložených relací; Dokončit ji při volném okně rovnou otevře.
@@ -139,15 +163,35 @@ extension AppDelegate {
    notifyRemote(LF("Snímky z iPhonu se nepodařilo odložit. Zkopíruj si je ze složky %@.",fm.fileExists(atPath:kept.path) ? kept.path:root.path))
    return
   }
+  if open{openReview(draft,root:kept)}
+  else if !terminatingRemote{CloudFolders.shared.notify(L("Snímky z iPhonu čekají na kontrolu. Najdeš je v menu Neuložené relace."))}
+ }
+
+ /// Otevře čekající sérii v okně, jen když je volné; jinak zůstane v Neuložených relacích.
+ private func openReview(_ draft:Draft,root:URL){
   guard !terminatingRemote else{return}
   let parked=(try? readDraft(draftRoot)).map{!$0.images.isEmpty || !$0.comment.isEmpty || !($0.title ?? "").isEmpty} ?? false
-  guard open,composer == nil,!parked,!isBusy else{
+  guard composer == nil,!parked,!isBusy else{
    CloudFolders.shared.notify(L("Snímky z iPhonu čekají na kontrolu. Najdeš je v menu Neuložené relace."))
    return
   }
-  // Okno pracuje přímo ve složce; Uložit nebo Zahodit ji smaže, Zrušit se zeptá.
-  autosave(draft,root:kept);session=kept
-  present(draft,root:kept,baseline:Draft(images:[],comment:""))
+  presentUnsaved(draft,root:root)
+ }
+
+ /// Čekající snímky + aktuální verze cílové relace; smazaná relace z nich udělá novou.
+ func materializeRemote(_ draft:Draft,root:URL)throws->Draft{
+  guard let id=draft.appendTo else{return draft}
+  guard let found=remoteSessions().first(where:{$0.id==id}) else{var draft=draft;draft.appendTo=nil;return draft}
+  var working=try workingDraft(from:found.session,topic:found.topic,root:root)
+  working.images+=draft.images
+  return working
+ }
+
+ /// ID nové cloudové relace: předem dané z iPhonu, pokud ho cloud ještě nemá.
+ func cloudSessionID(_ draft:Draft)->UUID{
+  guard draft.previous == nil,let id=draft.sessionID.flatMap(UUID.init(uuidString:)) else{return UUID()}
+  if let folder=draft.topic?.cloudFolderID,CloudLibrary.shared.isCommitted(id,folder:folder){return UUID()}
+  return id
  }
 
  /// Při ukončení appky jen do logu; modální okno by blokovalo odhlášení.

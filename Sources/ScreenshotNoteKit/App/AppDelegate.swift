@@ -14,12 +14,8 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
  var updateEntry:NSMenuItem?
  let cloudSettings=CloudSettings()
  var item:NSStatusItem!;var statusMenu:NSMenu?;let hotkeys=Hotkeys();var settings:SettingsController!;var composer:Composer?;var capturing=false;var browsingSavedSessions=false;var session:URL?
- /// Appka končí: vzdálené série se ukládají bez oken.
+ /// Appka končí: vzdálené série se odkládají bez oken.
  var terminatingRemote=false
- /// Nové cloudové relace z iPhonu, které ještě nejsou stažené: ID → název a složka.
- var remoteCreated:[String:(title:String,folder:String)]=[:]
- /// Dávky čekající na další pokus o doručení.
- var remoteRetries:[UUID:RemoteCaptureService.Handover]=[:]
  /// Název cílové relace po sériích pro indikátor.
  var remoteTitles:[UUID:String]=[:]
  private var folderTimer:Timer?;private var nextFolderRefresh=Date.distantPast
@@ -322,7 +318,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
   let unsaved=unsavedQuickSessions().count;unsavedEntry?.isHidden=unsaved == 0;unsavedEntry?.title=LF("Neuložené relace (%d)…",unsaved)
   updateEntry?.title=Updates.shared.updateWaiting ? L("Nainstalovat aktualizaci…"):L("Zkontrolovat aktualizace…")
  }
- func applicationWillTerminate(_ notification:Notification){if LinkFeature.enabled{terminatingRemote=true;LinkHost.shared.stop();flushRemoteRetries();RemoteCaptureService.shared.clear()}}
+ func applicationWillTerminate(_ notification:Notification){if LinkFeature.enabled{terminatingRemote=true;LinkHost.shared.stop();RemoteCaptureService.shared.clear()}}
  /// Ukončení aplikace (i odhlášení systému) odloží otevřenou poznámku jako rozpracovanou.
  func applicationShouldTerminate(_ sender:NSApplication)->NSApplication.TerminateReply {
   guard let composer,let root=session else{return .terminateNow}
@@ -594,7 +590,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
       let stored=try readDraft(draftRoot)
       if cloudOnly {
        if cloudFolder,let previous=stored.previous,let topic=stored.topic{try appendToCloudSession(stored,previous:previous,topic:topic,root:draftRoot)}
-       else{try CloudLibrary.shared.enqueue(stored,root:draftRoot)}
+       else{try CloudLibrary.shared.enqueue(stored,root:draftRoot,sessionID:cloudSessionID(stored))}
        clearDraft(stored,root:draftRoot)
       } else {
        try finishSession(stored,root:draftRoot)
@@ -609,7 +605,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
    Topics.rememberLast(draft.topic)
    if upload {
     do {
-     if !cloudOnly { try CloudLibrary.shared.enqueue(draft,root:root) }
+     if !cloudOnly { try CloudLibrary.shared.enqueue(draft,root:root,sessionID:cloudSessionID(draft)) }
      // Po uložení se stahuje jen složka snímku, ne všechny.
      let folder=draft.topic?.cloudFolderID
      Task { @MainActor in await CloudLibrary.shared.sync();await CloudFolders.shared.refresh(CloudLibrary.shared.connection,folders:folder.flatMap{f in CloudLibrary.shared.takeChangedFolders().map{$0.union([f])}}) }

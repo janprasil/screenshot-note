@@ -80,7 +80,7 @@ extension AppDelegate {
   return root
  }
  /// Uloží novou relaci bez dialogu stejnou cestou jako tlačítko Uložit; dotazy dialogu nahradí chybou.
- func saveNewSession(_ draft:Draft,root:URL,rememberedSubfolder:Bool=true)throws{
+ func saveNewSession(_ draft:Draft,root:URL)throws{
   var draft=draft
   guard let saved=draft.topic,let live=Topics.all.first(where:{$0.id==saved.id}) else{throw CloudFailure(L("Složka už neexistuje nebo nemá místní adresář."))}
   if FolderDialogs.isMissing(live){throw CloudFailure(LF("Místní adresář složky %@ chybí.",live.displayName))}
@@ -88,11 +88,10 @@ extension AppDelegate {
   draft.topic=live
   // Stejně jako okno: zapamatovaná podsložka složky, pokud pořád existuje.
   let supported=live.cloudFolderID != nil ? live.subfolders != nil:live.savesLocally
-  if rememberedSubfolder,draft.subfolder == nil,supported,let key=LastSubfolder.get(live),subfolderChoices(live).contains(where:{$0.key==key}){draft.subfolder=key}
+  if draft.subfolder == nil,supported,let key=LastSubfolder.get(live),subfolderChoices(live).contains(where:{$0.key==key}){draft.subfolder=key}
   let upload=live.savesToCloud == true
   let cloudOnly=upload && (live.cloudFolderID != nil || live.savesLocally == false)
   if upload{try CloudLibrary.shared.requireAccount()}
-  // Předem dané ID (iPhone) dostane i cloudová kopie.
   let id=draft.sessionID.flatMap(UUID.init(uuidString:)) ?? UUID()
   if cloudOnly{try CloudLibrary.shared.enqueue(draft,root:root,sessionID:id)}else{try finishSession(draft,root:root)}
   if upload {
@@ -120,7 +119,22 @@ extension AppDelegate {
   let index=SessionChoiceDialog().run(title:L("Neuložené relace"),choices:rows)
   browsingSavedSessions=false
   guard let index else{return}
-  var (root,draft,_)=list[index]
+  presentUnsaved(list[index].draft,root:list[index].root)
+ }
+ /// Otevře odloženou relaci v okně; snímky z iPhonu se spojí s aktuální verzí cílové relace.
+ func presentUnsaved(_ draft:Draft,root:URL){
+  var draft=draft
+  if draft.appendTo != nil{
+   do{draft=try materializeRemote(draft,root:root)}
+   catch{
+    // Snímky se nezaseknou: jdou otevřít jako nová relace, nebo počkají.
+    NSApp.activate(ignoringOtherApps:true)
+    let alert=NSAlert();alert.messageText=L("Cílovou relaci teď nejde otevřít.");alert.informativeText=error.localizedDescription+"\n\n"+L("Snímky z iPhonu můžeš otevřít jako novou relaci, nebo počkat a zkusit to později z menu Neuložené relace.")
+    alert.addButton(withTitle:L("Otevřít jako novou relaci"));alert.addButton(withTitle:L("Počkat"))
+    guard alert.runModal() == .alertFirstButtonReturn else{return}
+    draft.appendTo=nil
+   }
+  }
   // Aktuální podoba složky (adresář se mohl změnit); zmizelá složka se nahradí výchozí.
   if let live=draft.topic.flatMap({saved in Topics.all.first{$0.id==saved.id && !Topics.hasNoLocalDirectory($0) && !FolderDialogs.isMissing($0)}}){draft.topic=live}
   else{draft.topic=Topics.initialTopic;stripContexts(&draft,root:root)}

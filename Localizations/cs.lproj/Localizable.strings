@@ -1033,9 +1033,8 @@
 "Spárované iPhony" = "Spárované iPhony";
 "Přidat iPhone" = "Přidat iPhone";
 "Displej" = "Displej";
-"Snímky z iPhonu se nepodařilo uložit: " = "Snímky z iPhonu se nepodařilo uložit: ";
-"Snímky z iPhonu jsou uložené. Relace se objeví po synchronizaci." = "Snímky z iPhonu jsou uložené. Relace se objeví po synchronizaci.";
-"Snímky z iPhonu jsou uložené v relaci. Otevřeš ji přes Otevřít relaci." = "Snímky z iPhonu jsou uložené v relaci. Otevřeš ji přes Otevřít relaci.";
+"Snímky z iPhonu se nepodařilo odložit. Zkopíruj si je ze složky %@." = "Snímky z iPhonu se nepodařilo odložit. Zkopíruj si je ze složky %@.";
+"Snímky z iPhonu čekají na kontrolu. Najdeš je v menu Neuložené relace." = "Snímky z iPhonu čekají na kontrolu. Najdeš je v menu Neuložené relace.";
 "Potvrzovat každý vzdálený snímek" = "Potvrzovat každý vzdálený snímek";
 "Před snímkem z iPhonu se na Macu zeptám." = "Před snímkem z iPhonu se na Macu zeptám.";
 "Zvuk závěrky" = "Zvuk závěrky";
@@ -1046,3 +1045,8 @@
 "Zapnuté potvrzování vzdálených snímků." = "Zapnuté potvrzování vzdálených snímků.";
 "Povolit na 10 min" = "Povolit na 10 min";
 "Povolit" = "Povolit";
+"Relace ještě není stažená nebo je synchronizace pozastavená." = "Relace ještě není stažená nebo je synchronizace pozastavená.";
+"Cílovou relaci teď nejde otevřít." = "Cílovou relaci teď nejde otevřít.";
+"Snímky z iPhonu můžeš otevřít jako novou relaci, nebo počkat a zkusit to později z menu Neuložené relace." = "Snímky z iPhonu můžeš otevřít jako novou relaci, nebo počkat a zkusit to později z menu Neuložené relace.";
+"Otevřít jako novou relaci" = "Otevřít jako novou relaci";
+"Počkat" = "Počkat";

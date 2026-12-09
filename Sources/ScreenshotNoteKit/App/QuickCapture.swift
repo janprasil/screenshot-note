@@ -123,7 +123,9 @@ extension AppDelegate {
  }
  /// Otevře odloženou relaci v okně; snímky z iPhonu se spojí s aktuální verzí cílové relace.
  func presentUnsaved(_ draft:Draft,root:URL){
+  if offerTrashedRestore(draft,root:root){return}
   var draft=draft
+  draft.replacing=nil
   if draft.appendTo != nil{
    do{draft=try materializeRemote(draft,root:root)}
    catch{

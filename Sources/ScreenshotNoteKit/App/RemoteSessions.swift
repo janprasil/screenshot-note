@@ -56,11 +56,31 @@ extension AppDelegate {
   let sessions=remoteSessions().map{DeliveryLibrary.Session(id:$0.id,title:$0.session.title,folderID:$0.topic.id,writable:mayAppend($0.topic,$0.id))}
   // Stejná relace může být ve dvou složkách (kopie); platí novější.
   var unique:[LibraryID:DeliveryLibrary.Session]=[:];for s in sessions where unique[s.id]==nil{unique[s.id]=s}
-  return DeliveryLibrary(sessions:Array(unique.values),liveFolders:Set(topics.map(\.id)),liveSubfolders:subfolders)
+  for session in RemoteTargets.trashed(SessionIndex.shared.all,topics:topics) where unique[session.id]==nil{unique[session.id]=session}
+  return DeliveryLibrary(sessions:Array(unique.values),liveFolders:Set(topics.map(\.id)),liveSubfolders:subfolders,replacements:remoteReplacements)
+ }
+
+ /// Relace v Koši → náhrada pro snímky z iPhonu; stálé ID, aby další dávky šly do stejné náhrady i před uložením.
+ private var remoteReplacements:[String:String]{
+  get{UserDefaults.standard.dictionary(forKey:"remoteReplacements") as? [String:String] ?? [:]}
+  set{UserDefaults.standard.set(newValue,forKey:"remoteReplacements")}
+ }
+
+ /// Rozhodnutí o cíli podle aktuální knihovny; stejný cíl dává stejné ID náhrady.
+ private func resolveRemote(_ target:SessionRef)->DeliveryDecision{
+  let records=SessionIndex.shared.all
+  // Náhrady platí jen pro relace, které jsou pořád v Koši; obnovené nebo smazané z Koše vypadnou.
+  let trashed=Set(records.filter{$0.isCloud && $0.trashed == true}.map(\.id))
+  let stored=remoteReplacements
+  var replacements=stored.filter{trashed.contains($0.key)}
+  let decision=RemoteTargets.resolve(Self.normalized(target),in:deliveryLibrary(),replacements:&replacements,records:records,
+   lostFolders:Set(CloudFolders.shared.records.filter{$0.unavailable == true}.map{$0.id.uuidString.lowercased()}))
+  if replacements != stored{remoteReplacements=replacements}
+  return decision
  }
 
  /// Rozhodnutí o cíli dávky z Fotek podle aktuální knihovny.
- func remoteDecision(_ target:SessionRef)->DeliveryDecision{DeliveryResolver.resolve(Self.normalized(target),in:deliveryLibrary())}
+ func remoteDecision(_ target:SessionRef)->DeliveryDecision{resolveRemote(target)}
 
  /// ID relace z iPhonu se porovnává malými písmeny, stejně jako v knihovně.
  private static func normalized(_ target:SessionRef)->SessionRef{
@@ -71,36 +91,76 @@ extension AppDelegate {
  }
 
  func remoteAccepts(_ target:SessionRef)->Bool{
-  if case .reject=DeliveryResolver.resolve(Self.normalized(target),in:deliveryLibrary()){return false}
+  if case .reject=resolveRemote(target){return false}
   return true
  }
 
  /// Snímky z iPhonu se nikdy neuloží ani nenahrají samy; čekají na kontrolu na Macu.
  /// `open` = Dokončit na iPhonu: volné okno je hned ukáže, jinak počkají v Neuložených relacích.
- func deliverRemote(_ handover:RemoteCaptureService.Handover){
+ /// `quiet`: dávka z Fotek; když ji Mac nedokáže odložit, vrátí false a iPhone ji pošle znovu.
+ @discardableResult func deliverRemote(_ handover:RemoteCaptureService.Handover,quiet:Bool=false)->Bool{
   let root=handover.directory
   let images=handover.files.map(\.lastPathComponent).filter{fm.fileExists(atPath:root.appendingPathComponent($0).path)}
-  guard !images.isEmpty else{try? fm.removeItem(at:root);return}
+  guard !images.isEmpty else{try? fm.removeItem(at:root);return true}
   var draft=Draft(images:images,comment:"",topic:Topics.initialTopic)
   let notes=handover.notes.filter{images.contains($0.key)}
-  switch DeliveryResolver.resolve(Self.normalized(handover.target),in:deliveryLibrary()){
+  switch resolveRemote(handover.target){
   case .append(let id,_):
-   if appendToPending(images,root:root,id:id,open:handover.open,keys:handover.keys,notes:notes){return}
+   if appendToPending(images,root:root,id:id,open:handover.open,keys:handover.keys,notes:notes){return true}
    // Čekají jen nové snímky; s relací se spojí až při otevření, aby kopie nezastarala.
    if let found=remoteSessions().first(where:{$0.id==id}){draft=Draft(images:images,comment:"",title:found.session.title,topic:found.topic);draft.appendTo=id}
-  case .create(let id,let title,let folder,let subfolder,_):
-   if appendToPending(images,root:root,id:id,open:handover.open,keys:handover.keys,notes:notes){return}
+  case .create(let id,let title,let folder,let subfolder,let notices):
+   if appendToPending(images,root:root,id:id,open:handover.open,keys:handover.keys,notes:notes){return true}
    let topic=folder.flatMap{f in remoteTopics.first{$0.id==f}} ?? Topics.initialTopic
    draft=Draft(images:images,comment:"",title:title.isEmpty ? nil:title,topic:topic)
    // Relace uložená z dřívější série je v cloudu, jen ještě nestažená; další snímky ji doplní.
    if let folder=topic.cloudFolderID,let uuid=UUID(uuidString:id),CloudLibrary.shared.isCommitted(uuid,folder:folder){draft.appendTo=id}
    else{draft.sessionID=id}
    if let subfolder,subfolder.hasPrefix(topic.id+"/"){draft.subfolder=String(subfolder.dropFirst(topic.id.count+1))}
+   if notices.contains(.sessionWasTrashed),case .existing(let old)=Self.normalized(handover.target){draft.replacing=old}
   case .reject:break
   }
   if !handover.keys.isEmpty{draft.remoteKeys=handover.keys}
   if !notes.isEmpty{draft.imageNotes=notes}
-  reviewRemote(draft,root:root,open:handover.open)
+  return reviewRemote(draft,root:root,open:handover.open,quiet:quiet)
+ }
+
+ /// Náhrada za relaci v Koši: obnovit původní a sloučit, nebo nechat novou. Vrací true, když se okno otevře později.
+ func offerTrashedRestore(_ draft:Draft,root:URL)->Bool{
+  let key=root.standardizedFileURL.path
+  // Složka, u které běží dotaz nebo obnovení, se neotevře podruhé.
+  if restoringRemoteRoots.contains(key){CloudFolders.shared.notify(L("Snímky z iPhonu čekají na kontrolu. Najdeš je v menu Neuložené relace."));return true}
+  guard let old=draft.replacing,let uuid=UUID(uuidString:old),
+        let record=SessionIndex.shared.all.first(where:{$0.id==old && $0.isCloud && $0.trashed == true}) else{return false}
+  // Dotaz se ukáže jen jednou; koncept na disku už ho nenabídne.
+  var asked=(try? readDraft(root)) ?? draft;asked.replacing=nil;try? stage(asked,root:root)
+  restoringRemoteRoots.insert(key)
+  NSApp.activate(ignoringOtherApps:true)
+  let alert=NSAlert();alert.messageText=LF("Relace „%@“ je v Koši.",record.title)
+  alert.informativeText=L("Snímky z iPhonu čekají v nové relaci se stejným názvem. Původní relaci můžeš obnovit a snímky do ní přidat.")
+  alert.addButton(withTitle:L("Obnovit původní a sloučit"));alert.addButton(withTitle:L("Nechat novou relaci"))
+  guard alert.runModal() == .alertFirstButtonReturn else{restoringRemoteRoots.remove(key);return false}
+  Task{@MainActor in
+   defer{restoringRemoteRoots.remove(key)}
+   let restored=await CloudFolders.shared.restoreFromNotification(uuid)
+   // Obnovená relace se musí stáhnout, než se do ní snímky sloučí; čeká se nejvýš 20 s.
+   var ready=false
+   if restored{
+    for _ in 0..<40{
+     if self.remoteSessions().contains(where:{$0.id == old}){ready=true;break}
+     try? await Task.sleep(nanoseconds:500_000_000)
+    }
+   }
+   // Mezitím mohly přibýt další snímky; koncept se čte znovu z disku.
+   guard var current=try? readDraft(root) else{return}
+   current.replacing=nil
+   if restored{current.appendTo=old;current.sessionID=nil;var map=self.remoteReplacements;map[old]=nil;self.remoteReplacements=map}
+   try? stage(current,root:root)
+   guard ready || !restored,self.composer == nil,!self.isBusy else{CloudFolders.shared.notify(L("Snímky z iPhonu čekají na kontrolu. Najdeš je v menu Neuložené relace."));return}
+   restoringRemoteRoots.remove(key)
+   self.presentUnsaved(current,root:root)
+  }
+  return true
  }
 
  /// Cíl rozpracované nebo čekající práce: uložená relace, nebo předem dané ID nové.
@@ -186,16 +246,19 @@ extension AppDelegate {
  }
 
  /// Série jde do Neuložených relací; Dokončit ji při volném okně rovnou otevře.
- private func reviewRemote(_ draft:Draft,root:URL,open:Bool){
+ @discardableResult private func reviewRemote(_ draft:Draft,root:URL,open:Bool,quiet:Bool=false)->Bool{
   let kept=unsavedQuickRoot.appendingPathComponent(UUID().uuidString,isDirectory:true)
   do{try fm.createDirectory(at:unsavedQuickRoot,withIntermediateDirectories:true);try fm.moveItem(at:root,to:kept);try stage(draft,root:kept)}
   catch{
    NSLog("Screenshot Note: remote series not kept: %@",error.localizedDescription)
+   // Dávku z Fotek má iPhone dál u sebe; vrátí se zpět a pošle se znovu.
+   if quiet{if fm.fileExists(atPath:kept.path),(try? fm.moveItem(at:kept,to:root)) == nil{try? fm.removeItem(at:kept)};return false}
    notifyRemote(LF("Snímky z iPhonu se nepodařilo odložit. Zkopíruj si je ze složky %@.",fm.fileExists(atPath:kept.path) ? kept.path:root.path))
-   return
+   return true
   }
   if open{openReview(draft,root:kept)}
   else if !terminatingRemote{CloudFolders.shared.notify(L("Snímky z iPhonu čekají na kontrolu. Najdeš je v menu Neuložené relace."))}
+  return true
  }
 
  /// Otevře čekající sérii v okně, jen když je volné; jinak zůstane v Neuložených relacích.
@@ -206,7 +269,12 @@ extension AppDelegate {
    CloudFolders.shared.notify(L("Snímky z iPhonu čekají na kontrolu. Najdeš je v menu Neuložené relace."))
    return
   }
-  presentUnsaved(draft,root:root)
+  // Okno a dotazy až po odpovědi iPhonu; modální dotaz by jinak držel frontu požadavků a hlídače.
+  DispatchQueue.main.async{[weak self] in
+   let parked=(try? readDraft(draftRoot)).map{!$0.images.isEmpty || !$0.comment.isEmpty || !($0.title ?? "").isEmpty} ?? false
+   guard let self,!self.terminatingRemote,self.composer == nil,!parked,!self.isBusy,fm.fileExists(atPath:root.path) else{return}
+   self.presentUnsaved((try? readDraft(root)) ?? draft,root:root)
+  }
  }
 
  /// Čekající snímky + aktuální verze cílové relace; smazaná relace z nich udělá novou.
@@ -231,4 +299,36 @@ extension AppDelegate {
 
  /// Při ukončení appky jen do logu; modální okno by blokovalo odhlášení.
  func notifyRemote(_ message:String){if terminatingRemote{NSLog("Screenshot Note: %@",message)}else{notifyLater(message)}}
+}
+
+/// Čekající složky, u kterých běží dotaz na obnovení nebo obnovení samo.
+private var restoringRemoteRoots=Set<String>()
+
+/// Cíl snímků z iPhonu: relace v Koši a ztracený přístup k týmu nad společným `DeliveryResolver`.
+enum RemoteTargets {
+ /// Cloudové relace v Koši na webu; položky dostane náhrada se stejným názvem ve stejné složce.
+ static func trashed(_ records:[SessionRecord],topics:[Topic])->[DeliveryLibrary.Session]{
+  records.compactMap{record in
+   guard record.isCloud,record.trashed == true,let topic=topics.first(where:{CloudFolders.inFolder(record,$0)}) else{return nil}
+   return DeliveryLibrary.Session(id:record.id,title:record.title,folderID:topic.id,trashed:true)
+  }
+ }
+
+ /// Stejná relace v Koši dostane vždy stejnou náhradu, i před jejím uložením; `replacements` se doplní.
+ /// Relace z týmové složky, ke které účet ztratil přístup, je `noAccess`: iPhone nabídne jinou relaci.
+ static func resolve(_ target:SessionRef,in library:DeliveryLibrary,replacements:inout [String:String],records:[SessionRecord],lostFolders:Set<String>)->DeliveryDecision{
+  var existing:String?
+  if case .existing(let id)=target{existing=id}
+  var assigned=replacements
+  let decision=DeliveryResolver.resolve(target,in:library){
+   guard let id=existing else{return UUID().uuidString.lowercased()}
+   if let known=assigned[id]{return known}
+   let fresh=UUID().uuidString.lowercased();assigned[id]=fresh;return fresh
+  }
+  replacements=assigned
+  if decision == .reject(.unknownSession),let id=existing,
+     let record=records.first(where:{$0.id==id && $0.isCloud && $0.trashed != true}),
+     lostFolders.contains(record.folder ?? ""){return .reject(.noAccess)}
+  return decision
+ }
 }

@@ -143,7 +143,7 @@ final class RemoteCaptureService{
  /// Rozpracované dekódování náhledu snímku; víc souběžných se nespustí.
  private var decoding=0
  /// Poslední snímek každé série, dokud iPhone nepotvrdí doručení výsledku.
- private var unacknowledged:[SeriesKey:(request:UUID,file:URL,size:Int64)]=[:]
+ private var unacknowledged:[SeriesKey:(request:UUID,file:URL,size:Int64,previous:Date)]=[:]
  /// Rozpracované požadavky po iPhonech, počítané na frontě hosta.
  private let pendingLock=NSLock()
  /// Čekající práce po iPhonech; jen hlavní fronta.
@@ -200,13 +200,26 @@ final class RemoteCaptureService{
      // iPhone mohl být mezitím odebraný nebo odpojený; jeho požadavek už nic nespustí.
      guard host?.isAuthorized(peer) == true else{done();return}
      // iPhone, který nečte odpovědi, by frontu zablokoval i pro své další spojení.
-     let item=DispatchWorkItem{[weak peer] in peer?.close();done()}
+     // Výsledek snímku, který čeká na odeslání; hlídač ho vrátí ze série dřív, než fronta pustí další.
+     var pendingShot:UUID?
+     let device=peer.deviceID
+     let item=DispatchWorkItem{[weak peer] in
+      if let id=pendingShot{self.acknowledge(id,device:device,delivered:false)}
+      peer?.close();done()
+     }
      watchdog=item
      DispatchQueue.main.asyncAfter(deadline:.now()+Self.requestLimit,execute:item)
      self.handle(message,device:peer.deviceID,reply:{reply in
+      var shot:UUID?
+      if case .captureResult(let result)=reply,result.failure == nil{shot=result.requestID}
+      // Po hlídači už se nic neposílá; snímek, který přišel pozdě, se vrátí ze série.
+      guard !finished else{if let shot{self.acknowledge(shot,device:peer.deviceID,delivered:false)};return}
+      pendingShot=shot
       peer.send(Frame(reply)){delivered in
+       guard !finished else{return}
        // Nedoručený snímek se vrátí ze série; iPhone by jinak přišel o pořadí.
-       if case .captureResult(let result)=reply,result.failure == nil{self.acknowledge(result.requestID,device:peer.deviceID,delivered:delivered)}
+       if let shot{self.acknowledge(shot,device:peer.deviceID,delivered:delivered)}
+       pendingShot=nil
        done()
       }
      },finished:done,authorized:{host?.isAuthorized(peer) == true},waited:Self.uptime()-admitted)
@@ -321,7 +334,8 @@ final class RemoteCaptureService{
   // Bez oprávnění, na zamčeném Macu nebo s plným diskem přijde seznam bez náhledů.
   guard ownsStaging,system.hasScreenAccess,!system.isLocked,stagedBytes<stagingBudget,hasFreeSpace(),previewsRunning == 0 else{completion(Self.fitted(displays.map{$0.info(thumbnail:cachedThumbnail($0))}));return}
   // Častá obnova dostane nedávné náhledy, pokud se rozložení displejů nezměnilo.
-  if let cache=thumbnailCache,now().timeIntervalSince(cache.at)<thumbnailReuse,cache.displays == displays{
+  // Zámek a oprávnění znovu těsně před odesláním; dotaz na disk mohl trvat.
+  if let cache=thumbnailCache,now().timeIntervalSince(cache.at)<thumbnailReuse,cache.displays == displays,!system.isLocked,system.hasScreenAccess{
    completion(Self.fitted(displays.map{$0.info(thumbnail:cache.thumbnails[$0.id])}));return
   }
   let directory=staging.appendingPathComponent("displays-"+UUID().uuidString)
@@ -387,9 +401,10 @@ final class RemoteCaptureService{
  }
 
  /// Vrátí poslední snímek série zpět; jen pokud je v ní pořád poslední.
- private func rollBack(_ key:SeriesKey,file:URL,size:Int64){
+ /// `previous`: čas předchozího snímku; série po vrácení nevypadá novější, než je.
+ private func rollBack(_ key:SeriesKey,file:URL,size:Int64,previous:Date){
   guard var s=series[key],s.files.last == file else{return}
-  s.files.removeLast();s.bytes-=size
+  s.files.removeLast();s.bytes-=size;s.lastShot=previous
   series[key]=s.files.isEmpty ? nil:s
   discard(file,bytes:size)
   if s.files.isEmpty{discard(s.directory)}
@@ -399,7 +414,7 @@ final class RemoteCaptureService{
  func acknowledge(_ requestID:UUID,device:UUID,delivered:Bool){
   guard let (key,shot)=unacknowledged.first(where:{$0.key.device == device && $0.value.request == requestID}) else{return}
   unacknowledged[key]=nil
-  if delivered{evictOverLimit(keeping:key)}else{rollBack(key,file:shot.file,size:shot.size)}
+  if delivered{evictOverLimit(keeping:key)}else{rollBack(key,file:shot.file,size:shot.size,previous:shot.previous)}
  }
 
  /// Nedávný náhled displeje, který se od té doby nezměnil; jen na odemčeném Macu s oprávněním.
@@ -459,6 +474,7 @@ final class RemoteCaptureService{
     return
    }
    var updated=series[key] ?? current
+   let previous=updated.lastShot
    updated.files.append(file);updated.lastShot=now()
    updated.bytes+=size
    series[key]=updated
@@ -469,9 +485,9 @@ final class RemoteCaptureService{
     guard !answered else{return}
     answered=true
     // iPhone už nečeká (spánek Macu): snímek se vrátí ze série, jinak by iPhonu chybělo pořadí.
-    if Self.uptime()>deadline{rollBack(key,file:file,size:size);fail(.internalError);return}
+    if Self.uptime()>deadline{rollBack(key,file:file,size:size,previous:previous);fail(.internalError);return}
     // Nad limitem ustoupí nejstarší série, až když nová snímek opravdu má.
-    if awaitsDelivery{unacknowledged[key]=(request.requestID,file,size)}else{evictOverLimit(keeping:key)}
+    if awaitsDelivery{unacknowledged[key]=(request.requestID,file,size,previous)}else{evictOverLimit(keeping:key)}
     // Snímek vznikl na odemčeném Macu; náhled po zamčení už nejde ven.
     let allowed=system.hasScreenAccess && !system.isLocked && system.lockCount == locks
     completion(CaptureResult(requestID:request.requestID,indexInSeries:index,thumbnail:allowed ? thumbnail:nil))

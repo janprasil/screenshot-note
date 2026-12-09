@@ -101,22 +101,22 @@ final class RemoteCaptureService{
   try? FileManager.default.removeItem(at:staging)
   host.handleRequests{[weak self] frame,peer,done in
    let message=frame.message
-   // Příjmový limit se uvolní až po odpovědi; iPhone tak nezahltí frontu.
+   // Příjmový limit se uvolní až po odeslání odpovědi; iPhone tak nezahltí ani odchozí frontu.
    DispatchQueue.main.async{
     guard let self else{done();return}
-    self.handle(message,device:peer.deviceID,reply:{peer.send(Frame($0))},finished:done)
+    self.handle(message,device:peer.deviceID,reply:{peer.send(Frame($0),sent:done)},finished:done)
    }
   }
  }
 
- /// `finished` se volá jednou, až je požadavek vyřízený.
+ /// Každý požadavek skončí právě jednou: odpovědí `reply`, nebo bez ní voláním `finished`.
  func handle(_ message:LinkMessage,device:UUID,reply:@escaping (LinkMessage)->Void,finished:@escaping ()->Void={}){
   dispatchPrecondition(condition:.onQueue(.main))
   switch message{
-  case .listDisplays:listDisplays{reply(.displays($0));finished()}
-  case .capture(let request):capture(request,device:device){reply(.captureResult($0));finished()}
+  case .listDisplays:listDisplays{reply(.displays($0))}
+  case .capture(let request):capture(request,device:device){reply(.captureResult($0))}
   // iPhone čeká na knihovnu hned po displejích; relace a složky doplní tiché ukládání do relace.
-  case .listLibrary:reply(.library(LibrarySnapshot(sessions:[],folders:[])));finished()
+  case .listLibrary:reply(.library(LibrarySnapshot(sessions:[],folders:[])))
   default:finished()
   }
  }
@@ -202,6 +202,8 @@ final class RemoteCaptureService{
    // Displej se mohl během snímku odpojit nebo přeskládat; snímek by pak ukazoval něco jiného.
    guard ok,isUnchanged(display),!system.isLocked else{
     try? FileManager.default.removeItem(at:file)
+    // Série bez jediného snímku by složku nechala ležet mimo úklid.
+    if series[key] == nil{try? FileManager.default.removeItem(at:current.directory)}
     fail(ok ? failure(for:display):failure(for:display,fallback:.internalError))
     return
    }

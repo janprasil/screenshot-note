@@ -197,8 +197,10 @@ func remoteCaptureTests()async throws{
  result=await shoot(series:UUID(),after:0.1)
  try check(result.failure == .tooSoon,"throttled shot: \(result)")
  system.captureFails=true
- result=await shoot(series:UUID())
+ let failedSeries=UUID()
+ result=await shoot(series:failedSeries)
  system.captureFails=false
+ try check(!FileManager.default.fileExists(atPath:staging.appendingPathComponent(phone.uuidString+"-"+failedSeries.uuidString).path),"failed first shot left its series directory")
  let still=await onMain{done in done([second,third].map{service.files(device:phone,series:$0).count})}
  try check(result.failure == .internalError && still == [1,1],"failed shot evicted a series: \(still)")
  // Plná série další snímek odmítne.

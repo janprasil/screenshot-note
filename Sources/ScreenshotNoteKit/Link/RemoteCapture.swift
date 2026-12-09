@@ -132,7 +132,8 @@ final class RemoteCaptureService{
  /// Cíl platí od prvního snímku série.
  private struct Series{let target:SessionRef;let directory:URL;var files:[URL];var lastShot:Date;var bytes:Int64=0}
  /// Poslední náhledy a rozložení displejů, ze kterého vznikly.
- private var thumbnailCache:(at:Date,displays:[RemoteDisplay],thumbnails:[CGDirectDisplayID:Data])?
+ /// Nedávné náhledy; platí jen bez zamčení a změny rozložení od jejich pořízení.
+ private var thumbnailCache:(at:Date,displays:[RemoteDisplay],thumbnails:[CGDirectDisplayID:Data],locks:Int,layout:Int)?
  private var series:[SeriesKey:Series]=[:]
  private var capturing=false
  /// Série, do které právě vzniká snímek; úklid ji nechá být.
@@ -261,8 +262,11 @@ final class RemoteCaptureService{
  /// Smaže složky jiných instancí, které nikdo nedrží zamčené; PID se může opakovat, zámek ne.
  static func removeAbandoned(besides staging:URL){
   let parent=staging.deletingLastPathComponent()
-  for name in (try? FileManager.default.contentsOfDirectory(atPath:parent.path)) ?? [] where name != staging.lastPathComponent && !name.hasPrefix("."){
+  // Jen složky instancí (pojmenované číslem procesu); cizí soubory a složky zůstanou.
+  for name in (try? FileManager.default.contentsOfDirectory(atPath:parent.path)) ?? [] where name != staging.lastPathComponent && !name.isEmpty && name.allSatisfy(\.isASCII) && name.allSatisfy(\.isNumber){
    let directory=parent.appendingPathComponent(name)
+   var isDirectory:ObjCBool=false
+   guard FileManager.default.fileExists(atPath:directory.path,isDirectory:&isDirectory),isDirectory.boolValue else{continue}
    let fd=open(directory.appendingPathComponent(".owner").path,O_RDONLY|O_CLOEXEC)
    // Smaže se jen složka bez zámku nebo bez souboru zámku; jiná chyba (třeba EMFILE) ji nechá být.
    if fd >= 0{
@@ -358,7 +362,7 @@ final class RemoteCaptureService{
   guard ownsStaging,system.hasScreenAccess,!system.isLocked,stagedBytes<stagingBudget,hasFreeSpace(),previewsRunning == 0 else{completion(Self.fitted(displays.map{$0.info(thumbnail:cachedThumbnail($0))}));return}
   // Častá obnova dostane nedávné náhledy, pokud se rozložení displejů nezměnilo.
   // Zámek a oprávnění znovu těsně před odesláním; dotaz na disk mohl trvat.
-  if let cache=thumbnailCache,now().timeIntervalSince(cache.at)<thumbnailReuse,cache.displays == displays,!system.isLocked,system.hasScreenAccess{
+  if let cache=thumbnailCache,now().timeIntervalSince(cache.at)<thumbnailReuse,cache.displays == displays,cache.locks == system.lockCount,cache.layout == system.layoutCount,!system.isLocked,system.hasScreenAccess{
    completion(Self.fitted(displays.map{$0.info(thumbnail:cache.thumbnails[$0.id])}));return
   }
   let directory=staging.appendingPathComponent("displays-"+UUID().uuidString)
@@ -406,7 +410,7 @@ final class RemoteCaptureService{
    // Výčet displejů mohl trvat; zámek a oprávnění znovu těsně před odpovědí.
    let permitted=allowed && !system.isLocked && system.hasScreenAccess
    let kept=thumbnails.filter{id,_ in permitted && displays.contains{$0.id == id && current.contains($0)}}
-   thumbnailCache=permitted ? (now(),current,kept):nil
+   thumbnailCache=permitted ? (now(),current,kept,locks,layout):nil
    completion(Self.fitted(current.map{$0.info(thumbnail:kept[$0.id])}))
   }
   next()
@@ -444,7 +448,7 @@ final class RemoteCaptureService{
 
  /// Nedávný náhled displeje, který se od té doby nezměnil; jen na odemčeném Macu s oprávněním.
  private func cachedThumbnail(_ display:RemoteDisplay)->Data?{
-  guard system.hasScreenAccess,!system.isLocked,let cache=thumbnailCache,now().timeIntervalSince(cache.at)<thumbnailReuse,cache.displays.contains(display) else{return nil}
+  guard system.hasScreenAccess,!system.isLocked,let cache=thumbnailCache,cache.locks == system.lockCount,cache.layout == system.layoutCount,now().timeIntervalSince(cache.at)<thumbnailReuse,cache.displays.contains(display) else{return nil}
   return cache.thumbnails[display.id]
  }
 
@@ -481,6 +485,8 @@ final class RemoteCaptureService{
   guard ownsStaging,current.files.count<maxShotsPerSeries,stagedBytes<stagingBudget,hasFreeSpace() else{fail(.internalError);return}
   // Odstup se hlídá i na Macu, nejen na iPhonu.
   guard throttle.allow(at:now()) else{fail(.tooSoon);return}
+  // iPhone mohl přestat čekat už během příprav (spánek, pomalý disk); snímek se pak nespustí.
+  guard Self.uptime() <= deadline else{fail(.internalError);return}
   do{try FileManager.default.createDirectory(at:current.directory,withIntermediateDirectories:true)}catch{fail(.internalError);return}
   let file=current.directory.appendingPathComponent(UUID().uuidString+".png")
   capturing=true;inFlight=key;onCapturing(true)

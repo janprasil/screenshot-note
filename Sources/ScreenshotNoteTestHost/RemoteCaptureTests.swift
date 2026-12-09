@@ -137,15 +137,17 @@ func remoteCaptureTests()async throws{
  try check(system.captures == unwanted && displays.count == 2 && displays.allSatisfy{$0.thumbnail == nil},"refresh for a revoked iPhone kept capturing")
  // Složky jiných instancí: zamčená zůstane, nezamčená (spadlá appka, i se znovupoužitým PID) zmizí.
  let root=staging.appendingPathComponent("instances")
- for name in ["live","crashed","1"]{try FileManager.default.createDirectory(at:root.appendingPathComponent(name),withIntermediateDirectories:true)}
- let held=RemoteCaptureService.lockOwnership(of:root.appendingPathComponent("live"))
- FileManager.default.createFile(atPath:root.appendingPathComponent("crashed/.owner").path,contents:nil)
- let own=root.appendingPathComponent("own")
+ // Cizí složka a soubor (jiný název než číslo procesu) zůstanou.
+ for name in ["100001","100002","100003","notes"]{try FileManager.default.createDirectory(at:root.appendingPathComponent(name),withIntermediateDirectories:true)}
+ FileManager.default.createFile(atPath:root.appendingPathComponent("200001").path,contents:Data("x".utf8))
+ let held=RemoteCaptureService.lockOwnership(of:root.appendingPathComponent("100001"))
+ FileManager.default.createFile(atPath:root.appendingPathComponent("100002/.owner").path,contents:nil)
+ let own=root.appendingPathComponent("100004")
  try FileManager.default.createDirectory(at:own,withIntermediateDirectories:true)
  RemoteCaptureService.removeAbandoned(besides:own)
  close(held)
  let instances=Set(try FileManager.default.contentsOfDirectory(atPath:root.path))
- try check(held >= 0 && instances == ["live","own"],"abandoned staging: \(instances)")
+ try check(held >= 0 && instances == ["100001","100004","notes","200001"],"abandoned staging: \(instances)")
  try FileManager.default.removeItem(at:root)
  // Displej připojený během snímání náhledů je v odpovědi; dávka náhledů se zahodí.
  let plugged=RemoteDisplay(id:9,name:"Projektor",bounds:CGRect(x:756,y:0,width:800,height:600),pixelWidth:800,pixelHeight:600)

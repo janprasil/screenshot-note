@@ -82,13 +82,14 @@ extension AppDelegate {
   let images=handover.files.map(\.lastPathComponent).filter{fm.fileExists(atPath:root.appendingPathComponent($0).path)}
   guard !images.isEmpty else{try? fm.removeItem(at:root);return}
   var draft=Draft(images:images,comment:"",topic:Topics.initialTopic)
+  let notes=handover.notes.filter{images.contains($0.key)}
   switch DeliveryResolver.resolve(Self.normalized(handover.target),in:deliveryLibrary()){
   case .append(let id,_):
-   if appendToPending(images,root:root,id:id,open:handover.open,keys:handover.keys){return}
+   if appendToPending(images,root:root,id:id,open:handover.open,keys:handover.keys,notes:notes){return}
    // Čekají jen nové snímky; s relací se spojí až při otevření, aby kopie nezastarala.
    if let found=remoteSessions().first(where:{$0.id==id}){draft=Draft(images:images,comment:"",title:found.session.title,topic:found.topic);draft.appendTo=id}
   case .create(let id,let title,let folder,let subfolder,_):
-   if appendToPending(images,root:root,id:id,open:handover.open,keys:handover.keys){return}
+   if appendToPending(images,root:root,id:id,open:handover.open,keys:handover.keys,notes:notes){return}
    let topic=folder.flatMap{f in remoteTopics.first{$0.id==f}} ?? Topics.initialTopic
    draft=Draft(images:images,comment:"",title:title.isEmpty ? nil:title,topic:topic)
    // Relace uložená z dřívější série je v cloudu, jen ještě nestažená; další snímky ji doplní.
@@ -98,6 +99,7 @@ extension AppDelegate {
   case .reject:break
   }
   if !handover.keys.isEmpty{draft.remoteKeys=handover.keys}
+  if !notes.isEmpty{draft.imageNotes=notes}
   reviewRemote(draft,root:root,open:handover.open)
  }
 
@@ -105,14 +107,29 @@ extension AppDelegate {
  private static func remoteKey(_ draft:Draft)->String?{(draft.previous?.session ?? draft.appendTo ?? draft.sessionID)?.lowercased()}
 
  /// Okno, odložený koncept nebo čekající série se stejným cílem dostane snímky do sebe; uloží je uživatel.
- private func appendToPending(_ images:[String],root:URL,id:String,open:Bool,keys:[String])->Bool{
+ /// Snímek i s videem vedle něj (`.mp4`, `.frames`); při chybě se vše vrátí zpět.
+ private func moveRemoteItem(_ source:URL,to target:URL)->Bool{
+  guard (try? fm.moveItem(at:source,to:target)) != nil else{return false}
+  var moved:[(URL,URL)]=[(source,target)]
+  for (from,to) in zip(videoSidecars(source),videoSidecars(target)) where fm.fileExists(atPath:from.path){
+   guard (try? fm.moveItem(at:from,to:to)) != nil else{
+    for (from,to) in moved.reversed(){try? fm.moveItem(at:to,to:from)}
+    return false
+   }
+   moved.append((from,to))
+  }
+  return true
+ }
+
+ private func appendToPending(_ images:[String],root:URL,id:String,open:Bool,keys:[String],notes:[String:String]=[:])->Bool{
   if let composer,!terminatingRemote,Self.remoteKey(composer.draft) == id {
    if !keys.isEmpty{composer.draft.remoteKeys=(composer.draft.remoteKeys ?? [])+keys}
    var failed:[String]=[]
    for image in images{
     let name=UUID().uuidString+".png",moved=composer.root.appendingPathComponent(name)
-    guard (try? fm.moveItem(at:root.appendingPathComponent(image),to:moved)) != nil else{failed.append(image);continue}
-    if !composer.appendCapturedImage(name){try? fm.moveItem(at:moved,to:root.appendingPathComponent(image));failed.append(image)}
+    guard moveRemoteItem(root.appendingPathComponent(image),to:moved) else{failed.append(image);continue}
+    if !composer.appendCapturedImage(name){_ = moveRemoteItem(moved,to:root.appendingPathComponent(image));failed.append(image);continue}
+    if let note=notes[image]{var all=composer.draft.imageNotes ?? [:];all[name]=note;composer.draft.imageNotes=all}
    }
    if open{composer.reveal()}
    if failed.isEmpty{try? fm.removeItem(at:root)}
@@ -120,36 +137,39 @@ extension AppDelegate {
     // Nepřidané snímky si nesou stejný cíl jako okno.
     var rest=Draft(images:failed,comment:"",title:composer.draft.title,topic:composer.draft.topic)
     rest.appendTo=composer.draft.previous?.session?.lowercased() ?? composer.draft.appendTo;rest.sessionID=composer.draft.sessionID
+    let left=notes.filter{failed.contains($0.key)};if !left.isEmpty{rest.imageNotes=left}
     reviewRemote(rest,root:root,open:false)
    }
    return true
   }
   if let parked=try? readDraft(draftRoot),Self.remoteKey(parked) == id {
-   if !moveRemote(images,from:root,into:draftRoot,draft:parked,keys:keys){keepRest(root,like:parked)}
+   if !moveRemote(images,from:root,into:draftRoot,draft:parked,keys:keys,notes:notes){keepRest(root,like:parked,notes:notes)}
    if open && !terminatingRemote && composer == nil && !isBusy{resume()}
    return true
   }
   // Složku, se kterou pracuje otevřené okno, okno při zavření smaže; snímky by zmizely s ní.
   let busy=Set([composer?.root,session].compactMap{$0?.standardizedFileURL.path})
   guard let pending=unsavedQuickSessions().first(where:{Self.remoteKey($0.draft) == id && !busy.contains($0.root.standardizedFileURL.path)}) else{return false}
-  if !moveRemote(images,from:root,into:pending.root,draft:pending.draft,keys:keys){keepRest(root,like:pending.draft)}
+  if !moveRemote(images,from:root,into:pending.root,draft:pending.draft,keys:keys,notes:notes){keepRest(root,like:pending.draft,notes:notes)}
   if open,let updated=try? readDraft(pending.root){openReview(updated,root:pending.root)}
   return true
  }
 
  /// Přesune snímky do složky konceptu a zapíše ho; při chybě se snímky vrátí.
- private func moveRemote(_ images:[String],from root:URL,into folder:URL,draft:Draft,keys:[String])->Bool{
+ private func moveRemote(_ images:[String],from root:URL,into folder:URL,draft:Draft,keys:[String],notes:[String:String])->Bool{
   var draft=draft
   if !keys.isEmpty{draft.remoteKeys=(draft.remoteKeys ?? [])+keys}
+  var renamed:[String:String]=[:]
   for image in images{
    let name=UUID().uuidString+".png"
-   guard (try? fm.moveItem(at:root.appendingPathComponent(image),to:folder.appendingPathComponent(name))) != nil else{continue}
-   draft.images.append(name)
+   guard moveRemoteItem(root.appendingPathComponent(image),to:folder.appendingPathComponent(name)) else{continue}
+   draft.images.append(name);renamed[name]=image
+   if let note=notes[image]{var all=draft.imageNotes ?? [:];all[name]=note;draft.imageNotes=all}
   }
   do{try stage(draft,root:folder)}catch{
    NSLog("Screenshot Note: pending draft not updated: %@",error.localizedDescription)
    let known=Set((try? readDraft(folder))?.images ?? [])
-   for name in draft.images where !known.contains(name){try? fm.moveItem(at:folder.appendingPathComponent(name),to:root.appendingPathComponent(name))}
+   for name in draft.images where !known.contains(name){_ = moveRemoteItem(folder.appendingPathComponent(name),to:root.appendingPathComponent(renamed[name] ?? name))}
   }
   let left=((try? fm.contentsOfDirectory(atPath:root.path)) ?? []).filter{$0.hasSuffix(".png")}
   if left.isEmpty{try? fm.removeItem(at:root);return true}
@@ -157,9 +177,10 @@ extension AppDelegate {
  }
 
  /// Snímky, které se nepřidaly, počkají zvlášť se stejným cílem.
- private func keepRest(_ root:URL,like draft:Draft){
-  let left=((try? fm.contentsOfDirectory(atPath:root.path)) ?? []).filter{$0.hasSuffix(".png")}
+ private func keepRest(_ root:URL,like draft:Draft,notes:[String:String]=[:]){
+  let left=((try? fm.contentsOfDirectory(atPath:root.path)) ?? []).filter{$0.hasSuffix(".png")}.sorted()
   var rest=Draft(images:left,comment:"",title:draft.title,topic:draft.topic)
+  let kept=notes.filter{left.contains($0.key)};if !kept.isEmpty{rest.imageNotes=kept}
   rest.appendTo=draft.previous?.session?.lowercased() ?? draft.appendTo;rest.sessionID=draft.sessionID
   reviewRemote(rest,root:root,open:false)
  }

@@ -1,3 +1,4 @@
+import AVFoundation
 import CryptoKit
 import Foundation
 import ImageIO
@@ -7,9 +8,11 @@ import UniformTypeIdentifiers
 /// Příjem dávek z Fotek iPhonu: části po kouscích s navázáním, otisk před předáním, výsledky a otisky položek na disku.
 /// Ověřené snímky jdou ke kontrole na Macu; samy se nikdy neuloží ani nenahrají.
 final class RemoteBatchReceiver {
- /// Ověřená dávka připravená ke kontrole; soubory PNG seřazené podle data pořízení.
- /// `keys` patří doručeným položkám; zahození kontroly je uvolní (`release`).
- struct Delivery{let device:UUID;let batchID:UUID;let target:SessionRef;let files:[URL];let directory:URL;let keys:[String]}
+ /// Ověřená dávka připravená ke kontrole; soubory PNG seřazené podle data pořízení, u videa poster s `.mp4` a `.frames` vedle.
+ /// `notes` jsou popisky podle názvu souboru (části dlouhého videa); `keys` patří doručeným položkám, zahození kontroly je uvolní (`release`).
+ struct Delivery{let device:UUID;let batchID:UUID;let target:SessionRef;let files:[URL];let directory:URL;let keys:[String];var notes:[String:String]=[:]}
+ /// Převedená položka: jeden PNG, nebo postery částí videa.
+ private struct Converted{let item:ItemHeader;let files:[URL];let notes:[String:String]}
  /// Trvalé záznamy: otisky položek po cílech a výsledky dávek po zařízeních.
  struct Ledger:Codable{
   struct Stored:Codable{var result:BatchResult;var at:Date}
@@ -79,8 +82,6 @@ final class RemoteBatchReceiver {
   if let stored=ledger.results[key]{reply(.batchResult(stored.result));return}
   // Dávka se právě ověřuje (třeba po výpadku spojení); odpověď přijde s jejím výsledkem.
   if waiters[key] != nil{waiters[key]?.append(reply);return}
-  // Záznamy obrazovky (převod a dělení videa) přijdou v další části; odmítnou se dřív, než se přenesou.
-  if header.items.contains(where:{$0.kind == .screenRecording}){reply(Self.failed(header.batchID,.internalError));return}
   if case .reject(let failure)=resolve(header.target){removeParts(header,device:device);reply(Self.failed(header.batchID,failure));return}
   open[device]=header
   var received:[String:Int64]=[:]
@@ -117,20 +118,25 @@ final class RemoteBatchReceiver {
   let directory=root.appendingPathComponent("Ready-"+UUID().uuidString,isDirectory:true)
   DispatchQueue.global(qos:.utility).async{[weak self] in
    let bad=parts.filter{Self.size($0.url) != $0.item.byteCount || Self.sha256($0.url) != $0.item.sha256}
-   var converted:[(item:ItemHeader,file:URL)]=[]
+   var converted:[Converted]=[]
    var failure:DeliveryFailure? = bad.isEmpty ? nil:.checksumMismatch
    if failure == nil{
     do{
      try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
-     for (index,part) in parts.enumerated(){
-      let file=directory.appendingPathComponent(String(format:"%04d",index)+".png")
-      try Self.writePNG(from:part.url,to:file)
-      converted.append((part.item,file))
+     var next=0
+     func name(_:Int)->String{defer{next+=1};return String(format:"%04d",next)+".png"}
+     for part in parts{
+      if part.item.kind == .screenRecording{
+       // Video podle limitů nahrávání; delší než 60 s se rozdělí na části s popiskem.
+       let stored=try RemoteVideo.store(part.url,fileExtension:part.item.fileExtension,into:directory,name:name)
+       converted.append(Converted(item:part.item,files:stored.map(\.poster),notes:Dictionary(uniqueKeysWithValues:stored.compactMap{p in p.caption.map{(p.poster.lastPathComponent,$0)}})))
+      }else{
+       let file=directory.appendingPathComponent(name(0))
+       try Self.writePNG(from:part.url,to:file)
+       converted.append(Converted(item:part.item,files:[file],notes:[:]))
+      }
      }
-    }catch let error as CocoaError where error.code == .fileReadCorruptFile{
-     // Ověřená data, která nejde přečíst jako obrázek; opakování nepomůže.
-     failure = .internalError
-    }catch{failure = .diskFull}
+    }catch{NSLog("Screenshot Note: batch item not converted: %@",String(describing:error));failure=Self.conversionFailure(error)}
    }
    DispatchQueue.main.async{
     guard let self else{return}
@@ -154,7 +160,23 @@ final class RemoteBatchReceiver {
  }
 
  /// Zapíše záznamy a předá dávku ke kontrole; selhání zápisu je selhání doručení.
- private func commit(_ header:BatchHeader,device:UUID,converted:[(item:ItemHeader,file:URL)],directory:URL)->BatchResult{
+ /// Ověřená data, která nejde přečíst jako obrázek nebo video, opakování nespraví; plný disk ano.
+ private static func conversionFailure(_ error:Error)->DeliveryFailure{
+  // Plný disk hlásí AVFoundation často jen jako vnořenou chybu.
+  var chain:NSError?=error as NSError
+  while let current=chain{
+   if current.domain == NSCocoaErrorDomain,current.code == CocoaError.fileWriteOutOfSpace.rawValue{return .diskFull}
+   if current.domain == AVFoundationErrorDomain,current.code == AVError.diskFull.rawValue{return .diskFull}
+   if current.domain == NSPOSIXErrorDomain,current.code == Int(ENOSPC){return .diskFull}
+   chain=current.userInfo[NSUnderlyingErrorKey] as? NSError
+  }
+  let error=error as NSError
+  if error.domain == NSCocoaErrorDomain,error.code == CocoaError.fileReadCorruptFile.rawValue{return .internalError}
+  if error.domain == AVFoundationErrorDomain{return .internalError}
+  return .diskFull
+ }
+
+ private func commit(_ header:BatchHeader,device:UUID,converted:[Converted],directory:URL)->BatchResult{
   let batchID=header.batchID
   if let stored=ledger.results[Self.resultKey(device,batchID)]{try? FileManager.default.removeItem(at:directory);return stored.result}
   // Cíl se rozhoduje až teď; relace mohla během přenosu skončit v koši.
@@ -168,9 +190,11 @@ final class RemoteBatchReceiver {
   }
   let target=targetID.lowercased()
   var seen=Set(ledger.items[target] ?? [])
-  var fresh:[(item:ItemHeader,file:URL)]=[],duplicates=0
+  var fresh:[Converted]=[],duplicates=0
   for entry in converted{
-   if seen.insert(Self.itemKey(entry.item)).inserted{fresh.append(entry)}else{duplicates+=1;try? FileManager.default.removeItem(at:entry.file)}
+   if seen.insert(Self.itemKey(entry.item)).inserted{fresh.append(entry);continue}
+   duplicates+=1
+   for file in entry.files{try? FileManager.default.removeItem(at:file);for side in videoSidecars(file){try? FileManager.default.removeItem(at:side)}}
   }
   var resultNotices=notices
   if duplicates>0{resultNotices.append(.duplicatesSkipped)}
@@ -184,7 +208,8 @@ final class RemoteBatchReceiver {
   ledger.results[Self.resultKey(device,batchID)]=Ledger.Stored(result:result,at:now())
   prune()
   guard saveLedger() else{ledger=previous;try? FileManager.default.removeItem(at:directory);return BatchResult(batchID:batchID,sessionID:nil,delivered:0,failure:.diskFull)}
-  if !fresh.isEmpty,!deliver(Delivery(device:device,batchID:batchID,target:header.target,files:fresh.map(\.file),directory:directory,keys:keys.map{target+"\n"+$0})){
+  let notes=fresh.reduce(into:[String:String]()){$0.merge($1.notes){a,_ in a}}
+  if !fresh.isEmpty,!deliver(Delivery(device:device,batchID:batchID,target:header.target,files:fresh.flatMap(\.files),directory:directory,keys:keys.map{target+"\n"+$0},notes:notes)){
    ledger=previous;_ = saveLedger()
    try? FileManager.default.removeItem(at:directory)
    return BatchResult(batchID:batchID,sessionID:nil,delivered:0,failure:.internalError)

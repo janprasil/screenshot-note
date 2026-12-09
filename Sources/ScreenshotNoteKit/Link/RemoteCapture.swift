@@ -31,8 +31,11 @@ final class LiveRemoteCaptureSystem:RemoteCaptureSystem{
  private(set) var lockCount=0
  private(set) var layoutCount=0
  private var observer:NSObjectProtocol?
+ private var switchObserver:NSObjectProtocol?
  init(){
   observer=DistributedNotificationCenter.default().addObserver(forName:Notification.Name("com.apple.screenIsLocked"),object:nil,queue:.main){[weak self] _ in self?.lockCount+=1}
+  // Přepnutí na jiného uživatele je pro snímání totéž co zamčení, i když se vrátí zpět.
+  switchObserver=NSWorkspace.shared.notificationCenter.addObserver(forName:NSWorkspace.sessionDidResignActiveNotification,object:nil,queue:.main){[weak self] _ in self?.lockCount+=1}
   // Systém volá i před změnou rozložení; počítadlo stačí zvednout při každém volání.
   CGDisplayRegisterReconfigurationCallback({_,_,context in
    guard let context else{return}
@@ -105,6 +108,10 @@ final class RemoteCaptureService{
  private var ownsStaging:Bool{!attached || ownerLock >= 0}
  /// Na výsledek snímku iPhone čeká 20 s; rezerva na ukončení procesu a odpověď.
  static let captureBudget:TimeInterval=17
+ /// Nejdelší možná práce na požadavku včetně odeslání; pak se spojení zavře a fronta jde dál.
+ static let requestLimit:TimeInterval=30
+ /// Jak dlouho snímek čeká na svůj náhled, než odejde bez něj.
+ static let thumbnailWait:TimeInterval=3
  /// Náhledy displejů se znovu snímají nejdřív po této době; mezitím se vrací uložené.
  var thumbnailReuse:TimeInterval=5
  /// Nejvýš tolik bajtů snímků čeká v dočasné složce.
@@ -154,11 +161,15 @@ final class RemoteCaptureService{
   let parent=staging.deletingLastPathComponent()
   try? FileManager.default.createDirectory(at:parent,withIntermediateDirectories:true)
   let setup=open(parent.appendingPathComponent(".setup").path,O_RDWR|O_CREAT|O_CLOEXEC,0o600)
-  if setup >= 0{flock(setup,LOCK_EX)}
-  try? FileManager.default.removeItem(at:staging)
-  try? FileManager.default.createDirectory(at:staging,withIntermediateDirectories:true)
-  ownerLock=Self.lockOwnership(of:staging)
-  Self.removeAbandoned(besides:staging)
+  // Bez společného zámku instance složku nezakládá ani neuklízí; snímání pak hlásí chybu.
+  var locked=setup >= 0
+  while locked,flock(setup,LOCK_EX) != 0{if errno != EINTR{locked=false}}
+  if locked{
+   try? FileManager.default.removeItem(at:staging)
+   try? FileManager.default.createDirectory(at:staging,withIntermediateDirectories:true)
+   ownerLock=Self.lockOwnership(of:staging)
+   Self.removeAbandoned(besides:staging)
+  }
   if setup >= 0{close(setup)}
   host.handleRequests{[weak self,weak host] frame,peer,request in
    let message=frame.message
@@ -169,9 +180,12 @@ final class RemoteCaptureService{
    let admitted=Self.uptime()
    DispatchQueue.main.async{
     self.enqueue(peer.deviceID){next in
-     let done={release();next()}
+     var finished=false
+     let done={guard !finished else{return};finished=true;release();next()}
      // iPhone mohl být mezitím odebraný nebo odpojený; jeho požadavek už nic nespustí.
      guard host?.isAuthorized(peer) == true else{done();return}
+     // iPhone, který nečte odpovědi, by frontu zablokoval i pro své další spojení.
+     DispatchQueue.main.asyncAfter(deadline:.now()+Self.requestLimit){if !finished{peer.close();done()}}
      self.handle(message,device:peer.deviceID,reply:{peer.send(Frame($0),sent:done)},finished:done,authorized:{host?.isAuthorized(peer) == true},waited:Self.uptime()-admitted)
     }
    }
@@ -412,11 +426,24 @@ final class RemoteCaptureService{
    evictOverLimit(keeping:key)
    scheduleCleanup()
    let index=updated.files.count
-   Self.makeThumbnail(file){[self] thumbnail in
+   var answered=false
+   func answer(_ thumbnail:Data?){
+    guard !answered else{return}
+    answered=true
+    // iPhone už nečeká (spánek Macu): snímek se vrátí ze série, jinak by iPhonu chybělo pořadí.
+    if Self.uptime()>deadline,var s=series[key],s.files.last == file{
+     s.files.removeLast();s.bytes-=size;series[key]=s.files.isEmpty ? nil:s
+     discard(file,bytes:size)
+     if s.files.isEmpty{discard(s.directory)}
+     fail(.internalError);return
+    }
     // Snímek vznikl na odemčeném Macu; náhled po zamčení už nejde ven.
     let allowed=system.hasScreenAccess && !system.isLocked && system.lockCount == locks
     completion(CaptureResult(requestID:request.requestID,indexInSeries:index,thumbnail:allowed ? thumbnail:nil))
    }
+   // Pomalé dekódování náhledu nezdrží potvrzení přes limit iPhonu.
+   DispatchQueue.main.asyncAfter(wallDeadline:.now()+max(0,min(Self.thumbnailWait,deadline-Self.uptime()-1))){answer(nil)}
+   Self.makeThumbnail(file){thumbnail in answer(thumbnail)}
   }
  }
 

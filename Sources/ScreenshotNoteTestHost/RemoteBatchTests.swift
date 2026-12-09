@@ -158,6 +158,33 @@ func remoteBatchTests()async throws{
  print("PASS: a screen recording from iPhone becomes a Mac recording (20 fps, upright) and anything over 60 s is split into captioned parts")
 }
 
+/// Cíl dávky: relace v Koši dostane stálou náhradu, ztracený tým je noAccess.
+func remoteTargetTests()throws{
+ func check(_ condition:Bool,_ message:String)throws{if !condition{throw BatchTestError(message:message)}}
+ let folder=UUID()
+ let topic=Topic(id:"cloud-remote",name:"Cloud",detail:"",folder:"",combined:false,combinedFile:"N.md",cloudFolderID:folder)
+ func record(_ id:String,title:String,trashed:Bool,folder:UUID)->SessionRecord{
+  var r=SessionRecord(id:id,file:"/tmp/\(id).md",start:0,length:1,hash:"",heading:"",title:title,comment:"",template:defaultMarkdownTemplate,images:[],notes:[:],combined:false,footer:"",files:[:],seen:1)
+  r.base="/tmp";r.folder=folder.uuidString.lowercased();r.trashed=trashed ? true:nil;return r
+ }
+ let trashedID=UUID().uuidString.lowercased(),lostID=UUID().uuidString.lowercased()
+ let records=[record(trashedID,title:"Bug z iPhonu",trashed:true,folder:folder),record(lostID,title:"Tým",trashed:false,folder:UUID())]
+ let sessions=RemoteTargets.trashed(records,topics:[topic])
+ try check(sessions.count == 1 && sessions[0].trashed && sessions[0].folderID == topic.id,"trashed sessions: \(sessions)")
+ var library=DeliveryLibrary(sessions:sessions,liveFolders:[topic.id],liveSubfolders:[:])
+ var replacements:[String:String]=[:]
+ let first=RemoteTargets.resolve(.existing(id:trashedID),in:library,replacements:&replacements,records:records,cloudFolders:[folder.uuidString.lowercased()])
+ let second=RemoteTargets.resolve(.existing(id:trashedID),in:library,replacements:&replacements,records:records,cloudFolders:[folder.uuidString.lowercased()])
+ guard case .create(let id,let title,let into,_,let notices)=first else{throw BatchTestError(message:"trashed target: \(first)")}
+ try check(title == "Bug z iPhonu" && into == topic.id && notices == [.sessionWasTrashed] && first == second && replacements == [trashedID:id],"stable replacement: \(first) \(second)")
+ // Uložená náhrada dostává další dávky.
+ library=DeliveryLibrary(sessions:sessions+[DeliveryLibrary.Session(id:id,title:title,folderID:topic.id)],liveFolders:[topic.id],liveSubfolders:[:],replacements:replacements)
+ try check(RemoteTargets.resolve(.existing(id:trashedID),in:library,replacements:&replacements,records:records,cloudFolders:[]) == .append(sessionID:id,notices:[.sessionWasTrashed]),"saved replacement")
+ try check(RemoteTargets.resolve(.existing(id:lostID),in:library,replacements:&replacements,records:records,cloudFolders:[folder.uuidString.lowercased()]) == .reject(.noAccess),"lost team")
+ try check(RemoteTargets.resolve(.existing(id:"unknown"),in:library,replacements:&replacements,records:records,cloudFolders:[]) == .reject(.unknownSession),"unknown session")
+ print("PASS: a batch for a session in the Trash goes to one stable replacement with the same name, saved or not; a session from a lost team asks the iPhone for another")
+}
+
 /// Záznam na výšku: buffer 256×128 s otočením o 90°, jako iPhone ukládá video z kamery.
 private func portraitRecording(seconds:Int)throws->Data{
  let url=fm.temporaryDirectory.appendingPathComponent("portrait-\(UUID().uuidString).mov");defer{try? fm.removeItem(at:url)}

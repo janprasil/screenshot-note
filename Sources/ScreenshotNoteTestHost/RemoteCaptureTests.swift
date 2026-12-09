@@ -15,9 +15,12 @@ private final class FakeRemoteSystem:RemoteCaptureSystem{
  /// Spustí se po zápisu souboru, před dokončením (třeba odpojení displeje).
  var duringCapture:(()->Void)?
  var captures=0
+ /// Displej, jehož snímek nikdy neskončí.
+ var hangs:CGDirectDisplayID?
  func displays()->[RemoteDisplay]{list}
  func capture(_ display:RemoteDisplay,to file:URL,completion:@escaping (Bool)->Void){
   captures+=1
+  if display.id == hangs{return}
   let ok = !captureFails && Self.writePNG(width:display.pixelWidth,height:display.pixelHeight,to:file)
   DispatchQueue.main.async{[self] in duringCapture?();completion(ok)}
  }
@@ -97,6 +100,18 @@ func remoteCaptureTests()async throws{
  displays=await onMain{service.listDisplays($0)}
  try check(displays.first{$0.id == 1}?.thumbnail != nil && displays.first{$0.id == 7}?.thumbnail == nil,"moved display kept its thumbnail")
  system.duringCapture=nil;system.list=[builtIn,external]
+ // Zamčení a odemčení během obnovy: celá dávka bez náhledů.
+ var lockedOnce=false
+ system.duringCapture={if !lockedOnce{lockedOnce=true;system.isLocked=true}else{system.isLocked=false}}
+ displays=await onMain{service.listDisplays($0)}
+ try check(displays.count == 2 && displays.allSatisfy{$0.thumbnail == nil},"thumbnail from a lock window reached the reply")
+ system.duringCapture=nil;system.isLocked=false
+ // Zaseknutý snímek: seznam přijde do limitu, s hotovými náhledy.
+ system.hangs=7;service.displayListDeadline=0.3
+ let started=Date()
+ displays=await onMain{service.listDisplays($0)}
+ try check(Date().timeIntervalSince(started)<3 && displays.count == 2 && displays[0].thumbnail != nil && displays[1].thumbnail == nil,"stalled refresh: \(displays.map{$0.thumbnail != nil})")
+ system.hangs=nil;service.displayListDeadline=8
  // Displej připojený během snímání náhledů je v odpovědi, jen bez náhledu.
  let plugged=RemoteDisplay(id:9,name:"Projektor",bounds:CGRect(x:756,y:0,width:800,height:600),pixelWidth:800,pixelHeight:600)
  system.duringCapture={if !system.list.contains(plugged){system.list.append(plugged)}}

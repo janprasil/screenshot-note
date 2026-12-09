@@ -104,6 +104,11 @@ final class RemoteCaptureService{
  private let pendingLock=NSLock()
  private var pendingLists:[UUID:Int]=[:]
  static let maxPendingLists=2
+ /// Nad tolik rozpracovaných požadavků jednoho iPhonu se další zahodí; běžný iPhone jich má pár.
+ static let maxPendingRequests=16
+ private var pendingRequests:[UUID:Int]=[:]
+ /// Do této doby musí přijít seznam displejů, i bez všech náhledů.
+ var displayListDeadline:TimeInterval=8
  /// Služba obsluhuje listener; staging smí mazat jen tahle instance appky.
  private(set) var attached=false
 
@@ -115,27 +120,37 @@ final class RemoteCaptureService{
   try? FileManager.default.removeItem(at:staging)
   host.handleRequests{[weak self,weak host] frame,peer,request in
    let message=frame.message
-   var done=request
-   // Každý požadavek dostane odpověď; nad limitem rozpracovaných obnov jen seznam bez náhledů.
-   var plain=false
-   if case .listDisplays=message,let self{
-    self.pendingLock.lock()
-    plain=self.pendingLists[peer.deviceID,default:0] >= Self.maxPendingLists
-    self.pendingLists[peer.deviceID,default:0]+=1
-    self.pendingLock.unlock()
-    done={[weak self] in
-     self?.pendingLock.lock();self?.pendingLists[peer.deviceID,default:1]-=1;self?.pendingLock.unlock()
-     request()
-    }
-   }
+   guard let self,let admitted=self.admit(message,device:peer.deviceID,release:request) else{request();return}
    // Příjmový limit se uvolní až po odeslání odpovědi; iPhone tak nezahltí ani odchozí frontu.
+   let done=admitted.release
    DispatchQueue.main.async{
     // iPhone mohl být mezitím odebraný; jeho požadavek už nic nespustí.
-    guard let self,host?.isAuthorized(peer) == true else{done();return}
-    if plain{peer.send(Frame(.displays(self.system.displays().map{$0.info(thumbnail:nil)})),sent:done);return}
+    guard host?.isAuthorized(peer) == true else{done();return}
+    if admitted.plain{peer.send(Frame(.displays(self.system.displays().map{$0.info(thumbnail:nil)})),sent:done);return}
     self.handle(message,device:peer.deviceID,reply:{peer.send(Frame($0),sent:done)},finished:done)
    }
   }
+ }
+
+ /// Počítá rozpracované požadavky iPhonu; nil = zahlcuje, požadavek se zahodí.
+ /// `plain`: nad limitem obnov dostane seznam displejů bez náhledů. `release` vrací započtení.
+ private func admit(_ message:LinkMessage,device:UUID,release:@escaping ()->Void)->(plain:Bool,release:()->Void)?{
+  var isList=false
+  if case .listDisplays=message{isList=true}
+  pendingLock.lock();defer{pendingLock.unlock()}
+  guard pendingRequests[device,default:0]<Self.maxPendingRequests else{return nil}
+  pendingRequests[device,default:0]+=1
+  let plain=isList && pendingLists[device,default:0] >= Self.maxPendingLists
+  if isList{pendingLists[device,default:0]+=1}
+  return (plain,{[weak self] in
+   if let self{
+    self.pendingLock.lock()
+    self.pendingRequests[device,default:1]-=1
+    if isList{self.pendingLists[device,default:1]-=1}
+    self.pendingLock.unlock()
+   }
+   release()
+  })
  }
 
  /// Každý požadavek skončí právě jednou: odpovědí `reply`, nebo bez ní voláním `finished`.
@@ -188,8 +203,14 @@ final class RemoteCaptureService{
   var thumbnails:[CGDirectDisplayID:Data]=[:]
   // Displeje jeden po druhém; na disku leží nejvýš jeden plný snímek.
   var queue=displays.filter{!$0.asleep}
+  var done=false,blocked=false
+  // Celá obnova má jeden limit, iPhone na odpověď čeká 15 s; po něm jdou hotové náhledy.
+  DispatchQueue.main.asyncAfter(deadline:.now()+displayListDeadline){finish()}
   func next(){
-   guard !queue.isEmpty else{finish();return}
+   guard !done else{return}
+   // Zamčení nebo ztráta oprávnění během obnovy zahodí celou dávku, i když se mezitím vrátí.
+   if system.isLocked || !system.hasScreenAccess{blocked=true}
+   guard !blocked,!queue.isEmpty else{finish();return}
    let display=queue.removeFirst()
    let file=directory.appendingPathComponent("\(display.id).png")
    system.capture(display,to:file){[self] ok in
@@ -197,14 +218,17 @@ final class RemoteCaptureService{
     guard ok,isUnchanged(display) else{try? FileManager.default.removeItem(at:file);next();return}
     Self.makeThumbnail(file){thumbnail in
      try? FileManager.default.removeItem(at:file)
-     thumbnails[display.id]=thumbnail;next()
+     if !done{thumbnails[display.id]=thumbnail}
+     next()
     }
    }
   }
   func finish(){
+   guard !done else{return}
+   done=true
    try? FileManager.default.removeItem(at:directory)
    // Mac se mohl mezitím zamknout nebo přeskládat displeje; takové náhledy nejdou ven.
-   let allowed=system.hasScreenAccess && !system.isLocked
+   let allowed = !blocked && system.hasScreenAccess && !system.isLocked
    // Odpověď z čerstvého seznamu; náhled jen u displeje, který se nezměnil.
    let current=system.displays()
    let kept=thumbnails.filter{id,_ in allowed && displays.contains{$0.id == id && current.contains($0)}}
@@ -310,12 +334,20 @@ final class RemoteCaptureService{
  /// Zahodí série bez snímku déle než `seriesLifetime`, i se soubory; rozběhnutou nechá.
  func expireSeries(){
   let limit=now().addingTimeInterval(-seriesLifetime)
-  for (old,s) in series where old != inFlight && s.lastShot<limit{series[old]=nil;try? FileManager.default.removeItem(at:s.directory)}
+  for (old,s) in series where old != inFlight && s.lastShot<limit{remove(old,s)}
  }
 
  private func evictOverLimit(keeping key:SeriesKey){
   let others=series.filter{$0.key != key && $0.key != inFlight}.sorted{$0.value.lastShot<$1.value.lastShot}
-  for (old,s) in others.prefix(max(0,series.count-maxSeries)){series[old]=nil;try? FileManager.default.removeItem(at:s.directory)}
+  for (old,s) in others.prefix(max(0,series.count-maxSeries)){remove(old,s)}
+ }
+
+ /// Série zmizí z paměti, až když zmizí z disku; jinak dál počítá do rozpočtu a úklid to zkusí znovu.
+ private func remove(_ key:SeriesKey,_ s:Series){
+  do{try FileManager.default.removeItem(at:s.directory)}
+  catch where FileManager.default.fileExists(atPath:s.directory.path){NSLog("Screenshot Note: remote capture staging not removed: %@",error.localizedDescription);return}
+  catch{}
+  series[key]=nil
  }
 
  /// Proč snímek nevznikl, podle stavu Macu po pokusu.

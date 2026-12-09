@@ -207,6 +207,9 @@ final class LinkHost:@unchecked Sendable{
  /// Listener selhal a od té doby se znovu nespouštěl.
  var listenerFailed:Bool{sync{failed}}
 
+ /// Obsluha požadavků ověřených iPhonů; nastavuje se na frontě hosta.
+ func handleRequests(_ handler:((Frame,LinkPeer,_ done:@escaping ()->Void)->Void)?){sync{onRequest=handler}}
+
  /// Obsluha párování pro okno; nastavuje se na frontě hosta, nil ji odebere.
  func observePairing(request:((LinkPairingRequest)->Void)?,ended:((LinkPairingEnded)->Void)?,paired:((LinkDevice)->Void)?,localNetwork:((Bool)->Void)?,failed:(()->Void)?=nil){
   sync{onPairingRequest=request;onPairingEnded=ended;onPaired=paired;onLocalNetworkDenied=localNetwork;onListenerFailed=failed}

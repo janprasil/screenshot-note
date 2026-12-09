@@ -1,0 +1,175 @@
+import AppKit
+import Foundation
+import Network
+import ScreenshotNoteLink
+@testable import ScreenshotNoteKit
+
+private struct RemoteTestError:LocalizedError{let message:String;var errorDescription:String?{message}}
+
+/// Mac pro testy: displeje, zámek a oprávnění se mění ručně, snímek je PNG velikosti displeje.
+private final class FakeRemoteSystem:RemoteCaptureSystem{
+ var list:[RemoteDisplay]=[]
+ var isLocked=false
+ var hasScreenAccess=true
+ var captureFails=false
+ /// Spustí se po zápisu souboru, před dokončením (třeba odpojení displeje).
+ var duringCapture:(()->Void)?
+ var captures=0
+ func displays()->[RemoteDisplay]{list}
+ func capture(_ display:RemoteDisplay,to file:URL,completion:@escaping (Bool)->Void){
+  captures+=1
+  let ok = !captureFails && Self.writePNG(width:display.pixelWidth,height:display.pixelHeight,to:file)
+  DispatchQueue.main.async{[self] in duringCapture?();completion(ok)}
+ }
+ static func writePNG(width:Int,height:Int,to file:URL)->Bool{
+  guard let context=CGContext(data:nil,width:width,height:height,bitsPerComponent:8,bytesPerRow:0,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else{return false}
+  context.setFillColor(CGColor(red:0.4,green:0.3,blue:0.8,alpha:1));context.fill(CGRect(x:0,y:0,width:width,height:height))
+  guard let image=context.makeImage(),let target=CGImageDestinationCreateWithURL(file as CFURL,"public.png" as CFString,1,nil) else{return false}
+  CGImageDestinationAddImage(target,image,nil)
+  return CGImageDestinationFinalize(target)
+ }
+}
+
+/// Vzdálená spoušť: displeje s náhledy, snímek do série a typované chyby místo tichého selhání.
+func remoteCaptureTests()async throws{
+ func check(_ condition:Bool,_ message:String)throws{if !condition{throw RemoteTestError(message:message)}}
+ func onMain<T>(_ work:@escaping (@escaping (T)->Void)->Void)async->T{
+  await withCheckedContinuation{c in DispatchQueue.main.async{work{c.resume(returning:$0)}}}
+ }
+ func pixelSize(_ data:Data?)->(Int,Int)?{
+  guard let data,let source=CGImageSourceCreateWithData(data as CFData,nil),let p=CGImageSourceCopyPropertiesAtIndex(source,0,nil) as? [CFString:Any],
+   let w=p[kCGImagePropertyPixelWidth] as? Int,let h=p[kCGImagePropertyPixelHeight] as? Int else{return nil}
+  return (w,h)
+ }
+
+ let staging=FileManager.default.temporaryDirectory.appendingPathComponent("ScreenshotNote-RemoteTest-"+UUID().uuidString)
+ defer{try? FileManager.default.removeItem(at:staging)}
+ let system=FakeRemoteSystem()
+ let builtIn=RemoteDisplay(id:1,name:"Vestavěný displej",bounds:CGRect(x:0,y:0,width:756,height:491),pixelWidth:1512,pixelHeight:982)
+ let external=RemoteDisplay(id:7,name:"LG UltraFine",bounds:CGRect(x:-640,y:-360,width:640,height:360),pixelWidth:640,pixelHeight:360)
+ system.list=[builtIn,external]
+ let service=RemoteCaptureService(system:system,staging:staging)
+ var busy=false
+ var capturingStates:[Bool]=[]
+ service.isBusy={busy}
+ service.onCapturing={capturingStates.append($0)}
+
+ // Seznam displejů: název, rozlišení v pixelech a malý JPEG náhled.
+ var displays:[DisplayInfo]=await onMain{service.listDisplays($0)}
+ try check(displays.map(\.id) == [1,7] && displays.map(\.name) == ["Vestavěný displej","LG UltraFine"],"display list: \(displays)")
+ try check(displays[0].width == 1512 && displays[0].height == 982,"pixel size: \(displays[0])")
+ let thumb=pixelSize(displays[0].thumbnail)
+ try check(thumb.map{max($0.0,$0.1) == RemoteCaptureService.thumbnailPixels} == true,"thumbnail size: \(String(describing:thumb))")
+ try check(displays[0].thumbnail.map{$0.starts(with:[0xFF,0xD8])} == true && displays[0].thumbnail!.count < 64_000,"thumbnail is not a small JPEG")
+ try check(pixelSize(displays[1].thumbnail).map{$0.0 == 320 && $0.1 == 180} == true,"external thumbnail: \(String(describing:pixelSize(displays[1].thumbnail)))")
+ // Spící displej je v seznamu bez náhledu; bez oprávnění nebo zamčený Mac nesnímá vůbec.
+ system.list[1].asleep=true
+ displays=await onMain{service.listDisplays($0)}
+ try check(displays.count == 2 && displays[0].thumbnail != nil && displays[1].thumbnail == nil,"asleep display: \(displays.map{$0.thumbnail?.count})")
+ system.list[1].asleep=false
+ let before=system.captures
+ system.hasScreenAccess=false
+ displays=await onMain{service.listDisplays($0)}
+ try check(displays.count == 2 && displays.allSatisfy{$0.thumbnail == nil},"thumbnails without permission")
+ system.hasScreenAccess=true;system.isLocked=true
+ displays=await onMain{service.listDisplays($0)}
+ try check(displays.count == 2 && displays.allSatisfy{$0.thumbnail == nil} && system.captures == before,"locked Mac captured thumbnails")
+ system.isLocked=false
+ try check(!FileManager.default.fileExists(atPath:staging.path) || (try FileManager.default.contentsOfDirectory(atPath:staging.path)).isEmpty,"display thumbnails left files behind")
+ print("PASS: iPhone display list: name, pixel size and a small JPEG thumbnail; none when asleep, locked or without permission")
+
+ // Snímek: pořadí v sérii a náhled; soubory zůstávají pro uložení do relace.
+ let phone=UUID(),seriesID=UUID()
+ let target=SessionRef.new(id:UUID().uuidString,title:"Onboarding",folderID:nil,subfolderID:nil)
+ func shoot(_ display:UInt32=1,series:UUID=seriesID,target:SessionRef=target)async->CaptureResult{
+  await onMain{service.capture(ScreenshotNoteLink.CaptureRequest(seriesID:series,displayID:display,target:target),device:phone,completion:$0)}
+ }
+ var result=await shoot()
+ try check(result.failure == nil && result.indexInSeries == 1 && pixelSize(result.thumbnail) != nil,"first shot: \(result)")
+ result=await shoot(7)
+ try check(result.failure == nil && result.indexInSeries == 2,"second shot: \(result)")
+ let files=await onMain{done in done(service.files(device:phone,series:seriesID))}
+ try check(files.count == 2 && files.allSatisfy{FileManager.default.fileExists(atPath:$0.path)},"series files: \(files)")
+ try check(capturingStates == [true,false,true,false],"local capture not held during remote shots: \(capturingStates)")
+ // Jiný iPhone se stejným ID série má vlastní sérii.
+ let other=await onMain{service.capture(ScreenshotNoteLink.CaptureRequest(seriesID:seriesID,displayID:1,target:target),device:UUID(),completion:$0)}
+ try check(other.indexInSeries == 1,"series shared across iPhones: \(other)")
+ print("PASS: remote shot captures the whole display into the series, returns its index and a thumbnail, and holds local capture meanwhile")
+
+ // Typované chyby místo tichého selhání.
+ system.isLocked=true
+ result=await shoot()
+ try check(result.failure == .macLocked,"locked Mac: \(result)")
+ system.isLocked=false
+ system.list[0].asleep=true
+ result=await shoot()
+ try check(result.failure == .macLocked,"asleep display: \(result)")
+ system.list[0].asleep=false
+ system.hasScreenAccess=false
+ result=await shoot()
+ try check(result.failure == .noScreenPermission,"no permission: \(result)")
+ system.hasScreenAccess=true
+ result=await shoot(42)
+ try check(result.failure == .displayGone,"unknown display: \(result)")
+ // Displej odpojený během snímku: chyba a žádný soubor navíc.
+ system.duringCapture={system.list.removeAll{$0.id == 7}}
+ result=await shoot(7)
+ try check(result.failure == .displayGone,"display unplugged during the shot: \(result)")
+ system.duringCapture=nil;system.list.append(external)
+ // Přeskládané displeje: stejné ID, jiná poloha.
+ system.duringCapture={if let i=system.list.firstIndex(where:{$0.id == 7}){system.list[i]=RemoteDisplay(id:7,name:"LG UltraFine",bounds:CGRect(x:756,y:0,width:640,height:360),pixelWidth:640,pixelHeight:360)}}
+ result=await shoot(7)
+ try check(result.failure == .displayGone,"display moved during the shot: \(result)")
+ system.duringCapture=nil;system.list=[builtIn,external]
+ // Zámek během snímku.
+ system.duringCapture={system.isLocked=true}
+ result=await shoot()
+ try check(result.failure == .macLocked,"locked during the shot: \(result)")
+ system.duringCapture=nil;system.isLocked=false
+ system.captureFails=true
+ result=await shoot()
+ try check(result.failure == .internalError,"failed capture: \(result)")
+ system.captureFails=false
+ busy=true
+ result=await shoot()
+ try check(result.failure == .tooSoon,"busy Mac: \(result)")
+ busy=false
+ result=await shoot(target:.new(id:"not-a-uuid",title:"x",folderID:nil,subfolderID:nil))
+ try check(result.failure == .targetUnavailable,"malformed target: \(result)")
+ let count=await onMain{done in done(service.files(device:phone,series:seriesID).count)}
+ try check(count == 2,"failed shots added files: \(count)")
+ try check(Set(try FileManager.default.contentsOfDirectory(atPath:files[0].deletingLastPathComponent().path)).count == 2,"failed shots left files behind")
+ // Dva požadavky naráz: druhý čeká na první, nepřekryjí se.
+ let pair:[CaptureResult]=await onMain{done in
+  var results:[CaptureResult]=[]
+  for _ in 0..<2{service.capture(ScreenshotNoteLink.CaptureRequest(seriesID:seriesID,displayID:1,target:target),device:phone){results.append($0);if results.count == 2{done(results)}}}
+ }
+ try check(pair.compactMap(\.failure) == [.tooSoon] && pair.compactMap{$0.failure == nil ? $0.indexInSeries:nil} == [3],"overlapping shots: \(pair)")
+ print("PASS: remote shot errors are typed: locked or asleep Mac, missing permission, unplugged or moved display, failed capture, busy Mac, bad target")
+
+ // Celá cesta přes listener: spárovaný iPhone dostane displeje i snímek.
+ let host=LinkHost(store:MemoryLinkDeviceStore(macID:UUID()),macName:"Test Mac",advertise:false)
+ defer{host.stop()}
+ let routed=RemoteCaptureService(system:system,staging:staging.appendingPathComponent("routed"))
+ await onMain{done in routed.attach(to:host);done(())}
+ host.onPairingRequest={host.confirmPairing($0)}
+ host.start()
+ let invite=host.openPairing()
+ var port:NWEndpoint.Port?
+ for _ in 0..<250 where port == nil{port=host.listeningPort;if port == nil{try? await Task.sleep(nanoseconds:20_000_000)}}
+ guard let port else{throw RemoteTestError(message:"listener did not start")}
+ let endpoint=NWEndpoint.hostPort(host:"127.0.0.1",port:port)
+ let link=PhoneLink(deviceID:UUID(),deviceName:"Test iPhone")
+ let mac=try await link.pair(invite:invite,endpoint:endpoint){_ in}
+ var session:PhoneSession?
+ for _ in 0..<50 where session == nil{session=try? await link.connect(to:mac,endpoint:endpoint);if session == nil{try? await Task.sleep(nanoseconds:100_000_000)}}
+ guard let session else{throw RemoteTestError(message:"paired iPhone did not connect")}
+ let remoteDisplays=try await session.displays()
+ try check(remoteDisplays.map(\.id) == [1,7] && remoteDisplays.allSatisfy{$0.thumbnail != nil},"displays over the link: \(remoteDisplays.map(\.id))")
+ let remote=try await session.capture(ScreenshotNoteLink.CaptureRequest(seriesID:UUID(),displayID:7,target:target))
+ try check(remote.failure == nil && remote.indexInSeries == 1 && remote.thumbnail != nil,"capture over the link: \(remote)")
+ system.list=[builtIn]
+ let gone=try await session.capture(ScreenshotNoteLink.CaptureRequest(seriesID:UUID(),displayID:7,target:target))
+ try check(gone.failure == .displayGone,"unplugged display over the link: \(gone)")
+ print("PASS: paired iPhone lists displays and takes remote shots through the listener; errors arrive typed")
+}

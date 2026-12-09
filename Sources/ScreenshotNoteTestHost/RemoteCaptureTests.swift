@@ -124,6 +124,10 @@ func remoteCaptureTests()async throws{
  displays=await onMain{service.listDisplays($0)}
  try check(system.captures-cached == 5 && displays[1].thumbnail == nil,"changed displays reused old thumbnails")
  system.list[1].asleep=false;service.thumbnailReuse=0
+ // Velké náhledy se od konce vynechají, displeje zůstanou všechny.
+ let big=Data(count:RemoteCaptureService.maxThumbnailBytes/2+1)
+ let fitted=RemoteCaptureService.fitted((1...3).map{DisplayInfo(id:UInt32($0),name:"D\($0)",width:1,height:1,thumbnail:big)})
+ try check(fitted.count == 3 && fitted.map{$0.thumbnail != nil} == [true,false,false],"display reply over the frame limit")
  print("PASS: iPhone display list: name, pixel size and a small JPEG thumbnail; none when asleep, locked or without permission")
 
  // Snímek: pořadí v sérii a náhled; soubory zůstávají pro uložení do relace.

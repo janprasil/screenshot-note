@@ -100,25 +100,31 @@ final class RemoteCaptureService{
  /// Rozběhnutý seznam displejů; další požadavky dostanou jeho výsledek.
  private var displayWaiters:[([DisplayInfo])->Void]?
  private var cleanupScheduled=false
- /// iPhony s rozpracovaným seznamem displejů; jejich další obnovy se zahodí, odpověď dostanou z té první.
+ /// Rozpracované obnovy seznamu displejů po iPhonech.
  private let pendingLock=NSLock()
- private var pendingLists:Set<UUID>=[]
+ private var pendingLists:[UUID:Int]=[:]
+ static let maxPendingLists=2
+ /// Služba obsluhuje listener; staging smí mazat jen tahle instance appky.
+ private(set) var attached=false
 
  init(system:RemoteCaptureSystem,staging:URL){self.system=system;self.staging=staging}
 
  /// Požadavky ověřených iPhonů jdou sem; snímky z minulého běhu se smažou.
  func attach(to host:LinkHost){
+  attached=true
   try? FileManager.default.removeItem(at:staging)
   host.handleRequests{[weak self,weak host] frame,peer,request in
    let message=frame.message
    var done=request
+   // Každý požadavek dostane odpověď; nad limitem rozpracovaných obnov jen seznam bez náhledů.
+   var plain=false
    if case .listDisplays=message,let self{
     self.pendingLock.lock()
-    let duplicate = !self.pendingLists.insert(peer.deviceID).inserted
+    plain=self.pendingLists[peer.deviceID,default:0] >= Self.maxPendingLists
+    self.pendingLists[peer.deviceID,default:0]+=1
     self.pendingLock.unlock()
-    if duplicate{request();return}
     done={[weak self] in
-     self?.pendingLock.lock();self?.pendingLists.remove(peer.deviceID);self?.pendingLock.unlock()
+     self?.pendingLock.lock();self?.pendingLists[peer.deviceID,default:1]-=1;self?.pendingLock.unlock()
      request()
     }
    }
@@ -126,6 +132,7 @@ final class RemoteCaptureService{
    DispatchQueue.main.async{
     // iPhone mohl být mezitím odebraný; jeho požadavek už nic nespustí.
     guard let self,host?.isAuthorized(peer) == true else{done();return}
+    if plain{peer.send(Frame(.displays(self.system.displays().map{$0.info(thumbnail:nil)})),sent:done);return}
     self.handle(message,device:peer.deviceID,reply:{peer.send(Frame($0),sent:done)},finished:done)
    }
   }
@@ -144,7 +151,11 @@ final class RemoteCaptureService{
  }
 
  /// Smaže všechny rozpracované série, třeba při ukončení appky.
- func clear(){series.removeAll();thumbnailCache=nil;try? FileManager.default.removeItem(at:staging)}
+ func clear(){
+  guard attached else{return}
+  ScreenCapture.terminateAll()
+  series.removeAll();thumbnailCache=nil;try? FileManager.default.removeItem(at:staging)
+ }
 
  /// Snímky série v pořadí pořízení.
  func files(device:UUID,series id:UUID)->[URL]{series[SeriesKey(device:device,series:id)]?.files ?? []}
@@ -170,22 +181,27 @@ final class RemoteCaptureService{
   guard system.hasScreenAccess,!system.isLocked,hasFreeSpace() else{completion(displays.map{$0.info(thumbnail:nil)});return}
   // Častá obnova dostane nedávné náhledy, pokud se rozložení displejů nezměnilo.
   if let cache=thumbnailCache,now().timeIntervalSince(cache.at)<thumbnailReuse,cache.displays == displays{
-   completion(displays.map{$0.info(thumbnail:cache.thumbnails[$0.id])});return
+   completion(Self.fitted(displays.map{$0.info(thumbnail:cache.thumbnails[$0.id])}));return
   }
   let directory=staging.appendingPathComponent("displays-"+UUID().uuidString)
   try? FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
   var thumbnails:[CGDirectDisplayID:Data]=[:]
-  let group=DispatchGroup()
-  for display in displays where !display.asleep{
-   group.enter()
+  // Displeje jeden po druhém; na disku leží nejvýš jeden plný snímek.
+  var queue=displays.filter{!$0.asleep}
+  func next(){
+   guard !queue.isEmpty else{finish();return}
+   let display=queue.removeFirst()
    let file=directory.appendingPathComponent("\(display.id).png")
    system.capture(display,to:file){[self] ok in
     // Displej, který se mezitím přesunul, by v náhledu ukázal jiný obsah.
-    guard ok,isUnchanged(display) else{group.leave();return}
-    Self.makeThumbnail(file){thumbnail in thumbnails[display.id]=thumbnail;group.leave()}
+    guard ok,isUnchanged(display) else{try? FileManager.default.removeItem(at:file);next();return}
+    Self.makeThumbnail(file){thumbnail in
+     try? FileManager.default.removeItem(at:file)
+     thumbnails[display.id]=thumbnail;next()
+    }
    }
   }
-  group.notify(queue:.main){[self] in
+  func finish(){
    try? FileManager.default.removeItem(at:directory)
    // Mac se mohl mezitím zamknout nebo přeskládat displeje; takové náhledy nejdou ven.
    let allowed=system.hasScreenAccess && !system.isLocked
@@ -193,7 +209,21 @@ final class RemoteCaptureService{
    let current=system.displays()
    let kept=thumbnails.filter{id,_ in allowed && displays.contains{$0.id == id && current.contains($0)}}
    thumbnailCache=allowed ? (now(),current,kept):nil
-   completion(current.map{$0.info(thumbnail:kept[$0.id])})
+   completion(Self.fitted(current.map{$0.info(thumbnail:kept[$0.id])}))
+  }
+  next()
+ }
+
+ /// Náhledy nad tento součet se vynechají, aby odpověď prošla limitem rámce.
+ static let maxThumbnailBytes=600_000
+ /// Seznam se vejde do rámce: náhledy navíc se od konce vynechají, displeje zůstanou všechny.
+ static func fitted(_ list:[DisplayInfo])->[DisplayInfo]{
+  var total=0
+  return list.map{info in
+   var info=info
+   let size=info.thumbnail?.count ?? 0
+   if total+size>maxThumbnailBytes{info.thumbnail=nil}else{total+=size}
+   return info
   }
  }
 

@@ -3,6 +3,14 @@ import CoreGraphics
 
 /// Systémové snímání obrazovky; místní i vzdálený snímek jdou tudy.
 enum ScreenCapture {
+ /// Běžící snímky celého displeje; jen hlavní fronta.
+ private static var running:[ObjectIdentifier:Process]=[:]
+
+ /// Ukončí rozběhnuté snímky, třeba při ukončení appky.
+ static func terminateAll(){
+  for process in running.values where process.isRunning{process.terminate()}
+  running.removeAll()
+ }
  static func process(arguments:[String],file:URL)->Process{
   let process=Process()
   process.executableURL=URL(fileURLWithPath:"/usr/sbin/screencapture")
@@ -25,14 +33,17 @@ enum ScreenCapture {
    finished=true;completion(ok)
   }
   var timedOut=false
+  let id=ObjectIdentifier(process)
   process.terminationHandler={p in
    DispatchQueue.main.async{
+    running[id]=nil
     // Po vypršení limitu se soubor maže až po skutečném konci procesu, pozdní zápis tak nezůstane.
     if timedOut{try? FileManager.default.removeItem(at:file);finish(false);return}
     finish(p.terminationStatus == 0 && FileManager.default.fileExists(atPath:file.path))
    }
   }
   do{try process.run()}catch{DispatchQueue.main.async{finish(false)};return}
+  running[id]=process
   DispatchQueue.main.asyncAfter(deadline:.now()+timeout){
    guard !finished,process.isRunning else{return}
    timedOut=true;process.terminate()

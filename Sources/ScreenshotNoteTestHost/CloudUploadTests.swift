@@ -143,6 +143,8 @@ import AppKit
  let three=Fields(title:"T",comment:"C",captions:["","",""]),afterDelete=Fields(title:"T",comment:"C",captions:["",""])
  assert(CloudLibrary.merge(Fields(title:"T",comment:"C",captions:["","","Můj"]),base:three,remote:afterDelete)==nil)
  assert(CloudLibrary.merge(Fields(title:"Nový",comment:"C",captions:["","",""]),base:three,remote:afterDelete)==Fields(title:"Nový",comment:"C",captions:["",""]))
+ // Přidaný snímek jinde (na konec) se s úpravou popisku sloučí.
+ assert(CloudLibrary.merge(Fields(title:"T",comment:"C",captions:["Můj","",""]),base:three,remote:Fields(title:"T",comment:"C",captions:["","","","Nový"]))==Fields(title:"T",comment:"C",captions:["Můj","","","Nový"]))
  EditStub.remote=["id":id.uuidString,"title":"Původní","comment":"Text","captions":[""],"revision":"3"]
  let unchanged=try library.enqueueEdit(Draft(images:["s.png"],comment:"Text",title:"Původní"),root:shots,sessionID:id,base:shas,original:Fields(title:"Původní",comment:"Text",captions:[""]),revision:"3");assert(!unchanged)
  try library.enqueueEdit(Draft(images:["s.png"],comment:"Text",title:"Nový"),root:shots,sessionID:id,base:shas,original:Fields(title:"Původní",comment:"Text",captions:[""]),revision:"3")

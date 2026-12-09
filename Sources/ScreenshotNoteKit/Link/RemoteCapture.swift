@@ -131,6 +131,8 @@ final class RemoteCaptureService{
  private struct SeriesKey:Hashable{let device:UUID;let series:UUID}
  /// Hotová série předaná k uložení; `directory` od té chvíle patří příjemci.
  struct Handover{let device:UUID;let series:UUID;let target:SessionRef;let files:[URL];let directory:URL;let open:Bool}
+ /// Dávky z Fotek iPhonu; záznamy jsou v Application Support, test si podstrčí vlastní složku.
+ var batches=RemoteBatchReceiver(root:draftRoot.deletingLastPathComponent().appendingPathComponent("iPhone Batches",isDirectory:true))
  /// Knihovna pro iPhone; bez appky prázdná.
  var library:()->LibrarySnapshot={LibrarySnapshot(sessions:[],folders:[])}
  /// Cíl první fotky série musí na Macu existovat nebo jít založit.
@@ -243,7 +245,7 @@ final class RemoteCaptureService{
      }
      watchdog=item
      DispatchQueue.main.asyncAfter(deadline:.now()+Self.requestLimit,execute:item)
-     self.handle(message,device:peer.deviceID,reply:{reply in
+     self.handle(message,body:frame.body,device:peer.deviceID,reply:{reply in
       var shot:UUID?
       if case .captureResult(let result)=reply,result.failure == nil{shot=result.requestID}
       // Po hlídači už se nic neposílá; snímek, který přišel pozdě, se vrátí ze série.
@@ -335,8 +337,9 @@ final class RemoteCaptureService{
  /// Každý požadavek skončí právě jednou: odpovědí `reply`, nebo bez ní voláním `finished`.
  /// `authorized`: iPhone pořád smí; seznam displejů bez oprávněného čekatele další náhledy nesnímá.
  /// `waited`: jak dlouho požadavek čekal ve frontě; zkracuje limit obnovy a starý snímek nespustí.
- func handle(_ message:LinkMessage,device:UUID,reply:@escaping (LinkMessage)->Void,finished:@escaping ()->Void={},authorized:@escaping ()->Bool={true},waited:TimeInterval=0){
+ func handle(_ message:LinkMessage,body:Data=Data(),device:UUID,reply:@escaping (LinkMessage)->Void,finished:@escaping ()->Void={},authorized:@escaping ()->Bool={true},waited:TimeInterval=0){
   dispatchPrecondition(condition:.onQueue(.main))
+  if batches.handle(message,body:body,device:device,reply:reply,finished:finished){return}
   switch message{
   case .listDisplays:listDisplays(wanted:authorized,within:Self.listBudget-waited){reply(.displays($0))}
   case .capture(let request):

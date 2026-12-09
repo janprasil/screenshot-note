@@ -94,6 +94,13 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
    remote.library={[weak self] in self?.remoteLibrary() ?? LibrarySnapshot(sessions:[],folders:[])}
    remote.acceptsTarget={[weak self] in self?.remoteAccepts($0) ?? false}
    remote.deliver={[weak self] in self?.deliverRemote($0)}
+   remote.batches.resolve={[weak self] in self?.remoteDecision($0) ?? .reject(.internalError)}
+   // Dávka z Fotek jde ke kontrole stejně jako série; volné okno ji hned ukáže.
+   remote.batches.deliver={[weak self] batch in
+    guard let self else{return false}
+    self.deliverRemote(RemoteCaptureService.Handover(device:batch.device,series:batch.batchID,target:batch.target,files:batch.files,directory:batch.directory,open:true))
+    return true
+   }
    remote.attach(to:LinkHost.shared)
    LinkHost.shared.start()
   }

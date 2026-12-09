@@ -59,6 +59,9 @@ extension AppDelegate {
   return DeliveryLibrary(sessions:Array(unique.values),liveFolders:Set(topics.map(\.id)),liveSubfolders:subfolders)
  }
 
+ /// Rozhodnutí o cíli dávky z Fotek podle aktuální knihovny.
+ func remoteDecision(_ target:SessionRef)->DeliveryDecision{DeliveryResolver.resolve(Self.normalized(target),in:deliveryLibrary())}
+
  /// ID relace z iPhonu se porovnává malými písmeny, stejně jako v knihovně.
  private static func normalized(_ target:SessionRef)->SessionRef{
   switch target{

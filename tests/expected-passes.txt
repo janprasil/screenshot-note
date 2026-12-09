@@ -163,3 +163,7 @@ PASS: a session saved from iPhone shots keeps the ID the iPhone chose
 PASS: remote series checks its target on the first shot, Finish hands it over to open the session, idle series are saved instead of deleted
 PASS: confirming remote shots on the Mac: declining answers declinedOnMac without a shot, allowing takes it and shows the indicator, the question ends before the iPhone gives up
 PASS: remote shot indicator: asks on the Mac when confirming is on, allows a phone for 10 minutes, declines without an answer, hides before the next shot
+PASS: a batch from iPhone Photos arrives in chunks, passes its checksums and goes to review as PNGs ordered by capture time
+PASS: a retried batch gets its stored result after a restart and items already delivered to the target are skipped as duplicates
+PASS: an interrupted batch resumes from the bytes the Mac already has; a gap in the chunks ends the batch
+PASS: a corrupted item, a vanished target or a delivery the Mac did not take fails the batch without recording it; the retry then delivers

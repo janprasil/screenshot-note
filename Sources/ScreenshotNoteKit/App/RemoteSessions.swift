@@ -127,15 +127,21 @@ extension AppDelegate {
 
  /// Náhrada za relaci v Koši: obnovit původní a sloučit, nebo nechat novou. Vrací true, když se okno otevře později.
  func offerTrashedRestore(_ draft:Draft,root:URL)->Bool{
+  let key=root.standardizedFileURL.path
+  // Složka, u které běží dotaz nebo obnovení, se neotevře podruhé.
+  if restoringRemoteRoots.contains(key){CloudFolders.shared.notify(L("Snímky z iPhonu čekají na kontrolu. Najdeš je v menu Neuložené relace."));return true}
   guard let old=draft.replacing,let uuid=UUID(uuidString:old),
         let record=SessionIndex.shared.all.first(where:{$0.id==old && $0.isCloud && $0.trashed == true}) else{return false}
+  // Dotaz se ukáže jen jednou; koncept na disku už ho nenabídne.
+  var asked=(try? readDraft(root)) ?? draft;asked.replacing=nil;try? stage(asked,root:root)
+  restoringRemoteRoots.insert(key)
   NSApp.activate(ignoringOtherApps:true)
   let alert=NSAlert();alert.messageText=LF("Relace „%@“ je v Koši.",record.title)
   alert.informativeText=L("Snímky z iPhonu čekají v nové relaci se stejným názvem. Původní relaci můžeš obnovit a snímky do ní přidat.")
   alert.addButton(withTitle:L("Obnovit původní a sloučit"));alert.addButton(withTitle:L("Nechat novou relaci"))
-  var next=draft;next.replacing=nil
-  guard alert.runModal() == .alertFirstButtonReturn else{try? stage(next,root:root);return false}
+  guard alert.runModal() == .alertFirstButtonReturn else{restoringRemoteRoots.remove(key);return false}
   Task{@MainActor in
+   defer{restoringRemoteRoots.remove(key)}
    let restored=await CloudFolders.shared.restoreFromNotification(uuid)
    // Obnovená relace se musí stáhnout, než se do ní snímky sloučí; čeká se nejvýš 20 s.
    var ready=false
@@ -151,6 +157,7 @@ extension AppDelegate {
    if restored{current.appendTo=old;current.sessionID=nil;var map=self.remoteReplacements;map[old]=nil;self.remoteReplacements=map}
    try? stage(current,root:root)
    guard ready || !restored,self.composer == nil,!self.isBusy else{CloudFolders.shared.notify(L("Snímky z iPhonu čekají na kontrolu. Najdeš je v menu Neuložené relace."));return}
+   restoringRemoteRoots.remove(key)
    self.presentUnsaved(current,root:root)
   }
   return true
@@ -264,7 +271,8 @@ extension AppDelegate {
   }
   // Okno a dotazy až po odpovědi iPhonu; modální dotaz by jinak držel frontu požadavků a hlídače.
   DispatchQueue.main.async{[weak self] in
-   guard let self,!self.terminatingRemote,self.composer == nil,!self.isBusy,fm.fileExists(atPath:root.path) else{return}
+   let parked=(try? readDraft(draftRoot)).map{!$0.images.isEmpty || !$0.comment.isEmpty || !($0.title ?? "").isEmpty} ?? false
+   guard let self,!self.terminatingRemote,self.composer == nil,!parked,!self.isBusy,fm.fileExists(atPath:root.path) else{return}
    self.presentUnsaved((try? readDraft(root)) ?? draft,root:root)
   }
  }
@@ -292,6 +300,9 @@ extension AppDelegate {
  /// Při ukončení appky jen do logu; modální okno by blokovalo odhlášení.
  func notifyRemote(_ message:String){if terminatingRemote{NSLog("Screenshot Note: %@",message)}else{notifyLater(message)}}
 }
+
+/// Čekající složky, u kterých běží dotaz na obnovení nebo obnovení samo.
+private var restoringRemoteRoots=Set<String>()
 
 /// Cíl snímků z iPhonu: relace v Koši a ztracený přístup k týmu nad společným `DeliveryResolver`.
 enum RemoteTargets {

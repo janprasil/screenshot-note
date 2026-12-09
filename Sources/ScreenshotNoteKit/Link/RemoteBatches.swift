@@ -162,9 +162,15 @@ final class RemoteBatchReceiver {
  /// Zapíše záznamy a předá dávku ke kontrole; selhání zápisu je selhání doručení.
  /// Ověřená data, která nejde přečíst jako obrázek nebo video, opakování nespraví; plný disk ano.
  private static func conversionFailure(_ error:Error)->DeliveryFailure{
+  // Plný disk hlásí AVFoundation často jen jako vnořenou chybu.
+  var chain:NSError?=error as NSError
+  while let current=chain{
+   if current.domain == NSCocoaErrorDomain,current.code == CocoaError.fileWriteOutOfSpace.rawValue{return .diskFull}
+   if current.domain == AVFoundationErrorDomain,current.code == AVError.diskFull.rawValue{return .diskFull}
+   if current.domain == NSPOSIXErrorDomain,current.code == Int(ENOSPC){return .diskFull}
+   chain=current.userInfo[NSUnderlyingErrorKey] as? NSError
+  }
   let error=error as NSError
-  if error.domain == NSCocoaErrorDomain,error.code == CocoaError.fileWriteOutOfSpace.rawValue{return .diskFull}
-  if error.domain == AVFoundationErrorDomain,error.code == AVError.diskFull.rawValue{return .diskFull}
   if error.domain == NSCocoaErrorDomain,error.code == CocoaError.fileReadCorruptFile.rawValue{return .internalError}
   if error.domain == AVFoundationErrorDomain{return .internalError}
   return .diskFull

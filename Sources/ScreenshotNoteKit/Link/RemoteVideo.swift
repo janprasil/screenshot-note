@@ -10,10 +10,15 @@ enum RemoteVideo {
  private static let images=CIContext(options:[.cacheIntermediates:false])
 
  /// Rozsahy částí v sekundách; poslední může být kratší.
+ /// Zbytek do 0,5 s se přidá k předchozí části; video do 60,5 s appka bere celé.
+ static let tail:Double=0.5
  static func ranges(duration:Double,part:Double=RecordingLimits.maxDuration)->[(start:Double,end:Double)]{
   guard duration>0,part>0 else{return []}
-  let count=max(1,Int((duration/part).rounded(.up)))
-  return (0..<count).map{(Double($0)*part,min(duration,Double($0+1)*part))}
+  let count=max(1,Int(((duration-tail)/part).rounded(.up)))
+  return (0..<count).map{index->(start:Double,end:Double) in
+   let start=Double(index)*part
+   return (start,index == count-1 ? duration:start+part)
+  }
  }
 
  /// Převede celé video do `directory`; postery dostanou názvy od `name(index)`.
@@ -24,7 +29,8 @@ enum RemoteVideo {
   defer{try? fm.removeItem(at:source)}
   let asset=AVURLAsset(url:source)
   guard asset.tracks(withMediaType:.video).first != nil else{throw CocoaError(.fileReadCorruptFile)}
-  let duration=asset.duration.seconds
+  // Délka obrazu, ne celého souboru; zvuk z mikrofonu může běžet déle.
+  let duration=asset.tracks(withMediaType:.video).first!.timeRange.duration.seconds
   guard duration.isFinite,duration>0 else{throw CocoaError(.fileReadCorruptFile)}
   let parts=ranges(duration:duration)
   var stored:[Part]=[]
@@ -53,22 +59,29 @@ enum RemoteVideo {
   let composition=AVMutableVideoComposition()
   composition.renderSize=CGSize(width:size.width,height:size.height)
   composition.frameDuration=CMTime(value:1,timescale:RecordingLimits.fps)
+  // HDR z iPhonu převede na běžné barvy, jinak by vyšlo vybledlé.
+  composition.colorPrimaries=AVVideoColorPrimaries_ITU_R_709_2
+  composition.colorTransferFunction=AVVideoTransferFunction_ITU_R_709_2
+  composition.colorYCbCrMatrix=AVVideoYCbCrMatrix_ITU_R_709_2
   let instruction=AVMutableVideoCompositionInstruction()
-  instruction.timeRange=CMTimeRange(start:.zero,duration:asset.duration)
+  instruction.timeRange=CMTimeRange(start:.zero,end:CMTimeMaximum(asset.duration,track.timeRange.end))
   let layer=AVMutableVideoCompositionLayerInstruction(assetTrack:track)
   layer.setTransform(track.preferredTransform.concatenating(scale),at:.zero)
   instruction.layerInstructions=[layer]
   composition.instructions=[instruction]
 
   let reader=try AVAssetReader(asset:asset)
-  let range=CMTimeRange(start:CMTime(seconds:start,preferredTimescale:600),end:CMTime(seconds:end,preferredTimescale:600))
+  let origin=track.timeRange.start
+  let range=CMTimeRange(start:origin+CMTime(seconds:start,preferredTimescale:600),end:origin+CMTime(seconds:end,preferredTimescale:600))
   reader.timeRange=range
   let frames=AVAssetReaderVideoCompositionOutput(videoTracks:[track],videoSettings:[kCVPixelBufferPixelFormatTypeKey as String:kCVPixelFormatType_32BGRA])
   frames.videoComposition=composition
   guard reader.canAdd(frames) else{throw failure()};reader.add(frames)
   try? fm.removeItem(at:output)
   let writer=try AVAssetWriter(outputURL:output,fileType:.mp4)
-  let input=AVAssetWriterInput(mediaType:.video,outputSettings:recordingVideoSettings(width:size.width,height:size.height))
+  var settings=recordingVideoSettings(width:size.width,height:size.height)
+  settings[AVVideoColorPropertiesKey]=[AVVideoColorPrimariesKey:AVVideoColorPrimaries_ITU_R_709_2,AVVideoTransferFunctionKey:AVVideoTransferFunction_ITU_R_709_2,AVVideoYCbCrMatrixKey:AVVideoYCbCrMatrix_ITU_R_709_2]
+  let input=AVAssetWriterInput(mediaType:.video,outputSettings:settings)
   input.expectsMediaDataInRealTime=false
   let adaptor=AVAssetWriterInputPixelBufferAdaptor(assetWriterInput:input,sourcePixelBufferAttributes:nil)
   guard writer.canAdd(input) else{throw failure()};writer.add(input);writer.shouldOptimizeForNetworkUse=true
@@ -96,11 +109,11 @@ enum RemoteVideo {
    guard reader.status == .completed,first != nil,let poster=selector.frames.first else{throw failure(reader.error)}
    let begin=first!
    // Konec části: její hranice, nejméně jeden snímek po posledním.
-   let stop=CMTimeMaximum(CMTimeMinimum(range.end,begin+CMTime(seconds:RecordingLimits.maxDuration,preferredTimescale:600)),last+CMTime(value:1,timescale:RecordingLimits.fps))
+   let stop=CMTimeMaximum(CMTimeMinimum(range.end,begin+CMTime(seconds:RecordingLimits.maxDuration+tail,preferredTimescale:600)),last+CMTime(value:1,timescale:RecordingLimits.fps))
    input.markAsFinished();writer.endSession(atSourceTime:stop)
    let done=DispatchSemaphore(value:0);writer.finishWriting{done.signal()};done.wait()
    guard writer.status == .completed else{throw failure(writer.error)}
-   let duration=min(Int(((stop-begin).seconds*1000).rounded()),Int(RecordingLimits.maxDuration*1000))
+   let duration=min(Int(((stop-begin).seconds*1000).rounded()),Int((RecordingLimits.maxDuration+tail)*1000))
    return RecordingResult(video:output,durationMs:max(1,duration),width:size.width,height:size.height,poster:poster.frame,frames:selector.frames.map{($0.ms,$0.frame)})
   }catch{
    reader.cancelReading();if writer.status == .writing{writer.cancelWriting()};try? fm.removeItem(at:output)

@@ -153,6 +153,8 @@ func remoteBatchTests()async throws{
  await upload(receiver,movieAgain,["recording":recording],device:phone,chunk:FrameCodec.chunkSize)
  let movieDupe=result(await send(receiver,.batchEnd(batchID:movieAgain.batchID),device:phone))
  try check(movieDupe?.skippedDuplicates == 1 && movieDupe?.delivered == 0 && delivered.count == deliveredBefore,"video duplicate: \(String(describing:movieDupe))")
+ // Krátký zbytek se přidá k poslední části, delší začne novou.
+ try check(RemoteVideo.ranges(duration:60.3).count == 1 && RemoteVideo.ranges(duration:60.6).count == 2 && RemoteVideo.ranges(duration:120.4).map(\.end) == [60,120.4],"part ranges")
  print("PASS: a screen recording from iPhone becomes a Mac recording (20 fps, upright) and anything over 60 s is split into captioned parts")
 }
 

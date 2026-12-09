@@ -49,12 +49,15 @@ enum ScreenCapture {
   }
   do{try process.run()}catch{DispatchQueue.main.async{finish(false)};return}
   running[id]=process
-  DispatchQueue.main.asyncAfter(wallDeadline:.now()+timeout){
-   guard !finished,process.isRunning else{return}
+  func expire(){
+   guard !finished,!timedOut,process.isRunning else{return}
    timedOut=true;process.terminate()
    // Proces, který nereaguje ani na SIGTERM, se ukončí natvrdo.
-   DispatchQueue.main.asyncAfter(wallDeadline:.now()+2){if process.isRunning{kill(process.processIdentifier,SIGKILL)}}
+   DispatchQueue.main.asyncAfter(deadline:.now()+2){if process.isRunning{kill(process.processIdentifier,SIGKILL)}}
   }
+  // Dva časovače: monotónní nezávisí na změně hodin, nástěnný počítá i spánek; platí dřívější.
+  DispatchQueue.main.asyncAfter(deadline:.now()+timeout){expire()}
+  DispatchQueue.main.asyncAfter(wallDeadline:.now()+timeout){expire()}
  }
 
  /// Zmenšený JPEG obrázku, delší strana nejvýš `maxPixels`.

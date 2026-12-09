@@ -497,6 +497,8 @@ final class RemoteCaptureService{
    updated.files.append(file);updated.lastShot=now()
    updated.bytes+=size
    series[key]=updated
+   // Snímek čeká na doručení od chvíle, kdy je v sérii; kvůli němu mezitím nic neustoupí.
+   if awaitsDelivery{unacknowledged[key]=(request.requestID,file,size,previous)}
    scheduleCleanup()
    let index=updated.files.count
    var answered=false
@@ -504,9 +506,12 @@ final class RemoteCaptureService{
     guard !answered else{return}
     answered=true
     // iPhone už nečeká (spánek Macu): snímek se vrátí ze série, jinak by iPhonu chybělo pořadí.
-    if Self.uptime()>deadline{rollBack(key,file:file,size:size,previous:previous);fail(.internalError);return}
+    if Self.uptime()>deadline{
+     if unacknowledged[key]?.file == file{unacknowledged[key]=nil}
+     rollBack(key,file:file,size:size,previous:previous);fail(.internalError);return
+    }
     // Nad limitem ustoupí nejstarší série, až když nová snímek opravdu má.
-    if awaitsDelivery{unacknowledged[key]=(request.requestID,file,size,previous)}else{evictOverLimit(keeping:key)}
+    if !awaitsDelivery{evictOverLimit(keeping:key)}
     // Snímek vznikl na odemčeném Macu; náhled po zamčení už nejde ven.
     let allowed=system.hasScreenAccess && !system.isLocked && system.lockCount == locks
     completion(CaptureResult(requestID:request.requestID,indexInSeries:index,thumbnail:allowed ? thumbnail:nil))
@@ -542,7 +547,8 @@ final class RemoteCaptureService{
   let largest=system.displays().map{Int64($0.pixelWidth)*Int64($0.pixelHeight)*4}.max() ?? 0
   // Místo i pro snímky, které se právě zapisují.
   let writes=Int64(1+previewsRunning+(capturing ? 1:0))
-  return (values?.volumeAvailableCapacity).map{Int64($0) >= Self.minimumFreeBytes+largest*writes} ?? true
+  // Neznámé volné místo se bere jako plný disk.
+  return (values?.volumeAvailableCapacity).map{Int64($0) >= Self.minimumFreeBytes+largest*writes} ?? false
  }
 
  /// Úklid opuštěných sérií běží i bez dalších snímků.

@@ -49,11 +49,11 @@ enum ScreenCapture {
   }
   do{try process.run()}catch{DispatchQueue.main.async{finish(false)};return}
   running[id]=process
-  DispatchQueue.main.asyncAfter(deadline:.now()+timeout){
+  DispatchQueue.main.asyncAfter(wallDeadline:.now()+timeout){
    guard !finished,process.isRunning else{return}
    timedOut=true;process.terminate()
    // Proces, který nereaguje ani na SIGTERM, se ukončí natvrdo.
-   DispatchQueue.main.asyncAfter(deadline:.now()+2){if process.isRunning{kill(process.processIdentifier,SIGKILL)}}
+   DispatchQueue.main.asyncAfter(wallDeadline:.now()+2){if process.isRunning{kill(process.processIdentifier,SIGKILL)}}
   }
  }
 

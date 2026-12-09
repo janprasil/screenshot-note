@@ -228,6 +228,12 @@ final class RemoteCaptureService{
       // Seznam, na který iPhone už nečeká, by se spároval s další obnovou.
       if Self.isUncorrelated(message),Self.uptime()-admitted >= Self.uncorrelatedExpiry+1{peer.close();done();return}
       pendingShot=shot
+      // Odeslání seznamu, které se zasekne po limitu iPhonu, zavře spojení dřív než obecný hlídač.
+      if Self.isUncorrelated(message){
+       DispatchQueue.main.asyncAfter(wallDeadline:.now()+max(0,Self.uncorrelatedExpiry+1-(Self.uptime()-admitted))){[weak peer] in
+        if !finished{peer?.close();done()}
+       }
+      }
       peer.send(Frame(reply)){delivered in
        guard !finished else{return}
        // Nedoručený snímek se vrátí ze série; iPhone by jinak přišel o pořadí.
@@ -559,8 +565,10 @@ final class RemoteCaptureService{
  }
 
  private func evictOverLimit(keeping key:SeriesKey){
+  // Série, jejíž první snímek ještě nedošel, se do limitu nepočítá; kvůli ní nic neustoupí.
+  let committed=series.filter{$0.key == key || unacknowledged[$0.key] == nil || $0.value.files.count>1}.count
   let others=series.filter{$0.key != key && $0.key != inFlight && unacknowledged[$0.key] == nil}.sorted{$0.value.lastShot<$1.value.lastShot}
-  for (old,s) in others.prefix(max(0,series.count-maxSeries)){remove(old,s)}
+  for (old,s) in others.prefix(max(0,committed-maxSeries)){remove(old,s)}
  }
 
  /// Série zmizí z paměti, až když zmizí z disku; jinak dál počítá do rozpočtu a úklid to zkusí znovu.

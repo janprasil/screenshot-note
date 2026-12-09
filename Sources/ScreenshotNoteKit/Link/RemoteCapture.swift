@@ -122,13 +122,23 @@ final class RemoteCaptureService{
  /// Nejvýš tolik bajtů snímků čeká v dočasné složce.
  var stagingBudget:Int64=2<<30
  /// Série bez nového snímku se po této době zahodí i se soubory.
- var seriesLifetime:TimeInterval=3600
+ var seriesLifetime:TimeInterval=1800
  /// Nejvýš tolik rozpracovaných sérií; nejstarší ustoupí.
  var maxSeries=20
  /// Nejvýš tolik snímků v jedné sérii.
  var maxShotsPerSeries=500
 
  private struct SeriesKey:Hashable{let device:UUID;let series:UUID}
+ /// Hotová série předaná k uložení; `directory` od té chvíle patří příjemci.
+ struct Handover{let device:UUID;let series:UUID;let target:SessionRef;let files:[URL];let directory:URL;let open:Bool}
+ /// Knihovna pro iPhone; bez appky prázdná.
+ var library:()->LibrarySnapshot={LibrarySnapshot(sessions:[],folders:[])}
+ /// Cíl první fotky série musí na Macu existovat nebo jít založit.
+ var acceptsTarget:(SessionRef)->Bool={_ in true}
+ /// Uložení série do relace: Dokončit na iPhonu (`open`), nečinnost nebo ukončení appky. Bez příjemce se série smaže.
+ var deliver:((Handover)->Void)?
+ /// Série, která čeká na dokončení rozběhnutého snímku.
+ private var finishAfterShot:Set<SeriesKey>=[]
  /// Cíl platí od prvního snímku série.
  private struct Series{let target:SessionRef;let directory:URL;var files:[URL];var lastShot:Date;var bytes:Int64=0}
  /// Poslední náhledy a rozložení displejů, ze kterého vznikly.
@@ -319,20 +329,60 @@ final class RemoteCaptureService{
   case .listDisplays:listDisplays(wanted:authorized,within:Self.listBudget-waited){reply(.displays($0))}
   case .capture(let request):
    if waited>Self.queueLimit{reply(.captureResult(CaptureResult(requestID:request.requestID,failure:.tooSoon)));return}
-   capture(request,device:device,authorized:authorized,deadline:Self.uptime()+Self.captureBudget-waited,awaitsDelivery:true){reply(.captureResult($0))}
-  // iPhone čeká na knihovnu hned po displejích; relace a složky doplní tiché ukládání do relace.
-  case .listLibrary:reply(.library(LibrarySnapshot(sessions:[],folders:[])))
+   capture(request,device:device,authorized:authorized,deadline:Self.uptime()+Self.captureBudget-waited,awaitsDelivery:true){[weak self] result in
+    reply(.captureResult(result))
+    // Dokončit, které přišlo během snímku, se provede po něm.
+    let key=SeriesKey(device:device,series:request.seriesID)
+    if let self,self.finishAfterShot.remove(key) != nil{self.finish(device:device,series:request.seriesID)}
+   }
+  case .listLibrary:reply(.library(library()))
+  case .finishSeries(let id):finish(device:device,series:id);finished()
   default:finished()
   }
  }
 
- /// Smaže všechny rozpracované série, třeba při ukončení appky.
+ /// Při ukončení appky: nedokončené série se uloží, zbytek stagingu zmizí.
  func clear(){
   guard attached else{return}
   ScreenCapture.terminateAll()
+  inFlight=nil
+  for (key,s) in series{hand(key,s,open:false,now:true)}
   series.removeAll();orphans.removeAll();unacknowledged.removeAll();thumbnailCache=nil;try? FileManager.default.removeItem(at:staging)
   if ownerLock >= 0{close(ownerLock);ownerLock = -1}
  }
+
+ /// Dokončit na iPhonu: série jde do relace a ta se otevře.
+ func finish(device:UUID,series id:UUID){
+  let key=SeriesKey(device:device,series:id)
+  // Snímek, který právě vzniká, do série ještě patří.
+  if inFlight == key{finishAfterShot.insert(key);return}
+  guard let s=series[key] else{return}
+  hand(key,s,open:true)
+ }
+
+ /// Předá sérii příjemci mimo staging; `now` jen při ukončení appky, jinak až po návratu do smyčky.
+ private func hand(_ key:SeriesKey,_ s:Series,open:Bool,now:Bool=false){
+  series[key]=nil;unacknowledged[key]=nil;finishAfterShot.remove(key)
+  if let deliver,!s.files.isEmpty{
+   let moved=handoverRoot.appendingPathComponent(UUID().uuidString,isDirectory:true)
+   do{
+    try FileManager.default.createDirectory(at:handoverRoot,withIntermediateDirectories:true)
+    try FileManager.default.moveItem(at:s.directory,to:moved)
+    let handover=Handover(device:key.device,series:key.series,target:s.target,files:s.files.map{moved.appendingPathComponent($0.lastPathComponent)},directory:moved,open:open)
+    if now{deliver(handover)}else{DispatchQueue.main.async{deliver(handover)}}
+    return
+   }catch{
+    // Bez přesunu se předá přímo ze stagingu; snímky se nesmažou.
+    NSLog("Screenshot Note: remote series not moved: %@",error.localizedDescription)
+    let handover=Handover(device:key.device,series:key.series,target:s.target,files:s.files,directory:s.directory,open:open)
+    if now{deliver(handover)}else{DispatchQueue.main.async{deliver(handover)}}
+    return
+   }
+  }
+  removeInBackground(s.directory,bytes:s.bytes)
+ }
+ /// Předané série mimo staging; úklid stagingu na ně nesahá.
+ var handoverRoot:URL{FileManager.default.temporaryDirectory.appendingPathComponent("ScreenshotNote-RemoteSeries",isDirectory:true)}
 
  /// Snímky série v pořadí pořízení.
  func files(device:UUID,series id:UUID)->[URL]{series[SeriesKey(device:device,series:id)]?.files ?? []}
@@ -474,6 +524,8 @@ final class RemoteCaptureService{
   func fail(_ failure:CaptureFailure){completion(CaptureResult(requestID:request.requestID,failure:failure))}
   let key=SeriesKey(device:device,series:request.seriesID)
   guard request.target.isWellFormed else{fail(.targetUnavailable);return}
+  // Cíl se ověří prvním snímkem série; další snímky ho jen převezmou.
+  guard series[key] != nil || acceptsTarget(request.target) else{fail(.targetUnavailable);return}
   guard !capturing,!isBusy() else{fail(.tooSoon);return}
   guard !system.isLocked else{fail(.macLocked);return}
   guard system.hasScreenAccess else{fail(.noScreenPermission);return}
@@ -579,7 +631,7 @@ final class RemoteCaptureService{
   }
  }
 
- /// Zahodí série bez snímku déle než `seriesLifetime`, i se soubory; rozběhnutou nechá.
+ /// Série bez snímku déle než `seriesLifetime` se uloží bez otevření (bez příjemce smaže); rozběhnutou nechá.
  func expireSeries(){
   for (url,bytes) in orphans where !removing.contains(url){removeInBackground(url,bytes:bytes)}
   let limit=now().addingTimeInterval(-seriesLifetime)
@@ -593,11 +645,8 @@ final class RemoteCaptureService{
   for (old,s) in others.prefix(max(0,committed-maxSeries)){remove(old,s)}
  }
 
- /// Série zmizí z paměti, až když zmizí z disku; jinak dál počítá do rozpočtu a úklid to zkusí znovu.
- private func remove(_ key:SeriesKey,_ s:Series){
-  series[key]=nil;unacknowledged[key]=nil
-  removeInBackground(s.directory,bytes:s.bytes)
- }
+ /// Vypršelá nebo vytlačená série se uloží bez otevření; snímky se neztratí.
+ private func remove(_ key:SeriesKey,_ s:Series){hand(key,s,open:false)}
 
  /// Mazání složek mimo hlavní frontu; do jeho konce se bajty počítají do rozpočtu.
  private func removeInBackground(_ url:URL,bytes:Int64){

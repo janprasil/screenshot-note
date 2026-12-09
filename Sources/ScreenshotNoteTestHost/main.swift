@@ -76,6 +76,11 @@ if CommandLine.arguments.contains("--self-test") {
  let md=try fm.contentsOfDirectory(at:dest,includingPropertiesForKeys:nil).first{$0.pathExtension == "md"}!
  let content=try String(contentsOf:md,encoding:.utf8);assert(content.contains("# Můj nadpis\n\n# Screenshots\n"));assert(content.contains("# Description\n\nČeský komentář"));assert(content.components(separatedBy:"](<assets/").count == 6 && content.contains("![Screenshot 1](<assets/") && !content.contains("![[assets/"))
  let empty=try readDraft(root);assert(empty.images.isEmpty)
+ // Nová relace z iPhonu dostane ID předem, aby ji iPhone našel v knihovně.
+ var remoteDraft=Draft(images:["remote.png"],comment:"",title:"Z iPhonu");remoteDraft.sessionID=UUID().uuidString.lowercased()
+ try Data([1]).write(to:root.appendingPathComponent("remote.png"));let remoteDest=root.appendingPathComponent("remote-output");try finish(remoteDraft,root:root,dest:remoteDest)
+ let remoteMarkdown=try fm.contentsOfDirectory(at:remoteDest,includingPropertiesForKeys:nil).first{$0.pathExtension == "md"}!
+ assert(SessionIndex.shared.records(file:remoteMarkdown).map(\.id) == [remoteDraft.sessionID!]);print("PASS: a session saved from iPhone shots keeps the ID the iPhone chose")
  // Old drafts without a title remain readable.
  try Data("{\"images\":[],\"comment\":\"původní\"}".utf8).write(to:root.appendingPathComponent("draft.json"));let old=try readDraft(root);assert(old.title == nil)
  let image=NSImage(size:NSSize(width:600,height:400));image.lockFocus();NSColor.white.setFill();NSRect(x:0,y:0,width:600,height:400).fill();image.unlockFocus()

@@ -49,15 +49,32 @@ enum ScreenCapture {
   }
   do{try process.run()}catch{DispatchQueue.main.async{finish(false)};return}
   running[id]=process
+  let started=uptime()
   func expire(){
    guard !finished,!timedOut,process.isRunning else{return}
    timedOut=true;process.terminate()
    // Proces, který nereaguje ani na SIGTERM, se ukončí natvrdo.
    DispatchQueue.main.asyncAfter(deadline:.now()+2){if process.isRunning{kill(process.processIdentifier,SIGKILL)}}
   }
-  // Dva časovače: monotónní nezávisí na změně hodin, nástěnný počítá i spánek; platí dřívější.
-  DispatchQueue.main.asyncAfter(deadline:.now()+timeout){expire()}
-  DispatchQueue.main.asyncAfter(wallDeadline:.now()+timeout){expire()}
+  after(timeout,since:started){expire()}
+ }
+
+ /// Monotónní čas včetně spánku Macu, nezávislý na změně hodin.
+ static func uptime()->TimeInterval{Double(clock_gettime_nsec_np(CLOCK_MONOTONIC))/1e9}
+
+ /// `action` jednou na hlavní frontě, až od `start` uplyne `limit` podle `uptime()`.
+ /// Dva časovače: monotónní nepočítá spánek, nástěnný skáče se změnou hodin; rozhoduje skutečné uplynutí.
+ static func after(_ limit:TimeInterval,since start:TimeInterval,_ action:@escaping ()->Void){
+  var fired=false
+  func check(){
+   guard !fired else{return}
+   let left=limit-(uptime()-start)
+   if left>0.001{DispatchQueue.main.asyncAfter(deadline:.now()+left){check()};return}
+   fired=true;action()
+  }
+  let left=max(0,limit-(uptime()-start))
+  DispatchQueue.main.asyncAfter(deadline:.now()+left){check()}
+  DispatchQueue.main.asyncAfter(wallDeadline:.now()+left){check()}
  }
 
  /// Zmenšený JPEG obrázku, delší strana nejvýš `maxPixels`.

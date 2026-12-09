@@ -99,7 +99,7 @@ final class RemoteCaptureService{
  /// Monotónní čas; posun systémových hodin nesmí zastavit spoušť ani úklid.
  var now:()->Date={Date(timeIntervalSinceReferenceDate:RemoteCaptureService.uptime())}
  /// Monotónní čas včetně spánku Macu; iPhone mezitím čeká dál.
- static func uptime()->TimeInterval{Double(clock_gettime_nsec_np(CLOCK_MONOTONIC))/1e9}
+ static func uptime()->TimeInterval{ScreenCapture.uptime()}
  /// Na seznam displejů iPhone čeká 15 s; odpověď musí odejít dřív, i když požadavek čekal ve frontě.
  static let listBudget:TimeInterval=12
  /// Zámek, kterým tahle instance drží svou složku; úklid jiných instancí ji tak nesmaže.
@@ -228,10 +228,13 @@ final class RemoteCaptureService{
       // Seznam, na který iPhone už nečeká, by se spároval s další obnovou.
       if Self.isUncorrelated(message),Self.uptime()-admitted >= Self.uncorrelatedExpiry+1{peer.close();done();return}
       pendingShot=shot
-      // Odeslání seznamu, které se zasekne po limitu iPhonu, zavře spojení dřív než obecný hlídač.
-      if Self.isUncorrelated(message){
-       DispatchQueue.main.asyncAfter(wallDeadline:.now()+max(0,Self.uncorrelatedExpiry+1-(Self.uptime()-admitted))){[weak peer] in
-        if !finished{peer?.close();done()}
+      // Odeslání, které se zasekne po limitu iPhonu, zavře spojení dřív než obecný hlídač; snímek se vrátí ze série.
+      let cutoff:TimeInterval?=Self.isUncorrelated(message) ? Self.uncorrelatedExpiry+1:(shot != nil ? Self.captureBudget+2:nil)
+      if let cutoff{
+       ScreenCapture.after(cutoff,since:admitted){[weak peer] in
+        guard !finished else{return}
+        if let shot{self.acknowledge(shot,device:device,delivered:false)}
+        peer?.close();done()
        }
       }
       peer.send(Frame(reply)){delivered in
@@ -261,11 +264,12 @@ final class RemoteCaptureService{
   for name in (try? FileManager.default.contentsOfDirectory(atPath:parent.path)) ?? [] where name != staging.lastPathComponent && !name.hasPrefix("."){
    let directory=parent.appendingPathComponent(name)
    let fd=open(directory.appendingPathComponent(".owner").path,O_RDONLY|O_CLOEXEC)
+   // Smaže se jen složka bez zámku nebo bez souboru zámku; jiná chyba (třeba EMFILE) ji nechá být.
    if fd >= 0{
     let held=flock(fd,LOCK_EX|LOCK_NB) != 0
     close(fd)
     if held{continue}
-   }
+   }else if errno != ENOENT{continue}
    try? FileManager.default.removeItem(at:directory)
   }
  }
@@ -367,7 +371,7 @@ final class RemoteCaptureService{
   // Celá obnova má jeden limit, iPhone na odpověď čeká 15 s; po něm jdou hotové náhledy.
   // Hodiny i limit běží i ve spánku Macu; iPhone mezitím čeká dál.
   let end=Self.uptime()+deadline
-  DispatchQueue.main.asyncAfter(wallDeadline:.now()+deadline){finish()}
+  ScreenCapture.after(deadline,since:Self.uptime()){finish()}
   func next(){
    guard !done else{return}
    // Zamčení nebo ztráta oprávnění během obnovy zahodí celou dávku, i když se mezitím vrátí.
@@ -399,8 +403,10 @@ final class RemoteCaptureService{
    let allowed = !blocked && system.lockCount == locks && system.layoutCount == layout && system.hasScreenAccess && !system.isLocked
    // Odpověď z čerstvého seznamu; náhled jen u displeje, který se nezměnil.
    let current=system.displays()
-   let kept=thumbnails.filter{id,_ in allowed && displays.contains{$0.id == id && current.contains($0)}}
-   thumbnailCache=allowed ? (now(),current,kept):nil
+   // Výčet displejů mohl trvat; zámek a oprávnění znovu těsně před odpovědí.
+   let permitted=allowed && !system.isLocked && system.hasScreenAccess
+   let kept=thumbnails.filter{id,_ in permitted && displays.contains{$0.id == id && current.contains($0)}}
+   thumbnailCache=permitted ? (now(),current,kept):nil
    completion(Self.fitted(current.map{$0.info(thumbnail:kept[$0.id])}))
   }
   next()
@@ -517,7 +523,7 @@ final class RemoteCaptureService{
     completion(CaptureResult(requestID:request.requestID,indexInSeries:index,thumbnail:allowed ? thumbnail:nil))
    }
    // Pomalé dekódování náhledu nezdrží potvrzení přes limit iPhonu.
-   DispatchQueue.main.asyncAfter(wallDeadline:.now()+max(0,min(Self.thumbnailWait,deadline-Self.uptime()-1))){answer(nil)}
+   ScreenCapture.after(max(0,min(Self.thumbnailWait,deadline-Self.uptime()-1)),since:Self.uptime()){answer(nil)}
    // Dekódování běží nejvýš jedno; jinak snímek odejde bez náhledu.
    guard decoding == 0 else{answer(nil);return}
    decoding+=1

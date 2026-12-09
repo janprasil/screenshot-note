@@ -50,6 +50,8 @@ final class LinkPeer:@unchecked Sendable{
  fileprivate let key:Data
  fileprivate init(deviceID:UUID,deviceName:String,link:LinkConnection,key:Data){self.deviceID=deviceID;self.deviceName=deviceName;self.link=link;self.key=key}
  func send(_ frame:Frame){link.send(frame)}
+ /// `sent` až po zpracování odeslání sítí, na hlavní frontě; `false` = odeslání selhalo.
+ func send(_ frame:Frame,sent:@escaping (Bool)->Void){link.send(frame){error in DispatchQueue.main.async{sent(error == nil)}}}
  func close(){link.cancel()}
 }
 
@@ -192,6 +194,8 @@ final class LinkHost:@unchecked Sendable{
  }
 
  var pairedDevices:[LinkDevice]{sync{devices}}
+ /// Spojení pořád patří spárovanému iPhonu s tímtéž klíčem.
+ func isAuthorized(_ peer:LinkPeer)->Bool{sync{isValid(peer) && connections.values.contains{$0.peer === peer && !$0.rejected}}}
  /// Spárované iPhony s posledním spojením, v pořadí spárování.
  var deviceStatuses:[LinkDeviceStatus]{
   sync{
@@ -206,6 +210,9 @@ final class LinkHost:@unchecked Sendable{
  var localNetworkDenied:Bool{sync{networkDenied}}
  /// Listener selhal a od té doby se znovu nespouštěl.
  var listenerFailed:Bool{sync{failed}}
+
+ /// Obsluha požadavků ověřených iPhonů; nastavuje se na frontě hosta.
+ func handleRequests(_ handler:((Frame,LinkPeer,_ done:@escaping ()->Void)->Void)?){sync{onRequest=handler}}
 
  /// Obsluha párování pro okno; nastavuje se na frontě hosta, nil ji odebere.
  func observePairing(request:((LinkPairingRequest)->Void)?,ended:((LinkPairingEnded)->Void)?,paired:((LinkDevice)->Void)?,localNetwork:((Bool)->Void)?,failed:(()->Void)?=nil){

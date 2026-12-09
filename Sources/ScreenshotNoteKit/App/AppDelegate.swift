@@ -77,7 +77,13 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
   if !showGuide{for topic in Topics.local where topic.savesLocally{migrateLegacyMarkers(in:topic.destination);migrateImageLinks(in:topic.destination)}}
   NativeHostRegistration.applyStoredSetting()
   // Listener pro iPhony jen v buildech s flagem; běží jen se spárovaným zařízením nebo otevřeným párováním.
-  if LinkFeature.enabled && !CommandLine.arguments.contains(where:{$0.hasSuffix("-test")}){LinkHost.shared.start()}
+  if LinkFeature.enabled && !CommandLine.arguments.contains(where:{$0.hasSuffix("-test")}){
+   let remote=RemoteCaptureService.shared
+   remote.isBusy={[weak self] in self?.isBusy ?? true}
+   remote.onCapturing={[weak self] in self?.capturing=$0}
+   remote.attach(to:LinkHost.shared)
+   LinkHost.shared.start()
+  }
   Updates.shared.start()
   settings=SettingsController(hotkeys:hotkeys)
   item=NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength);item.button?.image=NSImage(systemSymbolName:"camera.viewfinder",accessibilityDescription:"Screenshot Note")
@@ -299,7 +305,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
   let unsaved=unsavedQuickSessions().count;unsavedEntry?.isHidden=unsaved == 0;unsavedEntry?.title=LF("Neuložené relace (%d)…",unsaved)
   updateEntry?.title=Updates.shared.updateWaiting ? L("Nainstalovat aktualizaci…"):L("Zkontrolovat aktualizace…")
  }
- func applicationWillTerminate(_ notification:Notification){if LinkFeature.enabled{LinkHost.shared.stop()}}
+ func applicationWillTerminate(_ notification:Notification){if LinkFeature.enabled{LinkHost.shared.stop();RemoteCaptureService.shared.clear()}}
  /// Ukončení aplikace (i odhlášení systému) odloží otevřenou poznámku jako rozpracovanou.
  func applicationShouldTerminate(_ sender:NSApplication)->NSApplication.TerminateReply {
   guard let composer,let root=session else{return .terminateNow}
@@ -445,11 +451,10 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
     applyRequestedTopic(request?.folderID,to:&draft)
    }
    let file=root.appendingPathComponent(UUID().uuidString+".png")
-   let process=Process();process.executableURL=URL(fileURLWithPath:"/usr/sbin/screencapture")
    // Displej podle otevřeného okna, ne podle toho, zda snímek jde do něj („hned uložit“).
    let display=full ? DisplayCaptureTarget.current(main:!(fromComposer || composer != nil)):nil
    // Výřez vybírá appka sama (RegionSelector), aby znala jeho polohu pro mapu elementů.
-   process.arguments=["-x"]+(display?.arguments ?? [])+[file.path]
+   let process=ScreenCapture.process(arguments:display?.arguments ?? [],file:file)
    var region:CGRect?
    // Kontext z prohlížeče v popředí se žádá souběžně se snímkem; bez rozšíření je nil hned.
    var browser:BrowserWindow?
@@ -514,7 +519,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
      // Escape: stejné chování jako zrušený screencapture -i (soubor nevznikne).
      guard let rect else{self.capturing=false;restoreWindows();restoreComposerSize();if active == nil{try? fm.removeItem(at:root)};finish(.cancelled);return}
      region=quartzRect(rect)
-     process.arguments=["-x","-R",[region!.minX,region!.minY,region!.width,region!.height].map{String(Int($0.rounded()))}.joined(separator:","),file.path]
+     process.arguments=["-x"]+ScreenCapture.regionArguments(region!)+[file.path]
      run()
     }
     cancelPendingCapture={[weak self] in

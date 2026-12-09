@@ -124,7 +124,9 @@ extension AppDelegate {
    if open && !terminatingRemote && composer == nil && !isBusy{resume()}
    return true
   }
-  guard let pending=unsavedQuickSessions().first(where:{Self.remoteKey($0.draft) == id}) else{return false}
+  // Složku, se kterou pracuje otevřené okno, okno při zavření smaže; snímky by zmizely s ní.
+  let busy=Set([composer?.root,session].compactMap{$0?.standardizedFileURL.path})
+  guard let pending=unsavedQuickSessions().first(where:{Self.remoteKey($0.draft) == id && !busy.contains($0.root.standardizedFileURL.path)}) else{return false}
   if !moveRemote(images,from:root,into:pending.root,draft:pending.draft){keepRest(root,like:pending.draft)}
   if open,let updated=try? readDraft(pending.root){openReview(updated,root:pending.root)}
   return true

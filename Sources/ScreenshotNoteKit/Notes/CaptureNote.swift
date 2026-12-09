@@ -23,6 +23,8 @@ struct Draft: Codable { var images: [String]; var comment: String; var title: St
  var replacing:String? = nil
  // Otisky položek z Fotek iPhonu; zahození konceptu je uvolní, aby šly poslat znovu.
  var remoteKeys:[String]? = nil
+ // Soubor → otisk položky z Fotek; odebraný snímek uvolní svou položku.
+ var remoteFileKeys:[String:String]? = nil
  /// Původ snímků; starší koncept bez mapy ho odvodí z převzatých snímků vybrané relace.
  var imageOrigins:[String:String] {
   if let origins{return origins}

@@ -1055,3 +1055,17 @@
 "Snímky z iPhonu čekají v nové relaci se stejným názvem. Původní relaci můžeš obnovit a snímky do ní přidat." = "The iPhone shots are waiting in a new session with the same name. You can restore the original session and add the shots to it.";
 "Obnovit původní a sloučit" = "Restore Original and Merge";
 "Nechat novou relaci" = "Keep New Session";
+"Přijímám z %@" = "Receiving from %@";
+"Dávku z %@ se nepodařilo přijmout" = "Couldn’t receive the batch from %@";
+"Z %@ nepřišlo nic nového" = "Nothing new came from %@";
+"Na Macu dochází místo. iPhone to zkusí znovu." = "The Mac is running out of space. The iPhone will try again.";
+"Přenos se poškodil. iPhone dávku pošle znovu." = "The transfer was damaged. The iPhone will send the batch again.";
+"Cílová relace není dostupná. Vyber na iPhonu jinou." = "The target session isn’t available. Choose another one on the iPhone.";
+"Položky se nepodařilo převést." = "The items couldn’t be converted.";
+"Relace je v Koši, položky čekají v nové se stejným názvem." = "The session is in the Trash; the items wait in a new one with the same name.";
+"Složka už neexistuje, položky čekají ve výchozí složce." = "The folder no longer exists; the items wait in the default folder.";
+"Podsložka už neexistuje, položky čekají v kořeni složky." = "The subfolder no longer exists; the items wait in the folder root.";
+"Některé vybrané položky už v iPhonu nejsou." = "Some selected items are no longer on the iPhone.";
+"Položky: %ld" = "Items: %ld";
+"Z %@ přišly položky ke kontrole: %ld" = "Items from %@ ready for review: %ld";
+"Přeskočené položky, které už v relaci jsou: %ld" = "Skipped items already in the session: %ld";

@@ -10,7 +10,8 @@ import UniformTypeIdentifiers
 final class RemoteBatchReceiver {
  /// Ověřená dávka připravená ke kontrole; soubory PNG seřazené podle data pořízení, u videa poster s `.mp4` a `.frames` vedle.
  /// `notes` jsou popisky podle názvu souboru (části dlouhého videa); `keys` patří doručeným položkám, zahození kontroly je uvolní (`release`).
- struct Delivery{let device:UUID;let batchID:UUID;let target:SessionRef;let files:[URL];let directory:URL;let keys:[String];var notes:[String:String]=[:]}
+ /// `fileKeys`: soubor → otisk jeho položky; odebraný snímek tak uvolní jen svou položku.
+ struct Delivery{let device:UUID;let batchID:UUID;let target:SessionRef;let files:[URL];let directory:URL;let keys:[String];var notes:[String:String]=[:];var fileKeys:[String:String]=[:]}
  /// Převedená položka: jeden PNG, nebo postery částí videa.
  private struct Converted{let item:ItemHeader;let files:[URL];let notes:[String:String]}
  /// Trvalé záznamy: otisky položek po cílech a výsledky dávek po zařízeních.
@@ -26,6 +27,12 @@ final class RemoteBatchReceiver {
  /// Rozhodnutí o cíli podle aktuální knihovny Macu.
  var resolve:(SessionRef)->DeliveryDecision={_ in .reject(.unknownSession)}
  var now:()->Date=Date.init
+ /// Průběh příjmu pro HUD: přijaté a celkové bajty dávky.
+ var onProgress:((UUID,BatchHeader,Int64,Int64)->Void)?
+ /// Dokončená dávka pro HUD, úspěch i chyba.
+ var onResult:((UUID,BatchHeader,BatchResult)->Void)?
+ /// Volné místo svazku; test ho podstrčí.
+ var freeSpace:()->Int64?={nil}
 
  let root:URL
  private var open:[UUID:BatchHeader]=[:]
@@ -39,10 +46,21 @@ final class RemoteBatchReceiver {
  static let maxKeysPerTarget=5000
  /// Rozpracované části opuštěné dávky se po týdnu smažou.
  static let partLifetime:TimeInterval=7*24*3600
+ /// Rozpracované části jednoho iPhonu zaberou nejvýš tolik; opuštěné dávky ustoupí nové.
+ static let maxStagingPerDevice:Int64=16<<30
+ /// Rezerva volného místa na převod a zbytek systému.
+ static let reserve:Int64=1<<30
+ var stagingLimit=RemoteBatchReceiver.maxStagingPerDevice
+ private var lastSweep=Date.distantPast
+ private var progress:[UUID:(header:BatchHeader,received:Int64,total:Int64)]=[:]
 
  init(root:URL){
   self.root=root
   if let data=try? Data(contentsOf:ledgerURL),let saved=try? JSONDecoder().decode(Ledger.self,from:data){ledger=saved}
+  freeSpace={[root] in
+   let probe=FileManager.default.fileExists(atPath:root.path) ? root:root.deletingLastPathComponent()
+   return (try? probe.resourceValues(forKeys:[.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage
+  }
   sweep()
  }
 
@@ -83,26 +101,61 @@ final class RemoteBatchReceiver {
   // Dávka se právě ověřuje (třeba po výpadku spojení); odpověď přijde s jejím výsledkem.
   if waiters[key] != nil{waiters[key]?.append(reply);return}
   if case .reject(let failure)=resolve(header.target){removeParts(header,device:device);reply(Self.failed(header.batchID,failure));return}
-  open[device]=header
+  if now().timeIntervalSince(lastSweep)>3600{sweep()}
+  // Části z dřívějšího exportu, které nová hlavička nezná, jsou přežité.
+  let batch=batchDirectory(device,header.batchID),expected=Set(header.items.map{partURL(device,header.batchID,$0).lastPathComponent})
+  for url in (try? FileManager.default.contentsOfDirectory(at:batch,includingPropertiesForKeys:nil)) ?? [] where !expected.contains(url.lastPathComponent){try? FileManager.default.removeItem(at:url)}
   var received:[String:Int64]=[:]
   for item in header.items{received[item.id]=min(partSize(device,header.batchID,item),item.byteCount)}
+  let have=received.values.reduce(0,+),total=header.items.reduce(Int64(0)){$0+$1.byteCount}
+  guard total <= stagingLimit else{reply(Self.failed(header.batchID,.internalError));return}
+  guard makeRoom(device:device,keeping:header.batchID,total:total,missing:total-have) else{reply(Self.failed(header.batchID,.diskFull));return}
+  open[device]=header
+  progress[device]=(header,have,total)
+  onProgress?(device,header,have,total)
   reply(.resume(ResumeState(batchID:header.batchID,received:received)))
  }
 
+ /// Místo pro dávku: limit na iPhone (opuštěné dávky ustoupí, nejstarší první) a volné místo na disku.
+ private func makeRoom(device:UUID,keeping batchID:UUID,total:Int64,missing:Int64)->Bool{
+  guard total <= stagingLimit else{return false}
+  let fm=FileManager.default,deviceDir=partsRoot.appendingPathComponent(device.uuidString,isDirectory:true)
+  let busy=Set(waiters.keys)
+  var others=((try? fm.contentsOfDirectory(at:deviceDir,includingPropertiesForKeys:[.contentModificationDateKey])) ?? [])
+   .filter{$0.lastPathComponent != batchID.uuidString && !busy.contains(Self.resultKey(device,UUID(uuidString:$0.lastPathComponent) ?? UUID()))}
+   .map{(url:$0,size:Self.directorySize($0),date:Self.latest($0))}.sorted{$0.date<$1.date}
+  var used=others.reduce(Int64(0)){$0+$1.size}
+  while used+total>stagingLimit,let oldest=others.first{try? fm.removeItem(at:oldest.url);used-=oldest.size;others.removeFirst()}
+  if let free=freeSpace(),missing>free-Self.reserve{return false}
+  return true
+ }
+
  /// Jen souvislý zápis v rámci ohlášené velikosti; jinak dávka končí chybou a další části se tiše zahodí.
+ /// Chyba zápisu ukončí dávku i kartu příjmu.
+ private func abort(_ header:BatchHeader,device:UUID,_ failure:DeliveryFailure)->LinkMessage{
+  open[device]=nil;progress[device]=nil
+  let result=BatchResult(batchID:header.batchID,sessionID:nil,delivered:0,failure:failure)
+  onResult?(device,header,result)
+  return .batchResult(result)
+ }
+
  private func write(_ chunk:ChunkHeader,body:Data,device:UUID)->LinkMessage?{
   guard let header=open[device],header.batchID == chunk.batchID else{return nil}
-  guard let item=header.items.first(where:{$0.id == chunk.itemID}) else{open[device]=nil;return Self.failed(chunk.batchID,.internalError)}
+  guard let item=header.items.first(where:{$0.id == chunk.itemID}) else{return abort(header,device:device,.internalError)}
   let url=partURL(device,header.batchID,item)
-  guard chunk.offset == partSize(device,header.batchID,item),chunk.offset+Int64(body.count) <= item.byteCount else{open[device]=nil;return Self.failed(chunk.batchID,.internalError)}
+  guard chunk.offset == partSize(device,header.batchID,item),chunk.offset+Int64(body.count) <= item.byteCount else{return abort(header,device:device,.internalError)}
   do{
-   try FileManager.default.createDirectory(at:partsRoot,withIntermediateDirectories:true)
+   try FileManager.default.createDirectory(at:batchDirectory(device,header.batchID),withIntermediateDirectories:true)
    if !FileManager.default.fileExists(atPath:url.path){FileManager.default.createFile(atPath:url.path,contents:nil)}
    let handle=try FileHandle(forWritingTo:url)
    defer{try? handle.close()}
    try handle.seekToEnd()
    try handle.write(contentsOf:body)
-  }catch{open[device]=nil;return Self.failed(chunk.batchID,.diskFull)}
+  }catch{return abort(header,device:device,.diskFull)}
+  if var current=progress[device],current.header.batchID == header.batchID{
+   current.received+=Int64(body.count);progress[device]=current
+   onProgress?(device,header,current.received,current.total)
+  }
   return nil
  }
 
@@ -145,6 +198,7 @@ final class RemoteBatchReceiver {
      // Poškozené části se smažou, celé zůstanou pro další pokus.
      if failure == .internalError{self.removeParts(header,device:device)}
      for part in (failure == .checksumMismatch ? bad:[]){try? FileManager.default.removeItem(at:part.url)}
+     if failure == .checksumMismatch{self.progress[device]=nil}
      try? FileManager.default.removeItem(at:directory)
      result=BatchResult(batchID:batchID,sessionID:nil,delivered:0,failure:failure)
     }else if !authorized(){
@@ -154,6 +208,8 @@ final class RemoteBatchReceiver {
     }else{
      result=self.commit(header,device:device,converted:converted,directory:directory)
     }
+    if self.progress[device]?.header.batchID == batchID{self.progress[device]=nil}
+    self.onResult?(device,header,result)
     for waiter in self.waiters.removeValue(forKey:key) ?? []{waiter(.batchResult(result))}
    }
   }
@@ -215,7 +271,9 @@ final class RemoteBatchReceiver {
   prune()
   guard saveLedger() else{ledger=previous;try? FileManager.default.removeItem(at:directory);return BatchResult(batchID:batchID,sessionID:nil,delivered:0,failure:.diskFull)}
   let notes=fresh.reduce(into:[String:String]()){$0.merge($1.notes){a,_ in a}}
-  if !fresh.isEmpty,!deliver(Delivery(device:device,batchID:batchID,target:header.target,files:fresh.flatMap(\.files),directory:directory,keys:keys.map{target+"\n"+$0},notes:notes)){
+  var fileKeys:[String:String]=[:]
+  for entry in fresh{for file in entry.files{fileKeys[file.lastPathComponent]=target+"\n"+Self.itemKey(entry.item)}}
+  if !fresh.isEmpty,!deliver(Delivery(device:device,batchID:batchID,target:header.target,files:fresh.flatMap(\.files),directory:directory,keys:keys.map{target+"\n"+$0},notes:notes,fileKeys:fileKeys)){
    ledger=previous;_ = saveLedger()
    try? FileManager.default.removeItem(at:directory)
    // Odložení ke kontrole selže hlavně na plném disku; iPhone dávku pošle znovu.
@@ -243,11 +301,16 @@ final class RemoteBatchReceiver {
   }catch{NSLog("Screenshot Note: batch ledger not saved: %@",error.localizedDescription);return false}
  }
 
- /// Opuštěné části a nepředané převody se po čase smažou.
+ /// Opuštěné části a nepředané převody se po čase smažou; běží při spuštění a nejvýš jednou za hodinu.
  private func sweep(){
+  lastSweep=now()
   let fm=FileManager.default,limit=now().addingTimeInterval(-Self.partLifetime)
-  for url in (try? fm.contentsOfDirectory(at:partsRoot,includingPropertiesForKeys:[.contentModificationDateKey])) ?? []{
-   if let date=(try? url.resourceValues(forKeys:[.contentModificationDateKey]))?.contentModificationDate,date<limit{try? fm.removeItem(at:url)}
+  for entry in (try? fm.contentsOfDirectory(at:partsRoot,includingPropertiesForKeys:[.isDirectoryKey,.contentModificationDateKey])) ?? []{
+   // Starší rozložení (části přímo v Parts) už nejde navázat.
+   guard (try? entry.resourceValues(forKeys:[.isDirectoryKey]))?.isDirectory == true else{try? fm.removeItem(at:entry);continue}
+   // Dávka zmizí, když se do žádné její části týden nezapsalo.
+   for batch in (try? fm.contentsOfDirectory(at:entry,includingPropertiesForKeys:[.contentModificationDateKey])) ?? [] where Self.latest(batch)<limit{try? fm.removeItem(at:batch)}
+   if ((try? fm.contentsOfDirectory(atPath:entry.path)) ?? []).isEmpty{try? fm.removeItem(at:entry)}
   }
   // Nepředané převody jen po stejné době; z nepřesunuté složky může uživatel fotky ještě zachraňovat.
   for url in (try? fm.contentsOfDirectory(at:root,includingPropertiesForKeys:[.contentModificationDateKey])) ?? [] where url.lastPathComponent.hasPrefix("Ready-"){
@@ -255,12 +318,24 @@ final class RemoteBatchReceiver {
   }
  }
 
- private func removeParts(_ header:BatchHeader,device:UUID){for item in header.items{try? FileManager.default.removeItem(at:partURL(device,header.batchID,item))}}
+ private func removeParts(_ header:BatchHeader,device:UUID){try? FileManager.default.removeItem(at:batchDirectory(device,header.batchID))}
 
- /// Rozpracovaná část podle zařízení, dávky, položky a otisku; jiný obsah začne od nuly.
+ /// Části jedné dávky jednoho iPhonu leží spolu; přežité i opuštěné jdou smazat celé.
+ func batchDirectory(_ device:UUID,_ batchID:UUID)->URL{partsRoot.appendingPathComponent(device.uuidString,isDirectory:true).appendingPathComponent(batchID.uuidString,isDirectory:true)}
+
+ /// Rozpracovaná část podle položky a otisku; jiný obsah začne od nuly.
  func partURL(_ device:UUID,_ batchID:UUID,_ item:ItemHeader)->URL{
-  let key=Data((device.uuidString+batchID.uuidString+item.id).utf8)+item.sha256+withUnsafeBytes(of:item.byteCount.bigEndian){Data($0)}
-  return partsRoot.appendingPathComponent(SHA256.hash(data:key).map{String(format:"%02x",$0)}.joined())
+  let key=Data(item.id.utf8)+item.sha256+withUnsafeBytes(of:item.byteCount.bigEndian){Data($0)}
+  return batchDirectory(device,batchID).appendingPathComponent(SHA256.hash(data:key).map{String(format:"%02x",$0)}.joined())
+ }
+
+ private static func directorySize(_ url:URL)->Int64{
+  ((try? FileManager.default.contentsOfDirectory(at:url,includingPropertiesForKeys:[.fileSizeKey])) ?? []).reduce(Int64(0)){$0+Int64((try? $1.resourceValues(forKeys:[.fileSizeKey]))?.fileSize ?? 0)}
+ }
+ /// Poslední zápis do složky nebo kteréhokoli souboru v ní.
+ private static func latest(_ url:URL)->Date{
+  let files=(try? FileManager.default.contentsOfDirectory(at:url,includingPropertiesForKeys:[.contentModificationDateKey])) ?? []
+  return ([url]+files).compactMap{(try? $0.resourceValues(forKeys:[.contentModificationDateKey]))?.contentModificationDate}.max() ?? .distantPast
  }
 
  private func partSize(_ device:UUID,_ batchID:UUID,_ item:ItemHeader)->Int64{Self.size(partURL(device,batchID,item))}

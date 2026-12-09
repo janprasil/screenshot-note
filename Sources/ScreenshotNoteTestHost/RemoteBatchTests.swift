@@ -1,4 +1,5 @@
 import AVFoundation
+import AppKit
 import CryptoKit
 import Foundation
 import ImageIO
@@ -156,6 +157,74 @@ func remoteBatchTests()async throws{
  // Krátký zbytek se přidá k poslední části, delší začne novou.
  try check(RemoteVideo.ranges(duration:60.3).count == 1 && RemoteVideo.ranges(duration:60.6).count == 2 && RemoteVideo.ranges(duration:120.4).map(\.end) == [60,120.4],"part ranges")
  print("PASS: a screen recording from iPhone becomes a Mac recording (20 fps, upright) and anything over 60 s is split into captioned parts")
+}
+
+/// Úklid a limity rozpracovaných částí, průběh a výsledek pro HUD, otisk podle souboru.
+func remoteStagingTests()async throws{
+ func check(_ condition:Bool,_ message:String)throws{if !condition{throw BatchTestError(message:message)}}
+ func send(_ receiver:RemoteBatchReceiver,_ message:LinkMessage,body:Data=Data(),device:UUID)async->LinkMessage?{
+  await withCheckedContinuation{c in DispatchQueue.main.async{
+   var once=false
+   _ = receiver.handle(message,body:body,device:device,reply:{if !once{once=true;c.resume(returning:$0)}},finished:{if !once{once=true;c.resume(returning:nil)}})
+  }}
+ }
+ func item(_ id:String,_ data:Data,at seconds:TimeInterval)->ItemHeader{
+  ItemHeader(id:id,kind:.screenshot,createdAt:Date(timeIntervalSince1970:seconds),byteCount:Int64(data.count),sha256:Data(SHA256.hash(data:data)),fileExtension:"png")
+ }
+ func files(_ url:URL)->[String]{((try? fm.contentsOfDirectory(atPath:url.path)) ?? []).sorted()}
+ let root=fm.temporaryDirectory.appendingPathComponent("ScreenshotNote-StagingTest-"+UUID().uuidString)
+ defer{try? fm.removeItem(at:root)}
+ let phone=UUID(),target=SessionRef.existing(id:"session-1")
+ let receiver=RemoteBatchReceiver(root:root)
+ receiver.resolve={_ in .append(sessionID:"session-1",notices:[])}
+ var delivered:[RemoteBatchReceiver.Delivery]=[]
+ receiver.deliver={delivered.append($0);return true}
+ var progress:[Int64]=[],results:[BatchResult]=[]
+ receiver.onProgress={_,_,received,_ in progress.append(received)}
+ receiver.onResult={_,_,result in results.append(result)}
+
+ // Nový export stejné položky (jiný obsah) zahodí přežitou část.
+ let pixel=Data(repeating:1,count:40),other=Data(repeating:2,count:40)
+ let batchID=UUID()
+ let first=BatchHeader(batchID:batchID,target:target,items:[item("photo",pixel,at:1)])
+ _ = await send(receiver,.batchBegin(first),device:phone)
+ _ = await send(receiver,.chunk(ChunkHeader(batchID:batchID,itemID:"photo",offset:0)),body:pixel.prefix(16),device:phone)
+ let stale=files(receiver.batchDirectory(phone,batchID))
+ let reexport=BatchHeader(batchID:batchID,target:target,items:[item("photo",other,at:1)])
+ guard case .resume(let state)=await send(receiver,.batchBegin(reexport),device:phone) else{throw BatchTestError(message:"re-export not resumed")}
+ try check(stale.count == 1 && state.received == ["photo":0] && files(receiver.batchDirectory(phone,batchID)).isEmpty,"superseded part: \(stale) \(state.received)")
+ try check(progress == [0,16,0],"progress: \(progress)")
+
+ // Limit na iPhone: opuštěná dávka ustoupí nové, příliš velká dávka se odmítne, stejně jako plný disk.
+ receiver.stagingLimit=60
+ let abandoned=UUID()
+ _ = await send(receiver,.batchBegin(BatchHeader(batchID:abandoned,target:target,items:[item("old",pixel,at:2)])),device:phone)
+ _ = await send(receiver,.chunk(ChunkHeader(batchID:abandoned,itemID:"old",offset:0)),body:pixel.prefix(30),device:phone)
+ let fresh=BatchHeader(batchID:UUID(),target:target,items:[item("new",other,at:3)])
+ guard case .resume=await send(receiver,.batchBegin(fresh),device:phone) else{throw BatchTestError(message:"fresh batch not resumed")}
+ try check(!fm.fileExists(atPath:receiver.batchDirectory(phone,abandoned).path),"abandoned batch removed over the limit")
+ let huge=BatchHeader(batchID:UUID(),target:target,items:[item("a",pixel,at:4),item("b",other,at:5)])
+ guard case .batchResult(let tooBig)=await send(receiver,.batchBegin(huge),device:phone) else{throw BatchTestError(message:"huge batch accepted")}
+ try check(tooBig.failure == .internalError,"over the limit: \(tooBig)")
+ receiver.stagingLimit=RemoteBatchReceiver.maxStagingPerDevice
+ receiver.freeSpace={Int64(RemoteBatchReceiver.reserve)+10}
+ guard case .batchResult(let full)=await send(receiver,.batchBegin(BatchHeader(batchID:UUID(),target:target,items:[item("c",pixel,at:6)])),device:phone) else{throw BatchTestError(message:"full disk accepted")}
+ try check(full.failure == .diskFull,"full disk: \(full)")
+ receiver.freeSpace={nil}
+ print("PASS: staging per iPhone: a re-export drops superseded parts, abandoned batches make room under the limit, too large a batch or a full disk is refused up front")
+
+ // HUD dostane výsledek; doručení nese otisk ke každému souboru.
+ let context=CGContext(data:nil,width:8,height:8,bitsPerComponent:8,bytesPerRow:0,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)!
+ context.setFillColor(CGColor(red:0,green:0,blue:1,alpha:1));context.fill(CGRect(x:0,y:0,width:8,height:8))
+ let png=NSBitmapImageRep(cgImage:context.makeImage()!).representation(using:.png,properties:[:])!
+ let photo=BatchHeader(batchID:UUID(),target:target,items:[item("shot",png,at:7)],missingItemIDs:["gone"])
+ _ = await send(receiver,.batchBegin(photo),device:phone)
+ _ = await send(receiver,.chunk(ChunkHeader(batchID:photo.batchID,itemID:"shot",offset:0)),body:png,device:phone)
+ let ended=await send(receiver,.batchEnd(batchID:photo.batchID),device:phone)
+ try check(results.last?.delivered == 1 && results.last?.notices == [.itemsMissingOnPhone],"result for HUD: \(results) \(String(describing:ended))")
+ try check(delivered.last.map{d in d.files.map(\.lastPathComponent).allSatisfy{d.fileKeys[$0] == d.keys.first}} == true,"file keys")
+ try check(RemoteHUD.lines(results.last!) == [L("Některé vybrané položky už v iPhonu nejsou.")] && RemoteHUD.lines(full).count == 1,"HUD lines")
+ print("PASS: the receive HUD gets progress and the result with its notices; each delivered file carries its item key so removing it frees the item")
 }
 
 /// Cíl dávky: relace v Koši dostane stálou náhradu, ztracený tým je noAccess.

@@ -68,9 +68,9 @@ extension AppDelegate {
   let library=deliveryLibrary()
   // Cloudová relace založená odsud je vidět až po stažení; do té doby se dávka odloží.
   let id:String;switch target{case .existing(let value):id=value;case .new(let value,_,_,_):id=value}
-  if library.sessions[id] == nil,remoteCreated[id] != nil {
+  if library.sessions[id] == nil,let created=remoteCreated[id] ?? uploadedRemote(target) {
    if retryRemote(handover,attempt:attempt){return}
-   let created=remoteCreated[id]!
+   // Offline může takhle vzniknout víc relací se stejným názvem; snímky se ale neztratí.
    createRemote(images,root:root,id:UUID().uuidString.lowercased(),title:created.title,folder:created.folder,subfolder:nil,open:handover.open);return
   }
   switch DeliveryResolver.resolve(target,in:library){
@@ -82,6 +82,11 @@ extension AppDelegate {
   }
  }
  static let remoteRetryLimit=30
+ /// Nová cloudová relace už nahraná (třeba před restartem appky), ale ještě nestažená.
+ private func uploadedRemote(_ target:SessionRef)->(title:String,folder:String)?{
+  guard case .new(let id,let title,let folder?,_)=target,let uuid=UUID(uuidString:id),let topic=remoteTopics.first(where:{$0.id==folder}),let cloud=topic.cloudFolderID,CloudLibrary.shared.isCommitted(uuid,folder:cloud) else{return nil}
+  return (title,topic.id)
+ }
  /// Zkusí doručení později (cloud ještě nestáhl nebo nedoplnil relaci); při ukončení appky ne.
  private func retryRemote(_ handover:RemoteCaptureService.Handover,attempt:Int)->Bool{
   guard !terminatingRemote,attempt<Self.remoteRetryLimit else{return false}
@@ -129,7 +134,12 @@ extension AppDelegate {
     guard (try? fm.moveItem(at:root.appendingPathComponent(image),to:draftRoot.appendingPathComponent(name))) != nil else{continue}
     parked.images.append(name)
    }
-   do{try stage(parked,root:draftRoot)}catch{NSLog("Screenshot Note: parked draft not updated: %@",error.localizedDescription)}
+   do{try stage(parked,root:draftRoot)}catch{
+    // Koncept se nezapsal; přesunuté snímky se vrátí a odloží zvlášť.
+    NSLog("Screenshot Note: parked draft not updated: %@",error.localizedDescription)
+    let known=Set((try? readDraft(draftRoot))?.images ?? [])
+    for name in parked.images where !known.contains(name){try? fm.moveItem(at:draftRoot.appendingPathComponent(name),to:root.appendingPathComponent(name))}
+   }
    let left=((try? fm.contentsOfDirectory(atPath:root.path)) ?? []).filter{$0.hasSuffix(".png")}
    if left.isEmpty{try? fm.removeItem(at:root)}else{keepRemote(Draft(images:left,comment:"",title:parked.title,topic:parked.topic),root:root,error:CloudFailure.invalid)}
    if open && !terminatingRemote && composer == nil && !isBusy{resume()}

@@ -19,10 +19,12 @@ private final class FakeRemoteSystem:RemoteCaptureSystem{
  var captures=0
  /// Displej, jehož snímek nikdy neskončí.
  var hangs:CGDirectDisplayID?
+ /// Dokončí zaseknutý snímek.
+ var hung:(()->Void)?
  func displays()->[RemoteDisplay]{list}
  func capture(_ display:RemoteDisplay,to file:URL,completion:@escaping (Bool)->Void){
   captures+=1
-  if display.id == hangs{return}
+  if display.id == hangs{hung={DispatchQueue.main.async{completion(false)}};return}
   let ok = !captureFails && Self.writePNG(width:display.pixelWidth,height:display.pixelHeight,to:file)
   DispatchQueue.main.async{[self] in duringCapture?();completion(ok)}
  }
@@ -118,6 +120,12 @@ func remoteCaptureTests()async throws{
  let started=Date()
  displays=await onMain{service.listDisplays($0)}
  try check(Date().timeIntervalSince(started)<3 && displays.count == 2 && displays[0].thumbnail != nil && displays[1].thumbnail == nil,"stalled refresh: \(displays.map{$0.thumbnail != nil})")
+ // Dokud zaseknutý proces běží, další obnova nesnímá.
+ let whileHung=system.captures
+ _=await onMain{service.listDisplays($0)}
+ try check(system.captures == whileHung,"refresh started while a preview capture was still running")
+ await onMain{done in system.hung?();system.hung=nil;done(())}
+ await onMain{done in DispatchQueue.main.async{done(())}}
  system.hangs=nil;service.displayListDeadline=8
  // Odebraný iPhone: další displeje se už nesnímají.
  let unwanted=system.captures
@@ -236,6 +244,10 @@ func remoteCaptureTests()async throws{
  result=await shoot()
  try check(result.failure == .tooSoon,"busy Mac: \(result)")
  busy=false
+ // Požadavek, který čekal ve frontě po limitu, snímek nespustí.
+ let queuedBefore=system.captures
+ let late:LinkMessage=await onMain{done in service.handle(.capture(ScreenshotNoteLink.CaptureRequest(seriesID:UUID(),displayID:1,target:target)),device:phone,reply:done,late:true)}
+ if case .captureResult(let r)=late{try check(r.failure == .tooSoon && system.captures == queuedBefore,"late queued shot: \(r)")}else{throw RemoteTestError(message:"late queued shot: \(late)")}
  // Odstup mezi snímky hlídá i Mac.
  let throttled=UUID()
  _=await shoot(series:throttled)

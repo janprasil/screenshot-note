@@ -80,7 +80,7 @@ extension AppDelegate {
   return root
  }
  /// Uloží novou relaci bez dialogu stejnou cestou jako tlačítko Uložit; dotazy dialogu nahradí chybou.
- func saveNewSession(_ draft:Draft,root:URL)throws{
+ func saveNewSession(_ draft:Draft,root:URL,rememberedSubfolder:Bool=true)throws{
   var draft=draft
   guard let saved=draft.topic,let live=Topics.all.first(where:{$0.id==saved.id}) else{throw CloudFailure(L("Složka už neexistuje nebo nemá místní adresář."))}
   if FolderDialogs.isMissing(live){throw CloudFailure(LF("Místní adresář složky %@ chybí.",live.displayName))}
@@ -88,7 +88,7 @@ extension AppDelegate {
   draft.topic=live
   // Stejně jako okno: zapamatovaná podsložka složky, pokud pořád existuje.
   let supported=live.cloudFolderID != nil ? live.subfolders != nil:live.savesLocally
-  if draft.subfolder == nil,supported,let key=LastSubfolder.get(live),subfolderChoices(live).contains(where:{$0.key==key}){draft.subfolder=key}
+  if rememberedSubfolder,draft.subfolder == nil,supported,let key=LastSubfolder.get(live),subfolderChoices(live).contains(where:{$0.key==key}){draft.subfolder=key}
   let upload=live.savesToCloud == true
   let cloudOnly=upload && (live.cloudFolderID != nil || live.savesLocally == false)
   if upload{try CloudLibrary.shared.requireAccount()}
@@ -97,7 +97,7 @@ extension AppDelegate {
   if cloudOnly{try CloudLibrary.shared.enqueue(draft,root:root,sessionID:id)}else{try finishSession(draft,root:root)}
   if upload {
    do{if !cloudOnly{try CloudLibrary.shared.enqueue(draft,root:root,sessionID:id)}}
-   catch{showError(L("Poznámka je uložená lokálně. Cloudovou kopii se nepodařilo připravit.")+" "+error.localizedDescription)}
+   catch{notifyRemote(L("Poznámka je uložená lokálně. Cloudovou kopii se nepodařilo připravit.")+" "+error.localizedDescription)}
    let folder=live.cloudFolderID
    Task{@MainActor in await CloudLibrary.shared.sync();await CloudFolders.shared.refresh(CloudLibrary.shared.connection,folders:folder.flatMap{f in CloudLibrary.shared.takeChangedFolders().map{$0.union([f])}})}
   }

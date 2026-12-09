@@ -371,7 +371,13 @@ final class RemoteCaptureService{
     let handover=Handover(device:key.device,series:key.series,target:s.target,files:s.files.map{moved.appendingPathComponent($0.lastPathComponent)},directory:moved,open:open)
     if now{deliver(handover)}else{DispatchQueue.main.async{deliver(handover)}}
     return
-   }catch{NSLog("Screenshot Note: remote series not handed over: %@",error.localizedDescription)}
+   }catch{
+    // Bez přesunu se předá přímo ze stagingu; snímky se nesmažou.
+    NSLog("Screenshot Note: remote series not moved: %@",error.localizedDescription)
+    let handover=Handover(device:key.device,series:key.series,target:s.target,files:s.files,directory:s.directory,open:open)
+    if now{deliver(handover)}else{DispatchQueue.main.async{deliver(handover)}}
+    return
+   }
   }
   removeInBackground(s.directory,bytes:s.bytes)
  }

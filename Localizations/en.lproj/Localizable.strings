@@ -1033,3 +1033,6 @@
 "Spárované iPhony" = "Paired iPhones";
 "Přidat iPhone" = "Add iPhone";
 "Displej" = "Display";
+"Snímky z iPhonu se nepodařilo uložit: " = "The iPhone shots could not be saved: ";
+"Snímky z iPhonu jsou uložené. Relace se objeví po synchronizaci." = "The iPhone shots are saved. The session appears after sync.";
+"Snímky z iPhonu jsou uložené v relaci. Otevřeš ji přes Otevřít relaci." = "The iPhone shots are saved in the session. Open it with Open a session.";

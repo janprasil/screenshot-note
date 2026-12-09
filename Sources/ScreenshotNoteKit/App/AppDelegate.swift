@@ -16,6 +16,10 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
  var item:NSStatusItem!;var statusMenu:NSMenu?;let hotkeys=Hotkeys();var settings:SettingsController!;var composer:Composer?;var capturing=false;var browsingSavedSessions=false;var session:URL?
  /// Appka končí: vzdálené série se ukládají bez oken.
  var terminatingRemote=false
+ /// Nové cloudové relace z iPhonu, které ještě nejsou stažené: ID → název a složka.
+ var remoteCreated:[String:(title:String,folder:String)]=[:]
+ /// Dávky čekající na další pokus o doručení.
+ var remoteRetries:[UUID:RemoteCaptureService.Handover]=[:]
  private var folderTimer:Timer?;private var nextFolderRefresh=Date.distantPast
  let recording=RecordingController();var stopEntry:NSMenuItem?;var recordEntry:NSMenuItem?
  /// Okno prohlížeče v popředí při startu záznamu; kontext se po stopu žádá od něj.
@@ -311,7 +315,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
   let unsaved=unsavedQuickSessions().count;unsavedEntry?.isHidden=unsaved == 0;unsavedEntry?.title=LF("Neuložené relace (%d)…",unsaved)
   updateEntry?.title=Updates.shared.updateWaiting ? L("Nainstalovat aktualizaci…"):L("Zkontrolovat aktualizace…")
  }
- func applicationWillTerminate(_ notification:Notification){if LinkFeature.enabled{terminatingRemote=true;LinkHost.shared.stop();RemoteCaptureService.shared.clear()}}
+ func applicationWillTerminate(_ notification:Notification){if LinkFeature.enabled{terminatingRemote=true;LinkHost.shared.stop();RemoteCaptureService.shared.clear();flushRemoteRetries()}}
  /// Ukončení aplikace (i odhlášení systému) odloží otevřenou poznámku jako rozpracovanou.
  func applicationShouldTerminate(_ sender:NSApplication)->NSApplication.TerminateReply {
   guard let composer,let root=session else{return .terminateNow}

@@ -60,18 +60,38 @@ extension AppDelegate {
  }
 
  /// Uloží sérii do relace; `open` = Dokončit na iPhonu, relace se pak otevře.
- func deliverRemote(_ handover:RemoteCaptureService.Handover){
+ func deliverRemote(_ handover:RemoteCaptureService.Handover,attempt:Int=0){
   let root=handover.directory
   let images=handover.files.map(\.lastPathComponent).filter{fm.fileExists(atPath:root.appendingPathComponent($0).path)}
   guard !images.isEmpty else{try? fm.removeItem(at:root);return}
+  let target=Self.normalized(handover.target)
   let library=deliveryLibrary()
-  switch DeliveryResolver.resolve(Self.normalized(handover.target),in:library){
-  case .append(let id,_):appendRemote(images,root:root,to:id,open:handover.open)
+  // Cloudová relace založená odsud je vidět až po stažení; do té doby se dávka odloží.
+  let id:String;switch target{case .existing(let value):id=value;case .new(let value,_,_,_):id=value}
+  if library.sessions[id] == nil,remoteCreated[id] != nil {
+   if retryRemote(handover,attempt:attempt){return}
+   let created=remoteCreated[id]!
+   createRemote(images,root:root,id:UUID().uuidString.lowercased(),title:created.title,folder:created.folder,subfolder:nil,open:handover.open);return
+  }
+  switch DeliveryResolver.resolve(target,in:library){
+  case .append(let id,_):appendRemote(images,root:root,to:id,handover:handover,attempt:attempt)
   case .create(let id,let title,let folder,let subfolder,_):createRemote(images,root:root,id:id,title:title,folder:folder,subfolder:subfolder,open:handover.open)
   case .reject:
    // Cíl mezitím zmizel nebo přišel o právo; snímky se neztratí, uloží se jako nová relace.
    createRemote(images,root:root,id:UUID().uuidString.lowercased(),title:"",folder:nil,subfolder:nil,open:handover.open)
   }
+ }
+ static let remoteRetryLimit=30
+ /// Zkusí doručení později (cloud ještě nestáhl nebo nedoplnil relaci); při ukončení appky ne.
+ private func retryRemote(_ handover:RemoteCaptureService.Handover,attempt:Int)->Bool{
+  guard !terminatingRemote,attempt<Self.remoteRetryLimit else{return false}
+  let token=UUID();remoteRetries[token]=handover
+  DispatchQueue.main.asyncAfter(deadline:.now()+4){[weak self] in
+   // Ukončení appky ji mezitím mohlo uložit samo.
+   guard let self,let pending=self.remoteRetries.removeValue(forKey:token) else{return}
+   self.deliverRemote(pending,attempt:attempt+1)
+  }
+  return true
  }
 
  private func createRemote(_ images:[String],root:URL,id:String,title:String,folder:LibraryID?,subfolder:LibraryID?,open:Bool){
@@ -79,45 +99,76 @@ extension AppDelegate {
   var draft=Draft(images:images,comment:"",title:title.isEmpty ? nil:title,topic:topic)
   draft.sessionID=id
   if let subfolder,subfolder.hasPrefix(topic.id+"/"){draft.subfolder=String(subfolder.dropFirst(topic.id.count+1))}
-  do{try saveNewSession(draft,root:root)}catch{keepRemote(draft,root:root,error:error);return}
+  // Cíl volí iPhone; zapamatovaná podsložka okna se nepoužije.
+  do{try saveNewSession(draft,root:root,rememberedSubfolder:false)}catch{keepRemote(draft,root:root,error:error);return}
   try? fm.removeItem(at:root)
+  if topic.cloudFolderID != nil{remoteCreated[id]=(title,topic.id)}
   Topics.rememberLast(topic)
   if open{openRemoteSession(id)}
  }
 
- private func appendRemote(_ images:[String],root:URL,to id:String,open:Bool){
+ private func appendRemote(_ images:[String],root:URL,to id:String,handover:RemoteCaptureService.Handover,attempt:Int){
+  let open=handover.open
   // Relace otevřená v okně dostane snímky rovnou; uloží je uživatel.
   if let composer,!terminatingRemote,composer.draft.previous?.session?.lowercased() == id {
+   var failed:[String]=[]
+   for image in images{
+    let name=UUID().uuidString+".png",moved=composer.root.appendingPathComponent(name)
+    guard (try? fm.moveItem(at:root.appendingPathComponent(image),to:moved)) != nil else{failed.append(image);continue}
+    if !composer.appendCapturedImage(name){try? fm.moveItem(at:moved,to:root.appendingPathComponent(image));failed.append(image)}
+   }
+   if open{composer.reveal()}
+   if failed.isEmpty{try? fm.removeItem(at:root)}
+   else{keepRemote(Draft(images:failed,comment:"",title:composer.draft.title,topic:composer.draft.topic),root:root,error:CloudFailure.invalid)}
+   return
+  }
+  // Odložená rozpracovaná verze téže relace dostane snímky do sebe; přepsaný soubor by její uložení zablokoval.
+  if var parked=try? readDraft(draftRoot),parked.previous?.session?.lowercased() == id {
    for image in images{
     let name=UUID().uuidString+".png"
-    guard (try? fm.moveItem(at:root.appendingPathComponent(image),to:composer.root.appendingPathComponent(name))) != nil else{continue}
-    composer.appendCapturedImage(name)
+    guard (try? fm.moveItem(at:root.appendingPathComponent(image),to:draftRoot.appendingPathComponent(name))) != nil else{continue}
+    parked.images.append(name)
    }
-   try? fm.removeItem(at:root)
-   if open{composer.reveal()}
+   do{try stage(parked,root:draftRoot)}catch{NSLog("Screenshot Note: parked draft not updated: %@",error.localizedDescription)}
+   let left=((try? fm.contentsOfDirectory(atPath:root.path)) ?? []).filter{$0.hasSuffix(".png")}
+   if left.isEmpty{try? fm.removeItem(at:root)}else{keepRemote(Draft(images:left,comment:"",title:parked.title,topic:parked.topic),root:root,error:CloudFailure.invalid)}
+   if open && !terminatingRemote && composer == nil && !isBusy{resume()}
    return
   }
   guard let found=remoteSessions().first(where:{$0.id==id}) else{createRemote(images,root:root,id:UUID().uuidString.lowercased(),title:"",folder:nil,subfolder:nil,open:open);return}
   let work:URL
-  do{work=try quickSessionRoot()}catch{notifyLater(L("Snímky z iPhonu se nepodařilo uložit: ")+error.localizedDescription);return}
+  do{work=try quickSessionRoot()}catch{if !retryRemote(handover,attempt:attempt){keepRemote(Draft(images:images,comment:"",title:found.session.title,topic:found.topic),root:root,error:error)};return}
   var draft=Draft(images:[],comment:"")
   do{
    draft=try workingDraft(from:found.session,topic:found.topic,root:work)
    for image in images{let name=UUID().uuidString+".png";try fm.moveItem(at:root.appendingPathComponent(image),to:work.appendingPathComponent(name));draft.images.append(name)}
    try saveRemoteAppend(draft,root:work)
   }catch{
-   // Doplnění selhalo: nové snímky zůstanou jako samostatná relace ve stejné složce.
+   // Nové snímky se vrátí zpět; cloud může mít ještě rozpracované doplnění, zkusí se znovu.
    for image in draft.images where draft.previous?.imported[image]==nil{try? fm.moveItem(at:work.appendingPathComponent(image),to:root.appendingPathComponent(image))}
    try? fm.removeItem(at:work)
    let left=((try? fm.contentsOfDirectory(atPath:root.path)) ?? []).filter{$0.hasSuffix(".png")}
+   if left.isEmpty{try? fm.removeItem(at:root);notifyRemote(L("Snímky z iPhonu se nepodařilo uložit: ")+error.localizedDescription);return}
+   if found.topic.cloudFolderID != nil{
+    let retried=RemoteCaptureService.Handover(device:handover.device,series:handover.series,target:handover.target,files:left.map{root.appendingPathComponent($0)},directory:root,open:open)
+    if retryRemote(retried,attempt:attempt){return}
+   }
    var fallback=Draft(images:left,comment:"",title:found.session.title,topic:found.topic)
-   if left.isEmpty{try? fm.removeItem(at:root);notifyLater(L("Snímky z iPhonu se nepodařilo uložit: ")+error.localizedDescription);return}
    fallback.sessionID=UUID().uuidString.lowercased()
    keepRemote(fallback,root:root,error:error);return
   }
   try? fm.removeItem(at:root);try? fm.removeItem(at:work)
   if open{openRemoteSession(id)}
  }
+
+ /// Při ukončení appky se odložené dávky uloží hned, bez oken.
+ func flushRemoteRetries(){
+  let pending=remoteRetries.values;remoteRetries.removeAll()
+  for handover in pending{deliverRemote(handover,attempt:Self.remoteRetryLimit)}
+ }
+
+ /// Při ukončení appky jen do logu; modální okno by blokovalo odhlášení.
+ func notifyRemote(_ message:String){if terminatingRemote{NSLog("Screenshot Note: %@",message)}else{notifyLater(message)}}
 
  /// Uložení doplněné relace bez okna, stejně jako tlačítko Uložit.
  private func saveRemoteAppend(_ draft:Draft,root:URL)throws{
@@ -131,7 +182,7 @@ extension AppDelegate {
    for image in draft.images{try fm.copyItem(at:root.appendingPathComponent(image),to:copy.appendingPathComponent(image));try copyAnnotationSidecar(from:root.appendingPathComponent(image),to:copy.appendingPathComponent(image))}
    try finishSession(draft,root:root)
    do{try CloudLibrary.shared.enqueue(draft,root:copy)}
-   catch{showError(L("Poznámka je uložená lokálně. Cloudovou kopii se nepodařilo připravit.")+" "+error.localizedDescription)}
+   catch{notifyRemote(L("Poznámka je uložená lokálně. Cloudovou kopii se nepodařilo připravit.")+" "+error.localizedDescription)}
   }
   else{try finishSession(draft,root:root)}
   if upload{

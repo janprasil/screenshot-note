@@ -377,13 +377,13 @@ func remoteCaptureTests()async throws{
  var handed:[RemoteCaptureService.Handover]=[]
  let existing=SessionRef.existing(id:"s1")
  var accepted:[SessionRef]=[]
- let library=LibrarySnapshot(sessions:[SessionInfo(id:"s1",title:"Onboarding",folderID:"f1",updatedAt:Date())],folders:[FolderInfo(id:"f1",name:"Projekt")])
+ let library=LibrarySnapshot(sessions:[SessionInfo(id:"s1",title:"Onboarding",folderID:"f1",updatedAt:Date(timeIntervalSince1970:1_800_000_000))],folders:[FolderInfo(id:"f1",name:"Projekt")])
  await onMain{done in
   routed.now={clock}
   // Starší série z předchozích kroků se nepočítají.
   routed.library={library}
   routed.acceptsTarget={accepted.append($0);if case .existing("gone")=$0{return false};return true}
-  routed.deliver={h in if h.target == existing{handed.append(h)}}
+  routed.deliver={h in if h.target == existing{handed.append(h)}else{try? FileManager.default.removeItem(at:h.directory)}}
   done(())
  }
  try check(try await session.library() == library,"library over the link")

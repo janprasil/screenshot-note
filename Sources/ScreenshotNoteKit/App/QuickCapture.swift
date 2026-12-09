@@ -92,9 +92,11 @@ extension AppDelegate {
   let upload=live.savesToCloud == true
   let cloudOnly=upload && (live.cloudFolderID != nil || live.savesLocally == false)
   if upload{try CloudLibrary.shared.requireAccount()}
-  if cloudOnly{try CloudLibrary.shared.enqueue(draft,root:root)}else{try finishSession(draft,root:root)}
+  // Předem dané ID (iPhone) dostane i cloudová kopie.
+  let id=draft.sessionID.flatMap(UUID.init(uuidString:)) ?? UUID()
+  if cloudOnly{try CloudLibrary.shared.enqueue(draft,root:root,sessionID:id)}else{try finishSession(draft,root:root)}
   if upload {
-   do{if !cloudOnly{try CloudLibrary.shared.enqueue(draft,root:root)}}
+   do{if !cloudOnly{try CloudLibrary.shared.enqueue(draft,root:root,sessionID:id)}}
    catch{showError(L("Poznámka je uložená lokálně. Cloudovou kopii se nepodařilo připravit.")+" "+error.localizedDescription)}
    let folder=live.cloudFolderID
    Task{@MainActor in await CloudLibrary.shared.sync();await CloudFolders.shared.refresh(CloudLibrary.shared.connection,folders:folder.flatMap{f in CloudLibrary.shared.takeChangedFolders().map{$0.union([f])}})}

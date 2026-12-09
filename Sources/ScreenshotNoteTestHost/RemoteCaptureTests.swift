@@ -371,4 +371,45 @@ func remoteCaptureTests()async throws{
  let gone=try await session.capture(ScreenshotNoteLink.CaptureRequest(seriesID:UUID(),displayID:7,target:target))
  try check(gone.failure == .displayGone,"unplugged display over the link: \(gone)")
  print("PASS: paired iPhone lists displays and takes remote shots through the listener; errors arrive typed")
+
+ // Uložení do relace: cíl se ověří prvním snímkem, Dokončit předá sérii s otevřením.
+ system.list=[builtIn,external]
+ var handed:[RemoteCaptureService.Handover]=[]
+ let existing=SessionRef.existing(id:"s1")
+ var accepted:[SessionRef]=[]
+ let library=LibrarySnapshot(sessions:[SessionInfo(id:"s1",title:"Onboarding",folderID:"f1",updatedAt:Date())],folders:[FolderInfo(id:"f1",name:"Projekt")])
+ await onMain{done in
+  routed.now={clock}
+  // Starší série z předchozích kroků se nepočítají.
+  routed.library={library}
+  routed.acceptsTarget={accepted.append($0);if case .existing("gone")=$0{return false};return true}
+  routed.deliver={h in if h.target == existing{handed.append(h)}}
+  done(())
+ }
+ try check(try await session.library() == library,"library over the link")
+ let missing=try await session.capture(ScreenshotNoteLink.CaptureRequest(seriesID:UUID(),displayID:1,target:.existing(id:"gone")))
+ try check(missing.failure == .targetUnavailable,"missing target: \(missing)")
+ let finished=UUID()
+ accepted=[]
+ clock=clock.addingTimeInterval(1)
+ _=try await session.capture(ScreenshotNoteLink.CaptureRequest(seriesID:finished,displayID:1,target:existing))
+ // Dokončit během snímku počká, snímek do série ještě patří.
+ system.duringCapture={routed.finish(device:link.deviceID,series:finished)}
+ clock=clock.addingTimeInterval(1)
+ let last=try await session.capture(ScreenshotNoteLink.CaptureRequest(seriesID:finished,displayID:7,target:existing))
+ system.duringCapture=nil
+ for _ in 0..<250 where await onMain({done in done(handed.isEmpty)}){try? await Task.sleep(nanoseconds:20_000_000)}
+ try check(last.failure == nil && last.indexInSeries == 2 && accepted.count == 1,"series target checked once: \(accepted)")
+ try check(handed.count == 1 && handed[0].open && handed[0].target == existing && handed[0].files.count == 2 && handed[0].files.allSatisfy{FileManager.default.fileExists(atPath:$0.path)},"finished series handed over: \(handed)")
+ // Další Dokončit téže série nic nepředá; nečinná série se uloží bez otevření.
+ try await session.finishSeries(finished)
+ let idle=UUID()
+ clock=clock.addingTimeInterval(1)
+ _=try await session.capture(ScreenshotNoteLink.CaptureRequest(seriesID:idle,displayID:1,target:existing))
+ clock=clock.addingTimeInterval(routed.seriesLifetime+1)
+ await onMain{done in routed.expireSeries();done(())}
+ for _ in 0..<250 where await onMain({done in done(handed.count<2)}){try? await Task.sleep(nanoseconds:20_000_000)}
+ try check(handed.count == 2 && !handed[1].open && handed[1].files.count == 1,"idle series saved without opening: \(handed.count)")
+ for h in handed{try? FileManager.default.removeItem(at:h.directory)}
+ print("PASS: remote series checks its target on the first shot, Finish hands it over to open the session, idle series are saved instead of deleted")
 }

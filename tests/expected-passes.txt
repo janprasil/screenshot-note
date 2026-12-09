@@ -159,3 +159,5 @@ PASS: iPhone display list: name, pixel size and a small JPEG thumbnail; none whe
 PASS: remote shot captures the whole display into the series, returns its index and a thumbnail, and holds local capture meanwhile
 PASS: remote shot errors are typed: locked or asleep Mac, missing permission, unplugged or moved display, failed capture, busy Mac, shots under 0.25 s apart, full series, bad target; idle series expire with their files
 PASS: paired iPhone lists displays and takes remote shots through the listener; errors arrive typed
+PASS: a session saved from iPhone shots keeps the ID the iPhone chose
+PASS: remote series checks its target on the first shot, Finish hands it over to open the session, idle series are saved instead of deleted

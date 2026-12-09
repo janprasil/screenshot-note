@@ -1,6 +1,7 @@
 import AppKit
 import Carbon
 import CoreGraphics
+import ScreenshotNoteLink
 
 final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
  var folderEntry:NSMenuItem?
@@ -13,6 +14,8 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
  var updateEntry:NSMenuItem?
  let cloudSettings=CloudSettings()
  var item:NSStatusItem!;var statusMenu:NSMenu?;let hotkeys=Hotkeys();var settings:SettingsController!;var composer:Composer?;var capturing=false;var browsingSavedSessions=false;var session:URL?
+ /// Appka končí: vzdálené série se ukládají bez oken.
+ var terminatingRemote=false
  private var folderTimer:Timer?;private var nextFolderRefresh=Date.distantPast
  let recording=RecordingController();var stopEntry:NSMenuItem?;var recordEntry:NSMenuItem?
  /// Okno prohlížeče v popředí při startu záznamu; kontext se po stopu žádá od něj.
@@ -81,6 +84,9 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
    let remote=RemoteCaptureService.shared
    remote.isBusy={[weak self] in self?.isBusy ?? true}
    remote.onCapturing={[weak self] in self?.capturing=$0}
+   remote.library={[weak self] in self?.remoteLibrary() ?? LibrarySnapshot(sessions:[],folders:[])}
+   remote.acceptsTarget={[weak self] in self?.remoteAccepts($0) ?? false}
+   remote.deliver={[weak self] in self?.deliverRemote($0)}
    remote.attach(to:LinkHost.shared)
    LinkHost.shared.start()
   }
@@ -305,7 +311,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
   let unsaved=unsavedQuickSessions().count;unsavedEntry?.isHidden=unsaved == 0;unsavedEntry?.title=LF("Neuložené relace (%d)…",unsaved)
   updateEntry?.title=Updates.shared.updateWaiting ? L("Nainstalovat aktualizaci…"):L("Zkontrolovat aktualizace…")
  }
- func applicationWillTerminate(_ notification:Notification){if LinkFeature.enabled{LinkHost.shared.stop();RemoteCaptureService.shared.clear()}}
+ func applicationWillTerminate(_ notification:Notification){if LinkFeature.enabled{terminatingRemote=true;LinkHost.shared.stop();RemoteCaptureService.shared.clear()}}
  /// Ukončení aplikace (i odhlášení systému) odloží otevřenou poznámku jako rozpracovanou.
  func applicationShouldTerminate(_ sender:NSApplication)->NSApplication.TerminateReply {
   guard let composer,let root=session else{return .terminateNow}
@@ -576,25 +582,8 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
      if result == 2 {
       let stored=try readDraft(draftRoot)
       if cloudOnly {
-       if cloudFolder,let previous=stored.previous,let topic=stored.topic {
-        guard let (id,shas)=CloudFolders.shared.serverImages(for:previous,topic:topic) else{throw CloudFailure(L("Relaci zatím nejde doplnit, protože její cloudová kopie není stažená. Zkus to po synchronizaci."))}
-        // Cizí relace v týmové složce: text zůstane jen v místním souboru, snímky přidat nejde.
-        if !CloudFolders.shared.mayChange(id,topic:topic) {
-         guard stored.images.count==shas.count else{throw CloudFailure(L("Do cizí relace v týmové složce smí snímky přidat jen autor nebo správce. Ulož je jako novou relaci."))}
-         CloudFolders.shared.keepLocalEdit(id,CloudLibrary.editFields(stored))
-         CloudFolders.shared.notify(L("Úprava cizí relace v týmové složce zůstala jen v místním souboru."))
-        } else if stored.images.count==shas.count {
-         // Bez nových snímků jde jen o úpravu textu (PATCH s revizí).
-         guard let (original,revision)=CloudFolders.shared.editBase(id,topic:topic) else{throw CloudFailure(L("Relaci zatím nejde doplnit, protože její cloudová kopie není stažená. Zkus to po synchronizaci."))}
-         try CloudLibrary.shared.enqueueEdit(stored,root:draftRoot,sessionID:id,base:shas,original:original,revision:revision,draftBase:stored.cloudBase)
-        } else {
-         // Doplnění posílá aktuální šablonu složky, server ji zapíše z manifestu.
-         var current=stored;if let folder=CloudFolders.shared.topics.first(where:{$0.cloudFolderID==topic.cloudFolderID}){current.topic?.markdownTemplate=folder.markdownTemplate;current.topic?.commentTemplate=folder.commentTemplate;current.topic?.imageTemplate=folder.imageTemplate}
-         // Revize a texty stažené verze chrání úpravy z webu před přepsáním.
-         let downloaded=CloudFolders.shared.editBase(id,topic:topic)
-         try CloudLibrary.shared.enqueue(current,root:draftRoot,sessionID:id,base:shas,revision:downloaded?.1,original:downloaded?.0)
-        }
-       } else {try CloudLibrary.shared.enqueue(stored,root:draftRoot)}
+       if cloudFolder,let previous=stored.previous,let topic=stored.topic{try appendToCloudSession(stored,previous:previous,topic:topic,root:draftRoot)}
+       else{try CloudLibrary.shared.enqueue(stored,root:draftRoot)}
        clearDraft(stored,root:draftRoot)
       } else {
        try finishSession(stored,root:draftRoot)
@@ -617,6 +606,26 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
    }
    try? fm.removeItem(at:root);try? fm.removeItem(at:recoveryRoot);self.session=nil;self.composer=nil
   };view.show()
+ }
+ /// Doplní uloženou relaci cloudové složky (snímky nebo jen text); okno i vzdálené snímky stejnou cestou.
+ func appendToCloudSession(_ stored:Draft,previous:PreviousSessionTarget,topic:Topic,root:URL)throws{
+  guard let (id,shas)=CloudFolders.shared.serverImages(for:previous,topic:topic) else{throw CloudFailure(L("Relaci zatím nejde doplnit, protože její cloudová kopie není stažená. Zkus to po synchronizaci."))}
+  // Cizí relace v týmové složce: text zůstane jen v místním souboru, snímky přidat nejde.
+  if !CloudFolders.shared.mayChange(id,topic:topic) {
+   guard stored.images.count==shas.count else{throw CloudFailure(L("Do cizí relace v týmové složce smí snímky přidat jen autor nebo správce. Ulož je jako novou relaci."))}
+   CloudFolders.shared.keepLocalEdit(id,CloudLibrary.editFields(stored))
+   CloudFolders.shared.notify(L("Úprava cizí relace v týmové složce zůstala jen v místním souboru."))
+  } else if stored.images.count==shas.count {
+   // Bez nových snímků jde jen o úpravu textu (PATCH s revizí).
+   guard let (original,revision)=CloudFolders.shared.editBase(id,topic:topic) else{throw CloudFailure(L("Relaci zatím nejde doplnit, protože její cloudová kopie není stažená. Zkus to po synchronizaci."))}
+   try CloudLibrary.shared.enqueueEdit(stored,root:root,sessionID:id,base:shas,original:original,revision:revision,draftBase:stored.cloudBase)
+  } else {
+   // Doplnění posílá aktuální šablonu složky, server ji zapíše z manifestu.
+   var current=stored;if let folder=CloudFolders.shared.topics.first(where:{$0.cloudFolderID==topic.cloudFolderID}){current.topic?.markdownTemplate=folder.markdownTemplate;current.topic?.commentTemplate=folder.commentTemplate;current.topic?.imageTemplate=folder.imageTemplate}
+   // Revize a texty stažené verze chrání úpravy z webu před přepsáním.
+   let downloaded=CloudFolders.shared.editBase(id,topic:topic)
+   try CloudLibrary.shared.enqueue(current,root:root,sessionID:id,base:shas,revision:downloaded?.1,original:downloaded?.0)
+  }
  }
  func discardParkedDraft(at storage:URL=draftRoot){
   if let parked=try? readDraft(storage){clearDraft(parked,root:storage)}else{try? fm.removeItem(at:storage.appendingPathComponent("draft.json"))}

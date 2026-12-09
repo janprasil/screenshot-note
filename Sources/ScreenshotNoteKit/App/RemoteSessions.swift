@@ -59,6 +59,9 @@ extension AppDelegate {
   return DeliveryLibrary(sessions:Array(unique.values),liveFolders:Set(topics.map(\.id)),liveSubfolders:subfolders)
  }
 
+ /// Rozhodnutí o cíli dávky z Fotek podle aktuální knihovny.
+ func remoteDecision(_ target:SessionRef)->DeliveryDecision{DeliveryResolver.resolve(Self.normalized(target),in:deliveryLibrary())}
+
  /// ID relace z iPhonu se porovnává malými písmeny, stejně jako v knihovně.
  private static func normalized(_ target:SessionRef)->SessionRef{
   switch target{
@@ -81,11 +84,11 @@ extension AppDelegate {
   var draft=Draft(images:images,comment:"",topic:Topics.initialTopic)
   switch DeliveryResolver.resolve(Self.normalized(handover.target),in:deliveryLibrary()){
   case .append(let id,_):
-   if appendToPending(images,root:root,id:id,open:handover.open){return}
+   if appendToPending(images,root:root,id:id,open:handover.open,keys:handover.keys){return}
    // Čekají jen nové snímky; s relací se spojí až při otevření, aby kopie nezastarala.
    if let found=remoteSessions().first(where:{$0.id==id}){draft=Draft(images:images,comment:"",title:found.session.title,topic:found.topic);draft.appendTo=id}
   case .create(let id,let title,let folder,let subfolder,_):
-   if appendToPending(images,root:root,id:id,open:handover.open){return}
+   if appendToPending(images,root:root,id:id,open:handover.open,keys:handover.keys){return}
    let topic=folder.flatMap{f in remoteTopics.first{$0.id==f}} ?? Topics.initialTopic
    draft=Draft(images:images,comment:"",title:title.isEmpty ? nil:title,topic:topic)
    // Relace uložená z dřívější série je v cloudu, jen ještě nestažená; další snímky ji doplní.
@@ -94,6 +97,7 @@ extension AppDelegate {
    if let subfolder,subfolder.hasPrefix(topic.id+"/"){draft.subfolder=String(subfolder.dropFirst(topic.id.count+1))}
   case .reject:break
   }
+  if !handover.keys.isEmpty{draft.remoteKeys=handover.keys}
   reviewRemote(draft,root:root,open:handover.open)
  }
 
@@ -101,8 +105,9 @@ extension AppDelegate {
  private static func remoteKey(_ draft:Draft)->String?{(draft.previous?.session ?? draft.appendTo ?? draft.sessionID)?.lowercased()}
 
  /// Okno, odložený koncept nebo čekající série se stejným cílem dostane snímky do sebe; uloží je uživatel.
- private func appendToPending(_ images:[String],root:URL,id:String,open:Bool)->Bool{
+ private func appendToPending(_ images:[String],root:URL,id:String,open:Bool,keys:[String])->Bool{
   if let composer,!terminatingRemote,Self.remoteKey(composer.draft) == id {
+   if !keys.isEmpty{composer.draft.remoteKeys=(composer.draft.remoteKeys ?? [])+keys}
    var failed:[String]=[]
    for image in images{
     let name=UUID().uuidString+".png",moved=composer.root.appendingPathComponent(name)
@@ -120,21 +125,22 @@ extension AppDelegate {
    return true
   }
   if let parked=try? readDraft(draftRoot),Self.remoteKey(parked) == id {
-   if !moveRemote(images,from:root,into:draftRoot,draft:parked){keepRest(root,like:parked)}
+   if !moveRemote(images,from:root,into:draftRoot,draft:parked,keys:keys){keepRest(root,like:parked)}
    if open && !terminatingRemote && composer == nil && !isBusy{resume()}
    return true
   }
   // Složku, se kterou pracuje otevřené okno, okno při zavření smaže; snímky by zmizely s ní.
   let busy=Set([composer?.root,session].compactMap{$0?.standardizedFileURL.path})
   guard let pending=unsavedQuickSessions().first(where:{Self.remoteKey($0.draft) == id && !busy.contains($0.root.standardizedFileURL.path)}) else{return false}
-  if !moveRemote(images,from:root,into:pending.root,draft:pending.draft){keepRest(root,like:pending.draft)}
+  if !moveRemote(images,from:root,into:pending.root,draft:pending.draft,keys:keys){keepRest(root,like:pending.draft)}
   if open,let updated=try? readDraft(pending.root){openReview(updated,root:pending.root)}
   return true
  }
 
  /// Přesune snímky do složky konceptu a zapíše ho; při chybě se snímky vrátí.
- private func moveRemote(_ images:[String],from root:URL,into folder:URL,draft:Draft)->Bool{
+ private func moveRemote(_ images:[String],from root:URL,into folder:URL,draft:Draft,keys:[String])->Bool{
   var draft=draft
+  if !keys.isEmpty{draft.remoteKeys=(draft.remoteKeys ?? [])+keys}
   for image in images{
    let name=UUID().uuidString+".png"
    guard (try? fm.moveItem(at:root.appendingPathComponent(image),to:folder.appendingPathComponent(name))) != nil else{continue}

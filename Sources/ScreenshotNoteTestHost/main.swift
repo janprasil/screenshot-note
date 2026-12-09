@@ -43,7 +43,7 @@ if CommandLine.arguments.contains("--bridge-self-test") {
 if CommandLine.arguments.contains("--link-self-test") {
  _ = NSApplication.shared;NSApp.setActivationPolicy(.prohibited)
  DispatchQueue.global().asyncAfter(deadline:.now()+60){fputs("iPhone link test timed out after 60 s.\n",stderr);exit(1)}
- Task{do{try await linkHostTests();try await linkPairingSessionTests();try await linkDevicesTests();try await remoteCaptureTests();exit(0)}catch{fputs("iPhone link test failed: \(error)\n",stderr);exit(1)}}
+ Task{do{try await linkHostTests();try await linkPairingSessionTests();try await linkDevicesTests();try await remoteCaptureTests();try await remoteBatchTests();exit(0)}catch{fputs("iPhone link test failed: \(error)\n",stderr);exit(1)}}
  dispatchMain()
 }
 

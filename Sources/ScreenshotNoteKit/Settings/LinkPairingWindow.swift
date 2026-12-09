@@ -146,11 +146,22 @@ final class LinkPairingWindow:NSObject,NSWindowDelegate {
  /// Spárované iPhony s posledním spojením, odebráním a přidáním dalšího.
  private func renderDevices(){
   let devices=self.devices
-  let box=DesignSurface(frame:NSRect(x:28,y:62,width:504,height:220),fill:AppPalette.paper,radius:10);box.border=AppPalette.stroke;content.addSubview(box)
+  let box=DesignSurface(frame:NSRect(x:28,y:150,width:504,height:132),fill:AppPalette.paper,radius:10);box.border=AppPalette.stroke;content.addSubview(box)
+  // Nastavení vzdálených snímků platí pro všechny iPhony.
+  for (i,(title,detail,on,action)) in [
+   (L("Potvrzovat každý vzdálený snímek"),L("Před snímkem z iPhonu se na Macu zeptám."),RemoteSettings.confirmEach,#selector(toggleConfirm(_:))),
+   (L("Zvuk závěrky"),L("Indikátor v rohu obrazovky se ukáže vždy."),RemoteSettings.shutterSound,#selector(toggleSound(_:)))
+  ].enumerated(){
+   let y:CGFloat=i == 0 ? 100:56
+   content.addSubview(designLabel(title,NSRect(x:28,y:y+18,width:420,height:18),weight:.medium))
+   content.addSubview(designLabel(detail,NSRect(x:28,y:y,width:420,height:16),size:11,color:AppPalette.secondary))
+   let toggle=NSSwitch(frame:NSRect(x:484,y:y+4,width:48,height:28));toggle.state=on ? .on:.off;toggle.target=self;toggle.action=action;toggle.setAccessibilityLabel(title)
+   content.addSubview(toggle)
+  }
   content.addSubview(styledButton(L("Přidat iPhone"),symbol:"plus",role:.primary,frame:NSRect(x:28,y:12,width:170,height:34),target:self,action:#selector(addPhone)))
   let rowHeight:CGFloat=42
-  let scroll=NSScrollView(frame:NSRect(x:1,y:1,width:502,height:218));scroll.drawsBackground=false;scroll.hasVerticalScroller=devices.count > 5;scroll.autohidesScrollers=true
-  let doc=LinkDeviceRows(frame:NSRect(x:0,y:0,width:502,height:max(218,rowHeight*CGFloat(devices.count))))
+  let scroll=NSScrollView(frame:NSRect(x:1,y:1,width:502,height:130));scroll.drawsBackground=false;scroll.hasVerticalScroller=devices.count > 3;scroll.autohidesScrollers=true
+  let doc=LinkDeviceRows(frame:NSRect(x:0,y:0,width:502,height:max(130,rowHeight*CGFloat(devices.count))))
   for (i,d) in devices.enumerated(){
    let y=rowHeight*CGFloat(i)
    let name=designLabel(d.name,NSRect(x:13,y:y+11,width:220,height:20),size:13,weight:.medium);doc.addSubview(name)
@@ -254,6 +265,8 @@ final class LinkPairingWindow:NSObject,NSWindowDelegate {
  @objc private func decline(){session.decline()}
  @objc private func newCode(){session.newInvite()}
  @objc private func addPhone(){startPairing()}
+ @objc private func toggleConfirm(_ sender:NSSwitch){RemoteSettings.confirmEach=sender.state == .on}
+ @objc private func toggleSound(_ sender:NSSwitch){RemoteSettings.shutterSound=sender.state == .on}
  @objc private func openNetworkSettings(){NSWorkspace.shared.open(Self.localNetworkSettings)}
 
  @objc private func removeDevice(_ sender:NSButton){

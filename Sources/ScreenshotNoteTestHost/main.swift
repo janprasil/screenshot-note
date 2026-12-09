@@ -76,6 +76,28 @@ if CommandLine.arguments.contains("--self-test") {
  let md=try fm.contentsOfDirectory(at:dest,includingPropertiesForKeys:nil).first{$0.pathExtension == "md"}!
  let content=try String(contentsOf:md,encoding:.utf8);assert(content.contains("# Můj nadpis\n\n# Screenshots\n"));assert(content.contains("# Description\n\nČeský komentář"));assert(content.components(separatedBy:"](<assets/").count == 6 && content.contains("![Screenshot 1](<assets/") && !content.contains("![[assets/"))
  let empty=try readDraft(root);assert(empty.images.isEmpty)
+ // Indikátor vzdálených snímků: dotaz, povolení na 10 min, bez odpovědi odmítnutí.
+ do {
+  let saved=(UserDefaults.standard.object(forKey:RemoteSettings.confirmKey),UserDefaults.standard.object(forKey:RemoteSettings.soundKey))
+  defer{UserDefaults.standard.set(saved.0,forKey:RemoteSettings.confirmKey);UserDefaults.standard.set(saved.1,forKey:RemoteSettings.soundKey)}
+  RemoteSettings.shutterSound=false
+  let hud=RemoteHUD(),phone=UUID()
+  var answers:[Bool]=[]
+  RemoteSettings.confirmEach=false
+  assert(!hud.needsConfirmation(phone));hud.confirm(device:phone,name:"iPhone",within:5){answers.append($0)};assert(answers == [true] && !hud.isAsking)
+  RemoteSettings.confirmEach=true
+  assert(hud.needsConfirmation(phone))
+  hud.confirm(device:phone,name:"iPhone",within:5){answers.append($0)};assert(hud.isAsking && hud.isVisible)
+  // Druhý dotaz naráz se odmítne.
+  hud.confirm(device:UUID(),name:"iPhone 2",within:5){answers.append($0)};assert(answers == [true,false])
+  hud.answerForTest(true,allowFor:RemoteHUD.allowWindow);assert(answers == [true,false,true] && !hud.isAsking && !hud.isVisible && !hud.needsConfirmation(phone))
+  hud.now={Date().addingTimeInterval(RemoteHUD.allowWindow+1)};assert(hud.needsConfirmation(phone))
+  hud.confirm(device:phone,name:"iPhone",within:0.05){answers.append($0)}
+  let until=Date().addingTimeInterval(2);while hud.isAsking && Date()<until{RunLoop.main.run(until:Date().addingTimeInterval(0.02))}
+  assert(answers == [true,false,true,false])
+  hud.shot(name:"iPhone",index:3,session:"Onboarding");assert(hud.isVisible);hud.hideForCapture();assert(!hud.isVisible)
+  print("PASS: remote shot indicator: asks on the Mac when confirming is on, allows a phone for 10 minutes, declines without an answer, hides before the next shot")
+ }
  // Nová relace z iPhonu dostane ID předem, aby ji iPhone našel v knihovně.
  var remoteDraft=Draft(images:["remote.png"],comment:"",title:"Z iPhonu");remoteDraft.sessionID=UUID().uuidString.lowercased()
  try Data([1]).write(to:root.appendingPathComponent("remote.png"));let remoteDest=root.appendingPathComponent("remote-output");try finish(remoteDraft,root:root,dest:remoteDest)

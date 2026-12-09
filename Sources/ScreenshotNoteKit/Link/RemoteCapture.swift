@@ -137,6 +137,16 @@ final class RemoteCaptureService{
  var acceptsTarget:(SessionRef)->Bool={_ in true}
  /// Uložení série do relace: Dokončit na iPhonu (`open`), nečinnost nebo ukončení appky. Bez příjemce se série smaže.
  var deliver:((Handover)->Void)?
+ /// Potvrzení snímku na Macu; odpověď do `within` sekund, jinak se bere jako odmítnutí. Nil = bez potvrzování.
+ var confirm:((_ device:UUID,_ within:TimeInterval,_ answer:@escaping (Bool)->Void)->Void)?
+ /// Zda se tenhle iPhone teď musí ptát; bez dotazu se potvrzení přeskočí.
+ var needsConfirmation:(UUID)->Bool={_ in true}
+ /// Snímek je v sérii: indikátor a zvuk závěrky.
+ var shotTaken:(_ device:UUID,_ series:UUID,_ index:Int,_ target:SessionRef)->Void={_,_,_,_ in}
+ /// Na odpověď z Macu zbude tolik času před limitem iPhonu, aby se stihl snímek i náhled.
+ static let captureReserve:TimeInterval=6
+ /// Nejdéle čekání na potvrzení na Macu.
+ static let confirmLimit:TimeInterval=10
  /// Série, která čeká na dokončení rozběhnutého snímku.
  private var finishAfterShot:Set<SeriesKey>=[]
  /// Cíl platí od prvního snímku série.
@@ -520,7 +530,7 @@ final class RemoteCaptureService{
 
  /// `deadline`: čas podle `uptime()`, po kterém už iPhone nečeká; pozdní snímek se zahodí.
  /// `awaitsDelivery`: snímek platí až po `acknowledge`; do té doby kvůli němu žádná série neustoupí.
- func capture(_ request:ScreenshotNoteLink.CaptureRequest,device:UUID,authorized:@escaping ()->Bool={true},deadline:TimeInterval = .infinity,awaitsDelivery:Bool=false,completion:@escaping (CaptureResult)->Void){
+ func capture(_ request:ScreenshotNoteLink.CaptureRequest,device:UUID,authorized:@escaping ()->Bool={true},deadline:TimeInterval = .infinity,awaitsDelivery:Bool=false,confirmed:Bool=false,completion:@escaping (CaptureResult)->Void){
   func fail(_ failure:CaptureFailure){completion(CaptureResult(requestID:request.requestID,failure:failure))}
   let key=SeriesKey(device:device,series:request.seriesID)
   guard request.target.isWellFormed else{fail(.targetUnavailable);return}
@@ -531,6 +541,18 @@ final class RemoteCaptureService{
   guard system.hasScreenAccess else{fail(.noScreenPermission);return}
   guard let display=system.displays().first(where:{$0.id == request.displayID}) else{fail(.displayGone);return}
   guard !display.asleep else{fail(.macLocked);return}
+  // Zapnuté potvrzování: Mac se zeptá, po povolení proběhnou všechny kontroly znovu.
+  if !confirmed,let confirm,needsConfirmation(device){
+   let within=min(Self.confirmLimit,deadline-Self.uptime()-Self.captureReserve)
+   guard within>1 else{fail(.tooSoon);return}
+   var answered=false
+   confirm(device,within){[weak self] ok in
+    guard !answered else{return};answered=true
+    guard let self,ok else{fail(.declinedOnMac);return}
+    self.capture(request,device:device,authorized:authorized,deadline:deadline,awaitsDelivery:awaitsDelivery,confirmed:true,completion:completion)
+   }
+   return
+  }
   expireSeries()
   // Nová série má vždy novou složku; nesmazaná složka dřívějšího pokusu se tak znovu nepoužije.
   let current=series[key] ?? Series(target:request.target,directory:staging.appendingPathComponent(device.uuidString+"-"+request.seriesID.uuidString+"-"+UUID().uuidString),files:[],lastShot:now())
@@ -582,6 +604,7 @@ final class RemoteCaptureService{
     if !awaitsDelivery{evictOverLimit(keeping:key)}
     // Snímek vznikl na odemčeném Macu; náhled po zamčení už nejde ven.
     let allowed=system.hasScreenAccess && !system.isLocked && system.lockCount == locks
+    shotTaken(device,request.seriesID,index,updated.target)
     completion(CaptureResult(requestID:request.requestID,indexInSeries:index,thumbnail:allowed ? thumbnail:nil))
    }
    // Pomalé dekódování náhledu nezdrží potvrzení přes limit iPhonu.

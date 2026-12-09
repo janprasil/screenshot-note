@@ -102,6 +102,9 @@ extension AppDelegate {
  private func createRemote(_ images:[String],root:URL,id:String,title:String,folder:LibraryID?,subfolder:LibraryID?,open:Bool){
   let topic=folder.flatMap{f in remoteTopics.first{$0.id==f}} ?? Topics.initialTopic
   var draft=Draft(images:images,comment:"",title:title.isEmpty ? nil:title,topic:topic)
+  // Už nahrané ID by enqueue tiše přeskočil; snímky pak dostanou novou relaci.
+  let taken=topic.cloudFolderID.map{folder in UUID(uuidString:id).map{CloudLibrary.shared.isCommitted($0,folder:folder)} ?? false} ?? false
+  let id=taken ? UUID().uuidString.lowercased():id
   draft.sessionID=id
   if let subfolder,subfolder.hasPrefix(topic.id+"/"){draft.subfolder=String(subfolder.dropFirst(topic.id.count+1))}
   // Cíl volí iPhone; zapamatovaná podsložka okna se nepoužije.

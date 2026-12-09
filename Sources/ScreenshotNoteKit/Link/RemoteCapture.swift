@@ -101,6 +101,10 @@ final class RemoteCaptureService{
  static let listBudget:TimeInterval=12
  /// Zámek, kterým tahle instance drží svou složku; úklid jiných instancí ji tak nesmaže.
  private var ownerLock:Int32 = -1
+ /// Připojená instance snímá jen do složky, kterou drží zamčenou.
+ private var ownsStaging:Bool{!attached || ownerLock >= 0}
+ /// Na výsledek snímku iPhone čeká 20 s; rezerva na ukončení procesu a odpověď.
+ static let captureBudget:TimeInterval=17
  /// Náhledy displejů se znovu snímají nejdřív po této době; mezitím se vrací uložené.
  var thumbnailReuse:TimeInterval=5
  /// Nejvýš tolik bajtů snímků čeká v dočasné složce.
@@ -146,10 +150,16 @@ final class RemoteCaptureService{
  /// Požadavky ověřených iPhonů jdou sem; snímky z minulého běhu se smažou.
  func attach(to host:LinkHost){
   attached=true
+  // Založení složky a úklid cizích běží pod společným zámkem; dvě spouštěné instance si nesmažou složky.
+  let parent=staging.deletingLastPathComponent()
+  try? FileManager.default.createDirectory(at:parent,withIntermediateDirectories:true)
+  let setup=open(parent.appendingPathComponent(".setup").path,O_RDWR|O_CREAT|O_CLOEXEC,0o600)
+  if setup >= 0{flock(setup,LOCK_EX)}
   try? FileManager.default.removeItem(at:staging)
   try? FileManager.default.createDirectory(at:staging,withIntermediateDirectories:true)
   ownerLock=Self.lockOwnership(of:staging)
   Self.removeAbandoned(besides:staging)
+  if setup >= 0{close(setup)}
   host.handleRequests{[weak self,weak host] frame,peer,request in
    let message=frame.message
    guard let self else{request();return}
@@ -179,7 +189,7 @@ final class RemoteCaptureService{
  /// Smaže složky jiných instancí, které nikdo nedrží zamčené; PID se může opakovat, zámek ne.
  static func removeAbandoned(besides staging:URL){
   let parent=staging.deletingLastPathComponent()
-  for name in (try? FileManager.default.contentsOfDirectory(atPath:parent.path)) ?? [] where name != staging.lastPathComponent{
+  for name in (try? FileManager.default.contentsOfDirectory(atPath:parent.path)) ?? [] where name != staging.lastPathComponent && !name.hasPrefix("."){
    let directory=parent.appendingPathComponent(name)
    let fd=open(directory.appendingPathComponent(".owner").path,O_RDONLY|O_CLOEXEC)
    if fd >= 0{
@@ -232,7 +242,7 @@ final class RemoteCaptureService{
   case .listDisplays:listDisplays(wanted:authorized,within:Self.listBudget-waited){reply(.displays($0))}
   case .capture(let request):
    if waited>Self.queueLimit{reply(.captureResult(CaptureResult(requestID:request.requestID,failure:.tooSoon)));return}
-   capture(request,device:device,authorized:authorized){reply(.captureResult($0))}
+   capture(request,device:device,authorized:authorized,deadline:Self.uptime()+Self.captureBudget-waited){reply(.captureResult($0))}
   // iPhone čeká na knihovnu hned po displejích; relace a složky doplní tiché ukládání do relace.
   case .listLibrary:reply(.library(LibrarySnapshot(sessions:[],folders:[])))
   default:finished()
@@ -272,7 +282,7 @@ final class RemoteCaptureService{
  private func collectDisplays(deadline:TimeInterval,wanted:@escaping ()->Bool,_ completion:@escaping ([DisplayInfo])->Void){
   let displays=system.displays()
   // Bez oprávnění, na zamčeném Macu nebo s plným diskem přijde seznam bez náhledů.
-  guard system.hasScreenAccess,!system.isLocked,stagedBytes<stagingBudget,hasFreeSpace(),previewsRunning == 0 else{completion(Self.fitted(displays.map{$0.info(thumbnail:cachedThumbnail($0))}));return}
+  guard ownsStaging,system.hasScreenAccess,!system.isLocked,stagedBytes<stagingBudget,hasFreeSpace(),previewsRunning == 0 else{completion(Self.fitted(displays.map{$0.info(thumbnail:cachedThumbnail($0))}));return}
   // Častá obnova dostane nedávné náhledy, pokud se rozložení displejů nezměnilo.
   if let cache=thumbnailCache,now().timeIntervalSince(cache.at)<thumbnailReuse,cache.displays == displays{
    completion(Self.fitted(displays.map{$0.info(thumbnail:cache.thumbnails[$0.id])}));return
@@ -285,23 +295,27 @@ final class RemoteCaptureService{
   var done=false,blocked=false
   let locks=system.lockCount,layout=system.layoutCount
   // Celá obnova má jeden limit, iPhone na odpověď čeká 15 s; po něm jdou hotové náhledy.
-  DispatchQueue.main.asyncAfter(deadline:.now()+deadline){finish()}
+  // Hodiny i limit běží i ve spánku Macu; iPhone mezitím čeká dál.
+  let end=Self.uptime()+deadline
+  DispatchQueue.main.asyncAfter(wallDeadline:.now()+deadline){finish()}
   func next(){
    guard !done else{return}
    // Zamčení nebo ztráta oprávnění během obnovy zahodí celou dávku, i když se mezitím vrátí.
    if system.isLocked || system.lockCount != locks || system.layoutCount != layout || !system.hasScreenAccess{blocked=true}
    // Bez oprávněného čekatele (odebraný iPhone) se další displej nesnímá.
-   guard !blocked,!queue.isEmpty,wanted() else{finish();return}
+   // Po limitu nebo s plným diskem jde ven, co je hotové.
+   guard !blocked,!queue.isEmpty,wanted(),Self.uptime()<end,stagedBytes<stagingBudget,hasFreeSpace() else{finish();return}
    let display=queue.removeFirst()
    let file=directory.appendingPathComponent("\(display.id).png")
    previewsRunning+=1
    system.capture(display,to:file){[self] ok in
-    previewsRunning-=1
-    // Displej, který se mezitím přesunul, by v náhledu ukázal jiný obsah.
+    // Displej, který se mezitím přesunul, by v náhledu ukázal jiný obsah; po odpovědi se už nedekóduje.
     let size=Int64((try? file.resourceValues(forKeys:[.fileSizeKey]).fileSize) ?? 0)
-    guard ok,isUnchanged(display) else{discard(file,bytes:size);next();return}
+    guard ok,!done,isUnchanged(display) else{discard(file,bytes:size);previewsRunning-=1;next();return}
+    // Slot drží i dekódování; další obnova nezačne, dokud plný obrázek leží v paměti.
     Self.makeThumbnail(file){thumbnail in
      discard(file,bytes:size)
+     previewsRunning-=1
      if !done{thumbnails[display.id]=thumbnail}
      next()
     }
@@ -356,7 +370,8 @@ final class RemoteCaptureService{
 
  // MARK: Snímek
 
- func capture(_ request:ScreenshotNoteLink.CaptureRequest,device:UUID,authorized:@escaping ()->Bool={true},completion:@escaping (CaptureResult)->Void){
+ /// `deadline`: čas podle `uptime()`, po kterém už iPhone nečeká; pozdní snímek se zahodí.
+ func capture(_ request:ScreenshotNoteLink.CaptureRequest,device:UUID,authorized:@escaping ()->Bool={true},deadline:TimeInterval = .infinity,completion:@escaping (CaptureResult)->Void){
   func fail(_ failure:CaptureFailure){completion(CaptureResult(requestID:request.requestID,failure:failure))}
   let key=SeriesKey(device:device,series:request.seriesID)
   guard request.target.isWellFormed else{fail(.targetUnavailable);return}
@@ -369,7 +384,7 @@ final class RemoteCaptureService{
   // Nová série má vždy novou složku; nesmazaná složka dřívějšího pokusu se tak znovu nepoužije.
   let current=series[key] ?? Series(target:request.target,directory:staging.appendingPathComponent(device.uuidString+"-"+request.seriesID.uuidString+"-"+UUID().uuidString),files:[],lastShot:now())
   // Plná série nebo skoro plný disk: snímek by Mac stejně neudržel.
-  guard current.files.count<maxShotsPerSeries,stagedBytes<stagingBudget,hasFreeSpace() else{fail(.internalError);return}
+  guard ownsStaging,current.files.count<maxShotsPerSeries,stagedBytes<stagingBudget,hasFreeSpace() else{fail(.internalError);return}
   // Odstup se hlídá i na Macu, nejen na iPhonu.
   guard throttle.allow(at:now()) else{fail(.tooSoon);return}
   do{try FileManager.default.createDirectory(at:current.directory,withIntermediateDirectories:true)}catch{fail(.internalError);return}
@@ -382,7 +397,7 @@ final class RemoteCaptureService{
    let size=Int64((try? file.resourceValues(forKeys:[.fileSizeKey]).fileSize) ?? 0)
    // Snímek se přijme jen z odemčeného Macu s oprávněním, z nezměněného displeje a v bajtovém limitu.
    // Odebraný iPhone už snímek nedostane a do série se nepřidá.
-   guard ok,authorized(),isUnchanged(display),system.layoutCount == layout,!system.isLocked,system.lockCount == locks,system.hasScreenAccess,stagedBytes+size <= stagingBudget else{
+   guard ok,authorized(),Self.uptime() <= deadline,isUnchanged(display),system.layoutCount == layout,!system.isLocked,system.lockCount == locks,system.hasScreenAccess,stagedBytes+size <= stagingBudget else{
     discard(file,bytes:size)
     // Série bez jediného snímku by složku nechala ležet mimo úklid.
     if series[key] == nil{discard(current.directory)}

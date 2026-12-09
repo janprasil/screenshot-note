@@ -257,6 +257,10 @@ func remoteCaptureTests()async throws{
  let queuedBefore=system.captures
  let late:LinkMessage=await onMain{done in service.handle(.capture(ScreenshotNoteLink.CaptureRequest(seriesID:UUID(),displayID:1,target:target)),device:phone,reply:done,waited:9)}
  if case .captureResult(let r)=late{try check(r.failure == .tooSoon && system.captures == queuedBefore,"late queued shot: \(r)")}else{throw RemoteTestError(message:"late queued shot: \(late)")}
+ // iPhone přestal čekat během snímání (třeba spánek Macu): snímek se do série nepřidá.
+ clock=clock.addingTimeInterval(1)
+ let pastDeadline:CaptureResult=await onMain{done in service.capture(ScreenshotNoteLink.CaptureRequest(seriesID:UUID(),displayID:1,target:target),device:phone,deadline:RemoteCaptureService.uptime()-1,completion:done)}
+ try check(pastDeadline.failure != nil && pastDeadline.thumbnail == nil,"shot past the iPhone deadline: \(pastDeadline)")
  // Odstup mezi snímky hlídá i Mac.
  let throttled=UUID()
  _=await shoot(series:throttled)

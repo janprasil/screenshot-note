@@ -305,7 +305,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
   let unsaved=unsavedQuickSessions().count;unsavedEntry?.isHidden=unsaved == 0;unsavedEntry?.title=LF("Neuložené relace (%d)…",unsaved)
   updateEntry?.title=Updates.shared.updateWaiting ? L("Nainstalovat aktualizaci…"):L("Zkontrolovat aktualizace…")
  }
- func applicationWillTerminate(_ notification:Notification){if LinkFeature.enabled{LinkHost.shared.stop()}}
+ func applicationWillTerminate(_ notification:Notification){if LinkFeature.enabled{LinkHost.shared.stop();RemoteCaptureService.shared.clear()}}
  /// Ukončení aplikace (i odhlášení systému) odloží otevřenou poznámku jako rozpracovanou.
  func applicationShouldTerminate(_ sender:NSApplication)->NSApplication.TerminateReply {
   guard let composer,let root=session else{return .terminateNow}

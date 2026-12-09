@@ -74,7 +74,12 @@ final class RemoteCaptureService{
  var isBusy:()->Bool={false}
  /// Vzdálený snímek začal (true) nebo skončil; místní snímání mezitím čeká.
  var onCapturing:(Bool)->Void={_ in}
- var now:()->Date={Date()}
+ /// Monotónní čas; posun systémových hodin nesmí zastavit spoušť ani úklid.
+ var now:()->Date={Date(timeIntervalSinceReferenceDate:ProcessInfo.processInfo.systemUptime)}
+ /// Náhledy displejů se znovu snímají nejdřív po této době; mezitím se vrací uložené.
+ var thumbnailReuse:TimeInterval=5
+ /// Nejvýš tolik bajtů snímků čeká v dočasné složce.
+ var stagingBudget:Int64=2<<30
  /// Série bez nového snímku se po této době zahodí i se soubory.
  var seriesLifetime:TimeInterval=3600
  /// Nejvýš tolik rozpracovaných sérií; nejstarší ustoupí.
@@ -84,7 +89,9 @@ final class RemoteCaptureService{
 
  private struct SeriesKey:Hashable{let device:UUID;let series:UUID}
  /// Cíl platí od prvního snímku série.
- private struct Series{let target:SessionRef;let directory:URL;var files:[URL];var lastShot:Date}
+ private struct Series{let target:SessionRef;let directory:URL;var files:[URL];var lastShot:Date;var bytes:Int64=0}
+ /// Poslední náhledy a rozložení displejů, ze kterého vznikly.
+ private var thumbnailCache:(at:Date,displays:[RemoteDisplay],thumbnails:[CGDirectDisplayID:Data])?
  private var series:[SeriesKey:Series]=[:]
  private var capturing=false
  /// Série, do které právě vzniká snímek; úklid ji nechá být.
@@ -99,11 +106,12 @@ final class RemoteCaptureService{
  /// Požadavky ověřených iPhonů jdou sem; snímky z minulého běhu se smažou.
  func attach(to host:LinkHost){
   try? FileManager.default.removeItem(at:staging)
-  host.handleRequests{[weak self] frame,peer,done in
+  host.handleRequests{[weak self,weak host] frame,peer,done in
    let message=frame.message
    // Příjmový limit se uvolní až po odeslání odpovědi; iPhone tak nezahltí ani odchozí frontu.
    DispatchQueue.main.async{
-    guard let self else{done();return}
+    // iPhone mohl být mezitím odebraný; jeho požadavek už nic nespustí.
+    guard let self,host?.isAuthorized(peer) == true else{done();return}
     self.handle(message,device:peer.deviceID,reply:{peer.send(Frame($0),sent:done)},finished:done)
    }
   }
@@ -120,6 +128,9 @@ final class RemoteCaptureService{
   default:finished()
   }
  }
+
+ /// Smaže všechny rozpracované série, třeba při ukončení appky.
+ func clear(){series.removeAll();thumbnailCache=nil;try? FileManager.default.removeItem(at:staging)}
 
  /// Snímky série v pořadí pořízení.
  func files(device:UUID,series id:UUID)->[URL]{series[SeriesKey(device:device,series:id)]?.files ?? []}
@@ -143,6 +154,10 @@ final class RemoteCaptureService{
   let displays=system.displays()
   // Bez oprávnění, na zamčeném Macu nebo s plným diskem přijde seznam bez náhledů.
   guard system.hasScreenAccess,!system.isLocked,hasFreeSpace() else{completion(displays.map{$0.info(thumbnail:nil)});return}
+  // Častá obnova dostane nedávné náhledy, pokud se rozložení displejů nezměnilo.
+  if let cache=thumbnailCache,now().timeIntervalSince(cache.at)<thumbnailReuse,cache.displays == displays{
+   completion(displays.map{$0.info(thumbnail:cache.thumbnails[$0.id])});return
+  }
   let directory=staging.appendingPathComponent("displays-"+UUID().uuidString)
   try? FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
   var thumbnails:[CGDirectDisplayID:Data]=[:]
@@ -160,7 +175,9 @@ final class RemoteCaptureService{
    try? FileManager.default.removeItem(at:directory)
    // Mac se mohl mezitím zamknout nebo přeskládat displeje; takové náhledy nejdou ven.
    let allowed=system.hasScreenAccess && !system.isLocked
-   completion(displays.map{$0.info(thumbnail:allowed && isUnchanged($0) ? thumbnails[$0.id]:nil)})
+   let kept=thumbnails.filter{id,_ in allowed && displays.first{$0.id == id}.map(isUnchanged) == true}
+   thumbnailCache=allowed ? (now(),displays,kept):nil
+   completion(displays.map{$0.info(thumbnail:kept[$0.id])})
   }
  }
 
@@ -191,7 +208,7 @@ final class RemoteCaptureService{
   expireSeries()
   let current=series[key] ?? Series(target:request.target,directory:staging.appendingPathComponent(device.uuidString+"-"+request.seriesID.uuidString),files:[],lastShot:now())
   // Plná série nebo skoro plný disk: snímek by Mac stejně neudržel.
-  guard current.files.count<maxShotsPerSeries,hasFreeSpace() else{fail(.internalError);return}
+  guard current.files.count<maxShotsPerSeries,stagedBytes<stagingBudget,hasFreeSpace() else{fail(.internalError);return}
   // Odstup se hlídá i na Macu, nejen na iPhonu.
   guard throttle.allow(at:now()) else{fail(.tooSoon);return}
   do{try FileManager.default.createDirectory(at:current.directory,withIntermediateDirectories:true)}catch{fail(.internalError);return}
@@ -208,7 +225,9 @@ final class RemoteCaptureService{
     return
    }
    var updated=series[key] ?? current
-   updated.files.append(file);updated.lastShot=now();series[key]=updated
+   updated.files.append(file);updated.lastShot=now()
+   updated.bytes+=Int64((try? file.resourceValues(forKeys:[.fileSizeKey]).fileSize) ?? 0)
+   series[key]=updated
    // Nad limitem ustoupí nejstarší série, až když nová má snímek.
    evictOverLimit(keeping:key)
    scheduleCleanup()
@@ -220,6 +239,8 @@ final class RemoteCaptureService{
    }
   }
  }
+
+ private var stagedBytes:Int64{series.values.reduce(0){$0+$1.bytes}}
 
  private func hasFreeSpace()->Bool{
   let values=try? staging.deletingLastPathComponent().resourceValues(forKeys:[.volumeAvailableCapacityForImportantUsageKey])

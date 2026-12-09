@@ -56,6 +56,7 @@ func remoteCaptureTests()async throws{
  // Hodiny posouvá test; odstup 0,25 s mezi snímky tak platí jen tam, kde se zkouší.
  var clock=Date()
  service.now={clock}
+ service.thumbnailReuse=0
 
  // Seznam displejů: název, rozlišení v pixelech a malý JPEG náhled.
  var displays:[DisplayInfo]=await onMain{service.listDisplays($0)}
@@ -103,6 +104,20 @@ func remoteCaptureTests()async throws{
   for _ in 0..<total{service.listDisplays{lists.append($0);if lists.count == total{done(lists)}}}
  }
  try check(many.filter{$0.allSatisfy{$0.thumbnail == nil}}.count == 2 && many.filter{$0.allSatisfy{$0.thumbnail != nil}}.count == RemoteCaptureService.maxDisplayWaiters,"display waiters over the limit")
+ // Častá obnova vrátí nedávné náhledy, nový se pořídí až po čase nebo při změně displejů.
+ service.thumbnailReuse=5
+ clock=clock.addingTimeInterval(6)
+ let cached=system.captures
+ _=await onMain{service.listDisplays($0)}
+ displays=await onMain{service.listDisplays($0)}
+ try check(system.captures-cached == 2 && displays.allSatisfy{$0.thumbnail != nil},"recent thumbnails not reused: \(system.captures-cached)")
+ clock=clock.addingTimeInterval(6)
+ _=await onMain{service.listDisplays($0)}
+ try check(system.captures-cached == 4,"thumbnails not refreshed after the reuse window")
+ system.list[1].asleep=true
+ displays=await onMain{service.listDisplays($0)}
+ try check(system.captures-cached == 5 && displays[1].thumbnail == nil,"changed displays reused old thumbnails")
+ system.list[1].asleep=false;service.thumbnailReuse=0
  print("PASS: iPhone display list: name, pixel size and a small JPEG thumbnail; none when asleep, locked or without permission")
 
  // Snímek: pořadí v sérii a náhled; soubory zůstávají pro uložení do relace.
@@ -208,6 +223,11 @@ func remoteCaptureTests()async throws{
  result=await shoot(series:third)
  try check(result.failure == .internalError,"full series: \(result)")
  service.maxShotsPerSeries=500
+ // Bajtový limit dočasných snímků.
+ service.stagingBudget=1
+ result=await shoot(series:third)
+ try check(result.failure == .internalError,"staging over the byte budget: \(result)")
+ service.stagingBudget=2<<30
  // Prošlá série se zahodí i bez dalšího snímku a navázaný snímek začne znovu od jedničky.
  clock=clock.addingTimeInterval(service.seriesLifetime+1)
  await onMain{done in service.expireSeries();done(())}

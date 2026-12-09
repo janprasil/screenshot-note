@@ -15,14 +15,26 @@ enum ScreenCapture {
   ["-R",[bounds.minX,bounds.minY,bounds.width,bounds.height].map{String(Int($0.rounded()))}.joined(separator:",")]
  }
 
- /// Snímek celého displeje do souboru; `completion` běží na hlavní frontě a hlásí, zda soubor vznikl.
- static func captureDisplay(bounds:CGRect,to file:URL,completion:@escaping (Bool)->Void){
+ /// Snímek celého displeje do souboru; `completion` běží jednou na hlavní frontě a hlásí, zda soubor vznikl.
+ /// Zaseknutý proces se po `timeout` ukončí a snímek selže.
+ static func captureDisplay(bounds:CGRect,to file:URL,timeout:TimeInterval=10,completion:@escaping (Bool)->Void){
   let process=process(arguments:regionArguments(bounds),file:file)
+  var finished=false
+  func finish(_ ok:Bool){
+   guard !finished else{return}
+   finished=true;completion(ok)
+  }
   process.terminationHandler={p in
    let ok=p.terminationStatus == 0 && FileManager.default.fileExists(atPath:file.path)
-   DispatchQueue.main.async{completion(ok)}
+   DispatchQueue.main.async{finish(ok)}
   }
-  do{try process.run()}catch{DispatchQueue.main.async{completion(false)}}
+  do{try process.run()}catch{DispatchQueue.main.async{finish(false)};return}
+  DispatchQueue.main.asyncAfter(deadline:.now()+timeout){
+   guard !finished else{return}
+   if process.isRunning{process.terminate()}
+   try? FileManager.default.removeItem(at:file)
+   finish(false)
+  }
  }
 
  /// Zmenšený JPEG obrázku, delší strana nejvýš `maxPixels`.

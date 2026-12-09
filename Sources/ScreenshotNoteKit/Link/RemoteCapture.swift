@@ -19,6 +19,8 @@ protocol RemoteCaptureSystem:AnyObject{
  var isLocked:Bool{get}
  /// Roste s každým zamčením obrazovky; zachytí i zamčení a odemčení mezi dvěma dotazy.
  var lockCount:Int{get}
+ /// Roste s každou změnou rozložení displejů; výřez podle bounds pak nemusí sedět.
+ var layoutCount:Int{get}
  var hasScreenAccess:Bool{get}
  /// Celý displej do souboru; `completion` na hlavní frontě.
  func capture(_ display:RemoteDisplay,to file:URL,completion:@escaping (Bool)->Void)
@@ -27,9 +29,16 @@ protocol RemoteCaptureSystem:AnyObject{
 /// Skutečný Mac: displeje z CoreGraphics, snímek přes snímací pipeline appky.
 final class LiveRemoteCaptureSystem:RemoteCaptureSystem{
  private(set) var lockCount=0
+ private(set) var layoutCount=0
  private var observer:NSObjectProtocol?
  init(){
   observer=DistributedNotificationCenter.default().addObserver(forName:Notification.Name("com.apple.screenIsLocked"),object:nil,queue:.main){[weak self] _ in self?.lockCount+=1}
+  // Systém volá i před změnou rozložení; počítadlo stačí zvednout při každém volání.
+  CGDisplayRegisterReconfigurationCallback({_,_,context in
+   guard let context else{return}
+   let system=Unmanaged<LiveRemoteCaptureSystem>.fromOpaque(context).takeUnretainedValue()
+   DispatchQueue.main.async{system.layoutCount+=1}
+  },Unmanaged.passUnretained(self).toOpaque())
  }
  func displays()->[RemoteDisplay]{
   var names:[CGDirectDisplayID:String]=[:]
@@ -110,10 +119,10 @@ final class RemoteCaptureService{
  /// Soubory, které se nepodařilo smazat; počítají se do rozpočtu a úklid je zkouší znovu.
  private var orphans:[URL:Int64]=[:]
  private var cleanupScheduled=false
- /// Rozpracované obnovy seznamu displejů po iPhonech.
+ /// Rozpracované požadavky po iPhonech, počítané na frontě hosta.
  private let pendingLock=NSLock()
- private var pendingLists:[UUID:Int]=[:]
- static let maxPendingLists=2
+ /// Čekající práce po iPhonech; jen hlavní fronta.
+ private var queues:[UUID:[(@escaping ()->Void)->Void]]=[:]
  /// Nad tolik rozpracovaných požadavků jednoho iPhonu se další zahodí; běžný iPhone jich má pár.
  static let maxPendingRequests=16
  private var pendingRequests:[UUID:Int]=[:]
@@ -133,14 +142,15 @@ final class RemoteCaptureService{
    let message=frame.message
    guard let self else{request();return}
    // Zahlcující iPhone přijde o spojení; jinak by drobné rámce dál plnily frontu.
-   guard let admitted=self.admit(message,device:peer.deviceID,release:request) else{request();peer.close();return}
-   // Příjmový limit se uvolní až po odeslání odpovědi; iPhone tak nezahltí ani odchozí frontu.
-   let done=admitted.release
+   guard let release=self.admit(device:peer.deviceID,release:request) else{request();peer.close();return}
+   // Požadavky jednoho iPhonu jdou po sobě; odpovědi a uvolnění limitu tak drží pořadí rámců.
    DispatchQueue.main.async{
-    // iPhone mohl být mezitím odebraný; jeho požadavek už nic nespustí.
-    guard host?.isAuthorized(peer) == true else{done();return}
-    if admitted.plain{peer.send(Frame(.displays(self.system.displays().map{$0.info(thumbnail:nil)})),sent:done);return}
-    self.handle(message,device:peer.deviceID,reply:{peer.send(Frame($0),sent:done)},finished:done,authorized:{host?.isAuthorized(peer) == true})
+    self.enqueue(peer.deviceID){next in
+     let done={release();next()}
+     // iPhone mohl být mezitím odebraný nebo odpojený; jeho požadavek už nic nespustí.
+     guard host?.isAuthorized(peer) == true else{done();return}
+     self.handle(message,device:peer.deviceID,reply:{peer.send(Frame($0),sent:done)},finished:done,authorized:{host?.isAuthorized(peer) == true})
+    }
    }
   }
  }
@@ -154,25 +164,36 @@ final class RemoteCaptureService{
   }
  }
 
- /// Počítá rozpracované požadavky iPhonu; nil = zahlcuje, požadavek se zahodí.
- /// `plain`: nad limitem obnov dostane seznam displejů bez náhledů. `release` vrací započtení.
- private func admit(_ message:LinkMessage,device:UUID,release:@escaping ()->Void)->(plain:Bool,release:()->Void)?{
-  var isList=false
-  if case .listDisplays=message{isList=true}
+ /// Počítá rozpracované požadavky iPhonu; nil = zahlcuje. Vrací uvolnění započtení.
+ private func admit(device:UUID,release:@escaping ()->Void)->(()->Void)?{
   pendingLock.lock();defer{pendingLock.unlock()}
   guard pendingRequests[device,default:0]<Self.maxPendingRequests else{return nil}
   pendingRequests[device,default:0]+=1
-  let plain=isList && pendingLists[device,default:0] >= Self.maxPendingLists
-  if isList{pendingLists[device,default:0]+=1}
-  return (plain,{[weak self] in
-   if let self{
-    self.pendingLock.lock()
-    self.pendingRequests[device,default:1]-=1
-    if isList{self.pendingLists[device,default:1]-=1}
-    self.pendingLock.unlock()
-   }
+  return{[weak self] in
+   if let self{self.pendingLock.lock();self.pendingRequests[device,default:1]-=1;self.pendingLock.unlock()}
    release()
-  })
+  }
+ }
+
+ /// Fronta požadavků jednoho iPhonu; práce dostane `next`, které spustí další.
+ private func enqueue(_ device:UUID,_ job:@escaping (_ next:@escaping ()->Void)->Void){
+  queues[device,default:[]].append(job)
+  if queues[device]!.count == 1{run(device)}
+ }
+
+ private func run(_ device:UUID){
+  guard let job=queues[device]?.first else{return}
+  var called=false
+  job{[weak self] in
+   guard !called else{return}
+   called=true
+   DispatchQueue.main.async{
+    guard let self else{return}
+    self.queues[device]?.removeFirst()
+    if self.queues[device]?.isEmpty == true{self.queues[device]=nil}
+    self.run(device)
+   }
+  }
  }
 
  /// Každý požadavek skončí právě jednou: odpovědí `reply`, nebo bez ní voláním `finished`.
@@ -181,7 +202,7 @@ final class RemoteCaptureService{
   dispatchPrecondition(condition:.onQueue(.main))
   switch message{
   case .listDisplays:listDisplays(wanted:authorized){reply(.displays($0))}
-  case .capture(let request):capture(request,device:device){reply(.captureResult($0))}
+  case .capture(let request):capture(request,device:device,authorized:authorized){reply(.captureResult($0))}
   // iPhone čeká na knihovnu hned po displejích; relace a složky doplní tiché ukládání do relace.
   case .listLibrary:reply(.library(LibrarySnapshot(sessions:[],folders:[])))
   default:finished()
@@ -227,13 +248,13 @@ final class RemoteCaptureService{
   // Displeje jeden po druhém; na disku leží nejvýš jeden plný snímek.
   var queue=displays.filter{!$0.asleep}
   var done=false,blocked=false
-  let locks=system.lockCount
+  let locks=system.lockCount,layout=system.layoutCount
   // Celá obnova má jeden limit, iPhone na odpověď čeká 15 s; po něm jdou hotové náhledy.
   DispatchQueue.main.asyncAfter(deadline:.now()+displayListDeadline){finish()}
   func next(){
    guard !done else{return}
    // Zamčení nebo ztráta oprávnění během obnovy zahodí celou dávku, i když se mezitím vrátí.
-   if system.isLocked || system.lockCount != locks || !system.hasScreenAccess{blocked=true}
+   if system.isLocked || system.lockCount != locks || system.layoutCount != layout || !system.hasScreenAccess{blocked=true}
    // Bez oprávněného čekatele (odebraný iPhone) se další displej nesnímá.
    guard !blocked,!queue.isEmpty,wanted() else{finish();return}
    let display=queue.removeFirst()
@@ -254,7 +275,7 @@ final class RemoteCaptureService{
    done=true
    discard(directory)
    // Mac se mohl mezitím zamknout nebo přeskládat displeje; takové náhledy nejdou ven.
-   let allowed = !blocked && system.lockCount == locks && system.hasScreenAccess && !system.isLocked
+   let allowed = !blocked && system.lockCount == locks && system.layoutCount == layout && system.hasScreenAccess && !system.isLocked
    // Odpověď z čerstvého seznamu; náhled jen u displeje, který se nezměnil.
    let current=system.displays()
    let kept=thumbnails.filter{id,_ in allowed && displays.contains{$0.id == id && current.contains($0)}}
@@ -292,7 +313,7 @@ final class RemoteCaptureService{
 
  // MARK: Snímek
 
- func capture(_ request:ScreenshotNoteLink.CaptureRequest,device:UUID,completion:@escaping (CaptureResult)->Void){
+ func capture(_ request:ScreenshotNoteLink.CaptureRequest,device:UUID,authorized:@escaping ()->Bool={true},completion:@escaping (CaptureResult)->Void){
   func fail(_ failure:CaptureFailure){completion(CaptureResult(requestID:request.requestID,failure:failure))}
   let key=SeriesKey(device:device,series:request.seriesID)
   guard request.target.isWellFormed else{fail(.targetUnavailable);return}
@@ -302,7 +323,8 @@ final class RemoteCaptureService{
   guard let display=system.displays().first(where:{$0.id == request.displayID}) else{fail(.displayGone);return}
   guard !display.asleep else{fail(.macLocked);return}
   expireSeries()
-  let current=series[key] ?? Series(target:request.target,directory:staging.appendingPathComponent(device.uuidString+"-"+request.seriesID.uuidString),files:[],lastShot:now())
+  // Nová série má vždy novou složku; nesmazaná složka dřívějšího pokusu se tak znovu nepoužije.
+  let current=series[key] ?? Series(target:request.target,directory:staging.appendingPathComponent(device.uuidString+"-"+request.seriesID.uuidString+"-"+UUID().uuidString),files:[],lastShot:now())
   // Plná série nebo skoro plný disk: snímek by Mac stejně neudržel.
   guard current.files.count<maxShotsPerSeries,stagedBytes<stagingBudget,hasFreeSpace() else{fail(.internalError);return}
   // Odstup se hlídá i na Macu, nejen na iPhonu.
@@ -310,17 +332,18 @@ final class RemoteCaptureService{
   do{try FileManager.default.createDirectory(at:current.directory,withIntermediateDirectories:true)}catch{fail(.internalError);return}
   let file=current.directory.appendingPathComponent(UUID().uuidString+".png")
   capturing=true;inFlight=key;onCapturing(true)
-  let locks=system.lockCount
+  let locks=system.lockCount,layout=system.layoutCount
   system.capture(display,to:file){[self] ok in
    capturing=false;inFlight=nil;onCapturing(false)
    // Displej se mohl během snímku odpojit nebo přeskládat; snímek by pak ukazoval něco jiného.
    let size=Int64((try? file.resourceValues(forKeys:[.fileSizeKey]).fileSize) ?? 0)
    // Snímek se přijme jen z odemčeného Macu s oprávněním, z nezměněného displeje a v bajtovém limitu.
-   guard ok,isUnchanged(display),!system.isLocked,system.lockCount == locks,system.hasScreenAccess,stagedBytes+size <= stagingBudget else{
+   // Odebraný iPhone už snímek nedostane a do série se nepřidá.
+   guard ok,authorized(),isUnchanged(display),system.layoutCount == layout,!system.isLocked,system.lockCount == locks,system.hasScreenAccess,stagedBytes+size <= stagingBudget else{
     discard(file,bytes:size)
     // Série bez jediného snímku by složku nechala ležet mimo úklid.
     if series[key] == nil{discard(current.directory)}
-    fail(failure(for:display,locks:locks))
+    fail(failure(for:display,locks:locks,layout:layout))
     return
    }
    var updated=series[key] ?? current
@@ -393,8 +416,10 @@ final class RemoteCaptureService{
  }
 
  /// Proč snímek nevznikl, podle stavu Macu po pokusu.
- private func failure(for display:RemoteDisplay,locks:Int,fallback:CaptureFailure = .internalError)->CaptureFailure{
+ private func failure(for display:RemoteDisplay,locks:Int,layout:Int,fallback:CaptureFailure = .internalError)->CaptureFailure{
   if system.isLocked || system.lockCount != locks{return .macLocked}
+  // Displeje se během snímku přeskládaly; výřez mohl zachytit jiný displej.
+  if system.layoutCount != layout{return .displayGone}
   if !system.hasScreenAccess{return .noScreenPermission}
   guard let live=system.displays().first(where:{$0.id == display.id}),live.bounds == display.bounds else{return .displayGone}
   return live.asleep ? .macLocked:fallback

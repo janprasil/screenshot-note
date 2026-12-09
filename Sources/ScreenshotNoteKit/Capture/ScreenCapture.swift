@@ -7,9 +7,14 @@ enum ScreenCapture {
  private static var running:[ObjectIdentifier:Process]=[:]
 
  /// Ukončí rozběhnuté snímky, třeba při ukončení appky.
+ /// Proces, který po SIGTERM do 1 s neskončí, se ukončí natvrdo; appka po sobě nenechá běžící snímek.
  static func terminateAll(){
-  for process in running.values where process.isRunning{process.terminate()}
+  let processes=running.values.filter(\.isRunning)
   running.removeAll()
+  for process in processes{process.terminate()}
+  let deadline=Date().addingTimeInterval(1)
+  while processes.contains(where:\.isRunning),Date()<deadline{usleep(20_000)}
+  for process in processes where process.isRunning{kill(process.processIdentifier,SIGKILL)}
  }
  static func process(arguments:[String],file:URL)->Process{
   let process=Process()

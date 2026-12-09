@@ -8,7 +8,8 @@ private struct RemoteTestError:LocalizedError{let message:String;var errorDescri
 
 /// Mac pro testy: displeje, zámek a oprávnění se mění ručně, snímek je PNG velikosti displeje.
 private final class FakeRemoteSystem:RemoteCaptureSystem{
- var list:[RemoteDisplay]=[]
+ var list:[RemoteDisplay]=[]{didSet{if list != oldValue{layoutCount+=1}}}
+ private(set) var layoutCount=0
  var isLocked=false{didSet{if isLocked && !oldValue{lockCount+=1}}}
  private(set) var lockCount=0
  var hasScreenAccess=true
@@ -96,10 +97,10 @@ func remoteCaptureTests()async throws{
   for _ in 0..<3{service.listDisplays{lists.append($0);if lists.count == 3{done(lists)}}}
  }
  try check(both.allSatisfy{$0.count == 2 && $0.allSatisfy{$0.thumbnail != nil}} && system.captures-shared == 2,"overlapping refreshes captured \(system.captures-shared) times")
- // Displej přesunutý během snímání náhledu: bez náhledu, ostatní ano.
+ // Displej přesunutý během snímání náhledů: přeskládání zahodí celou dávku.
  system.duringCapture={if let i=system.list.firstIndex(where:{$0.id == 7}){system.list[i]=RemoteDisplay(id:7,name:"LG UltraFine",bounds:CGRect(x:756,y:0,width:640,height:360),pixelWidth:640,pixelHeight:360)}}
  displays=await onMain{service.listDisplays($0)}
- try check(displays.first{$0.id == 1}?.thumbnail != nil && displays.first{$0.id == 7}?.thumbnail == nil,"moved display kept its thumbnail")
+ try check(displays.count == 2 && displays.allSatisfy{$0.thumbnail == nil},"thumbnails kept across a display reconfiguration")
  system.duringCapture=nil;system.list=[builtIn,external]
  // Zamčení a odemčení během obnovy: celá dávka bez náhledů.
  var lockedOnce=false
@@ -129,11 +130,11 @@ func remoteCaptureTests()async throws{
  let instances=Set(try FileManager.default.contentsOfDirectory(atPath:root.path))
  try check(instances == ["1","notes"],"abandoned staging: \(instances)")
  try FileManager.default.removeItem(at:root)
- // Displej připojený během snímání náhledů je v odpovědi, jen bez náhledu.
+ // Displej připojený během snímání náhledů je v odpovědi; dávka náhledů se zahodí.
  let plugged=RemoteDisplay(id:9,name:"Projektor",bounds:CGRect(x:756,y:0,width:800,height:600),pixelWidth:800,pixelHeight:600)
  system.duringCapture={if !system.list.contains(plugged){system.list.append(plugged)}}
  displays=await onMain{service.listDisplays($0)}
- try check(displays.map(\.id) == [1,7,9] && displays[2].thumbnail == nil && displays[0].thumbnail != nil,"display plugged in during the refresh: \(displays.map(\.id))")
+ try check(displays.map(\.id) == [1,7,9] && displays.allSatisfy{$0.thumbnail == nil},"display plugged in during the refresh: \(displays.map(\.id))")
  system.duringCapture=nil;system.list=[builtIn,external]
  // Nad limitem čekatelů přijde seznam hned, bez náhledů.
  let many:[[DisplayInfo]]=await onMain{done in
@@ -212,6 +213,11 @@ func remoteCaptureTests()async throws{
  result=await shoot()
  try check(result.failure == .macLocked,"locked during the shot: \(result)")
  system.duringCapture=nil;system.isLocked=false
+ // Displeje přeskládané a vrácené během snímku: výřez mohl zachytit jiný displej.
+ system.duringCapture={let saved=system.list;system.list=[external];system.list=saved}
+ result=await shoot()
+ try check(result.failure == .displayGone,"shot across a display reconfiguration: \(result)")
+ system.duringCapture=nil
  // Zamčení a odemčení během snímku: snímek se zahodí.
  system.duringCapture={system.isLocked=true;system.isLocked=false}
  result=await shoot()
@@ -267,7 +273,7 @@ func remoteCaptureTests()async throws{
  let failedSeries=UUID()
  result=await shoot(series:failedSeries)
  system.captureFails=false
- try check(!FileManager.default.fileExists(atPath:staging.appendingPathComponent(phone.uuidString+"-"+failedSeries.uuidString).path),"failed first shot left its series directory")
+ try check(!FileManager.default.fileExists(atPath:staging.path) || !(try FileManager.default.contentsOfDirectory(atPath:staging.path)).contains{$0.hasPrefix(phone.uuidString+"-"+failedSeries.uuidString)},"failed first shot left its series directory")
  let still=await onMain{done in done([second,third].map{service.files(device:phone,series:$0).count})}
  try check(result.failure == .internalError && still == [1,1],"failed shot evicted a series: \(still)")
  // Plná série další snímek odmítne.

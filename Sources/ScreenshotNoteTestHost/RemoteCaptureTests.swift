@@ -343,6 +343,8 @@ func remoteCaptureTests()async throws{
  defer{host.stop()}
  let routed=RemoteCaptureService(system:system,staging:staging.appendingPathComponent("routed"))
  await onMain{done in routed.attach(to:host);done(())}
+ // Složka se zakládá na pozadí; test počká, než je připravená.
+ for _ in 0..<250{if await onMain({done in done(routed.isReady)}){break};try? await Task.sleep(nanoseconds:20_000_000)}
  host.onPairingRequest={host.confirmPairing($0)}
  host.start()
  let invite=host.openPairing()

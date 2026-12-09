@@ -110,6 +110,11 @@ final class RemoteCaptureService{
  static let captureBudget:TimeInterval=17
  /// Nejdelší možná práce na požadavku včetně odeslání; pak se spojení zavře a fronta jde dál.
  static let requestLimit:TimeInterval=30
+ /// iPhone na seznam čeká 15 s; po této době už odpověď nepřijde včas.
+ static let uncorrelatedExpiry:TimeInterval=13
+ static func isUncorrelated(_ message:LinkMessage)->Bool{
+  switch message{case .listDisplays,.listLibrary:return true;default:return false}
+ }
  /// Jak dlouho snímek čeká na svůj náhled, než odejde bez něj.
  static let thumbnailWait:TimeInterval=3
  /// Náhledy displejů se znovu snímají nejdřív po této době; mezitím se vrací uložené.
@@ -137,6 +142,10 @@ final class RemoteCaptureService{
  private var displayWaiters:[(wanted:()->Bool,completion:([DisplayInfo])->Void)]?
  /// Soubory, které se nepodařilo smazat; počítají se do rozpočtu a úklid je zkouší znovu.
  private var orphans:[URL:Int64]=[:]
+ /// Složky, které se právě mažou na pozadí.
+ private var removing:Set<URL>=[]
+ /// Složka je založená a zamčená; do té doby se nesnímá.
+ var isReady:Bool{ownerLock >= 0}
  private var cleanupScheduled=false
  /// Náhledy, jejichž proces ještě běží (i po limitu obnovy); další obnova mezitím nesnímá.
  private var previewsRunning=0
@@ -199,6 +208,8 @@ final class RemoteCaptureService{
      let done={guard !finished else{return};finished=true;watchdog?.cancel();watchdog=nil;release();next()}
      // iPhone mohl být mezitím odebraný nebo odpojený; jeho požadavek už nic nespustí.
      guard host?.isAuthorized(peer) == true else{done();return}
+     // Seznamy nemají ID požadavku; pozdní odpověď by iPhone spároval s další obnovou, spojení se proto zavře.
+     if Self.uptime()-admitted >= Self.uncorrelatedExpiry,Self.isUncorrelated(message){peer.close();done();return}
      // iPhone, který nečte odpovědi, by frontu zablokoval i pro své další spojení.
      // Výsledek snímku, který čeká na odeslání; hlídač ho vrátí ze série dřív, než fronta pustí další.
      var pendingShot:UUID?
@@ -514,12 +525,14 @@ final class RemoteCaptureService{
   catch{orphans[url]=nil}
  }
 
+ /// Skutečně volné místo (bez mazatelných cache) nad rezervou i po plném snímku největšího displeje.
  private func hasFreeSpace()->Bool{
   // Dotaz na neexistující složku selže; měří se na nejbližší existující nadřazené.
   var probe=staging
   while !FileManager.default.fileExists(atPath:probe.path),probe.pathComponents.count>1{probe=probe.deletingLastPathComponent()}
-  let values=try? probe.resourceValues(forKeys:[.volumeAvailableCapacityForImportantUsageKey])
-  return (values?.volumeAvailableCapacityForImportantUsage).map{$0 >= Self.minimumFreeBytes} ?? true
+  let values=try? probe.resourceValues(forKeys:[.volumeAvailableCapacityKey])
+  let largest=system.displays().map{Int64($0.pixelWidth)*Int64($0.pixelHeight)*4}.max() ?? 0
+  return (values?.volumeAvailableCapacity).map{Int64($0) >= Self.minimumFreeBytes+largest} ?? true
  }
 
  /// Úklid opuštěných sérií běží i bez dalších snímků.
@@ -536,7 +549,7 @@ final class RemoteCaptureService{
 
  /// Zahodí série bez snímku déle než `seriesLifetime`, i se soubory; rozběhnutou nechá.
  func expireSeries(){
-  for (url,bytes) in orphans{discard(url,bytes:bytes)}
+  for (url,bytes) in orphans where !removing.contains(url){removeInBackground(url,bytes:bytes)}
   let limit=now().addingTimeInterval(-seriesLifetime)
   for (old,s) in series where old != inFlight && s.lastShot<limit{remove(old,s)}
  }
@@ -548,10 +561,25 @@ final class RemoteCaptureService{
 
  /// Série zmizí z paměti, až když zmizí z disku; jinak dál počítá do rozpočtu a úklid to zkusí znovu.
  private func remove(_ key:SeriesKey,_ s:Series){
-  do{try FileManager.default.removeItem(at:s.directory)}
-  catch where FileManager.default.fileExists(atPath:s.directory.path){NSLog("Screenshot Note: remote capture staging not removed: %@",error.localizedDescription);return}
-  catch{}
-  series[key]=nil
+  series[key]=nil;unacknowledged[key]=nil
+  removeInBackground(s.directory,bytes:s.bytes)
+ }
+
+ /// Mazání složek mimo hlavní frontu; do jeho konce se bajty počítají do rozpočtu.
+ private func removeInBackground(_ url:URL,bytes:Int64){
+  orphans[url]=max(orphans[url] ?? 0,bytes)
+  removing.insert(url)
+  DispatchQueue.global(qos:.utility).async{[weak self] in
+   var removed=true
+   do{try FileManager.default.removeItem(at:url)}
+   catch where FileManager.default.fileExists(atPath:url.path){removed=false;NSLog("Screenshot Note: remote capture staging not removed: %@",error.localizedDescription)}
+   catch{}
+   DispatchQueue.main.async{
+    guard let self else{return}
+    self.removing.remove(url)
+    if removed{self.orphans[url]=nil}else{self.scheduleCleanup()}
+   }
+  }
  }
 
  /// Proč snímek nevznikl, podle stavu Macu po pokusu.

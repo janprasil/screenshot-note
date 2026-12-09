@@ -225,6 +225,8 @@ final class RemoteCaptureService{
       if case .captureResult(let result)=reply,result.failure == nil{shot=result.requestID}
       // Po hlídači už se nic neposílá; snímek, který přišel pozdě, se vrátí ze série.
       guard !finished else{if let shot{self.acknowledge(shot,device:peer.deviceID,delivered:false)};return}
+      // Seznam, na který iPhone už nečeká, by se spároval s další obnovou.
+      if Self.isUncorrelated(message),Self.uptime()-admitted >= Self.uncorrelatedExpiry+1{peer.close();done();return}
       pendingShot=shot
       peer.send(Frame(reply)){delivered in
        guard !finished else{return}
@@ -532,7 +534,9 @@ final class RemoteCaptureService{
   while !FileManager.default.fileExists(atPath:probe.path),probe.pathComponents.count>1{probe=probe.deletingLastPathComponent()}
   let values=try? probe.resourceValues(forKeys:[.volumeAvailableCapacityKey])
   let largest=system.displays().map{Int64($0.pixelWidth)*Int64($0.pixelHeight)*4}.max() ?? 0
-  return (values?.volumeAvailableCapacity).map{Int64($0) >= Self.minimumFreeBytes+largest} ?? true
+  // Místo i pro snímky, které se právě zapisují.
+  let writes=Int64(1+previewsRunning+(capturing ? 1:0))
+  return (values?.volumeAvailableCapacity).map{Int64($0) >= Self.minimumFreeBytes+largest*writes} ?? true
  }
 
  /// Úklid opuštěných sérií běží i bez dalších snímků.

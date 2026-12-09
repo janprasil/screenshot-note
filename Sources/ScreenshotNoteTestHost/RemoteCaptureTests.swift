@@ -296,6 +296,8 @@ func remoteCaptureTests()async throws{
  let fresh=UUID()
  _=await shoot(series:fresh)
  let expired=await onMain{done in done(service.files(device:phone,series:seriesID).isEmpty)}
+ // Složka se maže na pozadí.
+ for _ in 0..<250 where FileManager.default.fileExists(atPath:seriesDirectory.path){try? await Task.sleep(nanoseconds:20_000_000)}
  try check(expired && !FileManager.default.fileExists(atPath:seriesDirectory.path),"abandoned series kept its files")
  service.maxSeries=2
  let second=UUID(),third=UUID()

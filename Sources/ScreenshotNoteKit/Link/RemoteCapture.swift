@@ -29,11 +29,19 @@ final class LiveRemoteCaptureSystem:RemoteCaptureSystem{
   for screen in NSScreen.screens{
    if let number=screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber{names[number.uint32Value]=screen.localizedName}
   }
-  return activeDisplays().enumerated().map{index,id in
+  return Self.onlineDisplays().enumerated().map{index,id in
    let mode=CGDisplayCopyDisplayMode(id)
    let bounds=CGDisplayBounds(id)
    return RemoteDisplay(id:id,name:names[id] ?? L("Displej")+" \(index+1)",bounds:bounds,pixelWidth:mode?.pixelWidth ?? Int(bounds.width),pixelHeight:mode?.pixelHeight ?? Int(bounds.height),asleep:CGDisplayIsAsleep(id) != 0)
   }
+ }
+ /// Připojené displeje včetně spících; zrcadlené kopie vynechá.
+ static func onlineDisplays()->[CGDirectDisplayID]{
+  var count:UInt32=0
+  guard CGGetOnlineDisplayList(0,nil,&count) == .success,count>0 else{return []}
+  var ids=[CGDirectDisplayID](repeating:0,count:Int(count))
+  guard CGGetOnlineDisplayList(count,&ids,&count) == .success else{return []}
+  return ids.prefix(Int(count)).filter{CGDisplayMirrorsDisplay($0) == kCGNullDirectDisplay}
  }
  /// Zamčená obrazovka nebo uživatel mimo konzoli (přepnutý účet).
  var isLocked:Bool{
@@ -79,6 +87,8 @@ final class RemoteCaptureService{
  private struct Series{let target:SessionRef;let directory:URL;var files:[URL];var lastShot:Date}
  private var series:[SeriesKey:Series]=[:]
  private var capturing=false
+ /// Série, do které právě vzniká snímek; úklid ji nechá být.
+ private var inFlight:SeriesKey?
  private var throttle=CaptureThrottle()
  /// Rozběhnutý seznam displejů; další požadavky dostanou jeho výsledek.
  private var displayWaiters:[([DisplayInfo])->Void]?
@@ -105,6 +115,8 @@ final class RemoteCaptureService{
   switch message{
   case .listDisplays:listDisplays{reply(.displays($0));finished()}
   case .capture(let request):capture(request,device:device){reply(.captureResult($0));finished()}
+  // iPhone čeká na knihovnu hned po displejích; relace a složky doplní tiché ukládání do relace.
+  case .listLibrary:reply(.library(LibrarySnapshot(sessions:[],folders:[])));finished()
   default:finished()
   }
  }
@@ -129,8 +141,8 @@ final class RemoteCaptureService{
 
  private func collectDisplays(_ completion:@escaping ([DisplayInfo])->Void){
   let displays=system.displays()
-  // Bez oprávnění nebo na zamčeném Macu přijde seznam bez náhledů.
-  guard system.hasScreenAccess,!system.isLocked else{completion(displays.map{$0.info(thumbnail:nil)});return}
+  // Bez oprávnění, na zamčeném Macu nebo s plným diskem přijde seznam bez náhledů.
+  guard system.hasScreenAccess,!system.isLocked,hasFreeSpace() else{completion(displays.map{$0.info(thumbnail:nil)});return}
   let directory=staging.appendingPathComponent("displays-"+UUID().uuidString)
   try? FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
   var thumbnails:[CGDirectDisplayID:Data]=[:]
@@ -176,7 +188,7 @@ final class RemoteCaptureService{
   guard system.hasScreenAccess else{fail(.noScreenPermission);return}
   guard let display=system.displays().first(where:{$0.id == request.displayID}) else{fail(.displayGone);return}
   guard !display.asleep else{fail(.macLocked);return}
-  expireSeries(keeping:key)
+  expireSeries()
   let current=series[key] ?? Series(target:request.target,directory:staging.appendingPathComponent(device.uuidString+"-"+request.seriesID.uuidString),files:[],lastShot:now())
   // Plná série nebo skoro plný disk: snímek by Mac stejně neudržel.
   guard current.files.count<maxShotsPerSeries,hasFreeSpace() else{fail(.internalError);return}
@@ -184,9 +196,9 @@ final class RemoteCaptureService{
   guard throttle.allow(at:now()) else{fail(.tooSoon);return}
   do{try FileManager.default.createDirectory(at:current.directory,withIntermediateDirectories:true)}catch{fail(.internalError);return}
   let file=current.directory.appendingPathComponent(UUID().uuidString+".png")
-  capturing=true;onCapturing(true)
+  capturing=true;inFlight=key;onCapturing(true)
   system.capture(display,to:file){[self] ok in
-   capturing=false;onCapturing(false)
+   capturing=false;inFlight=nil;onCapturing(false)
    // Displej se mohl během snímku odpojit nebo přeskládat; snímek by pak ukazoval něco jiného.
    guard ok,isUnchanged(display),!system.isLocked else{
     try? FileManager.default.removeItem(at:file)
@@ -195,6 +207,8 @@ final class RemoteCaptureService{
    }
    var updated=series[key] ?? current
    updated.files.append(file);updated.lastShot=now();series[key]=updated
+   // Nad limitem ustoupí nejstarší série, až když nová má snímek.
+   evictOverLimit(keeping:key)
    scheduleCleanup()
    let index=updated.files.count
    Self.makeThumbnail(file){[self] thumbnail in
@@ -217,21 +231,21 @@ final class RemoteCaptureService{
   DispatchQueue.main.asyncAfter(deadline:.now()+min(seriesLifetime,600)){[weak self] in
    guard let self else{return}
    self.cleanupScheduled=false
-   self.expireSeries(keeping:nil)
+   self.expireSeries()
    if !self.series.isEmpty{self.scheduleCleanup()}
   }
  }
 
- /// Zahodí prošlé série včetně `key` a nad limitem nejstarší ostatní, i se soubory.
- private func expireSeries(keeping key:SeriesKey?){
+ /// Zahodí série bez snímku déle než `seriesLifetime`, i se soubory; rozběhnutou nechá.
+ func expireSeries(){
   let limit=now().addingTimeInterval(-seriesLifetime)
-  for (old,s) in series where s.lastShot<limit{series[old]=nil;try? FileManager.default.removeItem(at:s.directory)}
-  guard let key else{return}
-  let others=series.filter{$0.key != key}.sorted{$0.value.lastShot<$1.value.lastShot}
-  for (old,s) in others.prefix(max(0,others.count-(maxSeries-1))){series[old]=nil;try? FileManager.default.removeItem(at:s.directory)}
+  for (old,s) in series where old != inFlight && s.lastShot<limit{series[old]=nil;try? FileManager.default.removeItem(at:s.directory)}
  }
- /// Úklid pro testy a ukončení appky.
- func expireSeries(){expireSeries(keeping:nil)}
+
+ private func evictOverLimit(keeping key:SeriesKey){
+  let others=series.filter{$0.key != key && $0.key != inFlight}.sorted{$0.value.lastShot<$1.value.lastShot}
+  for (old,s) in others.prefix(max(0,series.count-maxSeries)){series[old]=nil;try? FileManager.default.removeItem(at:s.directory)}
+ }
 
  /// Proč snímek nevznikl, podle stavu Macu po pokusu.
  private func failure(for display:RemoteDisplay,fallback:CaptureFailure = .displayGone)->CaptureFailure{

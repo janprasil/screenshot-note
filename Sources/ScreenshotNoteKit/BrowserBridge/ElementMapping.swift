@@ -13,7 +13,7 @@ private func rectValue(_ value:Any?)->CGRect?{
 }
 private func rectJSON(_ rect:CGRect)->[String:Any]{["x":rect.minX,"y":rect.minY,"width":rect.width,"height":rect.height]}
 private func screenScale(_ id:CGDirectDisplayID)->CGFloat?{NSScreen.screens.first{($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value==id}?.backingScaleFactor}
-func activeDisplays()->[CGDirectDisplayID]{
+private func activeDisplays()->[CGDirectDisplayID]{
  var count:UInt32=0;CGGetActiveDisplayList(0,nil,&count)
  var ids=[CGDirectDisplayID](repeating:0,count:Int(count));CGGetActiveDisplayList(count,&ids,&count)
  return Array(ids.prefix(Int(count)))

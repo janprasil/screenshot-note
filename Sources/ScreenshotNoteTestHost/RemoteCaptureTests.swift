@@ -193,6 +193,14 @@ func remoteCaptureTests()async throws{
  _=await shoot(series:third)
  let kept=await onMain{done in done([fresh,second,third].map{service.files(device:phone,series:$0).count})}
  try check(kept == [0,1,1],"series over the limit: \(kept)")
+ // Neúspěšný snímek nové série nic nevyřadí.
+ result=await shoot(series:UUID(),after:0.1)
+ try check(result.failure == .tooSoon,"throttled shot: \(result)")
+ system.captureFails=true
+ result=await shoot(series:UUID())
+ system.captureFails=false
+ let still=await onMain{done in done([second,third].map{service.files(device:phone,series:$0).count})}
+ try check(result.failure == .internalError && still == [1,1],"failed shot evicted a series: \(still)")
  // Plná série další snímek odmítne.
  service.maxShotsPerSeries=1
  result=await shoot(series:third)
@@ -225,6 +233,8 @@ func remoteCaptureTests()async throws{
  for _ in 0..<50 where session == nil{session=try? await link.connect(to:mac,endpoint:endpoint);if session == nil{try? await Task.sleep(nanoseconds:100_000_000)}}
  guard let session else{throw RemoteTestError(message:"paired iPhone did not connect")}
  let remoteDisplays=try await session.displays()
+ // iPhone čeká na knihovnu hned po displejích; odpověď drží spojení.
+ _=try await session.library()
  try check(remoteDisplays.map(\.id) == [1,7] && remoteDisplays.allSatisfy{$0.thumbnail != nil},"displays over the link: \(remoteDisplays.map(\.id))")
  let remote=try await session.capture(ScreenshotNoteLink.CaptureRequest(seriesID:UUID(),displayID:7,target:target))
  try check(remote.failure == nil && remote.indexInSeries == 1 && remote.thumbnail != nil,"capture over the link: \(remote)")

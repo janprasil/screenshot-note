@@ -97,6 +97,12 @@ func remoteCaptureTests()async throws{
  displays=await onMain{service.listDisplays($0)}
  try check(displays.first{$0.id == 1}?.thumbnail != nil && displays.first{$0.id == 7}?.thumbnail == nil,"moved display kept its thumbnail")
  system.duringCapture=nil;system.list=[builtIn,external]
+ // Displej připojený během snímání náhledů je v odpovědi, jen bez náhledu.
+ let plugged=RemoteDisplay(id:9,name:"Projektor",bounds:CGRect(x:756,y:0,width:800,height:600),pixelWidth:800,pixelHeight:600)
+ system.duringCapture={if !system.list.contains(plugged){system.list.append(plugged)}}
+ displays=await onMain{service.listDisplays($0)}
+ try check(displays.map(\.id) == [1,7,9] && displays[2].thumbnail == nil && displays[0].thumbnail != nil,"display plugged in during the refresh: \(displays.map(\.id))")
+ system.duringCapture=nil;system.list=[builtIn,external]
  // Nad limitem čekatelů přijde seznam hned, bez náhledů.
  let many:[[DisplayInfo]]=await onMain{done in
   var lists:[[DisplayInfo]]=[]
@@ -170,6 +176,11 @@ func remoteCaptureTests()async throws{
  result=await shoot()
  try check(result.failure == .macLocked,"locked during the shot: \(result)")
  system.duringCapture=nil;system.isLocked=false
+ // Oprávnění odebrané během snímku.
+ system.duringCapture={system.hasScreenAccess=false}
+ result=await shoot()
+ try check(result.failure == .noScreenPermission,"permission revoked during the shot: \(result)")
+ system.duringCapture=nil;system.hasScreenAccess=true
  system.captureFails=true
  result=await shoot()
  try check(result.failure == .internalError,"failed capture: \(result)")
@@ -227,6 +238,12 @@ func remoteCaptureTests()async throws{
  service.stagingBudget=1
  result=await shoot(series:third)
  try check(result.failure == .internalError,"staging over the byte budget: \(result)")
+ // Snímek, který by limit překročil, se po změření zahodí.
+ let budgetBefore=await onMain{done in done(service.stagedBytes)}
+ service.stagingBudget=budgetBefore+1
+ result=await shoot(series:third)
+ let budgetAfter=await onMain{done in done(service.stagedBytes)}
+ try check(result.failure == .internalError && budgetAfter == budgetBefore,"shot over the remaining budget: \(result)")
  service.stagingBudget=2<<30
  // Prošlá série se zahodí i bez dalšího snímku a navázaný snímek začne znovu od jedničky.
  clock=clock.addingTimeInterval(service.seriesLifetime+1)

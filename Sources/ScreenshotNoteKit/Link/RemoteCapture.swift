@@ -100,14 +100,28 @@ final class RemoteCaptureService{
  /// Rozběhnutý seznam displejů; další požadavky dostanou jeho výsledek.
  private var displayWaiters:[([DisplayInfo])->Void]?
  private var cleanupScheduled=false
+ /// iPhony s rozpracovaným seznamem displejů; jejich další obnovy se zahodí, odpověď dostanou z té první.
+ private let pendingLock=NSLock()
+ private var pendingLists:Set<UUID>=[]
 
  init(system:RemoteCaptureSystem,staging:URL){self.system=system;self.staging=staging}
 
  /// Požadavky ověřených iPhonů jdou sem; snímky z minulého běhu se smažou.
  func attach(to host:LinkHost){
   try? FileManager.default.removeItem(at:staging)
-  host.handleRequests{[weak self,weak host] frame,peer,done in
+  host.handleRequests{[weak self,weak host] frame,peer,request in
    let message=frame.message
+   var done=request
+   if case .listDisplays=message,let self{
+    self.pendingLock.lock()
+    let duplicate = !self.pendingLists.insert(peer.deviceID).inserted
+    self.pendingLock.unlock()
+    if duplicate{request();return}
+    done={[weak self] in
+     self?.pendingLock.lock();self?.pendingLists.remove(peer.deviceID);self?.pendingLock.unlock()
+     request()
+    }
+   }
    // Příjmový limit se uvolní až po odeslání odpovědi; iPhone tak nezahltí ani odchozí frontu.
    DispatchQueue.main.async{
     // iPhone mohl být mezitím odebraný; jeho požadavek už nic nespustí.
@@ -175,9 +189,11 @@ final class RemoteCaptureService{
    try? FileManager.default.removeItem(at:directory)
    // Mac se mohl mezitím zamknout nebo přeskládat displeje; takové náhledy nejdou ven.
    let allowed=system.hasScreenAccess && !system.isLocked
-   let kept=thumbnails.filter{id,_ in allowed && displays.first{$0.id == id}.map(isUnchanged) == true}
-   thumbnailCache=allowed ? (now(),displays,kept):nil
-   completion(displays.map{$0.info(thumbnail:kept[$0.id])})
+   // Odpověď z čerstvého seznamu; náhled jen u displeje, který se nezměnil.
+   let current=system.displays()
+   let kept=thumbnails.filter{id,_ in allowed && displays.contains{$0.id == id && current.contains($0)}}
+   thumbnailCache=allowed ? (now(),current,kept):nil
+   completion(current.map{$0.info(thumbnail:kept[$0.id])})
   }
  }
 
@@ -217,16 +233,18 @@ final class RemoteCaptureService{
   system.capture(display,to:file){[self] ok in
    capturing=false;inFlight=nil;onCapturing(false)
    // Displej se mohl během snímku odpojit nebo přeskládat; snímek by pak ukazoval něco jiného.
-   guard ok,isUnchanged(display),!system.isLocked else{
+   let size=Int64((try? file.resourceValues(forKeys:[.fileSizeKey]).fileSize) ?? 0)
+   // Snímek se přijme jen z odemčeného Macu s oprávněním, z nezměněného displeje a v bajtovém limitu.
+   guard ok,isUnchanged(display),!system.isLocked,system.hasScreenAccess,stagedBytes+size <= stagingBudget else{
     try? FileManager.default.removeItem(at:file)
     // Série bez jediného snímku by složku nechala ležet mimo úklid.
     if series[key] == nil{try? FileManager.default.removeItem(at:current.directory)}
-    fail(ok ? failure(for:display):failure(for:display,fallback:.internalError))
+    fail(failure(for:display))
     return
    }
    var updated=series[key] ?? current
    updated.files.append(file);updated.lastShot=now()
-   updated.bytes+=Int64((try? file.resourceValues(forKeys:[.fileSizeKey]).fileSize) ?? 0)
+   updated.bytes+=size
    series[key]=updated
    // Nad limitem ustoupí nejstarší série, až když nová má snímek.
    evictOverLimit(keeping:key)
@@ -240,7 +258,7 @@ final class RemoteCaptureService{
   }
  }
 
- private var stagedBytes:Int64{series.values.reduce(0){$0+$1.bytes}}
+ var stagedBytes:Int64{series.values.reduce(0){$0+$1.bytes}}
 
  private func hasFreeSpace()->Bool{
   let values=try? staging.deletingLastPathComponent().resourceValues(forKeys:[.volumeAvailableCapacityForImportantUsageKey])
@@ -271,7 +289,7 @@ final class RemoteCaptureService{
  }
 
  /// Proč snímek nevznikl, podle stavu Macu po pokusu.
- private func failure(for display:RemoteDisplay,fallback:CaptureFailure = .displayGone)->CaptureFailure{
+ private func failure(for display:RemoteDisplay,fallback:CaptureFailure = .internalError)->CaptureFailure{
   if system.isLocked{return .macLocked}
   if !system.hasScreenAccess{return .noScreenPermission}
   guard let live=system.displays().first(where:{$0.id == display.id}),live.bounds == display.bounds else{return .displayGone}

@@ -24,16 +24,20 @@ enum ScreenCapture {
    guard !finished else{return}
    finished=true;completion(ok)
   }
+  var timedOut=false
   process.terminationHandler={p in
-   let ok=p.terminationStatus == 0 && FileManager.default.fileExists(atPath:file.path)
-   DispatchQueue.main.async{finish(ok)}
+   DispatchQueue.main.async{
+    // Po vypršení limitu se soubor maže až po skutečném konci procesu, pozdní zápis tak nezůstane.
+    if timedOut{try? FileManager.default.removeItem(at:file);finish(false);return}
+    finish(p.terminationStatus == 0 && FileManager.default.fileExists(atPath:file.path))
+   }
   }
   do{try process.run()}catch{DispatchQueue.main.async{finish(false)};return}
   DispatchQueue.main.asyncAfter(deadline:.now()+timeout){
-   guard !finished else{return}
-   if process.isRunning{process.terminate()}
-   try? FileManager.default.removeItem(at:file)
-   finish(false)
+   guard !finished,process.isRunning else{return}
+   timedOut=true;process.terminate()
+   // Proces, který nereaguje ani na SIGTERM, se ukončí natvrdo.
+   DispatchQueue.main.asyncAfter(deadline:.now()+2){if process.isRunning{kill(process.processIdentifier,SIGKILL)}}
   }
  }
 

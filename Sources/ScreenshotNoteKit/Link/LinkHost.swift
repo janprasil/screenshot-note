@@ -586,8 +586,11 @@ final class LinkHost:@unchecked Sendable{
    // Nový klíč iPhone použije až po odeslání potvrzení; přihlášení jím potvrzení nahradí, kdyby se ztratilo.
    if let pending=confirming,pending.device == device{
     guard pending.sent else{reject(id,.badProof);return}
+    connections[id]=conn
     phoneConfirmed(pending.token)
-    guard confirming == nil,isCurrent(device) else{reject(id,.badProof);return}
+    // Potvrzení mohlo spojení zavřít nebo změnit; dál se pracuje s aktuálním záznamem.
+    guard confirming == nil,isCurrent(device),let current=connections[id],current.peer == nil,!current.pairing else{reject(id,.badProof);return}
+    conn=current
    }
    conn.peer=LinkPeer(deviceID:device.id,deviceName:device.name,link:c,key:device.key)
    connections[id]=conn

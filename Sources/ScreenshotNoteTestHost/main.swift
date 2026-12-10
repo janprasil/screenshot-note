@@ -43,7 +43,7 @@ if CommandLine.arguments.contains("--bridge-self-test") {
 if CommandLine.arguments.contains("--link-self-test") {
  _ = NSApplication.shared;NSApp.setActivationPolicy(.prohibited)
  DispatchQueue.global().asyncAfter(deadline:.now()+60){fputs("iPhone link test timed out after 60 s.\n",stderr);exit(1)}
- Task{do{try await linkHostTests();try await linkPairingSessionTests();try await linkDevicesTests();try await remoteCaptureTests();try await remoteBatchTests();try remoteTargetTests();try await remoteStagingTests();exit(0)}catch{fputs("iPhone link test failed: \(error)\n",stderr);exit(1)}}
+ Task{do{try await linkHostTests();try await linkHandshakeTests();try await linkPairingSessionTests();try await linkDevicesTests();try await remoteCaptureTests();try await remoteBatchTests();try remoteTargetTests();try await remoteStagingTests();exit(0)}catch{fputs("iPhone link test failed: \(error)\n",stderr);exit(1)}}
  dispatchMain()
 }
 
@@ -65,7 +65,7 @@ if CommandLine.arguments.contains("--cloud-self-test") {
 if CommandLine.arguments.contains("--self-test") {
  try cloudUnitTests()
  try serverMarkdownTests()
- try MainActor.assumeIsolated{try openInTests()}
+ try MainActor.assumeIsolated{try openInTests();try linkPairingWindowTests()}
  let interactiveUITests=CommandLine.arguments.contains("--interactive-ui-tests")
  _ = NSApplication.shared;NSApp.setActivationPolicy(interactiveUITests ? .accessory:.prohibited)
  AppLanguage.override="cs"

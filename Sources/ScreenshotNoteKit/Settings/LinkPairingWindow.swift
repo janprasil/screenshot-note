@@ -48,6 +48,8 @@ final class LinkPairingWindow:NSObject,NSWindowDelegate {
   if let window,window.isVisible,preview == nil{presentAppWindow(window);return}
   let w=ScreenshotPanel(contentRect:NSRect(x:0,y:0,width:560,height:560),styleMask:[.titled,.closable,.nonactivatingPanel],backing:.buffered,defer:false)
   w.title=L("iPhony");w.isReleasedWhenClosed=false;w.delegate=self
+  // Párovací kód se nesmí dostat do záznamu ani sdílení obrazovky.
+  w.sharingType = .none
   let view=installDesignRoot(w,headerHeight:96)
   title=designLabel("",NSRect(x:28,y:498,width:440,height:31),size:24,weight:.semibold);view.addSubview(title)
   subtitle=designLabel("",NSRect(x:28,y:474,width:440,height:20),size:12,color:AppPalette.secondary);view.addSubview(subtitle)
@@ -213,7 +215,7 @@ final class LinkPairingWindow:NSObject,NSWindowDelegate {
   code.attributedStringValue=NSAttributedString(string:r.code,attributes:[.font:NSFont.monospacedDigitSystemFont(ofSize:32,weight:.semibold),.foregroundColor:AppPalette.accent,.kern:4])
   code.setAccessibilityLabel(LF("Ověřovací kód %@",r.code));card.addSubview(code)
   if busy{
-   card.addSubview(designLabel(L("Dokončuji párování…"),NSRect(x:20,y:26,width:464,height:20),size:12,color:AppPalette.secondary))
+   card.addSubview(designLabel(L("Potvrď stejný kód i na iPhonu, pak se párování dokončí."),NSRect(x:20,y:26,width:464,height:20),size:12,color:AppPalette.secondary))
   }else{
    card.addSubview(styledButton(L("Odmítnout"),frame:NSRect(x:226,y:18,width:120,height:34),target:self,action:#selector(decline)))
    let confirm=styledButton(L("Potvrdit"),role:.primary,frame:NSRect(x:356,y:18,width:128,height:34),target:self,action:#selector(confirm))

@@ -395,7 +395,7 @@ func remoteCaptureTests()async throws{
  guard let port else{throw RemoteTestError(message:"listener did not start")}
  let endpoint=NWEndpoint.hostPort(host:"127.0.0.1",port:port)
  let link=PhoneLink(deviceID:UUID(),deviceName:"Test iPhone")
- let mac=try await link.pair(invite:invite,endpoint:endpoint){_ in}
+ let mac=try await link.pair(invite:invite,endpoint:endpoint){_ in true}
  var session:PhoneSession?
  for _ in 0..<50 where session == nil{session=try? await link.connect(to:mac,endpoint:endpoint);if session == nil{try? await Task.sleep(nanoseconds:100_000_000)}}
  guard let session else{throw RemoteTestError(message:"paired iPhone did not connect")}

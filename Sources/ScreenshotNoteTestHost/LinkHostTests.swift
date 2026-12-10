@@ -51,7 +51,7 @@ func linkHostTests()async throws{
  let port=host.listeningPort!
  let phoneID=UUID()
  let phone=PhoneLink(deviceID:phoneID,deviceName:"Test iPhone")
- let mac=try await phone.pair(invite:invite,endpoint:endpoint(port)){code in codes.set{$0.phone=code}}
+ let mac=try await phone.pair(invite:invite,endpoint:endpoint(port)){code in codes.set{$0.phone=code};return true}
  try check(codes.get.mac != nil && codes.get.mac == codes.get.phone,"verification codes differ: \(codes.get)")
  try check(!codes.get.wrongAccepted,"wrong verification code was accepted")
  try check(host.pairedDevices.map(\.id) == [phoneID],"device not stored after pairing")
@@ -59,7 +59,7 @@ func linkHostTests()async throws{
  print("PASS: iPhone pairing needs the shown code, stores the device and keeps the listener on its port")
 
  // Použitá pozvánka znovu nespáruje.
- do{_=try await phone.pair(invite:invite,endpoint:endpoint(port)){_ in};throw LinkTestError(message:"used invite paired again")}
+ do{_=try await phone.pair(invite:invite,endpoint:endpoint(port)){_ in true};throw LinkTestError(message:"used invite paired again")}
  catch PhoneLinkError.rejected(let code){try check(code == .inviteUsed || code == .inviteExpired,"used invite: \(code)")}
  catch let error as LinkTestError{throw error}
  catch{/* TLS bez klíče pozvánky spojení ani nenaváže. */}
@@ -96,7 +96,7 @@ func linkHostTests()async throws{
  session.onClosed{_ in closed.set{$0=true}}
  invite=host.openPairing()
  try check(await until{host.listeningPort == port},"listener for re-pairing not on \(port)")
- let mac2=try await phone.pair(invite:invite,endpoint:endpoint(port)){_ in}
+ let mac2=try await phone.pair(invite:invite,endpoint:endpoint(port)){_ in true}
  try check(await until{closed.get},"old connection survived re-pairing")
  try check(host.pairedDevices.count == 1,"re-pairing duplicated the device")
  do{_=try await phone.connect(to:mac,endpoint:endpoint(port));throw LinkTestError(message:"old key still connects")}
@@ -109,7 +109,7 @@ func linkHostTests()async throws{
  host.onPairingRequest={_ in host.declinePairing()}
  invite=host.openPairing()
  try check(await until{host.listeningPort == port},"listener for declined pairing not on \(port)")
- do{_=try await PhoneLink(deviceID:UUID(),deviceName:"Druhý").pair(invite:invite,endpoint:endpoint(port)){_ in};throw LinkTestError(message:"declined pairing succeeded")}
+ do{_=try await PhoneLink(deviceID:UUID(),deviceName:"Druhý").pair(invite:invite,endpoint:endpoint(port)){_ in true};throw LinkTestError(message:"declined pairing succeeded")}
  catch PhoneLinkError.rejected(let code){try check(code == .pairingDeclined,"declined pairing: \(code)")}
  host.closePairing()
  try check(await until{host.listeningPort == port},"listener after closing pairing not on \(port)")

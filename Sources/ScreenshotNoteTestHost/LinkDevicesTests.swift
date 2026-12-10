@@ -81,7 +81,7 @@ func linkDevicesTests()async throws{
  let port=host.listeningPort!
  let phoneID=UUID()
  let phone=PhoneLink(deviceID:phoneID,deviceName:"Testovací iPhone")
- async let refused=phone.pair(invite:shownInvite,endpoint:endpoint(port)){_ in}
+ async let refused=phone.pair(invite:shownInvite,endpoint:endpoint(port)){_ in true}
  try await confirmShown()
  do{_=try await refused;throw DevicesTestError(message:"pairing succeeded without a saved key")}
  catch PhoneLinkError.rejected(let code){try check(code == .inviteExpired,"save failure sent \(code)")}
@@ -91,7 +91,7 @@ func linkDevicesTests()async throws{
  onMain{session.newInvite()}
  shownInvite=try invite()
  try check(await until{host.listeningPort == port},"listener left \(port)")
- async let pairing=phone.pair(invite:shownInvite,endpoint:endpoint(port)){_ in}
+ async let pairing=phone.pair(invite:shownInvite,endpoint:endpoint(port)){_ in true}
  try await confirmShown()
  let mac=try await pairing
  try check(await until{state() == .paired(name:"Testovací iPhone")},"not paired after the store recovered: \(state())")

@@ -1003,7 +1003,7 @@
 "Spárovat „%@“?" = "Pair “%@”?";
 "Zkontroluj, že iPhone ukazuje stejný kód. Spáruj jen svůj iPhone: spárovaný iPhone se k tomuto Macu připojí bez dalšího potvrzení." = "Check that the iPhone shows the same code. Pair only your own iPhone: a paired iPhone connects to this Mac without asking again.";
 "Ověřovací kód %@" = "Verification code %@";
-"Dokončuji párování…" = "Finishing pairing…";
+"Potvrď stejný kód i na iPhonu, pak se párování dokončí." = "Confirm the same code on the iPhone to finish pairing.";
 "Odmítnout" = "Decline";
 "Potvrdit" = "Confirm";
 "Přístup k místní síti je zamítnutý" = "Local network access is denied";

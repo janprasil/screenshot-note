@@ -42,7 +42,7 @@ func linkPairingSessionTests()async throws{
  try check(await until{host.listeningPort != nil},"listener did not start for the invite")
  let port=host.listeningPort!
  let phoneID=UUID(),phoneCode=Slot<String?>(nil)
- async let pairing=PhoneLink(deviceID:phoneID,deviceName:"Session iPhone").pair(invite:first,endpoint:endpoint(port)){code in phoneCode.set(code)}
+ async let pairing=PhoneLink(deviceID:phoneID,deviceName:"Session iPhone").pair(invite:first,endpoint:endpoint(port)){code in phoneCode.set(code);return true}
  try check(await until{shown() != nil},"request not shown: \(state())")
  let request=shown()!
  try check(request.phoneID == phoneID && request.phoneName == "Session iPhone" && request.inviteID == first.inviteID,"shown request \(request)")
@@ -62,7 +62,7 @@ func linkPairingSessionTests()async throws{
  onMain{session.newInvite()}
  let second=try invite()
  try check(await until{host.listeningPort == port},"listener left \(port)")
- async let declined=PhoneLink(deviceID:UUID(),deviceName:"Cizí").pair(invite:second,endpoint:endpoint(port)){_ in}
+ async let declined=PhoneLink(deviceID:UUID(),deviceName:"Cizí").pair(invite:second,endpoint:endpoint(port)){_ in true}
  try check(await until{shown() != nil},"declined request not shown: \(state())")
  try check(!host.declinePairing(LinkPairingRequest(phoneID:UUID(),phoneName:"Jiný",code:shown()!.code)),"decline hit another iPhone")
  onMain{session.decline()}
@@ -72,7 +72,7 @@ func linkPairingSessionTests()async throws{
  try check(state() == .ended(.declined),"after decline: \(state())")
  // Po odmítnutí stará pozvánka neplatí; nový pokus hned selže.
  try check(await until{host.listeningPort == port},"listener left \(port) after decline")
- do{_=try await PhoneLink(deviceID:UUID(),deviceName:"Znovu").pair(invite:second,endpoint:endpoint(port)){_ in};throw PairingTestError(message:"declined invite paired again")}
+ do{_=try await PhoneLink(deviceID:UUID(),deviceName:"Znovu").pair(invite:second,endpoint:endpoint(port)){_ in true};throw PairingTestError(message:"declined invite paired again")}
  catch PhoneLinkError.rejected(let code){try check(code == .inviteUsed || code == .inviteExpired,"retry after decline: \(code)")}
  catch let error as PairingTestError{throw error}
  catch{/* Bez klíče pozvánky TLS nenaváže. */}
@@ -89,7 +89,7 @@ func linkPairingSessionTests()async throws{
  onMain{session.tick(now:third.expiresAt)}
  try check(state() == .ended(.expired),"after expiry: \(state())")
  try check(await until{host.listeningPort == port},"listener left \(port) after expiry")
- do{_=try await PhoneLink(deviceID:UUID(),deviceName:"Pozdě").pair(invite:third,endpoint:endpoint(port)){_ in};throw PairingTestError(message:"expired invite paired")}
+ do{_=try await PhoneLink(deviceID:UUID(),deviceName:"Pozdě").pair(invite:third,endpoint:endpoint(port)){_ in true};throw PairingTestError(message:"expired invite paired")}
  catch PhoneLinkError.rejected(let code){try check(code == .inviteUsed || code == .inviteExpired,"expired invite: \(code)")}
  catch let error as PairingTestError{throw error}
  catch{/* Bez klíče pozvánky TLS nenaváže. */}
@@ -114,7 +114,7 @@ func linkPairingSessionTests()async throws{
  onMain{session.received(LinkPairingRequest(phoneID:UUID(),phoneName:"Pozdě",code:"123 456"));session.localNetwork(denied:true)}
  try check(state() == .idle && !onMain({session.localNetworkDenied}),"closed session changed: \(state())")
  try check(await until{host.listeningPort == port},"listener left \(port) after close")
- do{_=try await PhoneLink(deviceID:UUID(),deviceName:"Po zavření").pair(invite:fifth,endpoint:endpoint(port)){_ in};throw PairingTestError(message:"closed invite paired")}
+ do{_=try await PhoneLink(deviceID:UUID(),deviceName:"Po zavření").pair(invite:fifth,endpoint:endpoint(port)){_ in true};throw PairingTestError(message:"closed invite paired")}
  catch PhoneLinkError.rejected(let code){try check(code == .inviteUsed || code == .inviteExpired,"closed invite: \(code)")}
  catch let error as PairingTestError{throw error}
  catch{}
@@ -150,7 +150,7 @@ func linkPairingSessionTests()async throws{
  try check(state() == .invite(current),"restart ended the invite: \(state())")
  // Pozvánka po restartu pořád páruje.
  let late=Slot<String?>(nil)
- async let recovered=PhoneLink(deviceID:UUID(),deviceName:"Po povolení").pair(invite:current,endpoint:endpoint(port)){code in late.set(code)}
+ async let recovered=PhoneLink(deviceID:UUID(),deviceName:"Po povolení").pair(invite:current,endpoint:endpoint(port)){code in late.set(code);return true}
  try check(await until{shown()?.phoneName == "Po povolení"},"request after restart not shown: \(state())")
  onMain{session.confirm()}
  _=try await recovered

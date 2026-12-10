@@ -13,17 +13,18 @@ enum KeychainOwnership {
  }
 
  /// Nějaké pravidlo pro čtení obsahu platí pro všechny aplikace (bez seznamu důvěryhodných appek).
+ /// Cizí je položka jen s jasným důkazem; chyba při čtení pravidel položku nezahodí.
  static func readableByAnyApp(_ item:SecKeychainItem)->Bool{
   var access:SecAccess?
-  guard SecKeychainItemCopyAccess(item,&access) == errSecSuccess,let access else{return true}
+  guard SecKeychainItemCopyAccess(item,&access) == errSecSuccess,let access else{return false}
   var list:CFArray?
-  guard SecAccessCopyACLList(access,&list) == errSecSuccess,let acls=list as? [SecACL] else{return true}
+  guard SecAccessCopyACLList(access,&list) == errSecSuccess,let acls=list as? [SecACL] else{return false}
   for acl in acls{
    let authorizations=SecACLCopyAuthorizations(acl) as? [String] ?? []
    guard authorizations.contains(kSecACLAuthorizationDecrypt as String) || authorizations.contains(kSecACLAuthorizationAny as String) else{continue}
    var apps:CFArray?,description:CFString?
    var prompt=SecKeychainPromptSelector()
-   guard SecACLCopyContents(acl,&apps,&description,&prompt) == errSecSuccess else{return true}
+   guard SecACLCopyContents(acl,&apps,&description,&prompt) == errSecSuccess else{continue}
    if apps == nil{return true}
   }
   return false
@@ -41,9 +42,12 @@ enum KeychainOwnership {
 
  /// Vlastní položku přepíše na místě; cizí (přístupnou všem) smaže a založí novou jen pro appku.
  static func store(_ query:[String:Any],data:Data,accessible:CFString,label:String)->OSStatus{
-  if ownedData(query).status == errSecSuccess{
+  let current=ownedData(query).status
+  if current == errSecSuccess{
    return SecItemUpdate(query as CFDictionary,[kSecValueData as String:data] as CFDictionary)
   }
+  // Nečitelnou vlastní položku (zamčená Klíčenka, odmítnutý dialog) nemaže.
+  guard [errSecItemNotFound,errSecInvalidOwnerEdit,errSecDecode].contains(current) else{return current}
   let deleted=SecItemDelete(query as CFDictionary)
   guard deleted == errSecSuccess || deleted == errSecItemNotFound else{return deleted}
   var q=query;q[kSecValueData as String]=data;q[kSecAttrAccessible as String]=accessible

@@ -149,7 +149,7 @@ final class LinkPairingWindow:NSObject,NSWindowDelegate {
   let box=DesignSurface(frame:NSRect(x:28,y:150,width:504,height:132),fill:AppPalette.paper,radius:10);box.border=AppPalette.stroke;content.addSubview(box)
   // Nastavení vzdálených snímků platí pro všechny iPhony.
   for (i,(title,detail,on,action)) in [
-   (L("Potvrzovat každý vzdálený snímek"),L("Před snímkem z iPhonu se na Macu zeptám."),RemoteSettings.confirmEach,#selector(toggleConfirm(_:))),
+   (L("Potvrzovat každý vzdálený snímek"),L("Před snímkem z iPhonu se na Macu zeptám. Do povolení iPhone neuvidí ani náhledy displejů."),RemoteSettings.confirmEach,#selector(toggleConfirm(_:))),
    (L("Zvuk závěrky"),L("Indikátor v rohu obrazovky se ukáže vždy."),RemoteSettings.shutterSound,#selector(toggleSound(_:)))
   ].enumerated(){
    let y:CGFloat=i == 0 ? 100:56

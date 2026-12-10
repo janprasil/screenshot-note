@@ -1036,7 +1036,7 @@
 "Snímky z iPhonu se nepodařilo odložit. Zkopíruj si je ze složky %@." = "Snímky z iPhonu se nepodařilo odložit. Zkopíruj si je ze složky %@.";
 "Snímky z iPhonu čekají na kontrolu. Najdeš je v menu Neuložené relace." = "Snímky z iPhonu čekají na kontrolu. Najdeš je v menu Neuložené relace.";
 "Potvrzovat každý vzdálený snímek" = "Potvrzovat každý vzdálený snímek";
-"Před snímkem z iPhonu se na Macu zeptám." = "Před snímkem z iPhonu se na Macu zeptám.";
+"Před snímkem z iPhonu se na Macu zeptám. Do povolení iPhone neuvidí ani náhledy displejů." = "Před snímkem z iPhonu se na Macu zeptám. Do povolení iPhone neuvidí ani náhledy displejů.";
 "Zvuk závěrky" = "Zvuk závěrky";
 "Indikátor v rohu obrazovky se ukáže vždy." = "Indikátor v rohu obrazovky se ukáže vždy.";
 "%ld. snímek v sérii" = "%ld. snímek v sérii";
@@ -1069,3 +1069,5 @@
 "Položky: %ld" = "Položky: %ld";
 "Z %@ přišly položky ke kontrole: %ld" = "Z %@ přišly položky ke kontrole: %ld";
 "Přeskočené položky, které už v relaci jsou: %ld" = "Přeskočené položky, které už v relaci jsou: %ld";
+"%@ si načetl náhled obrazovky" = "%@ si načetl náhled obrazovky";
+"Malý náhled displejů pro výběr na iPhonu" = "Malý náhled displejů pro výběr na iPhonu";

@@ -1036,7 +1036,7 @@
 "Snímky z iPhonu se nepodařilo odložit. Zkopíruj si je ze složky %@." = "The iPhone shots could not be set aside. Copy them from the folder %@.";
 "Snímky z iPhonu čekají na kontrolu. Najdeš je v menu Neuložené relace." = "The iPhone shots are waiting for review. Find them in the Unsaved sessions menu.";
 "Potvrzovat každý vzdálený snímek" = "Confirm every remote shot";
-"Před snímkem z iPhonu se na Macu zeptám." = "The Mac asks before each shot from the iPhone.";
+"Před snímkem z iPhonu se na Macu zeptám. Do povolení iPhone neuvidí ani náhledy displejů." = "Ask on the Mac before each shot from the iPhone. Until allowed, the iPhone does not see display previews either.";
 "Zvuk závěrky" = "Shutter sound";
 "Indikátor v rohu obrazovky se ukáže vždy." = "The indicator in the screen corner always shows.";
 "%ld. snímek v sérii" = "Shot %ld in the series";
@@ -1069,3 +1069,5 @@
 "Položky: %ld" = "Items: %ld";
 "Z %@ přišly položky ke kontrole: %ld" = "Items from %@ ready for review: %ld";
 "Přeskočené položky, které už v relaci jsou: %ld" = "Skipped items already in the session: %ld";
+"%@ si načetl náhled obrazovky" = "%@ loaded a screen preview";
+"Malý náhled displejů pro výběr na iPhonu" = "Small display previews for choosing on the iPhone";

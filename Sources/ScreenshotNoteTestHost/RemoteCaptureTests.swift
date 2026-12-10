@@ -5,6 +5,12 @@ import ScreenshotNoteLink
 @testable import ScreenshotNoteKit
 
 private struct RemoteTestError:LocalizedError{let message:String;var errorDescription:String?{message}}
+private final class Box<T>:@unchecked Sendable{
+ private let lock=NSLock();private var value:T
+ init(_ value:T){self.value=value}
+ var get:T{lock.lock();defer{lock.unlock()};return value}
+ func set(_ f:(inout T)->Void){lock.lock();f(&value);lock.unlock()}
+}
 
 /// Mac pro testy: displeje, zámek a oprávnění se mění ručně, snímek je PNG velikosti displeje.
 private final class FakeRemoteSystem:RemoteCaptureSystem{
@@ -373,6 +379,11 @@ func remoteCaptureTests()async throws{
  let host=LinkHost(store:MemoryLinkDeviceStore(macID:UUID()),macName:"Test Mac",advertise:false)
  defer{host.stop()}
  let routed=RemoteCaptureService(system:system,staging:staging.appendingPathComponent("routed"))
+ // Bez potvrzování jdou náhledy a Mac to ukáže; s potvrzováním jde seznam bez náhledů (ověřeno níže).
+ let previews=Box<[UUID]>([])
+ let confirming=Box(false)
+ routed.needsConfirmation={_ in confirming.get}
+ routed.previewTaken={device in previews.set{$0.append(device)}}
  await onMain{done in routed.attach(to:host);done(())}
  // Složka se zakládá na pozadí; test počká, než je připravená.
  for _ in 0..<250{if await onMain({done in done(routed.isReady)}){break};try? await Task.sleep(nanoseconds:20_000_000)}
@@ -392,6 +403,12 @@ func remoteCaptureTests()async throws{
  // iPhone čeká na knihovnu hned po displejích; odpověď drží spojení.
  _=try await session.library()
  try check(remoteDisplays.map(\.id) == [1,7] && remoteDisplays.allSatisfy{$0.thumbnail != nil},"displays over the link: \(remoteDisplays.map(\.id))")
+ try check(previews.get.count == 1,"previews sent without showing it on the Mac: \(previews.get.count)")
+ confirming.set{$0=true}
+ let gated=try await session.displays()
+ try check(gated.map(\.id) == [1,7] && gated.allSatisfy{$0.thumbnail == nil} && previews.get.count == 1,"previews sent while every shot needs confirmation")
+ confirming.set{$0=false}
+ print("PASS: display previews go out only without per-shot confirmation and show a card on the Mac")
  let remote=try await session.capture(ScreenshotNoteLink.CaptureRequest(seriesID:UUID(),displayID:7,target:target))
  try check(remote.failure == nil && remote.indexInSeries == 1 && remote.thumbnail != nil,"capture over the link: \(remote)")
  system.list=[builtIn]

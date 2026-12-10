@@ -21,6 +21,8 @@ enum RemoteVideo {
   }
  }
 
+ static let maxDuration:Double=30*60
+
  /// Převede celé video do `directory`; postery dostanou názvy od `name(index)`.
  /// Rozpracovaná část nemá příponu; AVFoundation čte přes pevný odkaz s příponou z iPhonu.
  static func store(_ part:URL,fileExtension:String,into directory:URL,name:(Int)->String)throws->[Part]{
@@ -31,7 +33,8 @@ enum RemoteVideo {
   guard asset.tracks(withMediaType:.video).first != nil else{throw CocoaError(.fileReadCorruptFile)}
   // Délka obrazu, ne celého souboru; zvuk z mikrofonu může běžet déle.
   let duration=asset.tracks(withMediaType:.video).first!.timeRange.duration.seconds
-  guard duration.isFinite,duration>0 else{throw CocoaError(.fileReadCorruptFile)}
+  // Strop délky: každá minuta je jedna část relace (relace má nejvýš 30 obrázků).
+  guard duration.isFinite,duration>0,duration <= maxDuration else{throw CocoaError(.fileReadCorruptFile)}
   let parts=ranges(duration:duration)
   var stored:[Part]=[]
   do{

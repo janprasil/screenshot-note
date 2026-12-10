@@ -119,7 +119,8 @@ final class RemoteCaptureService{
  /// Jak dlouho snímek čeká na svůj náhled, než odejde bez něj.
  static let thumbnailWait:TimeInterval=3
  /// Náhledy displejů se znovu snímají nejdřív po této době; mezitím se vrací uložené.
- var thumbnailReuse:TimeInterval=5
+ /// Náhledy se snímají nejvýš jednou za 30 s; častější žádosti dostanou uložené.
+ var thumbnailReuse:TimeInterval=30
  /// Nejvýš tolik bajtů snímků čeká v dočasné složce.
  var stagingBudget:Int64=2<<30
  /// Série bez nového snímku se po této době zahodí i se soubory.
@@ -147,6 +148,8 @@ final class RemoteCaptureService{
  /// Na Macu je otevřený dotaz na povolení snímku.
  var isAsking:()->Bool={false}
  /// Snímek je v sérii: indikátor a zvuk závěrky.
+ /// iPhone dostal náhledy displejů; Mac to ukáže (náhled je snímek obrazovky v malém).
+ var previewTaken:(_ device:UUID)->Void={_ in}
  var shotTaken:(_ device:UUID,_ series:UUID,_ index:Int,_ target:SessionRef)->Void={_,_,_,_ in}
  /// Na odpověď z Macu zbude tolik času před limitem iPhonu, aby se stihl snímek i náhled.
  static let captureReserve:TimeInterval=6
@@ -346,7 +349,7 @@ final class RemoteCaptureService{
   dispatchPrecondition(condition:.onQueue(.main))
   if batches.handle(message,body:body,device:device,authorized:authorized,reply:reply,finished:finished){return}
   switch message{
-  case .listDisplays:listDisplays(wanted:authorized,within:Self.listBudget-waited){reply(.displays($0))}
+  case .listDisplays:listDisplays(device:device,wanted:authorized,within:Self.listBudget-waited){reply(.displays($0))}
   case .capture(let request):
    if waited>Self.queueLimit{reply(.captureResult(CaptureResult(requestID:request.requestID,failure:.tooSoon)));return}
    capture(request,device:device,authorized:authorized,deadline:Self.uptime()+Self.captureBudget-waited,awaitsDelivery:true){[weak self] result in
@@ -410,7 +413,13 @@ final class RemoteCaptureService{
  // MARK: Displeje
 
  /// `within`: kolik času zbývá do limitu iPhonu; bez rezervy přijde hned seznam bez snímání.
- func listDisplays(wanted:@escaping ()->Bool={true},within:TimeInterval=listBudget,_ completion:@escaping ([DisplayInfo])->Void){
+ /// `device`: kdo náhledy chce; se zapnutým potvrzováním (mimo okno povolení) dostane seznam bez náhledů a náhled ukáže kartu.
+ func listDisplays(device:UUID?=nil,wanted:@escaping ()->Bool={true},within:TimeInterval=listBudget,_ reply:@escaping ([DisplayInfo])->Void){
+  if let device,needsConfirmation(device){reply(Self.fitted(system.displays().map{$0.info(thumbnail:nil)}));return}
+  let completion:([DisplayInfo])->Void={[weak self] list in
+   if let device,list.contains(where:{$0.thumbnail != nil}){self?.previewTaken(device)}
+   reply(list)
+  }
   let plain={completion(Self.fitted(self.system.displays().map{$0.info(thumbnail:self.cachedThumbnail($0))}))}
   guard within >= 1 else{plain();return}
   // Souběžné obnovy sdílí jedno snímání; procesy se nehromadí.

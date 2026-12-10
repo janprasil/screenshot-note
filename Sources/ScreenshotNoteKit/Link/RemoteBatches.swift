@@ -350,10 +350,19 @@ final class RemoteBatchReceiver {
   return Data(hasher.finalize())
  }
 
+ /// Jen formáty snímků z Fotek; obsah rozhoduje, ne přípona.
+ static let acceptedImageTypes:Set<String>=[UTType.png.identifier,UTType.jpeg.identifier,UTType.heic.identifier,UTType.heif.identifier]
+ /// Strop rozměrů před dekódováním (Pro Display XDR 6K má 6016 px; panorama z Fotek může být delší).
+ static let maxImageSide=16_384
+ static let maxImagePixels=100_000_000
+
  /// PNG, JPEG i HEIC z Fotek; do relace jde vždy PNG, otočené podle EXIF.
  static func writePNG(from source:URL,to destination:URL)throws{
-  guard let input=CGImageSourceCreateWithURL(source as CFURL,nil),let properties=CGImageSourceCopyPropertiesAtIndex(input,0,nil) as? [CFString:Any],
-        let width=properties[kCGImagePropertyPixelWidth] as? Int,let height=properties[kCGImagePropertyPixelHeight] as? Int else{throw CocoaError(.fileReadCorruptFile)}
+  guard let input=CGImageSourceCreateWithURL(source as CFURL,nil),
+        let type=CGImageSourceGetType(input) as String?,acceptedImageTypes.contains(type),
+        let properties=CGImageSourceCopyPropertiesAtIndex(input,0,nil) as? [CFString:Any],
+        let width=properties[kCGImagePropertyPixelWidth] as? Int,let height=properties[kCGImagePropertyPixelHeight] as? Int,
+        width > 0,height > 0,max(width,height) <= maxImageSide,width*height <= maxImagePixels else{throw CocoaError(.fileReadCorruptFile)}
   let options:[CFString:Any]=[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceCreateThumbnailWithTransform:true,kCGImageSourceThumbnailMaxPixelSize:max(width,height),kCGImageSourceShouldCache:false]
   guard let image=CGImageSourceCreateThumbnailAtIndex(input,0,options as CFDictionary),
         let output=CGImageDestinationCreateWithURL(destination as CFURL,UTType.png.identifier as CFString,1,nil) else{throw CocoaError(.fileReadCorruptFile)}

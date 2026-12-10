@@ -83,6 +83,18 @@ final class RemoteHUD:NSObject {
   hideTimer=Self.timer(Self.shotVisible){[weak self] in self?.hide()}
  }
 
+ /// Krátká karta: iPhone si načetl náhledy obrazovky. Snímek ani dotaz nepřekryje.
+ func preview(name:String){
+  guard question == nil,!showingShot,receivingFrom == nil else{return}
+  let card=DesignSurface(frame:NSRect(x:0,y:0,width:Self.width,height:64),fill:AppPalette.paper,radius:14);card.border=AppPalette.stroke
+  let icon=NSImageView(frame:NSRect(x:14,y:20,width:24,height:24));icon.image=NSImage(systemSymbolName:"eye",accessibilityDescription:nil);icon.contentTintColor=AppPalette.accent;card.addSubview(icon)
+  card.addSubview(designLabel(LF("%@ si načetl náhled obrazovky",name),NSRect(x:50,y:33,width:296,height:18),weight:.semibold))
+  card.addSubview(designLabel(L("Malý náhled displejů pro výběr na iPhonu"),NSRect(x:50,y:13,width:296,height:16),size:12,color:AppPalette.secondary))
+  present(card,interactive:false)
+  hideTimer?.invalidate()
+  hideTimer=Self.timer(Self.shotVisible){[weak self] in self?.hide()}
+ }
+
  // MARK: Dávka z Fotek
 
  /// Jak dlouho zůstane vidět výsledek dávky; s upozorněním déle.

@@ -21,10 +21,10 @@ final class KeychainLinkDeviceStore:LinkDeviceStore{
  private var query:[String:Any]{[kSecClass as String:kSecClassGenericPassword,kSecAttrService as String:service,kSecAttrAccount as String:"devices",kSecAttrSynchronizable as String:false]}
 
  func load() throws->[LinkDevice]{
-  var q=query;q[kSecReturnData as String]=true;q[kSecMatchLimit as String]=kSecMatchLimitOne
-  var value:CFTypeRef?;let status=SecItemCopyMatching(q as CFDictionary,&value)
-  if status == errSecItemNotFound{loaded=true;return []}
-  guard status == errSecSuccess,let data=value as? Data else{throw LinkStoreError(status:status)}
+  let (status,value)=KeychainOwnership.ownedData(query)
+  // Položku přístupnou všem appkám vložil někdo jiný: klíče z ní neplatí, další zápis ji nahradí.
+  if status == errSecItemNotFound || status == errSecInvalidOwnerEdit{loaded=true;return []}
+  guard status == errSecSuccess,let data=value else{throw LinkStoreError(status:status)}
   guard let records=try? JSONDecoder().decode([Record].self,from:data) else{throw LinkStoreError(status:errSecDecode)}
   loaded=true
   return records.map{LinkDevice(id:$0.id,name:$0.name,key:$0.key,pairedAt:$0.pairedAt)}
@@ -38,12 +38,8 @@ final class KeychainLinkDeviceStore:LinkDeviceStore{
    return
   }
   let data=try JSONEncoder().encode(devices.map{Record(id:$0.id,name:$0.name,key:$0.key,pairedAt:$0.pairedAt)})
-  let updated=SecItemUpdate(query as CFDictionary,[kSecValueData as String:data] as CFDictionary)
-  if updated == errSecItemNotFound{
-   var q=query;q[kSecValueData as String]=data;q[kSecAttrAccessible as String]=kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-   let added=SecItemAdd(q as CFDictionary,nil)
-   guard added == errSecSuccess else{throw LinkStoreError(status:added)}
-  }else if updated != errSecSuccess{throw LinkStoreError(status:updated)}
+  let stored=KeychainOwnership.store(query,data:data,accessible:kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,label:"Screenshot Note iPhones")
+  guard stored == errSecSuccess else{throw LinkStoreError(status:stored)}
  }
 
  var lastSeen:[UUID:Date]{

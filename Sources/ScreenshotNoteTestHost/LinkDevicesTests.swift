@@ -1,4 +1,5 @@
 import Foundation
+import Security
 import Network
 import ScreenshotNoteLink
 @testable import ScreenshotNoteKit
@@ -41,6 +42,26 @@ func linkDevicesTests()async throws{
  try reopened.save([])
  try check(try keychain.load().isEmpty,"empty list left the keychain item")
  print("PASS: paired iPhones persist in the Keychain; nothing is written before a successful load and an empty list removes the item")
+
+ // Položka, kterou předem vložil jiný proces s přístupem pro všechny aplikace, se nepoužije a další zápis ji nahradí.
+ var open:SecAccess?
+ try check(SecAccessCreate("foreign" as CFString,[] as CFArray,&open) == errSecSuccess && open != nil,"setup: access")
+ var acls:CFArray?;_=SecAccessCopyACLList(open!,&acls)
+ for acl in (acls as? [SecACL]) ?? []{
+  var apps:CFArray?,label:CFString?,prompt=SecKeychainPromptSelector()
+  _=SecACLCopyContents(acl,&apps,&label,&prompt)
+  _=SecACLSetContents(acl,nil,label ?? "foreign" as CFString,prompt)
+ }
+ let foreignRecord=try JSONEncoder().encode([["id":UUID().uuidString,"name":"Cizí","key":Data(repeating:9,count:32).base64EncodedString(),"pairedAt":"2027-01-01T00:00:00Z"]])
+ let foreignQuery:[String:Any]=[kSecClass as String:kSecClassGenericPassword,kSecAttrService as String:service,kSecAttrAccount as String:"devices",kSecAttrSynchronizable as String:false]
+ var add=foreignQuery;add[kSecValueData as String]=foreignRecord;add[kSecAttrAccess as String]=open!
+ try check(SecItemAdd(add as CFDictionary,nil) == errSecSuccess,"setup: foreign item")
+ let planted=KeychainLinkDeviceStore(macID:UUID(),service:service,defaults:defaults)
+ try check(try planted.load().isEmpty,"keychain item readable by any app was trusted")
+ try planted.save([stored])
+ try check(try KeychainLinkDeviceStore(macID:UUID(),service:service,defaults:defaults).load() == [stored],"own item after replacing a foreign one not readable")
+ try planted.save([])
+ print("PASS: a Keychain item readable by any app is ignored and replaced by an app-only one")
 
  // Selhání zápisu: párování se nepotvrdí, okno ukáže proč, iPhone spárovaný není; po opravě projde.
  let memory=MemoryLinkDeviceStore(macID:UUID())

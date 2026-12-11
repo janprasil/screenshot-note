@@ -105,7 +105,7 @@ func indexedSessionCount(_ topic:Topic)->Int {
  index.batch {
   for (path,group) in Dictionary(grouping:records,by:\.file) {
    let file=URL(fileURLWithPath:path)
-   guard let text=(try? boundedData(file,max:20000000)).flatMap({String(data:$0,encoding:.utf8)}) else{continue}
+   guard let text=(try? boundedData(file,max:markdownReadLimit)).flatMap({String(data:$0,encoding:.utf8)}) else{continue}
    let ns=text as NSString,stem=(file.lastPathComponent as NSString).deletingPathExtension
    // Ručně změněné štítky se převezmou, jiná úprava dál vede na _template.
    let kept=group.filter{exact($0,ns)}.map{NSRange(location:$0.start,length:$0.length)}

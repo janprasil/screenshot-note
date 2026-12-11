@@ -480,7 +480,7 @@ final class CloudFolders {
   for (path,group) in Dictionary(grouping:records,by:\.file) {
    let file=URL(fileURLWithPath:path),combined=group.contains{$0.stem != nil}
    guard let baseline=combined ? index.generated(file):group.first?.files[file.lastPathComponent],group.count==1 || combined,
-         let data=try? boundedData(file,max:20000000),sessionFingerprint(data) != baseline,let text=String(data:data,encoding:.utf8) else{continue}
+         let data=try? boundedData(file,max:markdownReadLimit),sessionFingerprint(data) != baseline,let text=String(data:data,encoding:.utf8) else{continue}
    let ordered=group.sorted{$0.start<$1.start}
    guard let result=revertTagLines(text,blocks:ordered.map{TagBlock(start:combined ? $0.start:0,length:$0.length,template:$0.template,tags:$0.tags ?? [],hash:$0.hash)}),
          sessionFingerprint(Data(result.restored.utf8))==baseline else{continue}
@@ -531,7 +531,7 @@ final class CloudFolders {
    let file=URL(fileURLWithPath:target.file),combined=target.stem != nil
    let group=index.all.filter{$0.isCloud && $0.file==target.file}.sorted{$0.start<$1.start}
    // Soubor upravený i potom zůstane, jak je; další zachycení ho stejně neověří.
-   guard let baseline=combined ? index.generated(file):target.files[file.lastPathComponent],let data=try? boundedData(file,max:20000000),
+   guard let baseline=combined ? index.generated(file):target.files[file.lastPathComponent],let data=try? boundedData(file,max:markdownReadLimit),
          sessionFingerprint(data)==baseline,let text=String(data:data,encoding:.utf8),let i=group.firstIndex(where:{$0.id==target.id}) else{continue}
    let tags=inverse.applied(to:target.tags ?? []),range=combined ? NSRange(location:target.start,length:target.length):NSRange(location:0,length:(text as NSString).length)
    guard NSMaxRange(range)<=(text as NSString).length else{continue}
@@ -1043,7 +1043,7 @@ final class CloudFolders {
    let name=validCombinedFile(topic.combinedFile) ? topic.combinedFile:defaultCombinedFile
    for dir in [base]+(resolvedSubfolders[SessionIndex.key(base)] ?? [:]).values {
     let main=dir.appendingPathComponent(name)
-    if let data=try? boundedData(main,max:20000000),let value=String(data:data,encoding:.utf8){texts[SessionIndex.key(main)]=value as NSString}
+    if let data=try? boundedData(main,max:markdownReadLimit),let value=String(data:data,encoding:.utf8){texts[SessionIndex.key(main)]=value as NSString}
    }
    if texts.isEmpty{return active}
   }
@@ -1201,7 +1201,7 @@ final class CloudFolders {
   let index=SessionIndex.shared,assets=base.appendingPathComponent("assets")
   for var record in index.cloudRecords(base:base,folder:folder) where record.trashed != true && !isRoot(record,base) && SessionIndex.key(record.directory.deletingLastPathComponent())==SessionIndex.key(base) {
    let directory=record.directory,source=URL(fileURLWithPath:record.file)
-   guard fm.fileExists(atPath:directory.path),directoryUnmodified(directory,record.files),let text=(try? boundedData(source,max:20000000)).flatMap({String(data:$0,encoding:.utf8)}) else{continue}
+   guard fm.fileExists(atPath:directory.path),directoryUnmodified(directory,record.files),let text=(try? boundedData(source,max:markdownReadLimit)).flatMap({String(data:$0,encoding:.utf8)}) else{continue}
    let guid=directory.lastPathComponent.range(of:"^[0-9a-f]{8}-[0-9a-f]{4}-",options:.regularExpression) != nil
    let stem=flatStem(guid ? readableSessionName(record.title,created:parseServerDate(record.created) ?? Date()):directory.lastPathComponent,base:base)
    var output=text,names:[String:String]=[:]
@@ -1228,7 +1228,7 @@ final class CloudFolders {
  private func ownImages(_ record:SessionRecord,container:URL)->[String] {
   let key=SessionIndex.key(container)
   let others=SessionIndex.shared.all.filter{$0.id != record.id && $0.trashed != true && SessionIndex.key($0.directory)==key}.flatMap(\.images)
-  let texts=((try? fm.contentsOfDirectory(at:container,includingPropertiesForKeys:nil,options:[.skipsHiddenFiles])) ?? []).filter{$0.pathExtension.lowercased()=="md" && SessionIndex.key($0) != record.file}.compactMap{(try? boundedData($0,max:20000000)).flatMap{String(data:$0,encoding:.utf8)}}
+  let texts=((try? fm.contentsOfDirectory(at:container,includingPropertiesForKeys:nil,options:[.skipsHiddenFiles])) ?? []).filter{$0.pathExtension.lowercased()=="md" && SessionIndex.key($0) != record.file}.compactMap{(try? boundedData($0,max:markdownReadLimit)).flatMap{String(data:$0,encoding:.utf8)}}
   return record.images.filter{name in !others.contains(name) && !texts.contains{containsImageLink($0,name)}}
  }
  /// Obrázky relace jdou do .trash/assets: vlastní se přesunou, sdílené s živou relací zkopírují.
@@ -1297,7 +1297,7 @@ final class CloudFolders {
     if let hash=next.files.removeValue(forKey:video(old)){next.files[video(new)]=hash}
    }
    let markdown=URL(fileURLWithPath:next.file),key=markdown.lastPathComponent
-   if let text=(try? boundedData(markdown,max:20000000)).flatMap({String(data:$0,encoding:.utf8)}) {
+   if let text=(try? boundedData(markdown,max:markdownReadLimit)).flatMap({String(data:$0,encoding:.utf8)}) {
     let pristine=fileHash(markdown)==next.files[key],output=rewriteImageLinks(text,order:record.images,rename:renamed)
     if output != text,(try? Data(output.utf8).write(to:markdown,options:.atomic)) != nil {
      writeSessionTag(markdown,record.id)
@@ -1402,7 +1402,7 @@ final class CloudFolders {
     if fm.fileExists(atPath:markdown.path),!SessionIndex.key(markdown).hasPrefix(SessionIndex.key(trash)+"/") {
      let target=trash.appendingPathComponent(uniqueName(markdown.deletingPathExtension().lastPathComponent){fm.fileExists(atPath:trash.appendingPathComponent($0+".md").path)}+".md")
      guard (try? fm.moveItem(at:markdown,to:target)) != nil else{return false}
-     if !renamed.isEmpty,let text=(try? boundedData(target,max:20000000)).flatMap({String(data:$0,encoding:.utf8)}) {
+     if !renamed.isEmpty,let text=(try? boundedData(target,max:markdownReadLimit)).flatMap({String(data:$0,encoding:.utf8)}) {
       let output=rewriteImageLinks(text,order:record.images,rename:renamed)
       if output != text{try? Data(output.utf8).write(to:target,options:.atomic);writeSessionTag(target,record.id)}
      }
@@ -1492,7 +1492,7 @@ final class CloudFolders {
   let name=receipt?.name ?? lower
   guard name==lower || (name.hasPrefix(lower+"-") && name.count==lower.count+13) else{return nil}
   let directory=base.appendingPathComponent(name,isDirectory:true),markdown=directory.appendingPathComponent("Note.md")
-  guard let data=try? boundedData(markdown,max:20000000),let text=String(data:data,encoding:.utf8),let (body,metadata)=legacyCloudBody(text) else{return nil}
+  guard let data=try? boundedData(markdown,max:markdownReadLimit),let text=String(data:data,encoding:.utf8),let (body,metadata)=legacyCloudBody(text) else{return nil}
   var record=cloudRecord(id,topic:topic,base:base,body:body,images:metadata.images,note:note)
   record.title=metadata.title;record.comment=metadata.comment;record.template=metadata.template;record.notes=metadata.imageNotes
   record.file=SessionIndex.key(markdown);record.files=receipt?.files ?? [:];record.updated=receipt?.updated;record.created=created;record.digest=receipt?.fingerprint;record.shas=receipt?.shas
@@ -1742,7 +1742,7 @@ final class CloudFolders {
    }
    text+=footer
    var target=dir.appendingPathComponent(name)
-   let generated=Data(text.utf8),existing=try? boundedData(target,max:20000000)
+   let generated=Data(text.utf8),existing=try? boundedData(target,max:markdownReadLimit)
    // Účtenka starší verze patří jen souboru v kořeni.
    let root=SessionIndex.key(dir)==SessionIndex.key(base)
    let baseline=index.generated(target) ?? (root ? readReceipt(receiptFile(endpoint,owner:owner,base:base,id:folderID,kind:"combined-file:"+name))?.fingerprint:nil)
@@ -1808,7 +1808,7 @@ final class CloudFolders {
   file.deletingLastPathComponent().appendingPathComponent("Cloud Downloads").appendingPathComponent(sessionFingerprint(Data((endpoint.url.absoluteString+owner.uuidString+base.path+id.uuidString+kind).utf8)))
  }
  private func readReceipt(_ url:URL)->DownloadReceipt? {
-  guard let data=try? Data(contentsOf:url),data.count<=5000000 else{return nil}
+  guard let data=try? boundedData(url,max:markdownReadLimit) else{return nil}
   if let receipt=try? JSONDecoder().decode(DownloadReceipt.self,from:data){return receipt}
   guard let text=String(data:data,encoding:.utf8),let split=text.firstIndex(of:"\n") else{return nil}
   return DownloadReceipt(fingerprint:String(text[..<split]),name:String(text[text.index(after:split)...]))
@@ -2073,7 +2073,7 @@ extension CloudFolders {
     let o=(old as NSString).deletingPathExtension,n=(new as NSString).deletingPathExtension
     for (from,to) in [(old,new),(o+".context.json",n+".context.json"),(o+".har",n+".har"),(o+".mp4",n+".mp4")]{if let hash=next.files.removeValue(forKey:"assets/"+from){next.files["assets/"+to]=hash}}
    }
-   if let text=(try? boundedData(markdown,max:20000000)).flatMap({String(data:$0,encoding:.utf8)}) {
+   if let text=(try? boundedData(markdown,max:markdownReadLimit)).flatMap({String(data:$0,encoding:.utf8)}) {
     let key=markdown.lastPathComponent,pristine=fileHash(markdown)==next.files[key],output=rewriteImageLinks(text,order:record.images,rename:renamed)
     if output != text,(try? Data(output.utf8).write(to:markdown,options:.atomic)) != nil {
      if pristine{next.files[key]=sessionFingerprint(Data(output.utf8));next.length=(output as NSString).length;next.hash=sessionFingerprint(Data(output.utf8));next.heading=firstLine(output)}

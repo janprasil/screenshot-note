@@ -83,7 +83,7 @@ import AppKit
  let root=fm.temporaryDirectory.appendingPathComponent("sn-ai-upload-"+UUID().uuidString)
  try fm.createDirectory(at:root,withIntermediateDirectories:true);defer{try? fm.removeItem(at:root)}
  let saved=CloudTransport.shared.session,config=URLSessionConfiguration.ephemeral;config.protocolClasses=[AcceptingUploadStub.self]
- CloudTransport.shared.session=URLSession(configuration:config);defer{CloudTransport.shared.session=saved}
+ let savedTransfer=CloudTransport.shared.transferSession;CloudTransport.shared.session=URLSession(configuration:config);CloudTransport.shared.transferSession=CloudTransport.shared.session;defer{CloudTransport.shared.session=saved;CloudTransport.shared.transferSession=savedTransfer}
  let previousGlobal=UserDefaults.standard.string(forKey:DefaultTitle.key);defer{if let previousGlobal{UserDefaults.standard.set(previousGlobal,forKey:DefaultTitle.key)}else{UserDefaults.standard.removeObject(forKey:DefaultTitle.key)}}
  DefaultTitle.global=nil
  AcceptingUploadStub.manifests=[];AcceptingUploadStub.aiTitleCalls=[]

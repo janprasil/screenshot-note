@@ -407,7 +407,7 @@ import AppKit
  let shots=base.appendingPathComponent("shots");try fm.createDirectory(at:shots,withIntermediateDirectories:true);try cloudFixturePNG().write(to:shots.appendingPathComponent("s.png"))
  try library.enqueue(Draft(images:["s.png"],comment:"",title:"Do koše",topic:cloudTopic),root:shots,folders:[cloudTopic])
  let saved=CloudTransport.shared.session,config=URLSessionConfiguration.ephemeral;config.protocolClasses=[TrashedFolderStub.self]
- CloudTransport.shared.session=URLSession(configuration:config);defer{CloudTransport.shared.session=saved}
+ let savedTransfer=CloudTransport.shared.transferSession;CloudTransport.shared.session=URLSession(configuration:config);CloudTransport.shared.transferSession=CloudTransport.shared.session;defer{CloudTransport.shared.session=saved;CloudTransport.shared.transferSession=savedTransfer}
  await library.sync()
  let parked=(try? fm.contentsOfDirectory(atPath:base.appendingPathComponent("outbox/.conflicts").path)) ?? []
  assert(library.pendingCount==0 && parked.count==1 && library.lastError?.contains("Koši")==true)

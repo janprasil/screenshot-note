@@ -170,7 +170,7 @@ final class CloudLibrary {
  private func readJob(_ directory: URL, strict: Bool = true) -> CloudJob? {
   guard let handle = try? FileHandle(forReadingFrom:directory.appendingPathComponent("job.json")) else { return nil }
   defer { try? handle.close() }
-  guard let data = try? handle.read(upToCount:67108865), data.count <= 67108864,
+  guard let data = try? handle.read(upToCount:167772161), data.count <= 167772160,
         let job = try? JSONDecoder().decode(CloudJob.self,from:data),job.schemaVersion == 1,job.manifest.valid,
         job.manifestDigest == nil || job.manifestDigest!.range(of:"^[a-f0-9]{64}$",options:.regularExpression) != nil,
         !strict || directory.lastPathComponent == job.sessionID.uuidString.lowercased() else { return nil };return job

@@ -331,8 +331,17 @@ import AppKit
  let stored=try fm.contentsOfDirectory(atPath:texts.path);assert(((try? Data(contentsOf:textFile))?.count ?? .max)<10_000 && stored.count==2)
  let reloaded=SessionIndex(file:textFile).all.first{$0.id=="long"}
  assert(reloaded?.comment==long.comment && reloaded?.notes==long.notes)
+ // Nepoužitý text zůstane do uplynutí lhůty (souběžná instance), starý se smaže.
  long.notes=[:];textIndex.put(long)
- let left=try fm.contentsOfDirectory(atPath:texts.path);assert(left.count==1)
+ var left=try fm.contentsOfDirectory(atPath:texts.path);assert(left.count==2)
+ for name in left{try fm.setAttributes([.modificationDate:Date(timeIntervalSinceNow:-3600)],ofItemAtPath:texts.appendingPathComponent(name).path)}
+ long.title="T";textIndex.put(long)
+ left=try fm.contentsOfDirectory(atPath:texts.path);assert(left.count==1)
+ // Chybějící text vyřadí jen svůj záznam, ostatní zůstanou.
+ textIndex.put(record("short",exists,seen:0))
+ try fm.removeItem(at:texts.appendingPathComponent(left[0]))
+ let partial=SessionIndex(file:textFile).all
+ assert(partial.map(\.id)==["short"])
  let blocker=root.appendingPathComponent("blocker");try "x".write(to:blocker,atomically:true,encoding:.utf8)
  var reported:[String]=[];let hook=SessionIndex.onWriteFailure;SessionIndex.onWriteFailure={reported.append($0)};defer{SessionIndex.onWriteFailure=hook}
  let unwritable=SessionIndex(file:blocker.appendingPathComponent("index.json"));unwritable.put(record("x",exists,seen:0))

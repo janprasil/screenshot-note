@@ -46,7 +46,8 @@ final class CloudTransport: NSObject, URLSessionTaskDelegate {
               body: Data? = nil, file: URL? = nil, limit:Int=524288, headers:[String:String]=[:]) async throws -> Data {
   guard path.hasPrefix("/api/v1/"), !path.contains("#"), !path.contains(".."), (1...Self.imageLimit).contains(limit) else { throw CloudFailure.invalid }
   // Velké texty (manifest, úprava, detail relace) jdou přes session s dlouhým limitem jako obrázky.
-  let bulk = file != nil || limit >= Self.jsonLimit || (body?.count ?? 0) > 1_000_000
+  let bulk = file != nil || limit >= Self.imageLimit || (body?.count ?? 0) > 1_000_000
+   || (limit >= Self.jsonLimit && method == "GET" && path.range(of:"^/api/v1/sessions/[0-9a-fA-F-]{36}$",options:.regularExpression) != nil)
   var req = URLRequest(url: endpoint.path(path)); req.httpMethod = method; req.timeoutInterval = bulk ? 70 : limit > 524288 ? 30 : 15
   if let token { guard CloudConnection.validToken(token) else { throw CloudFailure.invalid }; req.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
   if let file {

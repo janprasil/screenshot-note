@@ -73,13 +73,15 @@ final class SessionIndex {
  }
  // Dlouhé texty (poznámky, popisky) leží v souborech vedle indexu podle otisku; index zůstane malý i u relací s MB textu.
  private var textsDirectory:URL{file.deletingLastPathComponent().appendingPathComponent(file.deletingPathExtension().lastPathComponent+" Texts",isDirectory:true)}
- private static let textMarker="\u{0}sn-text:",textMinimum=16384
+ private static let textMarker="\u{0}sn-text:",textMinimum=16384,textReadLimit=268435456
+ // Nepoužitý text se maže až po chvíli: souběžná instance nebo odložený index na něj ještě mohou odkazovat.
+ private static let textGrace:TimeInterval=600
  private func externalized(_ value:Store)->(Data,Set<String>) {
   guard let encoded=try? JSONEncoder.sorted.encode(value),let root=try? JSONSerialization.jsonObject(with:encoded) else{return (Data(),[])}
   var names=Set<String>(),failed=false
   try? fm.createDirectory(at:textsDirectory,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
   func walk(_ item:Any)->Any {
-   if let text=item as? String,text.utf8.count>=Self.textMinimum {
+   if let text=item as? String,text.utf8.count>=Self.textMinimum || text.hasPrefix(Self.textMarker) {
     let name=SHA256.hash(data:Data(text.utf8)).map{String(format:"%02x",$0)}.joined(),target=textsDirectory.appendingPathComponent(name)
     if !fm.fileExists(atPath:target.path){do{try Data(text.utf8).write(to:target,options:.atomic)}catch{failed=true}}
     names.insert(name);return Self.textMarker+name
@@ -94,19 +96,24 @@ final class SessionIndex {
   return (data,names)
  }
  private func internalized(_ data:Data)->Data? {
-  guard let root=try? JSONSerialization.jsonObject(with:data) else{return nil}
+  guard var root=try? JSONSerialization.jsonObject(with:data) as? [String:Any] else{return nil}
   var missing=false
   func walk(_ item:Any)->Any {
    if let text=item as? String,text.hasPrefix(Self.textMarker) {
     let name=String(text.dropFirst(Self.textMarker.count))
     guard name.range(of:"^[a-f0-9]{64}$",options:.regularExpression) != nil,
-          let stored=try? boundedData(textsDirectory.appendingPathComponent(name),max:2_000_000),
+          let stored=try? boundedData(textsDirectory.appendingPathComponent(name),max:Self.textReadLimit),
           let value=String(data:stored,encoding:.utf8) else{missing=true;return ""}
     return value
    }
    if let list=item as? [Any]{return list.map(walk)}
    if let object=item as? [String:Any]{return object.mapValues(walk)}
    return item
+  }
+  // Chybějící text vyřadí jen svůj záznam (identitu doplní xattr), ne celý index.
+  if let records=root["records"] as? [Any] {
+   root["records"]=records.compactMap{record->Any? in missing=false;let value=walk(record);return missing ? nil:value}
+   missing=false
   }
   let full=walk(root)
   return missing ? nil : try? JSONSerialization.data(withJSONObject:full)
@@ -130,10 +137,13 @@ final class SessionIndex {
   // Chyba zápisu se hlásí; data v paměti zůstávají a zapíšou se při další změně.
   do {
    try fm.createDirectory(at:file.deletingLastPathComponent(),withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
-   guard !data.isEmpty else{throw CloudFailure.invalid}
+   guard !data.isEmpty else{throw CocoaError(.fileWriteUnknown)}
    try data.write(to:file,options:.atomic);try? fm.setAttributes([.posixPermissions:0o600],ofItemAtPath:file.path)
    // Texty, na které index už neodkazuje, se smažou.
-   for name in (try? fm.contentsOfDirectory(atPath:textsDirectory.path)) ?? [] where !texts.contains(name){try? fm.removeItem(at:textsDirectory.appendingPathComponent(name))}
+   for name in (try? fm.contentsOfDirectory(atPath:textsDirectory.path)) ?? [] where !texts.contains(name) {
+    let url=textsDirectory.appendingPathComponent(name),modified=(try? fm.attributesOfItem(atPath:url.path)[.modificationDate] as? Date) ?? Date()
+    if Date().timeIntervalSince(modified)>Self.textGrace{try? fm.removeItem(at:url)}
+   }
    writeError=nil
   } catch {
    dirty=true

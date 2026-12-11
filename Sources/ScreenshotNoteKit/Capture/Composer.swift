@@ -95,6 +95,8 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
  let stopRecordingButton=AppButton()
  let imageCount=NSTextField(labelWithString:"")
  var childEditorOpen=false
+ // Snímek pořízený nad vnořeným editorem okno sbalí; po zavření editoru se zase rozbalí.
+ func childEditorClosed(){childEditorOpen=false;if isCompact{expandCompact()}}
  let sessionPicker=NSPopUpButton();var previousChoices:[PreviousSession]=[]
  var selectionText:[String:(String,String)]=[:]
  // Podsložka nové relace vedle výběru složky.
@@ -242,7 +244,7 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
  }
  @objc func newSubfolder(){
   guard let topic=liveTopic else{return}
-  childEditorOpen=true;defer{childEditorOpen=false};snapshotFields()
+  childEditorOpen=true;defer{childEditorClosed()};snapshotFields()
   let (alert,field,parent,parents)=subfolderAlert(topic)
   guard alert.runModal() == .alertFirstButtonReturn else{window.makeKeyAndOrderFront(nil);return}
   window.makeKeyAndOrderFront(nil)
@@ -330,14 +332,14 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
  @objc func copyLink(){
   guard !sharing,let id=shareableSessionID() else{return}
   sharing=true;defer{sharing=false}
-  childEditorOpen=true;defer{childEditorOpen=false};snapshotFields()
+  childEditorOpen=true;defer{childEditorClosed()};snapshotFields()
   let title=draft.title ?? "",team=draft.topic?.cloudTeam==true
   MainActor.assumeIsolated{ShareDialog().run(id:id,title:title,team:team)}
   window.makeKeyAndOrderFront(nil)
  }
  @objc func chooseConfiguration(){
   guard draft.previous == nil else{return}
-  childEditorOpen=true;defer{childEditorOpen=false};snapshotFields()
+  childEditorOpen=true;defer{childEditorClosed()};snapshotFields()
   let choices=Topics.all
   let picker=SessionChoiceDialog()
   if let index=picker.run(title:L("Vybrat konfiguraci"),choices:choices.map{SessionChoice(title:$0.displayName,detail:$0.choiceDetail)},current:choices.firstIndex{$0.id==draft.topic?.id} ?? 0){
@@ -353,7 +355,7 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
  }
  @objc func chooseSession(){
   guard draft.topic?.savesLocally != false else{return}
-  childEditorOpen=true;defer{childEditorOpen=false};snapshotFields();refreshPreviousSessions()
+  childEditorOpen=true;defer{childEditorClosed()};snapshotFields();refreshPreviousSessions()
   var rows=[SessionChoice(title:L("Nová relace"),detail:L("Vytvořit novou poznámku z aktuálních snímků."))]
   rows+=previousChoices.map{session in let assets=URL(fileURLWithPath:session.target.path).deletingLastPathComponent().appendingPathComponent("assets");return SessionChoice(title:session.title,detail:session.display+(session.comment.isEmpty ? "":" · "+session.comment),images:session.images.map{assets.appendingPathComponent($0)})}
   let picker=SessionChoiceDialog()
@@ -537,10 +539,10 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
   draft.contexts?.removeValue(forKey:image);if draft.contexts?.isEmpty==true{draft.contexts=nil};contextSummaries[image]=nil
   for url in contextSidecars(root.appendingPathComponent(image)){try? fm.removeItem(at:url)}
  }
- @objc func expandComment(){childEditorOpen=true;defer{childEditorOpen=false};window.makeFirstResponder(nil);let editor=MarkdownEditor();if let value=editor.run(comment.markdownText){comment.markdownText=value};window.makeKeyAndOrderFront(nil)}
+ @objc func expandComment(){childEditorOpen=true;defer{childEditorClosed()};window.makeFirstResponder(nil);let editor=MarkdownEditor();if let value=editor.run(comment.markdownText){comment.markdownText=value};window.makeKeyAndOrderFront(nil)}
  @objc func edit(_ sender:NSButton){
   guard draft.images.indices.contains(sender.tag) else{return};let name=draft.images[sender.tag]
-  childEditorOpen=true;defer{childEditorOpen=false};let editor=AnnotationEditor()
+  childEditorOpen=true;defer{childEditorClosed()};let editor=AnnotationEditor()
   // Editor ukáže vpravo i poznámku ke snímku; změněná poznámka se uloží spolu s anotacemi.
   if editor.run(url:root.appendingPathComponent(name),caption:draft.imageNotes?[name] ?? "",note:true){
    if let note=editor.noteResult{setImageNote(note,for:name)}else{reloadThumbnails()}
@@ -693,7 +695,7 @@ extension Composer {
   guard let match=chosen ?? existingSession(titled:typed) else{return true}
   resolvingTitle=true;defer{resolvingTitle=false}
   titleSuggestions.hide()
-  childEditorOpen=true;defer{childEditorOpen=false}
+  childEditorOpen=true;defer{childEditorClosed()}
   if draft.previous == nil {
    // Jeden dialog: přidat k relaci, nebo zadat jiný název (pak jen fokus do pole).
    let alert=NSAlert();alert.messageText=LF("Relace „%@“ už existuje",match.title)

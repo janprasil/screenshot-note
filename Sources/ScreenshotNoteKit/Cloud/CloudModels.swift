@@ -31,7 +31,11 @@ struct CloudManifest: Codable,Equatable {
 }
 
 extension CloudManifest {
+ // Serverový strop těla manifestu a úpravy relace (48 MiB).
+ static let requestLimit=50331648
+ var fitsRequest:Bool{((try? JSONEncoder().encode(self).count) ?? .max)<=Self.requestLimit}
  // Popisek: popis a každá anotace zvlášť do 100 000 bajtů, celý popisek do 1 MB (stejně jako server).
+ private static let annotationStart=try! NSRegularExpression(pattern:#"^- \*\*\[[0-9]{1,6}\] "#)
  static func captionWithinLimits(_ caption:String)->Bool {
   let part100k=100_000
   guard !caption.contains("\0"), caption.utf8.count<=1_000_000 else{return false}
@@ -39,8 +43,9 @@ extension CloudManifest {
   var part=0,rest=0,inside=false
   for line in caption.components(separatedBy:"\n") {
    let size=line.utf8.count
-   if line.range(of:#"^- \*\*\[[0-9]{1,6}\] "#,options:.regularExpression) != nil {inside=true;part=size}
-   else if inside && line.hasPrefix("  ") {part+=1+size}
+   // Shoda po kódových jednotkách jako na serveru (grafém se spojovacím znakem nesmí shodu zrušit).
+   if annotationStart.firstMatch(in:line,range:NSRange(location:0,length:(line as NSString).length)) != nil {inside=true;part=size}
+   else if inside && line.utf8.starts(with:"  ".utf8) {part+=1+size}
    else {inside=false;part=0;rest+=(rest>0 ? 1:0)+size}
    if part>part100k || rest>part100k {return false}
   }

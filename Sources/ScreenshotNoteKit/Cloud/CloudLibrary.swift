@@ -349,6 +349,7 @@ final class CloudLibrary {
   // Nová relace jde rovnou do zvolené podsložky, pokud ji složka pořád má.
   if base == nil, let key = draft.subfolder, let id = UUID(uuidString: key), let folder = draft.topic?.cloudFolderID,
      (folders ?? CloudFolders.shared.topics).first(where:{$0.cloudFolderID == folder && $0.cloudOwnerID == draft.topic?.cloudOwnerID})?.subfolders?.contains(where:{$0.id == id}) == true { manifest.subfolder_id = id }
+  guard manifest.fitsRequest else { throw CloudFailure(L("Text relace překračuje cloudový limit. Lokální data zůstávají zachovaná.")) }
   let job = CloudJob(schemaVersion:1,endpoint:c.endpoint,ownerID:owner,sessionID:id,manifest:manifest,base:base != nil && original?.captions.count==base?.count ? original:nil,attachments:attachments.isEmpty ? nil:attachments)
   let final=queue.appendingPathComponent(id.uuidString.lowercased(),isDirectory:true)
   if fm.fileExists(atPath:final.path) {
@@ -520,7 +521,7 @@ final class CloudLibrary {
 
  private var editsDirectory:URL{queue.appendingPathComponent(".edits",isDirectory:true)}
  private func readEdit(_ url:URL)->CloudEdit? {
-  guard let data=try? Data(contentsOf:url),data.count<=134217728 else{return nil};return try? JSONDecoder().decode(CloudEdit.self,from:data)
+  guard let data=try? boundedData(url,max:134217728) else{return nil};return try? JSONDecoder().decode(CloudEdit.self,from:data)
  }
  private func edits()->[(URL,CloudEdit)] {
   guard let c=connection,let owner=c.ownerID else{return []}
@@ -548,6 +549,8 @@ final class CloudLibrary {
   let fields=Self.editFields(draft)
   func valid(_ s:String,_ points:Int,_ bytes:Int)->Bool{!s.contains("\0") && s.unicodeScalars.count<=points && s.utf8.count<=bytes}
   guard valid(fields.title,500,2000),valid(fields.comment,100000,100000),fields.captions.allSatisfy(CloudManifest.captionWithinLimits) else{throw CloudFailure(L("Text relace překračuje cloudový limit. Lokální data zůstávají zachovaná."))}
+  // Požadavek po JSON escapování musí projít serverovým stropem.
+  guard ((try? JSONSerialization.data(withJSONObject:["title":fields.title,"comment":fields.comment,"captions":fields.captions]).count) ?? .max)<=CloudManifest.requestLimit else{throw CloudFailure(L("Text relace překračuje cloudový limit. Lokální data zůstávají zachovaná."))}
   // Mazání příloh až po ověření textu, aby neplatné uložení nic nesmazalo.
   try enqueueAttachmentRemoval(draft,sessionID:sessionID)
   let file=editsDirectory.appendingPathComponent(sessionID.uuidString.lowercased()+".json")
@@ -980,6 +983,7 @@ final class CloudLibrary {
   let revision=remote.revision.map(\.value).flatMap{CloudManifest.validRevision($0) ? $0:nil}
   let manifest=CloudManifest(title:merged.title,comment:merged.comment,configuration:job.manifest.configuration,template:job.manifest.template,captions:merged.captions+addedCaptions,images:images,folder_id:job.manifest.folder_id,base_images:remote.images.count,revision:revision)
   guard manifest.valid else { throw CloudFailure(L("Relace by po doplnění překročila cloudový limit 30 snímků.")) }
+  guard manifest.fitsRequest else { throw CloudFailure(L("Text relace překračuje cloudový limit. Lokální data zůstávají zachovaná.")) }
   try JSONEncoder().encode(CloudJob(schemaVersion:1,endpoint:job.endpoint,ownerID:job.ownerID,sessionID:job.sessionID,manifest:manifest,base:theirs,attachments:attachments.isEmpty ? nil:attachments)).write(to:staging.appendingPathComponent("job.json"),options:.atomic)
   _ = try fm.replaceItemAt(directory,withItemAt:staging)
  }

@@ -1,5 +1,6 @@
 import Foundation
 import Darwin
+import CryptoKit
 
 /// Záznam o relaci, kterou aplikace zapsala do Markdownu; nahrazuje dřívější skrytý komentář.
 struct SessionRecord:Codable,Equatable {
@@ -63,12 +64,52 @@ final class SessionIndex {
    var value=Store()
    if let data=try? Data(contentsOf:file) {
     // Poškozený index se odloží stranou, identitu pak doplní xattr.
-    if data.count<=40000000,let decoded=try? JSONDecoder().decode(Store.self,from:data){value=decoded}
+    if data.count<=40000000,let full=internalized(data),let decoded=try? JSONDecoder().decode(Store.self,from:full){value=decoded}
     else{try? fm.moveItem(at:file,to:file.appendingPathExtension("bad-"+String(Int(Date().timeIntervalSince1970))))}
    }
    loaded=value;return value
   }
   set{loaded=newValue;dirty=true;if depth==0{flush()}}
+ }
+ // Dlouhé texty (poznámky, popisky) leží v souborech vedle indexu podle otisku; index zůstane malý i u relací s MB textu.
+ private var textsDirectory:URL{file.deletingLastPathComponent().appendingPathComponent(file.deletingPathExtension().lastPathComponent+" Texts",isDirectory:true)}
+ private static let textMarker="\u{0}sn-text:",textMinimum=16384
+ private func externalized(_ value:Store)->(Data,Set<String>) {
+  guard let encoded=try? JSONEncoder.sorted.encode(value),let root=try? JSONSerialization.jsonObject(with:encoded) else{return (Data(),[])}
+  var names=Set<String>(),failed=false
+  try? fm.createDirectory(at:textsDirectory,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+  func walk(_ item:Any)->Any {
+   if let text=item as? String,text.utf8.count>=Self.textMinimum {
+    let name=SHA256.hash(data:Data(text.utf8)).map{String(format:"%02x",$0)}.joined(),target=textsDirectory.appendingPathComponent(name)
+    if !fm.fileExists(atPath:target.path){do{try Data(text.utf8).write(to:target,options:.atomic)}catch{failed=true}}
+    names.insert(name);return Self.textMarker+name
+   }
+   if let list=item as? [Any]{return list.map(walk)}
+   if let object=item as? [String:Any]{return object.mapValues(walk)}
+   return item
+  }
+  let small=walk(root)
+  // Bez zapsaných textů by index odkazoval na chybějící soubory; zápis se pak nehlásí jako hotový.
+  guard !failed,let data=try? JSONSerialization.data(withJSONObject:small,options:[.sortedKeys]) else{return (Data(),names)}
+  return (data,names)
+ }
+ private func internalized(_ data:Data)->Data? {
+  guard let root=try? JSONSerialization.jsonObject(with:data) else{return nil}
+  var missing=false
+  func walk(_ item:Any)->Any {
+   if let text=item as? String,text.hasPrefix(Self.textMarker) {
+    let name=String(text.dropFirst(Self.textMarker.count))
+    guard name.range(of:"^[a-f0-9]{64}$",options:.regularExpression) != nil,
+          let stored=try? boundedData(textsDirectory.appendingPathComponent(name),max:2_000_000),
+          let value=String(data:stored,encoding:.utf8) else{missing=true;return ""}
+    return value
+   }
+   if let list=item as? [Any]{return list.map(walk)}
+   if let object=item as? [String:Any]{return object.mapValues(walk)}
+   return item
+  }
+  let full=walk(root)
+  return missing ? nil : try? JSONSerialization.data(withJSONObject:full)
  }
  func batch<T>(_ body:()throws->T)rethrows->T{depth+=1;defer{depth-=1;if depth==0 && dirty{flush()}};return try body()}
  private func flush() {
@@ -83,14 +124,16 @@ final class SessionIndex {
    value.records.removeAll{!$0.pinned && !fm.fileExists(atPath:$0.file)}
    if value.records.count>20000{evict(value.records.count-20000)}
   }
-  var data=(try? JSONEncoder.sorted.encode(value)) ?? Data()
-  while data.count>30000000,value.records.contains(where:{!$0.pinned}){evict(max(1,value.records.filter{!$0.pinned}.count/10));data=(try? JSONEncoder.sorted.encode(value)) ?? Data()}
+  var (data,texts)=externalized(value)
+  while data.count>30000000,value.records.contains(where:{!$0.pinned}){evict(max(1,value.records.filter{!$0.pinned}.count/10));(data,texts)=externalized(value)}
   loaded=value
   // Chyba zápisu se hlásí; data v paměti zůstávají a zapíšou se při další změně.
   do {
    try fm.createDirectory(at:file.deletingLastPathComponent(),withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
    guard !data.isEmpty else{throw CloudFailure.invalid}
    try data.write(to:file,options:.atomic);try? fm.setAttributes([.posixPermissions:0o600],ofItemAtPath:file.path)
+   // Texty, na které index už neodkazuje, se smažou.
+   for name in (try? fm.contentsOfDirectory(atPath:textsDirectory.path)) ?? [] where !texts.contains(name){try? fm.removeItem(at:textsDirectory.appendingPathComponent(name))}
    writeError=nil
   } catch {
    dirty=true
@@ -228,7 +271,7 @@ func migrateLegacyMarkers(in folder:URL,skip:Set<String> = []) {
  let pattern=try! NSRegularExpression(pattern:"<!-- screenshot-note:v1 ([A-Za-z0-9+/=]+) -->\\n?")
  index.batch {
   for file in files {
-   guard let data=try? boundedData(file,max:20000000),let text=String(data:data,encoding:.utf8),text.contains("<!-- screenshot-note:") else{continue}
+   guard let data=try? boundedData(file,max:markdownReadLimit),let text=String(data:data,encoding:.utf8),text.contains("<!-- screenshot-note:") else{continue}
    let ns=text as NSString
    var strips:[(NSRange,NSRange,SessionMetadata)]=[]
    for match in pattern.matches(in:text,range:NSRange(location:0,length:ns.length)) {

@@ -22,6 +22,8 @@ struct PreviousSession {
 typealias ParsedSessionValues=(String,String,[String],[String:String],[String])
 struct SessionMetadata:Codable {var title:String;var comment:String;var images:[String];var imageNotes:[String:String];var bodyLength:Int;var bodyHash:String;var sessionID:String;var template:String}
 // Soubory ze složek čteme jen do pevného limitu, obří soubor se přeskočí.
+// Markdown relace: až 30 popisků po 1 MB, poznámka, šablona a značky.
+let markdownReadLimit=67108864
 func boundedData(_ url:URL,max:Int)throws->Data{
  let values=try url.resourceValues(forKeys:[.isRegularFileKey,.fileSizeKey])
  guard values.isRegularFile==true,let size=values.fileSize,size<=max else{throw CloudFailure(L("Soubor je příliš velký nebo není běžný soubor."))}
@@ -37,7 +39,7 @@ func previousSessions(in folder:URL,template fallback:String?=nil)throws->[Previ
  let assets=folder.appendingPathComponent("assets")
  func available(_ images:[String])->Bool{!images.isEmpty && images.allSatisfy{safeAssetName($0) && fm.fileExists(atPath:assets.appendingPathComponent($0).path)}}
  for file in files{
-  guard let data=try? boundedData(file,max:20000000),let text=String(data:data,encoding:.utf8) else{continue}
+  guard let data=try? boundedData(file,max:markdownReadLimit),let text=String(data:data,encoding:.utf8) else{continue}
   let ns=text as NSString,fingerprint=sessionFingerprint(data)
   var recognized:[NSRange]=[];var known=Set<String>()
   let date=(try? file.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate) ?? .distantPast
@@ -239,7 +241,7 @@ func previousSessions(for topic:Topic)throws->[PreviousSession] {
  return result
 }
 func checkedPreviousFile(_ target:PreviousSessionTarget)throws->String{
- let data=try boundedData(URL(fileURLWithPath:target.path),max:20000000)
+ let data=try boundedData(URL(fileURLWithPath:target.path),max:markdownReadLimit)
  guard sessionFingerprint(data)==target.fingerprint,let string=String(data:data,encoding:.utf8),target.start>=0,target.length>=0,target.start+target.length<=(string as NSString).length,(string as NSString).substring(with:NSRange(location:target.start,length:target.length))==target.original else{
   throw NSError(domain:"ScreenshotNote",code:4,userInfo:[NSLocalizedDescriptionKey:L("Původní poznámka se mezitím změnila. Otevři výběr relací a vyber relaci znovu, aby se její nové změny nepřepsaly.")])
  }
@@ -365,7 +367,7 @@ func migrateImageLinks(in folder:URL) {
  let files=((try? fm.contentsOfDirectory(at:folder,includingPropertiesForKeys:nil,options:[.skipsHiddenFiles])) ?? []).filter{$0.pathExtension.lowercased()=="md"}
  index.batch {
   for file in files {
-   guard let data=try? boundedData(file,max:20000000),let text=String(data:data,encoding:.utf8),text.contains("![[assets/") else{continue}
+   guard let data=try? boundedData(file,max:markdownReadLimit),let text=String(data:data,encoding:.utf8),text.contains("![[assets/") else{continue}
    let ns=text as NSString,records=index.records(file:file).filter{$0.trashed != true}.sorted{$0.start<$1.start}
    // Jen soubor, jehož všechny bloky přesně odpovídají indexu; upravený zůstává beze změny.
    guard !records.isEmpty,records.allSatisfy({($0.combined || ($0.start==0 && $0.length==ns.length)) && $0.start>=0 && $0.start+$0.length<=ns.length && sessionFingerprint(Data(ns.substring(with:NSRange(location:$0.start,length:$0.length)).utf8))==$0.hash}) else{continue}

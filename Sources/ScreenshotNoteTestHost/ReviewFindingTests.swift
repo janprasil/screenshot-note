@@ -324,6 +324,15 @@ import AppKit
  let indexFile=root.appendingPathComponent("big-index.json");try JSONEncoder().encode(Dump(records:records)).write(to:indexFile)
  let bigIndex=SessionIndex(file:indexFile);bigIndex.put(record("local-new",exists,seen:0))
  assert(bigIndex.all.count==20000 && bigIndex.all.filter{$0.id.hasPrefix("cloud-") || $0.id=="held"}.count==4 && bigIndex.writeError==nil)
+ // Dlouhé texty jsou mimo index: soubor zůstane malý, po načtení se texty vrátí a nepoužité se uklidí.
+ let textFile=root.appendingPathComponent("text-index.json"),texts=root.appendingPathComponent("text-index Texts")
+ let textIndex=SessionIndex(file:textFile);var long=record("long",exists,seen:0);long.comment=String(repeating:"č",count:200_000);long.notes=["s.png":String(repeating:"n",count:50_000)]
+ textIndex.put(long)
+ let stored=try fm.contentsOfDirectory(atPath:texts.path);assert(((try? Data(contentsOf:textFile))?.count ?? .max)<10_000 && stored.count==2)
+ let reloaded=SessionIndex(file:textFile).all.first{$0.id=="long"}
+ assert(reloaded?.comment==long.comment && reloaded?.notes==long.notes)
+ long.notes=[:];textIndex.put(long)
+ let left=try fm.contentsOfDirectory(atPath:texts.path);assert(left.count==1)
  let blocker=root.appendingPathComponent("blocker");try "x".write(to:blocker,atomically:true,encoding:.utf8)
  var reported:[String]=[];let hook=SessionIndex.onWriteFailure;SessionIndex.onWriteFailure={reported.append($0)};defer{SessionIndex.onWriteFailure=hook}
  let unwritable=SessionIndex(file:blocker.appendingPathComponent("index.json"));unwritable.put(record("x",exists,seen:0))

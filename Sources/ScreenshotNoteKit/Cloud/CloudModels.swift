@@ -31,11 +31,25 @@ struct CloudManifest: Codable,Equatable {
 }
 
 extension CloudManifest {
+ // Popisek: popis a každá anotace zvlášť do 100 000 bajtů, celý popisek do 1 MB (stejně jako server).
+ static func captionWithinLimits(_ caption:String)->Bool {
+  let part100k=100_000
+  guard !caption.contains("\0"), caption.utf8.count<=1_000_000 else{return false}
+  if caption.utf8.count<=part100k{return true}
+  var part=0,rest=0,inside=false
+  for line in caption.components(separatedBy:"\n") {
+   let size=line.utf8.count
+   if line.range(of:#"^- \*\*\[[0-9]{1,6}\] "#,options:.regularExpression) != nil {inside=true;part=size}
+   else if inside && line.hasPrefix("  ") {part+=1+size}
+   else {inside=false;part=0;rest+=(rest>0 ? 1:0)+size}
+   if part>part100k || rest>part100k {return false}
+  }
+  return true
+ }
  var valid: Bool {
   func text(_ s: String, _ points: Int, _ bytes: Int) -> Bool { !s.contains("\0") && s.unicodeScalars.count <= points && s.utf8.count <= bytes }
   return (1...30).contains(images.count) && captions.count == images.count && text(title,500,2000) && text(comment,100000,100000)
-   && text(configuration,200,800) && text(template,100000,100000) && captions.allSatisfy { text($0,20000,20000) }
-   && captions.reduce(0,{$0 + $1.utf8.count}) <= 300000 && (base_images == nil || (0..<images.count).contains(base_images!)) && (revision == nil || (base_images != nil && Self.validRevision(revision))) && (subfolder_id == nil || (folder_id != nil && base_images == nil)) && images.enumerated().allSatisfy { index,image in
+   && text(configuration,200,800) && text(template,100000,100000) && captions.allSatisfy(Self.captionWithinLimits) && (base_images == nil || (0..<images.count).contains(base_images!)) && (revision == nil || (base_images != nil && Self.validRevision(revision))) && (subfolder_id == nil || (folder_id != nil && base_images == nil)) && images.enumerated().allSatisfy { index,image in
     image.index == index + 1 && (1...52428800).contains(image.bytes) && image.sha256.range(of:"^[a-f0-9]{64}$",options:.regularExpression) != nil
    } && images.reduce(0,{$0 + $1.bytes}) <= 100000000
  }

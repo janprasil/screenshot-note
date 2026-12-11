@@ -28,8 +28,8 @@ struct CloudFailure: LocalizedError {
 
 final class CloudTransport: NSObject, URLSessionTaskDelegate {
  static let shared = CloudTransport()
- // Seznam a detail relací: 30 řádků s komentáři do 100 KB nebo popisky do 300 KB, s rezervou.
- static let jsonLimit = 16777216
+ // Seznam a detail relací: relace nese až 30 popisků po 1 MB; pod imageLimit, jinak je požadavek neplatný.
+ static let jsonLimit = 50331648
  static let imageLimit = 52428800
  private static func configuration(resource: TimeInterval) -> URLSessionConfiguration {
   let config = URLSessionConfiguration.ephemeral

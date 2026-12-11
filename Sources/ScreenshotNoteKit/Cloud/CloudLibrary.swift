@@ -170,7 +170,7 @@ final class CloudLibrary {
  private func readJob(_ directory: URL, strict: Bool = true) -> CloudJob? {
   guard let handle = try? FileHandle(forReadingFrom:directory.appendingPathComponent("job.json")) else { return nil }
   defer { try? handle.close() }
-  guard let data = try? handle.read(upToCount:1000001), data.count <= 1000000,
+  guard let data = try? handle.read(upToCount:67108865), data.count <= 67108864,
         let job = try? JSONDecoder().decode(CloudJob.self,from:data),job.schemaVersion == 1,job.manifest.valid,
         job.manifestDigest == nil || job.manifestDigest!.range(of:"^[a-f0-9]{64}$",options:.regularExpression) != nil,
         !strict || directory.lastPathComponent == job.sessionID.uuidString.lowercased() else { return nil };return job
@@ -279,7 +279,7 @@ final class CloudLibrary {
   // Doplnění AI relace bez názvu nechá název prázdný, aby ho AI mohla dodat.
   let heading = DefaultTitle.cloudTitle(title,topic:draft.topic,allowAI:true), config = draft.topic?.name ?? "", template = draft.topic?.markdownTemplate ?? defaultMarkdownTemplate
   guard valid(heading,500,2000), valid(draft.comment,100000,100000), valid(config,200,800), valid(template,100000,100000),
-        captions.allSatisfy({valid($0,20000,20000)}), captions.reduce(0,{$0 + $1.utf8.count}) <= 300000 else { throw CloudFailure(L("Text relace překračuje cloudový limit. Lokální data zůstávají zachovaná.")) }
+        captions.allSatisfy(CloudManifest.captionWithinLimits) else { throw CloudFailure(L("Text relace překračuje cloudový limit. Lokální data zůstávají zachovaná.")) }
   let staging = queue.appendingPathComponent("." + id.uuidString, isDirectory: true)
   try? fm.removeItem(at: staging)
   try fm.createDirectory(at: staging, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]); defer { try? fm.removeItem(at: staging) }
@@ -520,7 +520,7 @@ final class CloudLibrary {
 
  private var editsDirectory:URL{queue.appendingPathComponent(".edits",isDirectory:true)}
  private func readEdit(_ url:URL)->CloudEdit? {
-  guard let data=try? Data(contentsOf:url),data.count<=2000000 else{return nil};return try? JSONDecoder().decode(CloudEdit.self,from:data)
+  guard let data=try? Data(contentsOf:url),data.count<=134217728 else{return nil};return try? JSONDecoder().decode(CloudEdit.self,from:data)
  }
  private func edits()->[(URL,CloudEdit)] {
   guard let c=connection,let owner=c.ownerID else{return []}
@@ -547,7 +547,7 @@ final class CloudLibrary {
   }
   let fields=Self.editFields(draft)
   func valid(_ s:String,_ points:Int,_ bytes:Int)->Bool{!s.contains("\0") && s.unicodeScalars.count<=points && s.utf8.count<=bytes}
-  guard valid(fields.title,500,2000),valid(fields.comment,100000,100000),fields.captions.allSatisfy({valid($0,20000,20000)}),fields.captions.reduce(0,{$0+$1.utf8.count})<=300000 else{throw CloudFailure(L("Text relace překračuje cloudový limit. Lokální data zůstávají zachovaná."))}
+  guard valid(fields.title,500,2000),valid(fields.comment,100000,100000),fields.captions.allSatisfy(CloudManifest.captionWithinLimits) else{throw CloudFailure(L("Text relace překračuje cloudový limit. Lokální data zůstávají zachovaná."))}
   // Mazání příloh až po ověření textu, aby neplatné uložení nic nesmazalo.
   try enqueueAttachmentRemoval(draft,sessionID:sessionID)
   let file=editsDirectory.appendingPathComponent(sessionID.uuidString.lowercased()+".json")

@@ -6,6 +6,13 @@ import CryptoKit
 func cloudUnitTests() throws {
  try cloudFolderUnitTests()
  try sessionIndexTests()
+ // Popisek: popis i každá anotace zvlášť do 100 000 bajtů, celý do 1 MB.
+ let part=String(repeating:"a",count:99_000),annotation={(n:Int) in "- **[\(n)] Oblast** <!-- sn:area 0,0,1,1 -->: "+String(repeating:"b",count:90_000)+"\n  "+String(repeating:"c",count:9_000)}
+ assert(CloudManifest.captionWithinLimits(part+"\n"+annotation(1)+"\n"+annotation(2)))
+ assert(!CloudManifest.captionWithinLimits(part+"\n"+annotation(1)+"\n"+String(repeating:"d",count:2_000)))
+ assert(!CloudManifest.captionWithinLimits(annotation(1)+"\n  "+String(repeating:"e",count:2_000)))
+ assert(!CloudManifest.captionWithinLimits((1...11).map(annotation).joined(separator:"\n")))
+ assert(CloudManifest.captionWithinLimits(String(repeating:"x",count:100_000)) && !CloudManifest.captionWithinLimits(String(repeating:"x",count:100_001)))
  assert(CloudEndpoint("https://screenshotnote.com") != nil)
  for url in ["https://user:secret@example.test","https://example.test/a","https://example.test/?token=secret","http://remote.test","file:///tmp","https://example.test/#secret"] { assert(CloudEndpoint(url) == nil) }
  assert(CloudEndpoint("http://127.0.0.1:4567") != nil)

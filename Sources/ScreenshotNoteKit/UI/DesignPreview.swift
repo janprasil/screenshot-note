@@ -54,7 +54,7 @@ func exportDesignPreviews(to directory:URL)throws{
   let interviews=UUID();tree.subfolders=[CloudSubfolder(id:interviews,parent:nil,name:L("Rozhovory"),revision:"1"),CloudSubfolder(id:UUID(),parent:interviews,name:L("Květen"),revision:"1"),CloudSubfolder(id:UUID(),parent:nil,name:L("Testování"),revision:"1")]
   var nestedDraft=composer.draft;nestedDraft.topic=tree;nestedDraft.subfolder=tree.subfolders![1].id.uuidString.lowercased()
   let withSubfolder=Composer(draft:nestedDraft,root:root);withSubfolder.show();exportDesignWindow(withSubfolder.window,name:"capture-subfolder")
-  let created=withSubfolder.subfolderAlert(tree).0;created.window.appearance=NSAppearance(named:appearance);created.layout();created.window.orderFront(nil);created.window.displayIfNeeded();exportDesignWindow(created.window,name:"subfolder-new");created.window.orderOut(nil)
+  let created=withSubfolder.subfolderAlert(tree).0;created.window.appearance=NSAppearance(named:appearance);created.layout();created.window.orderFront(nil);created.window.displayIfNeeded();exportDesignWindow(created.window,name:"subfolder-new");created.window.orderOut(nil);withSubfolder.subfolderCheck=nil
   withSubfolder.window.orderOut(nil)
   let imageNote=ImageNoteEditor();_ = imageNote.run(L("Zjednodušit poslední krok objednávky."),image:root.appendingPathComponent("sample-\(language)-0.png"))
   let chooser=SessionChoiceDialog();_ = chooser.run(title:L("Vybrat konfiguraci"),choices:[SessionChoice(title:demo.name,detail:demo.detail),SessionChoice(title:second.name,detail:second.detail)])

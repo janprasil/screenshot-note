@@ -97,7 +97,7 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
  var childEditorOpen=false
  var subfolderCheck:SubfolderNameCheck?
  // Snímek pořízený nad vnořeným editorem okno sbalí; po zavření editoru se zase rozbalí.
- func childEditorClosed(){childEditorOpen=false;if isCompact{expandCompact()}}
+ func childEditorClosed(){childEditorOpen=false;if isCompact && recordingState == .idle{expandCompact()}}
  let sessionPicker=NSPopUpButton();var previousChoices:[PreviousSession]=[]
  var selectionText:[String:(String,String)]=[:]
  // Podsložka nové relace vedle výběru složky.
@@ -262,7 +262,8 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
   guard alert.runModal() == .alertFirstButtonReturn else{window.makeKeyAndOrderFront(nil);return}
   window.makeKeyAndOrderFront(nil)
   let name=cleanSubfolderName(field.stringValue),parentKey=parent.indexOfSelectedItem>0 ? parents[parent.indexOfSelectedItem-1].key:nil
-  guard validNewSubfolderName(name) else{showError(L("Název podsložky: nejvýš 50 písmen, číslic, mezer, pomlček nebo podtržítek. „assets“ je vyhrazený pro složku obrázků."));return}
+  // Seznam podsložek se mohl během dialogu změnit (synchronizace), proto kontrola znovu.
+  if let problem=subfolderNameProblem(name,topic:topic,parentKey:parentKey){showError(problem.isEmpty ? L("Název podsložky: nejvýš 50 písmen, číslic, mezer, pomlček nebo podtržítek. „assets“ je vyhrazený pro složku obrázků."):problem);return}
   if topic.cloudFolderID != nil {
    subfolderLink.isEnabled=false
    Task{@MainActor in

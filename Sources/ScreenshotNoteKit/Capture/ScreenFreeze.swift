@@ -6,31 +6,27 @@ struct FrozenScreens {
  /// Rámec displeje v globálních bodech AppKit a jeho snímek v pixelech.
  let shots:[(frame:NSRect,image:CGImage)]
 
- /// Každý displej zvlášť přes `screencapture -R`; nil, když se kterýkoli snímek nepovede.
- static func capture(_ screens:[NSScreen],_ done:@escaping (FrozenScreens?)->Void) {
+ /// Každý displej zvlášť přes `screencapture -R` s časovým limitem; nil, když se kterýkoli snímek nepovede. Jen z hlavní fronty.
+ static func capture(_ screens:[NSScreen],timeout:TimeInterval=5,_ done:@escaping (FrozenScreens?)->Void) {
   let frames=screens.map(\.frame),primary=NSScreen.screens.first?.frame.height ?? 0
-  DispatchQueue.global(qos:.userInitiated).async{
-   let folder=fm.temporaryDirectory.appendingPathComponent("freeze-"+UUID().uuidString)
-   defer{try? fm.removeItem(at:folder)}
-   guard (try? fm.createDirectory(at:folder,withIntermediateDirectories:true)) != nil else{DispatchQueue.main.async{done(nil)};return}
-   let jobs=frames.enumerated().map{index,frame->(Process,URL) in
-    let file=folder.appendingPathComponent("\(index).png"),rect=quartzRect(frame,primaryHeight:primary)
-    let process=Process();process.executableURL=URL(fileURLWithPath:"/usr/sbin/screencapture")
-    process.arguments=["-x","-R",[rect.minX,rect.minY,rect.width,rect.height].map{String(Int($0))}.joined(separator:","),file.path]
-    return (process,file)
+  let folder=fm.temporaryDirectory.appendingPathComponent("freeze-"+UUID().uuidString)
+  guard !frames.isEmpty,(try? fm.createDirectory(at:folder,withIntermediateDirectories:true)) != nil else{done(nil);return}
+  let files=frames.indices.map{folder.appendingPathComponent("\($0).png")}
+  var left=frames.count,ok=true
+  // Displeje se snímají souběžně, aby zmrazení nezdrželo výběr; zaseknutý snímek ukončí limit.
+  for (frame,file) in zip(frames,files){
+   ScreenCapture.captureDisplay(bounds:quartzRect(frame,primaryHeight:primary),to:file,timeout:timeout){success in
+    ok=ok && success;left-=1
+    guard left==0 else{return}
+    guard ok else{try? fm.removeItem(at:folder);done(nil);return}
+    DispatchQueue.global(qos:.userInitiated).async{
+     defer{try? fm.removeItem(at:folder)}
+     // Dekódovat hned, soubory se po návratu mažou.
+     let images=files.map{file in CGImageSourceCreateWithURL(file as CFURL,nil).flatMap{CGImageSourceCreateImageAtIndex($0,0,[kCGImageSourceShouldCacheImmediately:true] as CFDictionary)}}
+     let result=images.allSatisfy{$0 != nil} ? FrozenScreens(shots:zip(frames,images.compactMap{$0}).map{($0,$1)}):nil
+     DispatchQueue.main.async{done(result)}
+    }
    }
-   // Displeje se snímají souběžně, aby zmrazení nezdrželo výběr.
-   let started=jobs.map{(try? $0.0.run()) != nil}
-   let images=zip(jobs,started).map{job,running->CGImage? in
-    let (process,file)=job
-    guard running else{return nil}
-    process.waitUntilExit()
-    guard process.terminationStatus==0,let source=CGImageSourceCreateWithURL(file as CFURL,nil) else{return nil}
-    // Dekódovat hned, soubor se po návratu maže.
-    return CGImageSourceCreateImageAtIndex(source,0,[kCGImageSourceShouldCacheImmediately:true] as CFDictionary)
-   }
-   let result=images.allSatisfy{$0 != nil} ? FrozenScreens(shots:zip(frames,images.compactMap{$0}).map{($0,$1)}):nil
-   DispatchQueue.main.async{done(result)}
   }
  }
 

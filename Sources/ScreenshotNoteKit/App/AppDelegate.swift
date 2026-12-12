@@ -550,6 +550,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
     let screens=NSScreen.screens
     // Obrazovka se zmrazí před překryvem výběru, jinak stránka pod ním ztratí hover. Okna appky musí zmizet dřív.
     DispatchQueue.main.asyncAfter(deadline:.now()+0.15){
+     guard !cancelled else{return}
      FrozenScreens.capture(screens){frozen in
       guard !cancelled else{return}
       selection=RegionSelector.choose(on:screens,minimum:4,frozen:frozen){rect in
@@ -561,8 +562,9 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
        region=quartzRect(whole)
        if let frozen{
         // Nepovedený zápis nesmí nechat částečný PNG, který by se bral jako snímek.
-        if !frozen.crop(whole,to:file){try? fm.removeItem(at:file);handle(1)}else{handle(0)}
-        return
+        if frozen.crop(whole,to:file){handle(0);return}
+        // Nepovedený výřez ze zmrazení: sejmout živě jako dřív.
+        try? fm.removeItem(at:file)
        }
        // Bez zmrazení (snímek displeje selhal) se výřez sejme až teď, jako dřív.
        process.arguments=["-x"]+ScreenCapture.regionArguments(region!)+[file.path]

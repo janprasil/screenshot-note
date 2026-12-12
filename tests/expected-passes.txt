@@ -52,7 +52,7 @@ PASS: missing or swapped root does nothing, mass deletion is held with one warni
 PASS: native endpoint/token validation, RGB8 PNG normalization, persistent owner-scoped outbox, legacy preservation and Keychain failure atomicity
 PASS: object selection, properties, deletion, undo, crop dimensions and editable annotation persistence
 PASS: PATCH without a stored revision fetches it first, merged edits rebase on the server version, 400 parks the edit and Retry sends it
-PASS: previous-session discovery, precise updates in shared MD, asset reuse, stale-write rejection, session selection, compact-before-capture and multiline-editor routing
+PASS: previous-session discovery, precise updates in shared MD, asset reuse, stale-write rejection, session selection, capture without collapse, dock return state and multiline-editor routing
 PASS: queued jobs of another account or after disconnect stay visible as stranded items and can be saved locally
 PASS: readable names and dedupe, Markdown without metadata comment, reopen and precise update via index, reopen via xattr after index loss
 PASS: reopening saved sessions without capture, including per-image notes and updates in a shared Markdown file

@@ -535,16 +535,22 @@ if CommandLine.arguments.contains("--self-test") {
  let click=NSEvent.mouseEvent(with:.leftMouseDown,location:.zero,modifierFlags:[],timestamp:0,windowNumber:0,context:nil,eventNumber:0,clickCount:1,pressure:1)!
  compactField.mouseDown(with:click);assert(opened);compactField.markdownText="Jeden řádek";assert(compactField.isEditable)
  var captureModes:[Bool]=[]
- selector.onCapture={full in assert(selector.isCompact);captureModes.append(full)}
+ // Snímek okno nesbalí, k Docku ho odveze AppDelegate (departToDock).
+ selector.onCapture={full in assert(!selector.isCompact);captureModes.append(full)}
  let expandedSize=selector.window.frame.size
- selector.addScreenshot()
+ selector.addScreenshot();selector.collapseCompact()
  selector.window.setFrameOrigin(NSPoint(x:1200,y:180))
  let compactAnchor=NSPoint(x:selector.window.frame.maxX,y:selector.window.frame.maxY)
  selector.expandCompact()
  assert(selector.window.frame.size==expandedSize && selector.window.frame.maxX==compactAnchor.x && selector.window.frame.maxY==compactAnchor.y)
- selector.addFullscreenScreenshot();selector.expandCompact()
+ selector.addFullscreenScreenshot()
  assert(captureModes == [false,true] && !selector.isCompact)
- print("PASS: previous-session discovery, precise updates in shared MD, asset reuse, stale-write rejection, session selection, compact-before-capture and multiline-editor routing")
+ // Neviditelné okno k Docku nejede, dokončení hned; po snímku se ručně sbalené okno rozbalí, po zrušení zůstane sbalené.
+ var departed=false;selector.collapseCompact();selector.departToDock{departed=true};assert(departed)
+ selector.returnFromDock(expand:false);assert(selector.isCompact)
+ selector.returnFromDock(expand:true);assert(!selector.isCompact && selector.window.frame.size==expandedSize);selector.window.orderOut(nil)
+ let dock=DockTransition.target(for:selector.window.frame);assert(dock.width >= 24 && dock.width < selector.window.frame.width && NSScreen.screens.contains{$0.frame.intersects(dock)} || NSScreen.screens.isEmpty)
+ print("PASS: previous-session discovery, precise updates in shared MD, asset reuse, stale-write rejection, session selection, capture without collapse, dock return state and multiline-editor routing")
  assert(AppLanguage.resolve(["cs-CZ"])=="cs" && AppLanguage.resolve(["en-GB"])=="en" && AppLanguage.resolve(["de-DE"])=="en" && AppLanguage.resolve(["fr-FR","cs-CZ"])=="cs")
  var languageKeys:Set<String>?
  for language in ["cs","en"] {

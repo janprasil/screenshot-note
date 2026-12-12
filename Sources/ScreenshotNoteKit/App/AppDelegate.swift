@@ -154,7 +154,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
    }
   }
   updateFolderMenu();item.menu=menu;statusMenu=menu;hotkeys.callback={[weak self] id in
-   switch id{case Hotkeys.escapeID:self?.recording.stop();case 3:self?.toggleRecording();default:self?.capture(full:id == 2)}
+   switch id{case Hotkeys.escapeID:if self?.capturing == true,let cancel=self?.cancelPendingCapture{cancel()}else{self?.recording.stop()};case 3:self?.toggleRecording();default:self?.capture(full:id == 2)}
   }
   recording.onChange={[weak self] in self?.updateRecordingState()}
   recording.escapeAvailable={[weak self] in self?.hotkeys.escapeActive ?? false}
@@ -449,16 +449,20 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
  /// request (akce Zkratek): složka jen pro novou prázdnou relaci, nadpis a poznámka, případně samostatná relace uložená hned.
  func capture(full:Bool,fromComposer:Bool=false,request:CaptureRequest?=nil,completion:((CaptureOutcome)->Void)?=nil){
   // Každá větev níže končí právě jedním finish, akce Zkratek na něj čeká.
-  func finish(_ outcome:CaptureOutcome){completion?(outcome)}
   let quick=request?.saveNow == true
+  // Otevřené okno poznámky se schová i při „Hned uložit“; ta relaci nemění, okno se vrátí, jak bylo.
+  let open=composer
+  // Vrací jen snímek, který okno schoval (ne odmítnutý souběžný).
+  var departed=false
+  func finish(_ outcome:CaptureOutcome){if quick && departed{open?.returnFromDock(expand:false)};completion?(outcome)}
   // „Hned uložit“ jde mimo otevřený koncept, ten zůstane beze změny.
   let active=quick ? nil:composer
   let fromOpenComposer = fromComposer || active != nil
-  func restoreComposerSize(){if fromOpenComposer{active?.expandCompact()}}
+  // Zrušení nebo chyba: okno se vrátí ve stavu před focením (sbalené zůstane sbalené).
+  func restoreComposer(){if fromOpenComposer{active?.returnFromDock(expand:false)}}
   // Během záznamu (i jeho dokončení) se snímek nepořizuje, oba by doručily vlastní koncept.
   guard !capturing && !browsingSavedSessions && recording.state == .idle && !deliveringRecording else{finish(.busy);return}
-  active?.collapseCompact()
-  if !CGPreflightScreenCaptureAccess(){finish(.failed);restoreComposerSize();_ = CGRequestScreenCaptureAccess();showError(L("Povol Screenshot Note v Nastavení systému → Soukromí a zabezpečení → Záznam obrazovky a spusť snímání znovu."));NSWorkspace.shared.open(URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!);return}
+  if !CGPreflightScreenCaptureAccess(){finish(.failed);restoreComposer();_ = CGRequestScreenCaptureAccess();showError(L("Povol Screenshot Note v Nastavení systému → Soukromí a zabezpečení → Záznam obrazovky a spusť snímání znovu."));NSWorkspace.shared.open(URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!);return}
   let screens=NSScreen.screens
   let pointerDisplay=screens.firstIndex{$0.frame.contains(NSEvent.mouseLocation)}
   capturePresentationScreen=pointerDisplay.map{screens[$0]} ?? NSScreen.main
@@ -491,14 +495,20 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
    let window=context != nil && folder?.effectiveContextPolicy?.includeElements==true ? browser?.bounds:nil
    let probe=window.flatMap{bounds in browser.flatMap{WebAreaProbe(pid:$0.pid,window:bounds)}}
    capturing=true
-   hiddenWindows=NSApp.orderedWindows.filter{$0.isVisible}
+   // Okno poznámky odletí k Docku samo; s otevřeným editorem se jen schová s ostatními.
+   let docking=open.flatMap{($0.window.isVisible || $0.isReturningFromDock) && !$0.childEditorOpen ? $0:nil}
+   hiddenWindows=NSApp.orderedWindows.filter{$0.isVisible && $0 !== docking?.window && !($0 is DockProxyWindow)}
+   // orderedWindows může plovoucí panel vynechat; s otevřeným editorem se okno poznámky schová výslovně (pod editor).
+   if docking == nil,let note=open?.window,note.isVisible,!hiddenWindows.contains(note){hiddenWindows.append(note)}
+   // Editor otevřený během návratu z Docku: návrat se zruší a okno se vrátí s ostatními.
+   if docking == nil,let open,open.isReturningFromDock{open.cancelDockReturn();hiddenWindows.append(open.window)}
    for window in hiddenWindows {window.orderOut(nil)}
    // Dokončení po screencapture i po výřezu ze zmrazené obrazovky; status je kód screencapture.
    let handle:(Int32)->Void={status in DispatchQueue.main.async{
     guard fm.fileExists(atPath:file.path) else{
      self.capturing=false
      if active == nil {try? fm.removeItem(at:root)}
-     restoreWindows();restoreComposerSize()
+     restoreWindows();restoreComposer()
      // Výběr oblasti už skončil (Escape řeší selektor), chybějící soubor je selhání.
      finish(.failed)
      if full && status != 0{showError(L("Screenshot se nepodařilo pořídit. Zkontroluj oprávnění pro záznam obrazovky."))}
@@ -513,12 +523,11 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
     let attached=files.map{(try? $0.restrictingElements(to:geometry).attaching(geometry).write(besides:file)) != nil} ?? false
     if attached,geometry != nil,ElementDebug.enabled{DispatchQueue.global(qos:.utility).async{if let debug=ElementDebug.render(image:file,elements:mapElements(contextFile:contextSidecars(file)[0])){NSLog("Browser bridge element map: %@",debug.path)}}}
     if let active=active {
-     guard active.appendCapturedImage(file.lastPathComponent,context:attached,request:request) else{removeAnnotatedImage(file);restoreWindows();restoreComposerSize();finish(.failed);return}
+     guard active.appendCapturedImage(file.lastPathComponent,context:attached,request:request) else{removeAnnotatedImage(file);restoreWindows();restoreComposer();finish(.failed);return}
      active.snapshotFields();self.autosave(active.draft,root:root)
-     // Keep an open annotation/Markdown editor in front. Otherwise show the new thumbnail.
-     if !active.childEditorOpen {active.expandCompact()}
+     // Keep an open annotation/Markdown editor in front. Otherwise grow from the Dock with the new thumbnail.
      restoreWindows()
-     if !active.childEditorOpen {active.window.makeKeyAndOrderFront(nil)}
+     if !active.childEditorOpen {active.returnFromDock(expand:true)}
     }else{
      restoreWindows();let before=draft;draft.images.append(file.lastPathComponent);if attached{draft.contexts=(draft.contexts ?? [:]).merging([file.lastPathComponent:file.lastPathComponent+".context.json"]){$1}}
      applyCaptureTexts(request,image:file.lastPathComponent,to:&draft)
@@ -535,29 +544,34 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
    let run={
     DispatchQueue.main.asyncAfter(deadline:.now()+0.15){
      do {try process.run()}catch{
-      self.capturing=false;restoreWindows();restoreComposerSize();if active == nil{try? fm.removeItem(at:root)};finish(.failed);showError(error.localizedDescription)
+      self.capturing=false;restoreWindows();restoreComposer();if active == nil{try? fm.removeItem(at:root)};finish(.failed);showError(error.localizedDescription)
      }
     }
    }
-   if display != nil{run()}
+   departed=docking != nil
+   if display != nil{if let docking{docking.departToDock(run)}else{run()}}
    // Bez displeje selektor nevytvoří panel a nikdy nezavolá dokončení.
-   else if NSScreen.screens.isEmpty{capturing=false;restoreWindows();restoreComposerSize();if active == nil{try? fm.removeItem(at:root)};finish(.failed)}
+   else if NSScreen.screens.isEmpty{capturing=false;restoreWindows();restoreComposer();if active == nil{try? fm.removeItem(at:root)};finish(.failed)}
    else {
     var selection:RegionSelection?,cancelled=false
+    // Esc mezi skrytím oken a překryvem výběru zruší snímek, nedostane ho aplikace pod ním. Kliky blokovat nejde, překryv by stránce vzal hover.
+    hotkeys.setEscape(true)
     cancelPendingCapture={[weak self] in
-     cancelled=true;selection?.cancel();self?.cancelPendingCapture=nil
-     self?.capturing=false;restoreWindows();restoreComposerSize();if active == nil{try? fm.removeItem(at:root)};finish(.cancelled)
+     cancelled=true;selection?.cancel();self?.cancelPendingCapture=nil;self?.hotkeys.setEscape(false)
+     self?.capturing=false;restoreWindows();restoreComposer();if active == nil{try? fm.removeItem(at:root)};finish(.cancelled)
     }
     let screens=NSScreen.screens
     // Obrazovka se zmrazí před překryvem výběru, jinak stránka pod ním ztratí hover. Okna appky musí zmizet dřív.
-    DispatchQueue.main.asyncAfter(deadline:.now()+0.15){
+    let select={DispatchQueue.main.asyncAfter(deadline:.now()+0.15){
      guard !cancelled else{return}
      FrozenScreens.capture(screens){frozen in
       guard !cancelled else{return}
+      // Esc od teď řeší překryv výběru sám.
+      self.hotkeys.setEscape(false)
       selection=RegionSelector.choose(on:screens,minimum:4,frozen:frozen){rect in
        self.cancelPendingCapture=nil
        // Escape: stejné chování jako zrušený screencapture -i (soubor nevznikne).
-       guard let rect else{self.capturing=false;restoreWindows();restoreComposerSize();if active == nil{try? fm.removeItem(at:root)};finish(.cancelled);return}
+       guard let rect else{self.capturing=false;restoreWindows();restoreComposer();if active == nil{try? fm.removeItem(at:root)};finish(.cancelled);return}
        // Celé body jako výřez ze zmrazeného snímku, aby element mapa seděla na pixel.
        let whole=rect.integral
        region=quartzRect(whole)
@@ -572,9 +586,10 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
        run()
       }
      }
-    }
+    }}
+    if let docking{docking.departToDock(select)}else{select()}
    }
-  }catch{capturing=false;restoreWindows();restoreComposerSize();finish(.failed);showError(error.localizedDescription)}
+  }catch{capturing=false;restoreWindows();restoreComposer();finish(.failed);showError(error.localizedDescription)}
  }
  func persist(_ draft:Draft,root:URL,to storage:URL=draftRoot)throws{
   try fm.createDirectory(at:storage,withIntermediateDirectories:true)

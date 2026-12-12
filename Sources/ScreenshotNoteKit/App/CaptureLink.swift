@@ -19,8 +19,9 @@ enum CaptureLink {
  }
 
  /// Odkaz, který spustil appku: AppKit ho může doručit dřív, než doběhne start (cloud, obnova konceptu).
- @MainActor static var ready=false
- @MainActor static var pending:String?
+ /// Čte a mění se jen z hlavního vlákna (delegát aplikace a jeho dispatch na main).
+ nonisolated(unsafe) static var ready=false
+ nonisolated(unsafe) static var pending:String?
 }
 
 extension AppDelegate {
@@ -46,13 +47,20 @@ extension AppDelegate {
   // Nejdřív index: čte se (a případně převádí na nový formát) jen složka, kde relace je, ne všechny.
   let file=SessionIndex.shared.all.first{$0.id.lowercased() == id}.map{URL(fileURLWithPath:$0.file).standardizedFileURL.path}
   let likely=file.map{path in topics.filter{path.hasPrefix(URL(fileURLWithPath:$0.folder).standardizedFileURL.path+"/")}} ?? []
-  for topic in likely.isEmpty ? topics:likely{
+  // Index může ukazovat na starou složku (přesun ve Finderu); pak se projdou i ostatní.
+  for topic in likely+topics.filter({topic in !likely.contains{$0.id == topic.id}}){
    if let found=((try? previousSessions(for:topic)) ?? []).first(where:{$0.target.session?.lowercased() == id}){return (topic,found)}
   }
   return nil
  }
 
- func openLinkedSession(_ id:String){
+ func openLinkedSession(_ id:String,attempt:Int=0){
+  // Během snímání (i před zpožděným snímkem) se nic neukazuje, okno ani dotaz by skončily ve snímku; zkusí se znovu.
+  if isBusy{
+   if attempt<60{DispatchQueue.main.asyncAfter(deadline:.now()+1){[weak self] in self?.openLinkedSession(id,attempt:attempt+1)}}
+   else{showError(L("Screenshot Note právě pracuje. Odkaz z webu otevři znovu za chvíli."))}
+   return
+  }
   NSApp.activate(ignoringOtherApps:true)
   // Otevřené okno té relace se jen ukáže; cizí rozpracované okno se nemění.
   if let composer{
@@ -60,7 +68,6 @@ extension AppDelegate {
    else{showError(L("Otevřené okno poznámky nejdřív ulož nebo zavři a odkaz z webu otevři znovu."))}
    return
   }
-  guard !isBusy else{showError(L("Screenshot Note právě pracuje. Odkaz z webu otevři znovu za chvíli."));return}
   guard let found=linkedSession(id) else{
    showError(L("Tahle relace na tomto Macu není. Zkontroluj, že je její složka synchronizovaná a stažená, a odkaz otevři znovu."))
    return
@@ -70,7 +77,10 @@ extension AppDelegate {
    showError(L("Do této relace nemůžeš přidávat snímky."));return
   }
   // Rozpracovaný koncept má přednost; odkaz ho jen čte, nemění ani neřeší jeho cíl (to dělá běžné otevření z menu).
-  if let parked=try? readDraft(draftRoot),!parked.images.isEmpty || !parked.comment.isEmpty || !(parked.title ?? "").isEmpty{
+  // Nečitelný koncept se nebere jako prázdný: odkaz by ho mohl nechat přepsat.
+  let parked:Draft
+  do{parked=try readDraft(draftRoot)}catch{showError(error.localizedDescription);return}
+  if !parked.images.isEmpty || !parked.comment.isEmpty || !(parked.title ?? "").isEmpty{
    showError(L("Máš rozpracovanou relaci. Ulož ji nebo zahoď a odkaz z webu otevři znovu."));return
   }
   let root=fm.temporaryDirectory.appendingPathComponent("ScreenshotNote-"+UUID().uuidString)

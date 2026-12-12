@@ -171,3 +171,4 @@ PASS: a screen recording from iPhone becomes a Mac recording (20 fps, upright) a
 PASS: a batch for a session in the Trash goes to one stable replacement with the same name, saved or not; a session from a lost team asks the iPhone for another
 PASS: staging per iPhone: a re-export drops superseded parts, abandoned batches make room under the limit, too large a batch or a full disk is refused up front
 PASS: the receive HUD gets progress and the result with its notices; each delivered file carries its item key so removing it frees the item
+PASS: capture link accepts only the build scheme, capture host and one session UUID

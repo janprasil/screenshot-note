@@ -25,6 +25,10 @@ class BuildConfiguration(unittest.TestCase):
             with self.subTest(origin=origin), self.assertRaises(ValueError):
                 config.configuration("test", origin)
 
+    def test_url_scheme_per_environment(self):
+        schemes = {environment: config.url_types(environment)[0]["CFBundleURLSchemes"] for environment in ("production", "test", "local")}
+        self.assertEqual(schemes, {"production": ["screenshotnote"], "test": ["screenshotnote-test"], "local": ["screenshotnote-local"]})
+
     def test_release_version(self):
         self.assertEqual(config.version(None, None), {})
         self.assertEqual(config.version("4.5.0", "123"), {"CFBundleShortVersionString": "4.5.0", "CFBundleVersion": "123"})

@@ -35,6 +35,17 @@
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Screenshot Note finds your paired iPhone on the local network so it can take screenshots on this Mac.</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>cz.janprasil.screenshotnote.link</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>screenshotnote</string>
+			</array>
+		</dict>
+	</array>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_snlink._tcp</string>

@@ -517,7 +517,7 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
  func expandCompact(){guard isCompact,let content=expandedContent,let frame=expandedFrame else{return};window.sharingType = .readOnly;let visible=window.isVisible;let current=window.frame;let destination=NSRect(x:current.maxX-frame.width,y:current.maxY-frame.height,width:frame.width,height:frame.height);window.contentView=content;window.setFrame(destination,display:true,animate:visible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion && !isExportingDesign);isCompact=false;expandedContent=nil;expandedFrame=nil;if visible{window.makeKeyAndOrderFront(nil)}}
  func reveal(){cancelDockReturn();departProxy?.orderOut(nil);departProxy=nil;dockedFrame=nil;expandCompact();presentScreenshotPanel(window)}
  /// Okno se ukazuje rovnou (Otevřít relaci): rozjetá animace k Docku i z něj skončí bez kopie navíc a snímek okno už nevrací.
- private func cancelDockReturn(){guard returnProxy != nil else{return};returnGeneration+=1;returnProxy?.orderOut(nil);returnProxy=nil}
+ func cancelDockReturn(){guard returnProxy != nil else{return};returnGeneration+=1;returnProxy?.orderOut(nil);returnProxy=nil}
  /// Rámeček okna, které před snímkem odletělo k Docku; nil = okno zůstalo, jak bylo.
  private var dockedFrame:NSRect?
  private var dockAnimated:Bool{!isExportingDesign && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion}
@@ -532,7 +532,9 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
   let image=dockAnimated ? DockTransition.snapshot(window):nil
   window.orderOut(nil)
   guard let image else{done();return}
-  departProxy=DockTransition.run(image:image,from:frame,to:DockTransition.target(for:frame),appearing:false,like:window){[weak self] in self?.departProxy=nil;done()}
+  var proxy:NSWindow?
+  proxy=DockTransition.run(image:image,from:frame,to:DockTransition.target(for:frame),appearing:false,like:window){[weak self] in if self?.departProxy === proxy{self?.departProxy=nil};done()}
+  departProxy=proxy
  }
  private var departProxy:NSWindow?
  /// Po zrušení nebo „Hned uložit“ dostane okno klávesnici zpět jen, když ji mělo před snímkem.

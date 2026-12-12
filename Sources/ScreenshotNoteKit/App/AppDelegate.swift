@@ -499,6 +499,8 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
    hiddenWindows=NSApp.orderedWindows.filter{$0.isVisible && $0 !== docking?.window && !($0 is DockProxyWindow)}
    // orderedWindows může plovoucí panel vynechat; s otevřeným editorem se okno poznámky schová výslovně (pod editor).
    if docking == nil,let note=open?.window,note.isVisible,!hiddenWindows.contains(note){hiddenWindows.append(note)}
+   // Editor otevřený během návratu z Docku: návrat se zruší a okno se vrátí s ostatními.
+   if docking == nil,let open,open.isReturningFromDock{open.cancelDockReturn();hiddenWindows.append(open.window)}
    for window in hiddenWindows {window.orderOut(nil)}
    // Dokončení po screencapture i po výřezu ze zmrazené obrazovky; status je kód screencapture.
    let handle:(Int32)->Void={status in DispatchQueue.main.async{

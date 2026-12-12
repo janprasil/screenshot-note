@@ -484,7 +484,7 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
  }
  private func captureScreenshot(full:Bool){
   guard let onCapture else{return}
-  collapseCompact();onCapture(full)
+  onCapture(full)
  }
  private func followPointerScreen(){
   guard let window,window.isVisible,!childEditorOpen,NSApp.modalWindow == nil,NSEvent.pressedMouseButtons == 0,
@@ -516,6 +516,29 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
  }
  func expandCompact(){guard isCompact,let content=expandedContent,let frame=expandedFrame else{return};window.sharingType = .readOnly;let visible=window.isVisible;let current=window.frame;let destination=NSRect(x:current.maxX-frame.width,y:current.maxY-frame.height,width:frame.width,height:frame.height);window.contentView=content;window.setFrame(destination,display:true,animate:visible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion && !isExportingDesign);isCompact=false;expandedContent=nil;expandedFrame=nil;if visible{window.makeKeyAndOrderFront(nil)}}
  func reveal(){expandCompact();presentScreenshotPanel(window)}
+ /// Rámeček okna, které před snímkem odletělo k Docku; nil = okno zůstalo, jak bylo.
+ private var dockedFrame:NSRect?
+ private var dockAnimated:Bool{!isExportingDesign && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion}
+ /// Před snímkem: okno se zmenší a zprůhlední k Docku, pak zmizí. Ne miniaturize (zdržel by snímek a nechal dlaždici v Docku).
+ func departToDock(_ done:@escaping ()->Void){
+  guard let window,window.isVisible,dockedFrame == nil else{done();return}
+  snapshotFields();let frame=window.frame;dockedFrame=frame
+  let image=dockAnimated ? DockTransition.snapshot(window):nil
+  window.orderOut(nil)
+  guard let image else{done();return}
+  DockTransition.run(image:image,from:frame,to:DockTransition.target(for:frame),appearing:false,level:window.level,done)
+ }
+ /// Po snímku (expand) vyroste z Docku na plnou velikost; po zrušení se vrátí ve stavu před focením.
+ func returnFromDock(expand:Bool){
+  guard let window else{return}
+  let docked=dockedFrame != nil;dockedFrame=nil
+  if expand{expandCompact()}
+  guard docked else{if expand{window.makeKeyAndOrderFront(nil)};return}
+  let show={window.makeKeyAndOrderFront(nil)}
+  guard dockAnimated,let image=DockTransition.snapshot(window) else{show();return}
+  DockTransition.run(image:image,from:DockTransition.target(for:window.frame),to:window.frame,appearing:true,level:window.level,show)
+ }
+
  /// Odebraný snímek z Fotek uvolní otisk své položky, když po ní v konceptu nic nezůstalo (části videa).
  private func releaseRemoteItem(_ name:String){
   guard let key=draft.remoteFileKeys?.removeValue(forKey:name),!(draft.remoteFileKeys?.values.contains(key) ?? false) else{return}

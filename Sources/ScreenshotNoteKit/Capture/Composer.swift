@@ -515,7 +515,9 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
   window.setFrame(NSRect(x:old.maxX-size.width,y:old.maxY-size.height,width:size.width,height:size.height),display:true,animate:animate)
  }
  func expandCompact(){guard isCompact,let content=expandedContent,let frame=expandedFrame else{return};window.sharingType = .readOnly;let visible=window.isVisible;let current=window.frame;let destination=NSRect(x:current.maxX-frame.width,y:current.maxY-frame.height,width:frame.width,height:frame.height);window.contentView=content;window.setFrame(destination,display:true,animate:visible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion && !isExportingDesign);isCompact=false;expandedContent=nil;expandedFrame=nil;if visible{window.makeKeyAndOrderFront(nil)}}
- func reveal(){expandCompact();presentScreenshotPanel(window)}
+ func reveal(){cancelDockReturn();expandCompact();presentScreenshotPanel(window)}
+ /// Okno se ukazuje rovnou (Otevřít relaci): rozjetá animace z Docku skončí bez kopie navíc.
+ private func cancelDockReturn(){guard returnProxy != nil else{return};returnGeneration+=1;returnProxy?.orderOut(nil);returnProxy=nil}
  /// Rámeček okna, které před snímkem odletělo k Docku; nil = okno zůstalo, jak bylo.
  private var dockedFrame:NSRect?
  private var dockAnimated:Bool{!isExportingDesign && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion}
@@ -523,15 +525,17 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
  func departToDock(_ done:@escaping ()->Void){
   guard let window else{done();return}
   // Další snímek během návratu z Docku: návrat se zruší a okno zůstane schované.
-  if returnProxy != nil{returnGeneration+=1;returnProxy?.orderOut(nil);returnProxy=nil;window.orderOut(nil);dockedFrame=window.frame;done();return}
+  if returnProxy != nil{cancelDockReturn();window.orderOut(nil);dockedFrame=window.frame;done();return}
   guard window.isVisible,dockedFrame == nil else{done();return}
-  snapshotFields();let frame=window.frame;dockedFrame=frame
+  snapshotFields();let frame=window.frame;dockedFrame=frame;dockedWasKey=window.isKeyWindow
   let image=dockAnimated ? DockTransition.snapshot(window):nil
   window.orderOut(nil)
   guard let image else{done();return}
   departProxy=DockTransition.run(image:image,from:frame,to:DockTransition.target(for:frame),appearing:false,like:window){[weak self] in self?.departProxy=nil;done()}
  }
  private var departProxy:NSWindow?
+ /// Po zrušení nebo „Hned uložit“ dostane okno klávesnici zpět jen, když ji mělo před snímkem.
+ private var dockedWasKey=false
  private var returnProxy:NSWindow?;private var returnGeneration=0
  /// Okno právě roste z Docku (skutečné okno je ještě schované).
  var isReturningFromDock:Bool{returnProxy != nil}
@@ -543,11 +547,13 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
   departProxy?.orderOut(nil);departProxy=nil
   if expand{expandCompact()}
   guard docked else{if expand{window.makeKeyAndOrderFront(nil)};return}
-  guard dockAnimated,let image=DockTransition.snapshot(window) else{window.makeKeyAndOrderFront(nil);return}
+  let focus=expand || dockedWasKey
+  let show={if focus{window.makeKeyAndOrderFront(nil)}else{window.orderFront(nil)}}
+  guard dockAnimated,let image=DockTransition.snapshot(window) else{show();return}
   returnGeneration+=1;let generation=returnGeneration
   returnProxy=DockTransition.run(image:image,from:DockTransition.target(for:window.frame),to:window.frame,appearing:true,like:window){[weak self] in
    guard let self,self.returnGeneration == generation else{return}
-   self.returnProxy=nil;window.makeKeyAndOrderFront(nil)
+   self.returnProxy=nil;show()
   }
  }
 

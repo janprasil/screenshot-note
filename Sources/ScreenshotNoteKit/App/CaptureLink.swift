@@ -17,18 +17,36 @@ enum CaptureLink {
         items[0].name == "session",let value=items[0].value,value.count == 36 else{return nil}
   return UUID(uuidString:value)
  }
+
+ /// Odkaz, který spustil appku: AppKit ho může doručit dřív, než doběhne start (cloud, obnova konceptu).
+ @MainActor static var ready=false
+ @MainActor static var pending:String?
 }
 
 extension AppDelegate {
  func application(_ application:NSApplication,open urls:[URL]){
   // Víc odkazů najednou (dvojklik) otevře jen první platný.
   guard let id=urls.lazy.compactMap({CaptureLink.session(from:$0,scheme:CaptureLink.scheme)}).first else{return}
+  // Před koncem startu počká; otevře ho applicationDidFinishLaunching.
+  guard CaptureLink.ready else{CaptureLink.pending=id.uuidString.lowercased();return}
   openLinkedSession(id.uuidString.lowercased())
+ }
+
+ /// Volá konec applicationDidFinishLaunching: od teď se odkazy otevírají hned, čekající se otevře.
+ func captureLinksReady(){
+  CaptureLink.ready=true
+  guard let id=CaptureLink.pending else{return}
+  CaptureLink.pending=nil
+  DispatchQueue.main.async{[weak self] in self?.openLinkedSession(id)}
  }
 
  /// Uložená relace s tímto ID ve složce, kam jde ukládat bez dialogu.
  private func linkedSession(_ id:String)->(topic:Topic,session:PreviousSession)?{
-  for topic in Topics.all where topic.savesLocally && !Topics.hasNoLocalDirectory(topic) && !FolderDialogs.isMissing(topic){
+  let topics=Topics.all.filter{$0.savesLocally && !Topics.hasNoLocalDirectory($0) && !FolderDialogs.isMissing($0)}
+  // Nejdřív index: čte se (a případně převádí na nový formát) jen složka, kde relace je, ne všechny.
+  let file=SessionIndex.shared.all.first{$0.id.lowercased() == id}.map{URL(fileURLWithPath:$0.file).standardizedFileURL.path}
+  let likely=file.map{path in topics.filter{path.hasPrefix(URL(fileURLWithPath:$0.folder).standardizedFileURL.path+"/")}} ?? []
+  for topic in likely.isEmpty ? topics:likely{
    if let found=((try? previousSessions(for:topic)) ?? []).first(where:{$0.target.session?.lowercased() == id}){return (topic,found)}
   }
   return nil
@@ -51,15 +69,15 @@ extension AppDelegate {
   if found.topic.cloudFolderID != nil,!(UUID(uuidString:id).map{CloudFolders.shared.mayChange($0,topic:found.topic)} ?? false){
    showError(L("Do této relace nemůžeš přidávat snímky."));return
   }
+  // Rozpracovaný koncept má přednost; odkaz ho jen čte, nemění ani neřeší jeho cíl (to dělá běžné otevření z menu).
+  if let parked=try? readDraft(draftRoot),!parked.images.isEmpty || !parked.comment.isEmpty || !(parked.title ?? "").isEmpty{
+   showError(L("Máš rozpracovanou relaci. Ulož ji nebo zahoď a odkaz z webu otevři znovu."));return
+  }
+  let root=fm.temporaryDirectory.appendingPathComponent("ScreenshotNote-"+UUID().uuidString)
   do{
-   let(parked,root)=try workingCopy()
-   // Rozpracovaný koncept má přednost; odkaz ho nepřepíše.
-   if !parked.images.isEmpty || !parked.comment.isEmpty || !(parked.title ?? "").isEmpty{
-    try? fm.removeItem(at:root);session=nil
-    showError(L("Máš rozpracovanou relaci. Ulož ji nebo zahoď a odkaz z webu otevři znovu."));return
-   }
-   do{present(try workingDraft(from:found.session,topic:found.topic,root:root),root:root);composer?.reveal()}
-   catch{try? fm.removeItem(at:root);session=nil;throw error}
-  }catch{showError(error.localizedDescription)}
+   try fm.createDirectory(at:root,withIntermediateDirectories:true)
+   let draft=try workingDraft(from:found.session,topic:found.topic,root:root)
+   session=root;present(draft,root:root);composer?.reveal()
+  }catch{try? fm.removeItem(at:root);session=nil;showError(error.localizedDescription)}
  }
 }

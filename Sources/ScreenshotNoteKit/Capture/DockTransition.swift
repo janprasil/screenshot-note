@@ -28,7 +28,7 @@ enum DockTransition {
  /// appearing: okno roste a zviditelňuje se (done před zmizením pomocného okna), jinak mizí (done po něm).
  /// Pomocné okno přebírá úroveň a chování skutečného okna (fullscreen prostory); vrací ho, aby šlo animaci přerušit.
  @discardableResult static func run(image:NSImage,from:NSRect,to:NSRect,appearing:Bool,like window:NSWindow,_ done:@escaping ()->Void)->NSWindow {
-  let proxy=NSWindow(contentRect:from,styleMask:.borderless,backing:.buffered,defer:false)
+  let proxy=DockProxyWindow(contentRect:from,styleMask:.borderless,backing:.buffered,defer:false)
   proxy.isReleasedWhenClosed=false;proxy.isOpaque=false;proxy.backgroundColor = .clear;proxy.hasShadow=false
   proxy.ignoresMouseEvents=true;proxy.level=window.level;proxy.sharingType = .none;proxy.collectionBehavior=window.collectionBehavior.union(.ignoresCycle)
   let view=NSImageView(frame:NSRect(origin:.zero,size:from.size));view.image=image;view.imageScaling = .scaleAxesIndependently;view.autoresizingMask=[.width,.height]
@@ -43,3 +43,6 @@ enum DockTransition {
   return proxy
  }
 }
+
+/// Pomocné okno animace; snímání ho nikdy neschovává ani neobnovuje.
+final class DockProxyWindow:NSWindow {}

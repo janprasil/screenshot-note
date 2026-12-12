@@ -448,8 +448,10 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
  /// request (akce Zkratek): složka jen pro novou prázdnou relaci, nadpis a poznámka, případně samostatná relace uložená hned.
  func capture(full:Bool,fromComposer:Bool=false,request:CaptureRequest?=nil,completion:((CaptureOutcome)->Void)?=nil){
   // Každá větev níže končí právě jedním finish, akce Zkratek na něj čeká.
-  func finish(_ outcome:CaptureOutcome){completion?(outcome)}
   let quick=request?.saveNow == true
+  // Otevřené okno poznámky se schová i při „Hned uložit“; ta relaci nemění, okno se vrátí, jak bylo.
+  let open=composer
+  func finish(_ outcome:CaptureOutcome){if quick{open?.returnFromDock(expand:false)};completion?(outcome)}
   // „Hned uložit“ jde mimo otevřený koncept, ten zůstane beze změny.
   let active=quick ? nil:composer
   let fromOpenComposer = fromComposer || active != nil
@@ -491,8 +493,10 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
    let probe=window.flatMap{bounds in browser.flatMap{WebAreaProbe(pid:$0.pid,window:bounds)}}
    capturing=true
    // Okno poznámky odletí k Docku samo; s otevřeným editorem se jen schová s ostatními.
-   let docking=active.flatMap{($0.window.isVisible || $0.isReturningFromDock) && !$0.childEditorOpen ? $0:nil}
-   hiddenWindows=NSApp.orderedWindows.filter{$0.isVisible && $0 !== docking?.window}
+   let docking=open.flatMap{($0.window.isVisible || $0.isReturningFromDock) && !$0.childEditorOpen ? $0:nil}
+   hiddenWindows=NSApp.orderedWindows.filter{$0.isVisible && $0 !== docking?.window && !($0 is DockProxyWindow)}
+   // orderedWindows může plovoucí panel vynechat; s otevřeným editorem se okno poznámky schová výslovně (pod editor).
+   if docking == nil,let note=open?.window,note.isVisible,!hiddenWindows.contains(note){hiddenWindows.append(note)}
    for window in hiddenWindows {window.orderOut(nil)}
    // Dokončení po screencapture i po výřezu ze zmrazené obrazovky; status je kód screencapture.
    let handle:(Int32)->Void={status in DispatchQueue.main.async{

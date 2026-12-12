@@ -16,9 +16,9 @@ func quartzRect(_ rect:CGRect,primaryHeight:CGFloat=NSScreen.screens.first?.fram
 /// Výběr oblasti tažením na kterémkoli displeji (překryv na každém); Escape zruší. Výřez leží na displeji, kde tažení začalo.
 final class RegionSelection {
  fileprivate var windows:[RegionSelector]=[];private var completion:((CGRect?)->Void)?;private var keeper:CursorKeeper?
- init(screens:[NSScreen],minimum:CGFloat,completion:@escaping (CGRect?)->Void) {
+ init(screens:[NSScreen],minimum:CGFloat,frozen:FrozenScreens?=nil,completion:@escaping (CGRect?)->Void) {
   self.completion=completion
-  windows=screens.map{RegionSelector(screen:$0,minimum:minimum,group:self)}
+  windows=screens.map{RegionSelector(screen:$0,minimum:minimum,group:self,frozen:frozen?.image(for:$0.frame))}
   // Bez aktivace appky: cílová aplikace si nechá fokus, popovery a vzhled aktivního okna.
   for window in windows{window.orderFrontRegardless()}
   let pointer=windows.first{$0.frame.contains(NSEvent.mouseLocation)} ?? windows.first
@@ -43,16 +43,28 @@ final class RegionSelector:NSPanel {
  // Okna drží výběr silně, aby přežil i bez reference volajícího; close() cyklus zruší.
  private var origin:NSPoint?;fileprivate var group:RegionSelection?;private var minimum:CGFloat=40
  private let selection=CAShapeLayer()
- @discardableResult static func choose(on screens:[NSScreen]=NSScreen.screens,minimum:CGFloat=40,_ completion:@escaping (CGRect?)->Void)->RegionSelection {
-  RegionSelection(screens:screens.isEmpty ? NSScreen.screens:screens,minimum:minimum,completion:completion)
+ /// frozen: snímky displejů, které překryv ukáže místo živé obrazovky.
+ @discardableResult static func choose(on screens:[NSScreen]=NSScreen.screens,minimum:CGFloat=40,frozen:FrozenScreens?=nil,_ completion:@escaping (CGRect?)->Void)->RegionSelection {
+  RegionSelection(screens:screens.isEmpty ? NSScreen.screens:screens,minimum:minimum,frozen:frozen,completion:completion)
  }
- fileprivate convenience init(screen:NSScreen,minimum:CGFloat,group:RegionSelection) {
+ fileprivate convenience init(screen:NSScreen,minimum:CGFloat,group:RegionSelection,frozen:CGImage?=nil) {
   self.init(contentRect:screen.frame,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
   becomesKeyOnlyIfNeeded=false
+  // Výběr musí fungovat i nad modálním dialogem appky (NSAlert, runModal), jinak klik jen pípne.
+  worksWhenModal=true
   self.group=group;self.minimum=minimum;level = .screenSaver;isOpaque=false;backgroundColor=NSColor.black.withAlphaComponent(0.25)
   ignoresMouseEvents=false;isReleasedWhenClosed=false;collectionBehavior=[.canJoinAllSpaces,.fullScreenAuxiliary];acceptsMouseMovedEvents=true
   let view=CrosshairView(frame:NSRect(origin:.zero,size:screen.frame.size));view.wantsLayer=true
   selection.fillColor=NSColor.white.withAlphaComponent(0.15).cgColor;selection.strokeColor=NSColor.white.cgColor;selection.lineWidth=1.5
+  if let frozen {
+   // Zmrazená obrazovka pod stejným ztmavením jako živý překryv.
+   // Vlastní vrstva: obsah záložní vrstvy pohledu si AppKit při kreslení přepíše.
+   isOpaque=true
+   let picture=CALayer();picture.frame=view.bounds;picture.autoresizingMask=[.layerWidthSizable,.layerHeightSizable];picture.contents=frozen
+   view.layer?.addSublayer(picture)
+   let dim=CALayer();dim.frame=view.bounds;dim.autoresizingMask=[.layerWidthSizable,.layerHeightSizable];dim.backgroundColor=NSColor.black.withAlphaComponent(0.25).cgColor
+   view.layer?.addSublayer(dim)
+  }
   view.layer?.addSublayer(selection);contentView=view;setFrame(screen.frame,display:true)
   hint=overlayHint(L("Tažením vyber oblast · Esc zruší"),size:15);view.addSubview(hint)
   hint.setFrameOrigin(NSPoint(x:(view.bounds.width-hint.frame.width)/2,y:(view.bounds.height-hint.frame.height)/2))

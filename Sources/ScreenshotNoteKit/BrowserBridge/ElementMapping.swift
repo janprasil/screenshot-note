@@ -55,14 +55,14 @@ struct CaptureGeometry:Equatable {
  }
 }
 
-/// Displej celoobrazovkového snímku: `-m` je hlavní, jinak displej pod kurzorem jako `-D n` v pořadí aktivních displejů.
+/// Displej celoobrazovkového snímku: displej pod kurzorem jako `-D n` v pořadí aktivních displejů, bez displejů `-m`.
 struct DisplayCaptureTarget {
  let id:CGDirectDisplayID,arguments:[String]
  /// Pořadí `-D` není zdokumentované; displej stejné velikosti jako jiný se proto nedá jistě určit.
  let unambiguous:Bool
- static func current(main:Bool)->DisplayCaptureTarget{
+ static func current()->DisplayCaptureTarget{
   let ids=activeDisplays()
-  if main || ids.isEmpty{return DisplayCaptureTarget(id:CGMainDisplayID(),arguments:["-m"],unambiguous:true)}
+  if ids.isEmpty{return DisplayCaptureTarget(id:CGMainDisplayID(),arguments:["-m"],unambiguous:true)}
   var pointer:CGDirectDisplayID=0,found:UInt32=0
   CGGetDisplaysWithPoint(CGEvent(source:nil)?.location ?? .zero,1,&pointer,&found)
   let index=found>0 ? ids.firstIndex(of:pointer) ?? 0:0,size=CGDisplayBounds(ids[index]).size

@@ -477,8 +477,8 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
     applyRequestedTopic(request?.folderID,to:&draft)
    }
    let file=root.appendingPathComponent(UUID().uuidString+".png")
-   // Displej podle otevřeného okna, ne podle toho, zda snímek jde do něj („hned uložit“).
-   let display=full ? DisplayCaptureTarget.current(main:!(fromComposer || composer != nil)):nil
+   // Celá obrazovka vždy z displeje, na kterém je kurzor.
+   let display=full ? DisplayCaptureTarget.current():nil
    // Výřez vybírá appka sama (RegionSelector), aby znala jeho polohu pro mapu elementů.
    let process=ScreenCapture.process(arguments:display?.arguments ?? [],file:file)
    var region:CGRect?
@@ -492,14 +492,15 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
    capturing=true
    hiddenWindows=NSApp.orderedWindows.filter{$0.isVisible}
    for window in hiddenWindows {window.orderOut(nil)}
-   process.terminationHandler={p in DispatchQueue.main.async{
+   // Dokončení po screencapture i po výřezu ze zmrazené obrazovky; status je kód screencapture.
+   let handle:(Int32)->Void={status in DispatchQueue.main.async{
     guard fm.fileExists(atPath:file.path) else{
      self.capturing=false
      if active == nil {try? fm.removeItem(at:root)}
      restoreWindows();restoreComposerSize()
      // Výběr oblasti už skončil (Escape řeší selektor), chybějící soubor je selhání.
      finish(.failed)
-     if full && p.terminationStatus != 0{showError(L("Screenshot se nepodařilo pořídit. Zkontroluj oprávnění pro záznam obrazovky."))}
+     if full && status != 0{showError(L("Screenshot se nepodařilo pořídit. Zkontroluj oprávnění pro záznam obrazovky."))}
      return
     }
     CaptureSound.play()
@@ -528,6 +529,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
     }
     if let context{context.wait(upTo:1,deliver)}else{deliver(nil)}
    }}
+   process.terminationHandler={p in handle(p.terminationStatus)}
    // Give WindowServer a frame to remove our panels before taking the screenshot.
    let run={
     DispatchQueue.main.asyncAfter(deadline:.now()+0.15){
@@ -540,17 +542,35 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
    // Bez displeje selektor nevytvoří panel a nikdy nezavolá dokončení.
    else if NSScreen.screens.isEmpty{capturing=false;restoreWindows();restoreComposerSize();if active == nil{try? fm.removeItem(at:root)};finish(.failed)}
    else {
-    let selection=RegionSelector.choose(minimum:4){rect in
-     self.cancelPendingCapture=nil
-     // Escape: stejné chování jako zrušený screencapture -i (soubor nevznikne).
-     guard let rect else{self.capturing=false;restoreWindows();restoreComposerSize();if active == nil{try? fm.removeItem(at:root)};finish(.cancelled);return}
-     region=quartzRect(rect)
-     process.arguments=["-x"]+ScreenCapture.regionArguments(region!)+[file.path]
-     run()
-    }
+    var selection:RegionSelection?,cancelled=false
     cancelPendingCapture={[weak self] in
-     selection.cancel();self?.cancelPendingCapture=nil
+     cancelled=true;selection?.cancel();self?.cancelPendingCapture=nil
      self?.capturing=false;restoreWindows();restoreComposerSize();if active == nil{try? fm.removeItem(at:root)};finish(.cancelled)
+    }
+    let screens=NSScreen.screens
+    // Obrazovka se zmrazí před překryvem výběru, jinak stránka pod ním ztratí hover. Okna appky musí zmizet dřív.
+    DispatchQueue.main.asyncAfter(deadline:.now()+0.15){
+     guard !cancelled else{return}
+     FrozenScreens.capture(screens){frozen in
+      guard !cancelled else{return}
+      selection=RegionSelector.choose(on:screens,minimum:4,frozen:frozen){rect in
+       self.cancelPendingCapture=nil
+       // Escape: stejné chování jako zrušený screencapture -i (soubor nevznikne).
+       guard let rect else{self.capturing=false;restoreWindows();restoreComposerSize();if active == nil{try? fm.removeItem(at:root)};finish(.cancelled);return}
+       // Celé body jako výřez ze zmrazeného snímku, aby element mapa seděla na pixel.
+       let whole=rect.integral
+       region=quartzRect(whole)
+       if let frozen{
+        // Nepovedený zápis nesmí nechat částečný PNG, který by se bral jako snímek.
+        if frozen.crop(whole,to:file){handle(0);return}
+        // Nepovedený výřez ze zmrazení: sejmout živě jako dřív.
+        try? fm.removeItem(at:file)
+       }
+       // Bez zmrazení (snímek displeje selhal) se výřez sejme až teď, jako dřív.
+       process.arguments=["-x"]+ScreenCapture.regionArguments(region!)+[file.path]
+       run()
+      }
+     }
     }
    }
   }catch{capturing=false;restoreWindows();restoreComposerSize();finish(.failed);showError(error.localizedDescription)}

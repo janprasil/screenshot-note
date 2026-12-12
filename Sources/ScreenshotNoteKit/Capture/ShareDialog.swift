@@ -21,7 +21,8 @@ import AppKit
   window = ScreenshotPanel(contentRect: NSRect(x: 0, y: 0, width: 540, height: 360), styleMask: [.nonactivatingPanel], backing: .buffered, defer: false)
   window.delegate = self
   root = installDesignRoot(window, headerHeight: 76, showClose: false)
-  root.addSubview(designLabel(L("Sdílet odkaz"), NSRect(x: 28, y: 304, width: 484, height: 32), size: 21, weight: .semibold))
+  let heading = designLabel(L("Sdílet odkaz"), NSRect(x: 28, y: 304, width: 484, height: 32), size: 21, weight: .semibold)
+  heading.autoresizingMask = [.minYMargin]; root.addSubview(heading)
   content.frame = NSRect(x: 0, y: 0, width: 540, height: 284); root.addSubview(content)
   render()
   presentScreenshotPanel(window)
@@ -35,8 +36,23 @@ import AppKit
   NSApp.runModal(for: window); window.orderOut(nil)
  }
 
- /// Obsah se kreslí znovu po každé změně stavu.
- private func render() {
+ /// Obsah se kreslí znovu po každé změně stavu, okno pak sedne na výšku obsahu.
+ private func render() { layout(); fit() }
+
+ /// Výška okna podle obsahu: tlačítka dole zůstanou 20 bodů pod nejnižším prvkem.
+ private func fit() {
+  let bottomBar: CGFloat = 60, gap: CGFloat = 20, full: CGFloat = 360
+  let lowest = content.subviews.filter { $0.frame.minY >= bottomBar }.map(\.frame.minY).min() ?? bottomBar
+  let slack = max(0, lowest - bottomBar - gap)
+  for view in content.subviews where view.frame.minY < bottomBar { view.frame.origin.y += slack }
+  guard let window else { return }
+  var frame = window.frame; let height = full - slack
+  frame.origin.y += frame.height - height; frame.size.height = height
+  window.setFrame(frame, display: true)
+  content.frame.origin.y = -slack
+ }
+
+ private func layout() {
   content.subviews.forEach { $0.removeFromSuperview() }
   var top: CGFloat = 268
   if team {
@@ -61,9 +77,11 @@ import AppKit
    // Aktivní odkaz zvoleného publika: adresa, kopírování a zrušení.
    let field = NSTextField(labelWithString: state.url.absoluteString); field.isSelectable = true; field.lineBreakMode = .byTruncatingMiddle
    field.font = .monospacedSystemFont(ofSize: 12, weight: .regular); field.setAccessibilityLabel(audience == .team ? L("Týmový odkaz") : L("Veřejný odkaz"))
-   inputShell(field, frame: NSRect(x: 28, y: top - 38, width: 340, height: 38), in: content)
+   inputShell(field, frame: NSRect(x: 28, y: top - 38, width: 314, height: 38), in: content)
+   // Popisek má přirozenou výšku řádku; svisle na střed pole.
+   let line = ceil(field.intrinsicContentSize.height); field.frame = NSRect(x: 12, y: floor((38 - line) / 2), width: 314 - 24, height: line)
    let copy = styledButton(copied ? L("Odkaz zkopírován") : L("Kopírovat odkaz"), symbol: copied ? "checkmark" : "link", role: copied ? .success : .primary,
-                           frame: NSRect(x: 378, y: top - 38, width: 134, height: 38), target: self, action: #selector(copyLink))
+                           frame: NSRect(x: 352, y: top - 38, width: 160, height: 38), target: self, action: #selector(copyLink))
    copy.keyEquivalent = "\r"; content.addSubview(copy)
    top -= 54
    let note = designLabel(audience == .team ? L("Kdo není přihlášený, bude vyzván k přihlášení. Zrušení odkaz hned zastaví.") : L("Zrušení odkaz hned zastaví. Náhledy v aplikacích jako Slack si mohou krátce ponechat kopii."),

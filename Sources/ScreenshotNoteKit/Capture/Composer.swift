@@ -95,6 +95,9 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
  let stopRecordingButton=AppButton()
  let imageCount=NSTextField(labelWithString:"")
  var childEditorOpen=false
+ var subfolderCheck:SubfolderNameCheck?
+ // Snímek pořízený nad vnořeným editorem okno sbalí; po zavření editoru se zase rozbalí.
+ func childEditorClosed(){childEditorOpen=false;if isCompact && recordingState == .idle{expandCompact()}}
  let sessionPicker=NSPopUpButton();var previousChoices:[PreviousSession]=[]
  var selectionText:[String:(String,String)]=[:]
  // Podsložka nové relace vedle výběru složky.
@@ -229,8 +232,10 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
   let parents=subfolderChoices(topic).filter{$0.depth==0}
   let alert=NSAlert();alert.messageText=L("Nová podsložka")
   alert.informativeText=topic.cloudFolderID != nil ? L("Podsložka se vytvoří v cloudu a hned potom na tomto Macu."):L("Podsložka se vytvoří v místním adresáři složky.")
-  let view=NSView(frame:NSRect(x:0,y:0,width:300,height:62))
-  let field=NSTextField(frame:NSRect(x:0,y:36,width:300,height:24));field.placeholderString=L("Název podsložky");view.addSubview(field)
+  let view=NSView(frame:NSRect(x:0,y:0,width:300,height:94))
+  let field=NSTextField(frame:NSRect(x:0,y:68,width:300,height:24));field.placeholderString=L("Název podsložky");view.addSubview(field)
+  // Chyba názvu přímo pod polem, Vytvořit jde jen s platným názvem.
+  let error=NSTextField(wrappingLabelWithString:"");error.frame=NSRect(x:0,y:32,width:300,height:32);error.font = .systemFont(ofSize:NSFont.smallSystemFontSize);error.textColor = .systemRed;view.addSubview(error)
   let parent=NSPopUpButton(frame:NSRect(x:-2,y:0,width:304,height:26));parent.addItem(withTitle:L("V kořeni složky"))
   for choice in parents{parent.addItem(withTitle:LF("V podsložce %@",choice.name))}
   // Vnořit jde jen do první úrovně; vybraná podsložka je předvolená.
@@ -238,16 +243,27 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
   if let current,let i=parents.firstIndex(where:{$0.key==current}){parent.selectItem(at:i+1)}
   view.addSubview(parent);alert.accessoryView=view
   alert.addButton(withTitle:L("Vytvořit"));alert.addButton(withTitle:L("Zrušit"));alert.window.initialFirstResponder=field
+  let check=SubfolderNameCheck(field:field,parent:parent,error:error,create:alert.buttons[0]){[weak self] name,index in self?.subfolderNameProblem(name,topic:topic,parentKey:index>0 ? parents[index-1].key:nil)}
+  subfolderCheck=check;check.update()
   return (alert,field,parent,parents)
+ }
+ /// Důvod, proč název nejde použít; prázdný název jen vypne tlačítko.
+ func subfolderNameProblem(_ raw:String,topic:Topic,parentKey:String?)->String? {
+  let name=cleanSubfolderName(raw)
+  if name.isEmpty{return ""}
+  guard validNewSubfolderName(name) else{return name.lowercased()=="assets" ? L("„assets“ je vyhrazený pro složku obrázků."):L("Nejvýš 50 písmen, číslic, mezer, pomlček nebo podtržítek.")}
+  if subfolderChoices(topic).contains(where:{$0.parent==parentKey && subfolderNameKey($0.name)==subfolderNameKey(name)}){return L("Podsložka s tímto názvem už existuje.")}
+  return nil
  }
  @objc func newSubfolder(){
   guard let topic=liveTopic else{return}
-  childEditorOpen=true;defer{childEditorOpen=false};snapshotFields()
-  let (alert,field,parent,parents)=subfolderAlert(topic)
+  childEditorOpen=true;defer{childEditorClosed()};snapshotFields()
+  let (alert,field,parent,parents)=subfolderAlert(topic);defer{subfolderCheck=nil}
   guard alert.runModal() == .alertFirstButtonReturn else{window.makeKeyAndOrderFront(nil);return}
   window.makeKeyAndOrderFront(nil)
   let name=cleanSubfolderName(field.stringValue),parentKey=parent.indexOfSelectedItem>0 ? parents[parent.indexOfSelectedItem-1].key:nil
-  guard validSubfolderName(name) else{showError(CloudFolders.invalidSubfolderName.message);return}
+  // Seznam podsložek se mohl během dialogu změnit (synchronizace), proto kontrola znovu.
+  if let problem=subfolderNameProblem(name,topic:topic,parentKey:parentKey){showError(problem.isEmpty ? L("Název podsložky: nejvýš 50 písmen, číslic, mezer, pomlček nebo podtržítek. „assets“ je vyhrazený pro složku obrázků."):problem);return}
   if topic.cloudFolderID != nil {
    subfolderLink.isEnabled=false
    Task{@MainActor in
@@ -330,14 +346,14 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
  @objc func copyLink(){
   guard !sharing,let id=shareableSessionID() else{return}
   sharing=true;defer{sharing=false}
-  childEditorOpen=true;defer{childEditorOpen=false};snapshotFields()
+  childEditorOpen=true;defer{childEditorClosed()};snapshotFields()
   let title=draft.title ?? "",team=draft.topic?.cloudTeam==true
   MainActor.assumeIsolated{ShareDialog().run(id:id,title:title,team:team)}
   window.makeKeyAndOrderFront(nil)
  }
  @objc func chooseConfiguration(){
   guard draft.previous == nil else{return}
-  childEditorOpen=true;defer{childEditorOpen=false};snapshotFields()
+  childEditorOpen=true;defer{childEditorClosed()};snapshotFields()
   let choices=Topics.all
   let picker=SessionChoiceDialog()
   if let index=picker.run(title:L("Vybrat konfiguraci"),choices:choices.map{SessionChoice(title:$0.displayName,detail:$0.choiceDetail)},current:choices.firstIndex{$0.id==draft.topic?.id} ?? 0){
@@ -353,7 +369,7 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
  }
  @objc func chooseSession(){
   guard draft.topic?.savesLocally != false else{return}
-  childEditorOpen=true;defer{childEditorOpen=false};snapshotFields();refreshPreviousSessions()
+  childEditorOpen=true;defer{childEditorClosed()};snapshotFields();refreshPreviousSessions()
   var rows=[SessionChoice(title:L("Nová relace"),detail:L("Vytvořit novou poznámku z aktuálních snímků."))]
   rows+=previousChoices.map{session in let assets=URL(fileURLWithPath:session.target.path).deletingLastPathComponent().appendingPathComponent("assets");return SessionChoice(title:session.title,detail:session.display+(session.comment.isEmpty ? "":" · "+session.comment),images:session.images.map{assets.appendingPathComponent($0)})}
   let picker=SessionChoiceDialog()
@@ -543,10 +559,10 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
   draft.contexts?.removeValue(forKey:image);if draft.contexts?.isEmpty==true{draft.contexts=nil};contextSummaries[image]=nil
   for url in contextSidecars(root.appendingPathComponent(image)){try? fm.removeItem(at:url)}
  }
- @objc func expandComment(){childEditorOpen=true;defer{childEditorOpen=false};window.makeFirstResponder(nil);let editor=MarkdownEditor();if let value=editor.run(comment.markdownText){comment.markdownText=value};window.makeKeyAndOrderFront(nil)}
+ @objc func expandComment(){childEditorOpen=true;defer{childEditorClosed()};window.makeFirstResponder(nil);let editor=MarkdownEditor();if let value=editor.run(comment.markdownText){comment.markdownText=value};window.makeKeyAndOrderFront(nil)}
  @objc func edit(_ sender:NSButton){
   guard draft.images.indices.contains(sender.tag) else{return};let name=draft.images[sender.tag]
-  childEditorOpen=true;defer{childEditorOpen=false};let editor=AnnotationEditor()
+  childEditorOpen=true;defer{childEditorClosed()};let editor=AnnotationEditor()
   // Editor ukáže vpravo i poznámku ke snímku; změněná poznámka se uloží spolu s anotacemi.
   if editor.run(url:root.appendingPathComponent(name),caption:draft.imageNotes?[name] ?? "",note:true){
    if let note=editor.noteResult{setImageNote(note,for:name)}else{reloadThumbnails()}
@@ -699,7 +715,7 @@ extension Composer {
   guard let match=chosen ?? existingSession(titled:typed) else{return true}
   resolvingTitle=true;defer{resolvingTitle=false}
   titleSuggestions.hide()
-  childEditorOpen=true;defer{childEditorOpen=false}
+  childEditorOpen=true;defer{childEditorClosed()}
   if draft.previous == nil {
    // Jeden dialog: přidat k relaci, nebo zadat jiný název (pak jen fokus do pole).
    let alert=NSAlert();alert.messageText=LF("Relace „%@“ už existuje",match.title)
@@ -865,4 +881,16 @@ func thumbnailImage(_ url:URL,maxPixel:Int=480)->NSImage?{
 /// Systémové API fontů je anotované jako nenulové, ale může vrátit nil; nil ve slovníku atributů shodí CoreText.
 func nonNilFont(_ font:NSFont,fallback size:CGFloat)->NSFont{
  unsafeBitCast(font,to:Int.self) == 0 ? (NSFont(name:"Menlo",size:size) ?? NSFont.systemFont(ofSize:size)):font
+}
+
+/// Živá kontrola názvu v dialogu nové podsložky.
+final class SubfolderNameCheck:NSObject {
+ let field:NSTextField,parent:NSPopUpButton,error:NSTextField,create:NSButton,problem:(String,Int)->String?
+ init(field:NSTextField,parent:NSPopUpButton,error:NSTextField,create:NSButton,problem:@escaping (String,Int)->String?) {
+  self.field=field;self.parent=parent;self.error=error;self.create=create;self.problem=problem;super.init()
+  NotificationCenter.default.addObserver(self,selector:#selector(update),name:NSControl.textDidChangeNotification,object:field)
+  parent.target=self;parent.action=#selector(update)
+ }
+ deinit{NotificationCenter.default.removeObserver(self)}
+ @objc func update(){let result=problem(field.stringValue,parent.indexOfSelectedItem);error.stringValue=result ?? "";create.isEnabled=result==nil}
 }

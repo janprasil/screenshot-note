@@ -20,6 +20,11 @@ func validSubfolderName(_ name:String)->Bool {
   && !name.hasPrefix(" ") && !name.hasSuffix(" ") && !name.unicodeScalars.contains(where:{forbidden.contains($0)})
   && !name.hasPrefix(".") && name.lowercased() != "assets"
 }
+/// Přísnější pravidlo jen pro název zadaný uživatelem: do 50 znaků, písmena, číslice, mezera, - a _. Starší názvy dál platí.
+func validNewSubfolderName(_ name:String)->Bool {
+ let allowed=CharacterSet.letters.union(.decimalDigits).union(.nonBaseCharacters).union(CharacterSet(charactersIn:" -_"))
+ return validSubfolderName(name) && name.count<=50 && name.unicodeScalars.allSatisfy{allowed.contains($0)}
+}
 /// Porovnání názvů jako výchozí svazek macOS (bez ohledu na velikost písmen a skládání znaků).
 func subfolderNameKey(_ name:String)->String{name.precomposedStringWithCanonicalMapping.folding(options:[.caseInsensitive],locale:nil)}
 

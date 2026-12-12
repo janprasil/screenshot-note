@@ -77,6 +77,10 @@ import AppKit
  // Pravidla názvu stejná jako server.
  for good in ["Sprint 1","Bugy","Ž","a.b"]{assert(validSubfolderName(good),good)}
  for bad in [""," Sprint","Sprint ",".skryté","assets","ASSETS","a/b","a\\b","a:b","a*b","a?b","a\"b","a<b","a>b","a|b","a\u{7}b","Rodic\u{30C}",String(repeating:"x",count:101),String(repeating:"ž",count:128)]{assert(!validSubfolderName(bad),bad)}
+ // Nový název: do 50 znaků, jen písmena, číslice, mezera, - a _; starší názvy s interpunkcí dál platí.
+ for good in ["Sprint 12","Úpravy_v2","a-b",String(repeating:"ž",count:50)]{assert(validNewSubfolderName(good),good)}
+ for bad in ["Sprint (1)","v1.2","a,b","Ahoj!",String(repeating:"x",count:51),"assets"]{assert(!validNewSubfolderName(bad),bad)}
+ assert(validSubfolderName("Sprint (1)"))
  assert(cleanSubfolderName(" Rodic\u{30C} ")=="Rodič" && subfolderNameKey("SPRINT")==subfolderNameKey("sprint"))
  // Kolize při sloučení: nejnižší volné (n) od 1.
  assert(mergedName("a"){_ in false}=="a" && mergedName("a"){["a"].contains($0)}=="a (1)" && mergedName("a"){["a","a (1)","a (3)"].contains($0)}=="a (2)")

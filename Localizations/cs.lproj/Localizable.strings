@@ -748,7 +748,7 @@
 "Adresář %@ není podsložka v cloudu. Vytvoř ji v aplikaci nebo na webu." = "Adresář %@ není podsložka v cloudu. Vytvoř ji v aplikaci nebo na webu.";
 "Bez podsložky" = "Bez podsložky";
 "Název podsložky" = "Název podsložky";
-"Název podsložky může mít 1–100 znaků bez / \\ : * ? \" < > |, nesmí začínat tečkou ani to být „assets“." = "Název podsložky může mít 1–100 znaků bez / \\ : * ? \" < > |, nesmí začínat tečkou ani to být „assets“.";
+"Název podsložky může mít 1–100 znaků bez / \\ : * ? \" < > |, nesmí začínat tečkou a „assets“ je vyhrazený pro složku obrázků." = "Název podsložky může mít 1–100 znaků bez / \\ : * ? \" < > |, nesmí začínat tečkou a „assets“ je vyhrazený pro složku obrázků.";
 "Neplatný název podsložky." = "Neplatný název podsložky.";
 "Nová podsložka" = "Nová podsložka";
 "Nová podsložka…" = "Nová podsložka…";
@@ -984,6 +984,9 @@
 "Řádek s {tags} nesmí obsahovat jinou proměnnou relace." = "Řádek s {tags} nesmí obsahovat jinou proměnnou relace.";
 "Server odmítl štítky relace „%@“: %@" = "Server odmítl štítky relace „%@“: %@";
 "Štítky relace „%@“ v týmové složce smí měnit jen autor nebo správce. Změna je v Odložených." = "Štítky relace „%@“ v týmové složce smí měnit jen autor nebo správce. Změna je v Odložených.";
+"Název podsložky: nejvýš 50 písmen, číslic, mezer, pomlček nebo podtržítek. „assets“ je vyhrazený pro složku obrázků." = "Název podsložky: nejvýš 50 písmen, číslic, mezer, pomlček nebo podtržítek. „assets“ je vyhrazený pro složku obrázků.";
+"„assets“ je vyhrazený pro složku obrázků." = "„assets“ je vyhrazený pro složku obrázků.";
+"Nejvýš 50 písmen, číslic, mezer, pomlček nebo podtržítek." = "Nejvýš 50 písmen, číslic, mezer, pomlček nebo podtržítek.";
 "Spárovat iPhone" = "Spárovat iPhone";
 "Spojení s appkou Screenshot Note pro iPhone." = "Spojení s appkou Screenshot Note pro iPhone.";
 "Spojení jen v místní síti, šifrované." = "Spojení jen v místní síti, šifrované.";

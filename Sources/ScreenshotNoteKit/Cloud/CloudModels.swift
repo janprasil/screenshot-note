@@ -31,11 +31,30 @@ struct CloudManifest: Codable,Equatable {
 }
 
 extension CloudManifest {
+ // Serverový strop těla manifestu a úpravy relace (48 MiB).
+ static let requestLimit=50331648
+ var fitsRequest:Bool{((try? JSONEncoder().encode(self).count) ?? .max)<=Self.requestLimit}
+ // Popisek: popis a každá anotace zvlášť do 100 000 bajtů, celý popisek do 1 MB (stejně jako server).
+ private static let annotationStart=try! NSRegularExpression(pattern:#"^- \*\*\[[0-9]{1,6}\] "#)
+ static func captionWithinLimits(_ caption:String)->Bool {
+  let part100k=100_000
+  guard !caption.contains("\0"), caption.utf8.count<=1_000_000 else{return false}
+  if caption.utf8.count<=part100k{return true}
+  var part=0,rest=0,inside=false
+  for line in caption.components(separatedBy:"\n") {
+   let size=line.utf8.count
+   // Shoda po kódových jednotkách jako na serveru (grafém se spojovacím znakem nesmí shodu zrušit).
+   if annotationStart.firstMatch(in:line,range:NSRange(location:0,length:(line as NSString).length)) != nil {inside=true;part=size}
+   else if inside && line.utf8.starts(with:"  ".utf8) {part+=1+size}
+   else {inside=false;part=0;rest+=(rest>0 ? 1:0)+size}
+   if part>part100k || rest>part100k {return false}
+  }
+  return true
+ }
  var valid: Bool {
   func text(_ s: String, _ points: Int, _ bytes: Int) -> Bool { !s.contains("\0") && s.unicodeScalars.count <= points && s.utf8.count <= bytes }
   return (1...30).contains(images.count) && captions.count == images.count && text(title,500,2000) && text(comment,100000,100000)
-   && text(configuration,200,800) && text(template,100000,100000) && captions.allSatisfy { text($0,20000,20000) }
-   && captions.reduce(0,{$0 + $1.utf8.count}) <= 300000 && (base_images == nil || (0..<images.count).contains(base_images!)) && (revision == nil || (base_images != nil && Self.validRevision(revision))) && (subfolder_id == nil || (folder_id != nil && base_images == nil)) && images.enumerated().allSatisfy { index,image in
+   && text(configuration,200,800) && text(template,100000,100000) && captions.allSatisfy(Self.captionWithinLimits) && (base_images == nil || (0..<images.count).contains(base_images!)) && (revision == nil || (base_images != nil && Self.validRevision(revision))) && (subfolder_id == nil || (folder_id != nil && base_images == nil)) && images.enumerated().allSatisfy { index,image in
     image.index == index + 1 && (1...52428800).contains(image.bytes) && image.sha256.range(of:"^[a-f0-9]{64}$",options:.regularExpression) != nil
    } && images.reduce(0,{$0 + $1.bytes}) <= 100000000
  }

@@ -7,7 +7,7 @@ import AppKit
  try fm.createDirectory(at:root,withIntermediateDirectories:true);defer{try? fm.removeItem(at:root)}
  let previousIndex=SessionIndex.shared;SessionIndex.shared=SessionIndex(file:root.appendingPathComponent("index.json"));defer{SessionIndex.shared=previousIndex}
  let saved=CloudTransport.shared.session,config=URLSessionConfiguration.ephemeral;config.protocolClasses=[AcceptingUploadStub.self]
- CloudTransport.shared.session=URLSession(configuration:config);defer{CloudTransport.shared.session=saved}
+ let savedTransfer=CloudTransport.shared.transferSession;CloudTransport.shared.session=URLSession(configuration:config);CloudTransport.shared.transferSession=CloudTransport.shared.session;defer{CloudTransport.shared.session=saved;CloudTransport.shared.transferSession=savedTransfer}
  for combined in [false,true] {
   AcceptingUploadStub.manifests=[]
   let c=cloudFixtureConnection(),folderID=UUID(),base=root.appendingPathComponent(combined ? "combined":"separate"),dir=base.appendingPathComponent("notes")
@@ -132,13 +132,19 @@ import AppKit
  print("PASS: {comments} rendering for 0/1/N comments in local time, default template without trailing junk, parsing with and without comments")
  // Úprava jen textu jde PATCHem s revizí.
  let saved=CloudTransport.shared.session,config=URLSessionConfiguration.ephemeral;config.protocolClasses=[EditStub.self]
- CloudTransport.shared.session=URLSession(configuration:config);defer{CloudTransport.shared.session=saved}
+ let savedTransfer=CloudTransport.shared.transferSession;CloudTransport.shared.session=URLSession(configuration:config);CloudTransport.shared.transferSession=CloudTransport.shared.session;defer{CloudTransport.shared.session=saved;CloudTransport.shared.transferSession=savedTransfer}
  let vault=CloudMemoryVault();vault.value=cloudFixtureConnection();EditStub.owner=vault.value!.ownerID!;EditStub.patches=[]
  let library=CloudLibrary(queue:root.appendingPathComponent("outbox"),vault:vault,endpoint:CloudEndpoint(vault.value!.endpoint)!)
  var conflicts:[UUID]=[];library.onEditConflict={id,_ in conflicts.append(id)}
  let shots=root.appendingPathComponent("shots");try fm.createDirectory(at:shots,withIntermediateDirectories:true)
  let png=cloudFixturePNG(0.4);try png.write(to:shots.appendingPathComponent("s.png"));let shas=[sessionFingerprint(png)],id=UUID()
  typealias Fields=CloudLibrary.CloudEdit.Fields
+ // Snímek smazaný jinde: změněný popisek je konflikt, beze změny popisků se převezme stav serveru.
+ let three=Fields(title:"T",comment:"C",captions:["","",""]),afterDelete=Fields(title:"T",comment:"C",captions:["",""])
+ assert(CloudLibrary.merge(Fields(title:"T",comment:"C",captions:["","","Můj"]),base:three,remote:afterDelete)==nil)
+ assert(CloudLibrary.merge(Fields(title:"Nový",comment:"C",captions:["","",""]),base:three,remote:afterDelete)==Fields(title:"Nový",comment:"C",captions:["",""]))
+ // Přidaný snímek jinde (na konec) se s úpravou popisku sloučí.
+ assert(CloudLibrary.merge(Fields(title:"T",comment:"C",captions:["Můj","",""]),base:three,remote:Fields(title:"T",comment:"C",captions:["","","","Nový"]))==Fields(title:"T",comment:"C",captions:["Můj","","","Nový"]))
  EditStub.remote=["id":id.uuidString,"title":"Původní","comment":"Text","captions":[""],"revision":"3"]
  let unchanged=try library.enqueueEdit(Draft(images:["s.png"],comment:"Text",title:"Původní"),root:shots,sessionID:id,base:shas,original:Fields(title:"Původní",comment:"Text",captions:[""]),revision:"3");assert(!unchanged)
  try library.enqueueEdit(Draft(images:["s.png"],comment:"Text",title:"Nový"),root:shots,sessionID:id,base:shas,original:Fields(title:"Původní",comment:"Text",captions:[""]),revision:"3")

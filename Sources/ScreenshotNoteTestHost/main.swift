@@ -40,6 +40,13 @@ if CommandLine.arguments.contains("--bridge-self-test") {
  dispatchMain()
 }
 
+if CommandLine.arguments.contains("--link-self-test") {
+ _ = NSApplication.shared;NSApp.setActivationPolicy(.prohibited)
+ DispatchQueue.global().asyncAfter(deadline:.now()+60){fputs("iPhone link test timed out after 60 s.\n",stderr);exit(1)}
+ Task{do{try await linkHostTests();try await linkHandshakeTests();try await linkPairingSessionTests();try await linkDevicesTests();try await remoteCaptureTests();try await remoteBatchTests();try await remoteImageLimitTests();try remoteTargetTests();try await remoteStagingTests();exit(0)}catch{fputs("iPhone link test failed: \(error)\n",stderr);exit(1)}}
+ dispatchMain()
+}
+
 if CommandLine.arguments.contains("--context-self-test") {
  _ = NSApplication.shared;NSApp.setActivationPolicy(.prohibited)
  Task{@MainActor in do{try await captureContextTests();try elementMappingTests();try frozenScreensTests();try elementAnnotationTests();try curvedArrowTests();try textFitTests();try cloudAttachmentTests();try cloudAttachmentPolicyTests();print("Capture context self-test passed");exit(0)}catch{fputs("Capture context test failed: \(error)\n",stderr);exit(1)}}
@@ -58,7 +65,7 @@ if CommandLine.arguments.contains("--cloud-self-test") {
 if CommandLine.arguments.contains("--self-test") {
  try cloudUnitTests()
  try serverMarkdownTests()
- try MainActor.assumeIsolated{try openInTests()}
+ try MainActor.assumeIsolated{try openInTests();try linkPairingWindowTests()}
  let interactiveUITests=CommandLine.arguments.contains("--interactive-ui-tests")
  _ = NSApplication.shared;NSApp.setActivationPolicy(interactiveUITests ? .accessory:.prohibited)
  AppLanguage.override="cs"
@@ -69,6 +76,33 @@ if CommandLine.arguments.contains("--self-test") {
  let md=try fm.contentsOfDirectory(at:dest,includingPropertiesForKeys:nil).first{$0.pathExtension == "md"}!
  let content=try String(contentsOf:md,encoding:.utf8);assert(content.contains("# Můj nadpis\n\n# Screenshots\n"));assert(content.contains("# Description\n\nČeský komentář"));assert(content.components(separatedBy:"](<assets/").count == 6 && content.contains("![Screenshot 1](<assets/") && !content.contains("![[assets/"))
  let empty=try readDraft(root);assert(empty.images.isEmpty)
+ // Indikátor vzdálených snímků: dotaz, povolení na 10 min, bez odpovědi odmítnutí.
+ do {
+  let saved=(UserDefaults.standard.object(forKey:RemoteSettings.confirmKey),UserDefaults.standard.object(forKey:RemoteSettings.soundKey))
+  defer{UserDefaults.standard.set(saved.0,forKey:RemoteSettings.confirmKey);UserDefaults.standard.set(saved.1,forKey:RemoteSettings.soundKey)}
+  RemoteSettings.shutterSound=false
+  let hud=RemoteHUD(),phone=UUID();hud.presents=false
+  var answers:[Bool]=[]
+  RemoteSettings.confirmEach=false
+  assert(!hud.needsConfirmation(phone));hud.confirm(device:phone,name:"iPhone",within:5){answers.append($0)};assert(answers == [true] && !hud.isAsking)
+  RemoteSettings.confirmEach=true
+  assert(hud.needsConfirmation(phone))
+  hud.confirm(device:phone,name:"iPhone",within:5){answers.append($0)};assert(hud.isAsking && hud.isVisible)
+  // Druhý dotaz naráz se odmítne.
+  hud.confirm(device:UUID(),name:"iPhone 2",within:5){answers.append($0)};assert(answers == [true,false])
+  hud.answerForTest(true,allowFor:RemoteHUD.allowWindow);assert(answers == [true,false,true] && !hud.isAsking && !hud.isVisible && !hud.needsConfirmation(phone))
+  hud.now={RemoteCaptureService.uptime()+RemoteHUD.allowWindow+1};assert(hud.needsConfirmation(phone))
+  hud.confirm(device:phone,name:"iPhone",within:0.05){answers.append($0)}
+  let until=Date().addingTimeInterval(2);while hud.isAsking && Date()<until{RunLoop.main.run(until:Date().addingTimeInterval(0.02))}
+  assert(answers == [true,false,true,false])
+  hud.shot(name:"iPhone",index:3,session:"Onboarding");assert(hud.isVisible);hud.hideForCapture();assert(!hud.isVisible)
+  print("PASS: remote shot indicator: asks on the Mac when confirming is on, allows a phone for 10 minutes, declines without an answer, hides before the next shot")
+ }
+ // Nová relace z iPhonu dostane ID předem, aby ji iPhone našel v knihovně.
+ var remoteDraft=Draft(images:["remote.png"],comment:"",title:"Z iPhonu");remoteDraft.sessionID=UUID().uuidString.lowercased()
+ try Data([1]).write(to:root.appendingPathComponent("remote.png"));let remoteDest=root.appendingPathComponent("remote-output");try finish(remoteDraft,root:root,dest:remoteDest)
+ let remoteMarkdown=try fm.contentsOfDirectory(at:remoteDest,includingPropertiesForKeys:nil).first{$0.pathExtension == "md"}!
+ assert(SessionIndex.shared.records(file:remoteMarkdown).map(\.id) == [remoteDraft.sessionID!]);print("PASS: a session saved from iPhone shots keeps the ID the iPhone chose")
  // Old drafts without a title remain readable.
  try Data("{\"images\":[],\"comment\":\"původní\"}".utf8).write(to:root.appendingPathComponent("draft.json"));let old=try readDraft(root);assert(old.title == nil)
  let image=NSImage(size:NSSize(width:600,height:400));image.lockFocus();NSColor.white.setFill();NSRect(x:0,y:0,width:600,height:400).fill();image.unlockFocus()

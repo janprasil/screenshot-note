@@ -92,10 +92,11 @@ extension AppDelegate {
   let upload=live.savesToCloud == true
   let cloudOnly=upload && (live.cloudFolderID != nil || live.savesLocally == false)
   if upload{try CloudLibrary.shared.requireAccount()}
-  if cloudOnly{try CloudLibrary.shared.enqueue(draft,root:root)}else{try finishSession(draft,root:root)}
+  let id=draft.sessionID.flatMap(UUID.init(uuidString:)) ?? UUID()
+  if cloudOnly{try CloudLibrary.shared.enqueue(draft,root:root,sessionID:id)}else{try finishSession(draft,root:root)}
   if upload {
-   do{if !cloudOnly{try CloudLibrary.shared.enqueue(draft,root:root)}}
-   catch{showError(L("Poznámka je uložená lokálně. Cloudovou kopii se nepodařilo připravit.")+" "+error.localizedDescription)}
+   do{if !cloudOnly{try CloudLibrary.shared.enqueue(draft,root:root,sessionID:id)}}
+   catch{notifyRemote(L("Poznámka je uložená lokálně. Cloudovou kopii se nepodařilo připravit.")+" "+error.localizedDescription)}
    let folder=live.cloudFolderID
    Task{@MainActor in await CloudLibrary.shared.sync();await CloudFolders.shared.refresh(CloudLibrary.shared.connection,folders:folder.flatMap{f in CloudLibrary.shared.takeChangedFolders().map{$0.union([f])}})}
   }
@@ -118,7 +119,24 @@ extension AppDelegate {
   let index=SessionChoiceDialog().run(title:L("Neuložené relace"),choices:rows)
   browsingSavedSessions=false
   guard let index else{return}
-  var (root,draft,_)=list[index]
+  presentUnsaved(list[index].draft,root:list[index].root)
+ }
+ /// Otevře odloženou relaci v okně; snímky z iPhonu se spojí s aktuální verzí cílové relace.
+ func presentUnsaved(_ draft:Draft,root:URL){
+  if offerTrashedRestore(draft,root:root){return}
+  var draft=draft
+  draft.replacing=nil
+  if draft.appendTo != nil{
+   do{draft=try materializeRemote(draft,root:root)}
+   catch{
+    // Snímky se nezaseknou: jdou otevřít jako nová relace, nebo počkají.
+    NSApp.activate(ignoringOtherApps:true)
+    let alert=NSAlert();alert.messageText=L("Cílovou relaci teď nejde otevřít.");alert.informativeText=error.localizedDescription+"\n\n"+L("Snímky z iPhonu můžeš otevřít jako novou relaci, nebo počkat a zkusit to později z menu Neuložené relace.")
+    alert.addButton(withTitle:L("Otevřít jako novou relaci"));alert.addButton(withTitle:L("Počkat"))
+    guard alert.runModal() == .alertFirstButtonReturn else{return}
+    draft.appendTo=nil
+   }
+  }
   // Aktuální podoba složky (adresář se mohl změnit); zmizelá složka se nahradí výchozí.
   if let live=draft.topic.flatMap({saved in Topics.all.first{$0.id==saved.id && !Topics.hasNoLocalDirectory($0) && !FolderDialogs.isMissing($0)}}){draft.topic=live}
   else{draft.topic=Topics.initialTopic;stripContexts(&draft,root:root)}

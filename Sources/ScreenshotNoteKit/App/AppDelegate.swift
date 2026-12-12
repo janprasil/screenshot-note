@@ -1,6 +1,7 @@
 import AppKit
 import Carbon
 import CoreGraphics
+import ScreenshotNoteLink
 
 final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
  var folderEntry:NSMenuItem?
@@ -13,6 +14,10 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
  var updateEntry:NSMenuItem?
  let cloudSettings=CloudSettings()
  var item:NSStatusItem!;var statusMenu:NSMenu?;let hotkeys=Hotkeys();var settings:SettingsController!;var composer:Composer?;var capturing=false;var browsingSavedSessions=false;var session:URL?
+ /// Appka končí: vzdálené série se odkládají bez oken.
+ var terminatingRemote=false
+ /// Název cílové relace po sériích pro indikátor.
+ var remoteTitles:[UUID:String]=[:]
  private var folderTimer:Timer?;private var nextFolderRefresh=Date.distantPast
  let recording=RecordingController();var stopEntry:NSMenuItem?;var recordEntry:NSMenuItem?
  /// Okno prohlížeče v popředí při startu záznamu; kontext se po stopu žádá od něj.
@@ -76,6 +81,35 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
   // Nová instalace žádné starší značky nemá; čtení výchozí složky v ~/Documents by hned spustilo dotaz na přístup.
   if !showGuide{for topic in Topics.local where topic.savesLocally{migrateLegacyMarkers(in:topic.destination);migrateImageLinks(in:topic.destination)}}
   NativeHostRegistration.applyStoredSetting()
+  // Listener pro iPhony jen v buildech s flagem; běží jen se spárovaným zařízením nebo otevřeným párováním.
+  if LinkFeature.enabled && !CommandLine.arguments.contains(where:{$0.hasSuffix("-test")}){
+   let remote=RemoteCaptureService.shared
+   remote.isBusy={[weak self] in self?.isBusy ?? true}
+   remote.onCapturing={[weak self] in self?.capturing=$0;if $0{RemoteHUD.shared.hideForCapture()}}
+   let phoneName={(device:UUID)->String in LinkHost.shared.deviceStatuses.first{$0.id == device}?.name ?? "iPhone"}
+   remote.needsConfirmation={RemoteHUD.shared.needsConfirmation($0)}
+   remote.isAsking={RemoteHUD.shared.isAsking}
+   remote.confirm={device,within,answer in RemoteHUD.shared.confirm(device:device,name:phoneName(device),within:within,answer:answer)}
+   remote.previewTaken={device in RemoteHUD.shared.preview(name:phoneName(device))}
+   remote.shotTaken={[weak self] device,series,index,target in RemoteHUD.shared.shot(name:phoneName(device),index:index,session:self?.remoteSessionTitle(target,series:series))}
+   remote.library={[weak self] in self?.remoteLibrary() ?? LibrarySnapshot(sessions:[],folders:[])}
+   remote.acceptsTarget={[weak self] in self?.remoteAccepts($0) ?? false}
+   remote.deliver={[weak self] in self?.deliverRemote($0)}
+   remote.batches.resolve={[weak self] in self?.remoteDecision($0) ?? .reject(.internalError)}
+   remote.batches.onProgress={[weak self] device,header,received,total in
+    RemoteHUD.shared.receiving(device:device,name:phoneName(device),received:received,total:total,items:header.items.count,session:self?.remoteSessionTitle(header.target,series:header.batchID))
+   }
+   remote.batches.onResult={[weak self] device,header,result in
+    RemoteHUD.shared.delivered(device:device,name:phoneName(device),result:result,session:self?.remoteSessionTitle(header.target,series:header.batchID))
+   }
+   // Dávka z Fotek jde ke kontrole stejně jako série; volné okno ji hned ukáže.
+   remote.batches.deliver={[weak self] batch in
+    guard let self else{return false}
+    return self.deliverRemote(RemoteCaptureService.Handover(device:batch.device,series:batch.batchID,target:batch.target,files:batch.files,directory:batch.directory,open:true,keys:batch.keys,notes:batch.notes,fileKeys:batch.fileKeys),quiet:true)
+   }
+   remote.attach(to:LinkHost.shared)
+   LinkHost.shared.start()
+  }
   Updates.shared.start()
   settings=SettingsController(hotkeys:hotkeys)
   item=NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength);item.button?.image=NSImage(systemSymbolName:"camera.viewfinder",accessibilityDescription:"Screenshot Note")
@@ -297,6 +331,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
   let unsaved=unsavedQuickSessions().count;unsavedEntry?.isHidden=unsaved == 0;unsavedEntry?.title=LF("Neuložené relace (%d)…",unsaved)
   updateEntry?.title=Updates.shared.updateWaiting ? L("Nainstalovat aktualizaci…"):L("Zkontrolovat aktualizace…")
  }
+ func applicationWillTerminate(_ notification:Notification){if LinkFeature.enabled{terminatingRemote=true;LinkHost.shared.stop();RemoteCaptureService.shared.clear()}}
  /// Ukončení aplikace (i odhlášení systému) odloží otevřenou poznámku jako rozpracovanou.
  func applicationShouldTerminate(_ sender:NSApplication)->NSApplication.TerminateReply {
   guard let composer,let root=session else{return .terminateNow}
@@ -442,11 +477,10 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
     applyRequestedTopic(request?.folderID,to:&draft)
    }
    let file=root.appendingPathComponent(UUID().uuidString+".png")
-   let process=Process();process.executableURL=URL(fileURLWithPath:"/usr/sbin/screencapture")
    // Celá obrazovka vždy z displeje, na kterém je kurzor.
    let display=full ? DisplayCaptureTarget.current():nil
    // Výřez vybírá appka sama (RegionSelector), aby znala jeho polohu pro mapu elementů.
-   process.arguments=["-x"]+(display?.arguments ?? [])+[file.path]
+   let process=ScreenCapture.process(arguments:display?.arguments ?? [],file:file)
    var region:CGRect?
    // Kontext z prohlížeče v popředí se žádá souběžně se snímkem; bez rozšíření je nil hned.
    var browser:BrowserWindow?
@@ -531,7 +565,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
         return
        }
        // Bez zmrazení (snímek displeje selhal) se výřez sejme až teď, jako dřív.
-       process.arguments=["-x","-R",[region!.minX,region!.minY,region!.width,region!.height].map{String(Int($0.rounded()))}.joined(separator:","),file.path]
+       process.arguments=["-x"]+ScreenCapture.regionArguments(region!)+[file.path]
        run()
       }
      }
@@ -578,7 +612,11 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
    do {
     if upload { try CloudLibrary.shared.requireAccount() }
     // Zahodit maže i odložený koncept, jinak by ho další snímek znovu otevřel.
-    if result == 3 { discardParkedDraft() }
+    if result == 3 {
+     discardParkedDraft()
+     // Zahozené položky z Fotek půjde poslat znovu.
+     if let keys=draft.remoteKeys,!keys.isEmpty{RemoteCaptureService.shared.batches.release(keys)}
+    }
     else if result != 0 {
      try self.persist(draft,root:root)
      // Uložený koncept je novější než záloha; ta by ho po pádu přepsala.
@@ -586,25 +624,8 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
      if result == 2 {
       let stored=try readDraft(draftRoot)
       if cloudOnly {
-       if cloudFolder,let previous=stored.previous,let topic=stored.topic {
-        guard let (id,shas)=CloudFolders.shared.serverImages(for:previous,topic:topic) else{throw CloudFailure(L("Relaci zatím nejde doplnit, protože její cloudová kopie není stažená. Zkus to po synchronizaci."))}
-        // Cizí relace v týmové složce: text zůstane jen v místním souboru, snímky přidat nejde.
-        if !CloudFolders.shared.mayChange(id,topic:topic) {
-         guard stored.images.count==shas.count else{throw CloudFailure(L("Do cizí relace v týmové složce smí snímky přidat jen autor nebo správce. Ulož je jako novou relaci."))}
-         CloudFolders.shared.keepLocalEdit(id,CloudLibrary.editFields(stored))
-         CloudFolders.shared.notify(L("Úprava cizí relace v týmové složce zůstala jen v místním souboru."))
-        } else if stored.images.count==shas.count {
-         // Bez nových snímků jde jen o úpravu textu (PATCH s revizí).
-         guard let (original,revision)=CloudFolders.shared.editBase(id,topic:topic) else{throw CloudFailure(L("Relaci zatím nejde doplnit, protože její cloudová kopie není stažená. Zkus to po synchronizaci."))}
-         try CloudLibrary.shared.enqueueEdit(stored,root:draftRoot,sessionID:id,base:shas,original:original,revision:revision,draftBase:stored.cloudBase)
-        } else {
-         // Doplnění posílá aktuální šablonu složky, server ji zapíše z manifestu.
-         var current=stored;if let folder=CloudFolders.shared.topics.first(where:{$0.cloudFolderID==topic.cloudFolderID}){current.topic?.markdownTemplate=folder.markdownTemplate;current.topic?.commentTemplate=folder.commentTemplate;current.topic?.imageTemplate=folder.imageTemplate}
-         // Revize a texty stažené verze chrání úpravy z webu před přepsáním.
-         let downloaded=CloudFolders.shared.editBase(id,topic:topic)
-         try CloudLibrary.shared.enqueue(current,root:draftRoot,sessionID:id,base:shas,revision:downloaded?.1,original:downloaded?.0)
-        }
-       } else {try CloudLibrary.shared.enqueue(stored,root:draftRoot)}
+       if cloudFolder,let previous=stored.previous,let topic=stored.topic{try appendToCloudSession(stored,previous:previous,topic:topic,root:draftRoot)}
+       else{try CloudLibrary.shared.enqueue(stored,root:draftRoot,sessionID:cloudSessionID(stored))}
        clearDraft(stored,root:draftRoot)
       } else {
        try finishSession(stored,root:draftRoot)
@@ -619,7 +640,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
    Topics.rememberLast(draft.topic)
    if upload {
     do {
-     if !cloudOnly { try CloudLibrary.shared.enqueue(draft,root:root) }
+     if !cloudOnly { try CloudLibrary.shared.enqueue(draft,root:root,sessionID:cloudSessionID(draft)) }
      // Po uložení se stahuje jen složka snímku, ne všechny.
      let folder=draft.topic?.cloudFolderID
      Task { @MainActor in await CloudLibrary.shared.sync();await CloudFolders.shared.refresh(CloudLibrary.shared.connection,folders:folder.flatMap{f in CloudLibrary.shared.takeChangedFolders().map{$0.union([f])}}) }
@@ -627,6 +648,26 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
    }
    try? fm.removeItem(at:root);try? fm.removeItem(at:recoveryRoot);self.session=nil;self.composer=nil
   };view.show()
+ }
+ /// Doplní uloženou relaci cloudové složky (snímky nebo jen text); okno i vzdálené snímky stejnou cestou.
+ func appendToCloudSession(_ stored:Draft,previous:PreviousSessionTarget,topic:Topic,root:URL)throws{
+  guard let (id,shas)=CloudFolders.shared.serverImages(for:previous,topic:topic) else{throw CloudFailure(L("Relaci zatím nejde doplnit, protože její cloudová kopie není stažená. Zkus to po synchronizaci."))}
+  // Cizí relace v týmové složce: text zůstane jen v místním souboru, snímky přidat nejde.
+  if !CloudFolders.shared.mayChange(id,topic:topic) {
+   guard stored.images.count==shas.count else{throw CloudFailure(L("Do cizí relace v týmové složce smí snímky přidat jen autor nebo správce. Ulož je jako novou relaci."))}
+   CloudFolders.shared.keepLocalEdit(id,CloudLibrary.editFields(stored))
+   CloudFolders.shared.notify(L("Úprava cizí relace v týmové složce zůstala jen v místním souboru."))
+  } else if stored.images.count==shas.count {
+   // Bez nových snímků jde jen o úpravu textu (PATCH s revizí).
+   guard let (original,revision)=CloudFolders.shared.editBase(id,topic:topic) else{throw CloudFailure(L("Relaci zatím nejde doplnit, protože její cloudová kopie není stažená. Zkus to po synchronizaci."))}
+   try CloudLibrary.shared.enqueueEdit(stored,root:root,sessionID:id,base:shas,original:original,revision:revision,draftBase:stored.cloudBase)
+  } else {
+   // Doplnění posílá aktuální šablonu složky, server ji zapíše z manifestu.
+   var current=stored;if let folder=CloudFolders.shared.topics.first(where:{$0.cloudFolderID==topic.cloudFolderID}){current.topic?.markdownTemplate=folder.markdownTemplate;current.topic?.commentTemplate=folder.commentTemplate;current.topic?.imageTemplate=folder.imageTemplate}
+   // Revize a texty stažené verze chrání úpravy z webu před přepsáním.
+   let downloaded=CloudFolders.shared.editBase(id,topic:topic)
+   try CloudLibrary.shared.enqueue(current,root:root,sessionID:id,base:shas,revision:downloaded?.1,original:downloaded?.0)
+  }
  }
  func discardParkedDraft(at storage:URL=draftRoot){
   if let parked=try? readDraft(storage){clearDraft(parked,root:storage)}else{try? fm.removeItem(at:storage.appendingPathComponent("draft.json"))}

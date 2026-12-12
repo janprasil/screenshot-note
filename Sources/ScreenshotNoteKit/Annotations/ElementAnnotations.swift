@@ -67,9 +67,13 @@ private func codeSpan(_ value:String)->String{
 /// Komentář je text uživatele; obrázkový odkaz v něm se escapuje, jinak by ho znovuotevření bralo jako snímek.
 /// Víceřádkový komentář pokračuje odsazenými řádky téže položky seznamu.
 private func safeNote(_ value:String)->String{
- let limited=value.count>2000 ? String(value.prefix(1999))+"…":value
+ // Vstup se předem omezí; výsledek se měří až po vykreslení (odsazení řádků přidává bajty).
+ var limited=value
+ if limited.utf8.count>90_000 {var bytes=0;limited=String(limited.prefix{bytes+=$0.utf8.count;return bytes<=89_990})+"…"}
  let lines=limited.components(separatedBy:.newlines).map{line->String in let text=line.split(whereSeparator:{$0.isWhitespace}).joined(separator:" ");return imageLinks(text).isEmpty ? text:escapedMarkdown(text)}
- return lines.reduce(into:[String]()){if !($1.isEmpty && ($0.last?.isEmpty ?? true)){$0.append($1)}}.joined(separator:"\n").trimmingCharacters(in:.newlines).replacingOccurrences(of:"\n",with:"\n  ")
+ let rendered=lines.reduce(into:[String]()){if !($1.isEmpty && ($0.last?.isEmpty ?? true)){$0.append($1)}}.joined(separator:"\n").trimmingCharacters(in:.newlines).replacingOccurrences(of:"\n",with:"\n  ")
+ guard rendered.utf8.count>90_000 else{return rendered}
+ var bytes=0;return String(rendered.prefix{bytes+=$0.utf8.count;return bytes<=89_990})+"…"
 }
 /// Skrytá poloha anotace v exportovaném obrázku: podíly šířky a výšky, počátek vlevo nahoře.
 /// HTML komentář Markdown nezobrazí; web podle něj zvýrazní místo na obrázku.

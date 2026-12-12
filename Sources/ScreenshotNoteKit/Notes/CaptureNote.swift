@@ -15,6 +15,16 @@ struct Draft: Codable { var images: [String]; var comment: String; var title: St
  var origins:[String:String]? = nil
  // Štítky znovuotevřené relace; zapíšou se zpět do {tags}.
  var tags:[String]? = nil
+ // ID nové relace dané předem (vzdálené snímky z iPhonu); bez něj vznikne náhodné.
+ var sessionID:String? = nil
+ // Uložená relace, ke které čekají snímky z iPhonu; okno je spojí s její aktuální verzí až při otevření.
+ var appendTo:String? = nil
+ // Relace v Koši, za kterou snímky z iPhonu dostala tahle nová; při otevření jde obnovit a sloučit.
+ var replacing:String? = nil
+ // Otisky položek z Fotek iPhonu; zahození konceptu je uvolní, aby šly poslat znovu.
+ var remoteKeys:[String]? = nil
+ // Soubor → otisk položky z Fotek; odebraný snímek uvolní svou položku.
+ var remoteFileKeys:[String:String]? = nil
  /// Původ snímků; starší koncept bez mapy ho odvodí z převzatých snímků vybrané relace.
  var imageOrigins:[String:String] {
   if let origins{return origins}
@@ -148,7 +158,7 @@ func finish(_ draft: Draft, root: URL, dest: URL, combinedFile:String? = nil, pr
   let content=body,index=SessionIndex.shared,length=(content as NSString).length
   var hashes:[String:String]=[:]
   for name in imageNames{hashes["assets/"+name]=fileHash(assets.appendingPathComponent(name));if removedContext[name] != nil{continue};for (file,suffix) in zip(assetContextFiles(assets,name),[".context.json",".har"]){if let hash=fileHash(file){hashes["assets/"+(name as NSString).deletingPathExtension+suffix]=hash}};if let hash=fileHash(assetVideoFiles(assets,name)[0]){hashes["assets/"+(name as NSString).deletingPathExtension+".mp4"]=hash}}
-  var record=SessionRecord(id:previous?.session ?? UUID().uuidString,file:SessionIndex.key(markdown),start:0,length:length,hash:sessionFingerprint(Data(content.utf8)),heading:firstLine(content),title:title,comment:draft.comment,template:template,images:imageNames,notes:notes,combined:false,footer:"",files:hashes,seen:0)
+  var record=SessionRecord(id:previous?.session ?? draft.sessionID ?? UUID().uuidString,file:SessionIndex.key(markdown),start:0,length:length,hash:sessionFingerprint(Data(content.utf8)),heading:firstLine(content),title:title,comment:draft.comment,template:template,images:imageNames,notes:notes,combined:false,footer:"",files:hashes,seen:0)
   record.imageTemplate=draft.topic?.imageTemplate;record.tags=tags.isEmpty ? nil:tags
   if let previous=previous {
    let original=try checkedPreviousFile(previous)

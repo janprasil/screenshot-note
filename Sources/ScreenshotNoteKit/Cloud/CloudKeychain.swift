@@ -36,19 +36,15 @@ struct CloudKeychain: CloudCredentialStore {
   kSecAttrService as String: service, kSecAttrAccount as String: "current",
   kSecAttrSynchronizable as String: false] }
  func load() throws -> CloudConnection? {
-  var q = query; q[kSecReturnData as String] = true; q[kSecMatchLimit as String] = kSecMatchLimitOne
-  var value: CFTypeRef?; let status = SecItemCopyMatching(q as CFDictionary, &value)
-  if status == errSecItemNotFound { return nil }
-  guard status == errSecSuccess, let data = value as? Data else { throw CloudFailure.keychain }
+  let (status, value) = KeychainOwnership.ownedData(query)
+  // Cizí položka přístupná všem appkám by poslala snímky do cizího účtu; appka se chová jako nepřipojená.
+  if status == errSecItemNotFound || status == errSecInvalidOwnerEdit { return nil }
+  guard status == errSecSuccess, let data = value else { throw CloudFailure.keychain }
   return try JSONDecoder().decode(CloudConnection.self, from: data)
  }
  func save(_ value: CloudConnection?) throws {
   guard let value else { let s = SecItemDelete(query as CFDictionary); guard s == errSecSuccess || s == errSecItemNotFound else { throw CloudFailure.keychain }; return }
   let data = try JSONEncoder().encode(value)
-  let updated = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
-  if updated == errSecItemNotFound {
-   var q = query; q[kSecValueData as String] = data; q[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-   guard SecItemAdd(q as CFDictionary, nil) == errSecSuccess else { throw CloudFailure.keychain }
-  } else if updated != errSecSuccess { throw CloudFailure.keychain }
+  guard KeychainOwnership.store(query, data: data, accessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly, label: "Screenshot Note cloud") == errSecSuccess else { throw CloudFailure.keychain }
  }
 }

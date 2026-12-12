@@ -1,4 +1,5 @@
 import AppKit
+import ScreenshotNoteLink
 
 var previewAppearance:NSAppearance.Name = .aqua
 var previewOutput=URL(fileURLWithPath:"/tmp/Screenshot-Note-Design",isDirectory:true)
@@ -75,6 +76,17 @@ func exportDesignPreviews(to directory:URL)throws{
   var shared=demo;shared.id="preview-shared";shared.name=L("Sdílené podklady");shared.cloudFolderID=UUID();shared.cloudTeam=true;shared.cloudOwnerName="Studio"
   MainActor.assumeIsolated{_ = FolderListDialog().run(title:L("Cloudové složky potřebují místní adresář"),message:L("Každá cloudová složka se na tomto Macu ukládá do vlastního adresáře. Chybí u těchto složek:"),folders:[research,shared],checkboxes:false,buttons:[L("Jedna nadřazená složka…"),L("Každou zvlášť…"),L("Později")])}
   let hotkeys=Hotkeys();let settings=SettingsController(hotkeys:hotkeys);settings.show();exportDesignWindow(settings.window,name:"settings")
+  // Párování iPhonu: QR, kód, výsledek a zamítnutá Místní síť.
+  let previewHost=LinkHost(store:MemoryLinkDeviceStore(macID:UUID()),macName:"MacBook Pro",advertise:false)
+  let request=LinkPairingRequest(phoneID:UUID(),phoneName:"iPhone 15 Pro",code:"482 913")
+  let now=Date()
+  let devices=[LinkDeviceStatus(id:UUID(),name:"iPhone 15 Pro",pairedAt:now,lastSeen:now,connected:true,outdated:nil),
+               LinkDeviceStatus(id:UUID(),name:"Testovací iPhone SE",pairedAt:now.addingTimeInterval(-9*86400),lastSeen:now.addingTimeInterval(-6*86400),connected:false,outdated:nil),
+               LinkDeviceStatus(id:UUID(),name:"iPhone 12 mini",pairedAt:now.addingTimeInterval(-30*86400),lastSeen:nil,connected:false,outdated:.phoneApp)]
+  for (name,state,denied,list) in [("list",LinkPairingState.idle,false,devices),("invite",LinkPairingState.invite(PairingInvite(macID:UUID(),macName:"MacBook Pro")),false,devices),("confirm",.confirm(request),false,devices),("paired",.paired(name:"iPhone 15 Pro"),false,devices),("expired",.ended(.expired),false,[]),("network-denied",.invite(PairingInvite(macID:UUID(),macName:"MacBook Pro")),true,[])]{
+   let pairing=LinkPairingWindow(host:previewHost);pairing.show(preview:(state,denied,list))
+   if let w=pairing.window{exportDesignWindow(w,name:"iphone-pairing-\(name)");w.orderOut(nil)}
+  }
   // Průvodce prvním spuštěním: všechny kroky a čekání na párování.
   let guide=Onboarding(hotkeys:hotkeys,library:CloudLibrary(queue:root.appendingPathComponent("preview-onboarding"),vault:CloudMemoryVault(),endpoint:CloudEndpoint("https://screenshotnote.com")!))
   for step in Onboarding.Step.allCases{guide.show(at:step);exportDesignWindow(guide.window!,name:"onboarding-\(step)")};guide.window?.orderOut(nil)

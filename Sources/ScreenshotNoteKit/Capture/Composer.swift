@@ -515,6 +515,12 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
  }
  func expandCompact(){guard isCompact,let content=expandedContent,let frame=expandedFrame else{return};window.sharingType = .readOnly;let visible=window.isVisible;let current=window.frame;let destination=NSRect(x:current.maxX-frame.width,y:current.maxY-frame.height,width:frame.width,height:frame.height);window.contentView=content;window.setFrame(destination,display:true,animate:visible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion && !isExportingDesign);isCompact=false;expandedContent=nil;expandedFrame=nil;if visible{window.makeKeyAndOrderFront(nil)}}
  func reveal(){expandCompact();presentScreenshotPanel(window)}
+ /// Odebraný snímek z Fotek uvolní otisk své položky, když po ní v konceptu nic nezůstalo (části videa).
+ private func releaseRemoteItem(_ name:String){
+  guard let key=draft.remoteFileKeys?.removeValue(forKey:name),!(draft.remoteFileKeys?.values.contains(key) ?? false) else{return}
+  if let index=draft.remoteKeys?.firstIndex(of:key){draft.remoteKeys?.remove(at:index)}
+  RemoteCaptureService.shared.batches.release([key])
+ }
  @discardableResult func appendCapturedImage(_ filename:String,context:Bool=false,request:CaptureRequest?=nil)->Bool{
   guard !draft.images.contains(filename),!filename.contains("/"),fm.fileExists(atPath:root.appendingPathComponent(filename).path) else{return false}
   // Nadpis z akce Zkratek jen do prázdného pole; volající pak čte pole přes snapshotFields.
@@ -522,7 +528,7 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
   if let note=request?.note{var notes=draft.imageNotes ?? [:];notes[filename]=note;draft.imageNotes=notes}
   draft.images.append(filename);if context{draft.contexts=(draft.contexts ?? [:]).merging([filename:filename+".context.json"]){$1}};reloadThumbnails();thumbnails.scroll(NSPoint(x:max(0,thumbnails.bounds.width-thumbnailScroll.contentSize.width),y:0));return true
  }
- @objc func removeImage(_ sender:NSButton){guard draft.images.indices.contains(sender.tag) else{return};let name=draft.images.remove(at:sender.tag);draft.previous?.imported.removeValue(forKey:name);draft.origins?.removeValue(forKey:name);draft.imageNotes?.removeValue(forKey:name);draft.contexts?.removeValue(forKey:name);contextSummaries[name]=nil;removeAnnotatedImage(root.appendingPathComponent(name));reloadThumbnails()}
+ @objc func removeImage(_ sender:NSButton){guard draft.images.indices.contains(sender.tag) else{return};let name=draft.images.remove(at:sender.tag);releaseRemoteItem(name);draft.previous?.imported.removeValue(forKey:name);draft.origins?.removeValue(forKey:name);draft.imageNotes?.removeValue(forKey:name);draft.contexts?.removeValue(forKey:name);contextSummaries[name]=nil;removeAnnotatedImage(root.appendingPathComponent(name));reloadThumbnails()}
  /// Odznak kontextu z prohlížeče: jen „Kontext“, počty chyb v tooltipu, kliknutím nabídka s odebráním.
  @objc func playVideo(_ sender:NSButton){guard draft.images.indices.contains(sender.tag) else{return};NSWorkspace.shared.open(videoSidecars(root.appendingPathComponent(draft.images[sender.tag]))[0])}
  private func contextBadge(_ image:String,index:Int,maxWidth:CGFloat=188)->AppButton {

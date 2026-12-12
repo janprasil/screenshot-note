@@ -1,0 +1,279 @@
+import AVFoundation
+import AppKit
+import CryptoKit
+import Foundation
+import ImageIO
+import ScreenshotNoteLink
+import UniformTypeIdentifiers
+@testable import ScreenshotNoteKit
+
+private struct BatchTestError:LocalizedError{let message:String;var errorDescription:String?{message}}
+
+/// Dávky z Fotek: navázání, otisk, převod na PNG, pořadí, výsledek opakované dávky, duplicity, trvalé záznamy.
+func remoteBatchTests()async throws{
+ func check(_ condition:Bool,_ message:String)throws{if !condition{throw BatchTestError(message:message)}}
+ func image(width:Int,type:UTType)->Data{
+  let context=CGContext(data:nil,width:width,height:10,bitsPerComponent:8,bytesPerRow:0,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)!
+  context.setFillColor(CGColor(red:1,green:0,blue:0,alpha:1));context.fill(CGRect(x:0,y:0,width:width,height:10))
+  let data=NSMutableData(),dest=CGImageDestinationCreateWithData(data,type.identifier as CFString,1,nil)!
+  CGImageDestinationAddImage(dest,context.makeImage()!,nil);_ = CGImageDestinationFinalize(dest)
+  return data as Data
+ }
+ func width(_ url:URL)->Int?{
+  guard let source=CGImageSourceCreateWithURL(url as CFURL,nil),let p=CGImageSourceCopyPropertiesAtIndex(source,0,nil) as? [CFString:Any] else{return nil}
+  return p[kCGImagePropertyPixelWidth] as? Int
+ }
+ func item(_ id:String,_ data:Data,_ ext:String,at seconds:TimeInterval,kind:ItemKind = .screenshot)->ItemHeader{
+  ItemHeader(id:id,kind:kind,createdAt:Date(timeIntervalSince1970:seconds),byteCount:Int64(data.count),sha256:Data(SHA256.hash(data:data)),fileExtension:ext)
+ }
+ /// Odpověď na zprávu, nebo nil, když skončila bez odpovědi.
+ func send(_ receiver:RemoteBatchReceiver,_ message:LinkMessage,body:Data=Data(),device:UUID)async->LinkMessage?{
+  await withCheckedContinuation{c in DispatchQueue.main.async{
+   var once=false
+   _ = receiver.handle(message,body:body,device:device,reply:{if !once{once=true;c.resume(returning:$0)}},finished:{if !once{once=true;c.resume(returning:nil)}})
+  }}
+ }
+ func result(_ reply:LinkMessage?)->BatchResult?{if case .batchResult(let r)=reply{return r};return nil}
+ func upload(_ receiver:RemoteBatchReceiver,_ header:BatchHeader,_ data:[String:Data],device:UUID,from offsets:[String:Int64]=[:],chunk size:Int=7)async{
+  for item in header.items{
+   let body=data[item.id]!,start=Int(offsets[item.id] ?? 0)
+   var offset=start
+   while offset<body.count{
+    let end=min(offset+size,body.count)
+    _ = await send(receiver,.chunk(ChunkHeader(batchID:header.batchID,itemID:item.id,offset:Int64(offset))),body:body.subdata(in:offset..<end),device:device)
+    offset=end
+   }
+  }
+ }
+
+ let root=FileManager.default.temporaryDirectory.appendingPathComponent("ScreenshotNote-BatchTest-"+UUID().uuidString)
+ defer{try? FileManager.default.removeItem(at:root)}
+ let phone=UUID(),target=SessionRef.existing(id:"session-1")
+ var delivered:[RemoteBatchReceiver.Delivery]=[]
+ var accepts=true
+ func make()->RemoteBatchReceiver{
+  let r=RemoteBatchReceiver(root:root)
+  r.resolve={ref in if case .existing(let id)=ref,id == "gone"{return .reject(.unknownSession)};return .append(sessionID:"session-1",notices:[])}
+  r.deliver={delivered.append($0);return accepts}
+  return r
+ }
+ var receiver=make()
+
+ // Dvě položky, PNG a JPEG; do relace jdou jako PNG seřazené podle data pořízení.
+ let png=image(width:30,type:.png),jpg=image(width:20,type:.jpeg)
+ let late=item("photo-late",png,"png",at:2000),early=item("photo-early",jpg,"jpg",at:1000)
+ let first=BatchHeader(batchID:UUID(),target:target,items:[late,early])
+ guard case .resume(let state)=await send(receiver,.batchBegin(first),device:phone) else{throw BatchTestError(message:"begin did not resume")}
+ try check(state.received == ["photo-late":0,"photo-early":0],"fresh resume: \(state.received)")
+ await upload(receiver,first,["photo-late":png,"photo-early":jpg],device:phone)
+ let firstResult=result(await send(receiver,.batchEnd(batchID:first.batchID),device:phone))
+ try check(firstResult?.failure == nil && firstResult?.delivered == 2 && firstResult?.sessionID == "session-1","first batch: \(String(describing:firstResult))")
+ try check(delivered.count == 1 && delivered[0].files.map{width($0)} == [20,30],"order and PNG: \(delivered.map{$0.files.map{width($0)}})")
+ try check(delivered[0].files.allSatisfy{(try? Data(contentsOf:$0).prefix(4)) == Data([0x89,0x50,0x4E,0x47])},"files are PNG")
+ print("PASS: a batch from iPhone Photos arrives in chunks, passes its checksums and goes to review as PNGs ordered by capture time")
+
+ // Opakovaná dávka dostane uložený výsledek i po restartu appky; nic se nedoručí znovu.
+ receiver=make()
+ try check(result(await send(receiver,.batchBegin(first),device:phone)) == firstResult && delivered.count == 1,"retried batch")
+ // Stejné položky v nové dávce se přeskočí jako duplicity.
+ let again=BatchHeader(batchID:UUID(),target:target,items:[late])
+ _ = await send(receiver,.batchBegin(again),device:phone)
+ await upload(receiver,again,["photo-late":png],device:phone)
+ let dupe=result(await send(receiver,.batchEnd(batchID:again.batchID),device:phone))
+ try check(dupe?.delivered == 0 && dupe?.skippedDuplicates == 1 && dupe?.notices == [.duplicatesSkipped] && delivered.count == 1,"duplicates: \(String(describing:dupe))")
+ // Zahozená kontrola uvolní otisky; stejnou fotku pak jde poslat znovu.
+ try check(delivered[0].keys.count == 2 && delivered[0].keys.allSatisfy{$0.hasPrefix("session-1\n")},"keys: \(delivered[0].keys)")
+ receiver.release(delivered[0].keys)
+ let resent=BatchHeader(batchID:UUID(),target:target,items:[late])
+ _ = await send(receiver,.batchBegin(resent),device:phone)
+ await upload(receiver,resent,["photo-late":png],device:phone)
+ try check(result(await send(receiver,.batchEnd(batchID:resent.batchID),device:phone))?.delivered == 1 && delivered.count == 2,"released item delivered again")
+ delivered.removeLast()
+ print("PASS: a retried batch gets its stored result after a restart and items already delivered to the target are skipped as duplicates until their review is discarded")
+
+ // Přerušený přenos naváže od přijatých bajtů.
+ let more=image(width:40,type:.png),next=item("photo-next",more,"png",at:3000)
+ let resumed=BatchHeader(batchID:UUID(),target:target,items:[next])
+ _ = await send(receiver,.batchBegin(resumed),device:phone)
+ _ = await send(receiver,.chunk(ChunkHeader(batchID:resumed.batchID,itemID:"photo-next",offset:0)),body:more.prefix(10),device:phone)
+ receiver=make()
+ guard case .resume(let half)=await send(receiver,.batchBegin(resumed),device:phone) else{throw BatchTestError(message:"no resume")}
+ try check(half.received == ["photo-next":10],"resume offset: \(half.received)")
+ // Mezera v zápisu dávku ukončí.
+ try check(result(await send(receiver,.chunk(ChunkHeader(batchID:resumed.batchID,itemID:"photo-next",offset:20)),body:more.subdata(in:20..<30),device:phone))?.failure == .internalError,"gap rejected")
+ _ = await send(receiver,.batchBegin(resumed),device:phone)
+ await upload(receiver,resumed,["photo-next":more],device:phone,from:["photo-next":10])
+ try check(result(await send(receiver,.batchEnd(batchID:resumed.batchID),device:phone))?.delivered == 1 && delivered.count == 2,"resumed batch delivered")
+ print("PASS: an interrupted batch resumes from the bytes the Mac already has; a gap in the chunks ends the batch")
+
+ // Poškozená data, zmizelý cíl, nepřevzetí ke kontrole a video zatím selžou bez záznamu.
+ let broken=item("photo-broken",more,"png",at:4000)
+ let bad=BatchHeader(batchID:UUID(),target:target,items:[broken])
+ _ = await send(receiver,.batchBegin(bad),device:phone)
+ await upload(receiver,bad,["photo-broken":png.prefix(more.count) + Data(count:max(0,more.count-png.count))],device:phone)
+ try check(result(await send(receiver,.batchEnd(batchID:bad.batchID),device:phone))?.failure == .checksumMismatch,"checksum")
+ try check(result(await send(receiver,.batchBegin(BatchHeader(batchID:UUID(),target:.existing(id:"gone"),items:[next])),device:phone))?.failure == .unknownSession,"gone target")
+ accepts=false
+ let refused=BatchHeader(batchID:UUID(),target:target,items:[item("photo-refused",more,"png",at:5000)])
+ _ = await send(receiver,.batchBegin(refused),device:phone)
+ await upload(receiver,refused,["photo-refused":more],device:phone)
+ try check(result(await send(receiver,.batchEnd(batchID:refused.batchID),device:phone))?.failure == .internalError,"refused delivery")
+ accepts=true
+ guard case .resume=await send(receiver,.batchBegin(refused),device:phone) else{throw BatchTestError(message:"refused batch not retried")}
+ try check(result(await send(receiver,.batchEnd(batchID:refused.batchID),device:phone))?.delivered == 1,"refused batch delivered on retry")
+ let clip=Data(repeating:7,count:16)
+ let video=BatchHeader(batchID:UUID(),target:target,items:[item("clip",clip,"mp4",at:6000,kind:.screenRecording)])
+ _ = await send(receiver,.batchBegin(video),device:phone)
+ await upload(receiver,video,["clip":clip],device:phone)
+ try check(result(await send(receiver,.batchEnd(batchID:video.batchID),device:phone))?.failure == .internalError,"unreadable video")
+ print("PASS: a corrupted item, a vanished target or a delivery the Mac did not take fails the batch without recording it; the retry then delivers")
+
+ // Záznam z iPhonu na výšku (65 s, 30 fps): převod na 20 fps, otočení podle iPhonu, dvě části s popiskem.
+ let recording=try portraitRecording(seconds:65)
+ let movie=BatchHeader(batchID:UUID(),target:target,items:[item("recording",recording,"mov",at:7000,kind:.screenRecording),item("after",more,"png",at:8000)])
+ _ = await send(receiver,.batchBegin(movie),device:phone)
+ await upload(receiver,movie,["recording":recording,"after":more],device:phone,chunk:FrameCodec.chunkSize)
+ let movieResult=result(await send(receiver,.batchEnd(batchID:movie.batchID),device:phone))
+ try check(movieResult?.failure == nil && movieResult?.delivered == 2,"video batch: \(String(describing:movieResult))")
+ let parts=delivered.last!.files
+ try check(parts.count == 3,"two parts and the photo: \(parts.map(\.lastPathComponent))")
+ let infos=parts.prefix(2).map{readVideoInfo(videoSidecars($0)[1])}
+ try check(infos.allSatisfy{$0 != nil} && parts.prefix(2).allSatisfy{fm.fileExists(atPath:videoSidecars($0)[0].path)},"video sidecars")
+ let durations=infos.compactMap{$0?.durationMs}
+ try check(durations.count == 2 && abs(durations[0]-60000)<=100 && abs(durations[1]-5000)<=200,"part lengths: \(durations)")
+ try check(infos.allSatisfy{$0?.width == 128 && $0?.height == 256} && parts.prefix(2).allSatisfy{width($0) == 128},"portrait orientation: \(infos.map{($0?.width,$0?.height)})")
+ let asset=AVURLAsset(url:videoSidecars(parts[0])[0])
+ let fps=asset.tracks(withMediaType:.video).first?.nominalFrameRate ?? 0
+ try check(abs(fps-Float(RecordingLimits.fps))<1,"frame rate \(fps)")
+ let notes=delivered.last!.notes
+ try check(notes.count == 2 && notes[parts[0].lastPathComponent] != notes[parts[1].lastPathComponent] && notes[parts[2].lastPathComponent] == nil,"part captions: \(notes)")
+ // Stejné video znovu je duplicita; převedené části se smažou.
+ let deliveredBefore=delivered.count
+ let movieAgain=BatchHeader(batchID:UUID(),target:target,items:[movie.items[0]])
+ _ = await send(receiver,.batchBegin(movieAgain),device:phone)
+ await upload(receiver,movieAgain,["recording":recording],device:phone,chunk:FrameCodec.chunkSize)
+ let movieDupe=result(await send(receiver,.batchEnd(batchID:movieAgain.batchID),device:phone))
+ try check(movieDupe?.skippedDuplicates == 1 && movieDupe?.delivered == 0 && delivered.count == deliveredBefore,"video duplicate: \(String(describing:movieDupe))")
+ // Krátký zbytek se přidá k poslední části, delší začne novou.
+ try check(RemoteVideo.ranges(duration:60.3).count == 1 && RemoteVideo.ranges(duration:60.6).count == 2 && RemoteVideo.ranges(duration:120.4).map(\.end) == [60,120.4],"part ranges")
+ print("PASS: a screen recording from iPhone becomes a Mac recording (20 fps, upright) and anything over 60 s is split into captioned parts")
+}
+
+/// Úklid a limity rozpracovaných částí, průběh a výsledek pro HUD, otisk podle souboru.
+func remoteStagingTests()async throws{
+ func check(_ condition:Bool,_ message:String)throws{if !condition{throw BatchTestError(message:message)}}
+ func send(_ receiver:RemoteBatchReceiver,_ message:LinkMessage,body:Data=Data(),device:UUID)async->LinkMessage?{
+  await withCheckedContinuation{c in DispatchQueue.main.async{
+   var once=false
+   _ = receiver.handle(message,body:body,device:device,reply:{if !once{once=true;c.resume(returning:$0)}},finished:{if !once{once=true;c.resume(returning:nil)}})
+  }}
+ }
+ func item(_ id:String,_ data:Data,at seconds:TimeInterval)->ItemHeader{
+  ItemHeader(id:id,kind:.screenshot,createdAt:Date(timeIntervalSince1970:seconds),byteCount:Int64(data.count),sha256:Data(SHA256.hash(data:data)),fileExtension:"png")
+ }
+ func files(_ url:URL)->[String]{((try? fm.contentsOfDirectory(atPath:url.path)) ?? []).sorted()}
+ let root=fm.temporaryDirectory.appendingPathComponent("ScreenshotNote-StagingTest-"+UUID().uuidString)
+ defer{try? fm.removeItem(at:root)}
+ let phone=UUID(),target=SessionRef.existing(id:"session-1")
+ let receiver=RemoteBatchReceiver(root:root)
+ receiver.resolve={_ in .append(sessionID:"session-1",notices:[])}
+ var delivered:[RemoteBatchReceiver.Delivery]=[]
+ receiver.deliver={delivered.append($0);return true}
+ var progress:[Int64]=[],results:[BatchResult]=[]
+ receiver.onProgress={_,_,received,_ in progress.append(received)}
+ receiver.onResult={_,_,result in results.append(result)}
+
+ // Nový export stejné položky (jiný obsah) zahodí přežitou část.
+ let pixel=Data(repeating:1,count:40),other=Data(repeating:2,count:40)
+ let batchID=UUID()
+ let first=BatchHeader(batchID:batchID,target:target,items:[item("photo",pixel,at:1)])
+ _ = await send(receiver,.batchBegin(first),device:phone)
+ _ = await send(receiver,.chunk(ChunkHeader(batchID:batchID,itemID:"photo",offset:0)),body:pixel.prefix(16),device:phone)
+ let stale=files(receiver.batchDirectory(phone,batchID))
+ let reexport=BatchHeader(batchID:batchID,target:target,items:[item("photo",other,at:1)])
+ guard case .resume(let state)=await send(receiver,.batchBegin(reexport),device:phone) else{throw BatchTestError(message:"re-export not resumed")}
+ try check(stale.count == 1 && state.received == ["photo":0] && files(receiver.batchDirectory(phone,batchID)).isEmpty,"superseded part: \(stale) \(state.received)")
+ try check(progress == [0,16,0],"progress: \(progress)")
+
+ // Limit na iPhone: opuštěná dávka ustoupí nové, příliš velká dávka se odmítne, stejně jako plný disk.
+ receiver.stagingLimit=60
+ let abandoned=UUID()
+ _ = await send(receiver,.batchBegin(BatchHeader(batchID:abandoned,target:target,items:[item("old",pixel,at:2)])),device:phone)
+ _ = await send(receiver,.chunk(ChunkHeader(batchID:abandoned,itemID:"old",offset:0)),body:pixel.prefix(30),device:phone)
+ let fresh=BatchHeader(batchID:UUID(),target:target,items:[item("new",other,at:3)])
+ guard case .resume=await send(receiver,.batchBegin(fresh),device:phone) else{throw BatchTestError(message:"fresh batch not resumed")}
+ try check(!fm.fileExists(atPath:receiver.batchDirectory(phone,abandoned).path),"abandoned batch removed over the limit")
+ let huge=BatchHeader(batchID:UUID(),target:target,items:[item("a",pixel,at:4),item("b",other,at:5)])
+ guard case .batchResult(let tooBig)=await send(receiver,.batchBegin(huge),device:phone) else{throw BatchTestError(message:"huge batch accepted")}
+ try check(tooBig.failure == .internalError,"over the limit: \(tooBig)")
+ receiver.stagingLimit=RemoteBatchReceiver.maxStagingPerDevice
+ receiver.freeSpace={Int64(RemoteBatchReceiver.reserve)+10}
+ guard case .batchResult(let full)=await send(receiver,.batchBegin(BatchHeader(batchID:UUID(),target:target,items:[item("c",pixel,at:6)])),device:phone) else{throw BatchTestError(message:"full disk accepted")}
+ try check(full.failure == .diskFull,"full disk: \(full)")
+ receiver.freeSpace={nil}
+ print("PASS: staging per iPhone: a re-export drops superseded parts, abandoned batches make room under the limit, too large a batch or a full disk is refused up front")
+
+ // HUD dostane výsledek; doručení nese otisk ke každému souboru.
+ let context=CGContext(data:nil,width:8,height:8,bitsPerComponent:8,bytesPerRow:0,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)!
+ context.setFillColor(CGColor(red:0,green:0,blue:1,alpha:1));context.fill(CGRect(x:0,y:0,width:8,height:8))
+ let png=NSBitmapImageRep(cgImage:context.makeImage()!).representation(using:.png,properties:[:])!
+ let photo=BatchHeader(batchID:UUID(),target:target,items:[item("shot",png,at:7)],missingItemIDs:["gone"])
+ _ = await send(receiver,.batchBegin(photo),device:phone)
+ _ = await send(receiver,.chunk(ChunkHeader(batchID:photo.batchID,itemID:"shot",offset:0)),body:png,device:phone)
+ let ended=await send(receiver,.batchEnd(batchID:photo.batchID),device:phone)
+ try check(results.last?.delivered == 1 && results.last?.notices == [.itemsMissingOnPhone],"result for HUD: \(results) \(String(describing:ended))")
+ try check(delivered.last.map{d in d.files.map(\.lastPathComponent).allSatisfy{d.fileKeys[$0] == d.keys.first}} == true,"file keys")
+ try check(RemoteHUD.lines(results.last!) == [L("Některé vybrané položky už v iPhonu nejsou.")] && RemoteHUD.lines(full).count == 1,"HUD lines")
+ print("PASS: the receive HUD gets progress and the result with its notices; each delivered file carries its item key so removing it frees the item")
+}
+
+/// Cíl dávky: relace v Koši dostane stálou náhradu, ztracený tým je noAccess.
+func remoteTargetTests()throws{
+ func check(_ condition:Bool,_ message:String)throws{if !condition{throw BatchTestError(message:message)}}
+ let folder=UUID()
+ let topic=Topic(id:"cloud-remote",name:"Cloud",detail:"",folder:"",combined:false,combinedFile:"N.md",cloudFolderID:folder)
+ func record(_ id:String,title:String,trashed:Bool,folder:UUID)->SessionRecord{
+  var r=SessionRecord(id:id,file:"/tmp/\(id).md",start:0,length:1,hash:"",heading:"",title:title,comment:"",template:defaultMarkdownTemplate,images:[],notes:[:],combined:false,footer:"",files:[:],seen:1)
+  r.base="/tmp";r.folder=folder.uuidString.lowercased();r.trashed=trashed ? true:nil;return r
+ }
+ let trashedID=UUID().uuidString.lowercased(),lostID=UUID().uuidString.lowercased()
+ let records=[record(trashedID,title:"Bug z iPhonu",trashed:true,folder:folder),record(lostID,title:"Tým",trashed:false,folder:UUID())]
+ let sessions=RemoteTargets.trashed(records,topics:[topic])
+ try check(sessions.count == 1 && sessions[0].trashed && sessions[0].folderID == topic.id,"trashed sessions: \(sessions)")
+ var library=DeliveryLibrary(sessions:sessions,liveFolders:[topic.id],liveSubfolders:[:])
+ var replacements:[String:String]=[:]
+ let first=RemoteTargets.resolve(.existing(id:trashedID),in:library,replacements:&replacements,records:records,lostFolders:[])
+ let second=RemoteTargets.resolve(.existing(id:trashedID),in:library,replacements:&replacements,records:records,lostFolders:[])
+ guard case .create(let id,let title,let into,_,let notices)=first else{throw BatchTestError(message:"trashed target: \(first)")}
+ try check(title == "Bug z iPhonu" && into == topic.id && notices == [.sessionWasTrashed] && first == second && replacements == [trashedID:id],"stable replacement: \(first) \(second)")
+ // Uložená náhrada dostává další dávky.
+ library=DeliveryLibrary(sessions:sessions+[DeliveryLibrary.Session(id:id,title:title,folderID:topic.id)],liveFolders:[topic.id],liveSubfolders:[:],replacements:replacements)
+ try check(RemoteTargets.resolve(.existing(id:trashedID),in:library,replacements:&replacements,records:records,lostFolders:[]) == .append(sessionID:id,notices:[.sessionWasTrashed]),"saved replacement")
+ try check(RemoteTargets.resolve(.existing(id:lostID),in:library,replacements:&replacements,records:records,lostFolders:[records[1].folder!]) == .reject(.noAccess),"lost team")
+ try check(RemoteTargets.resolve(.existing(id:lostID),in:library,replacements:&replacements,records:records,lostFolders:[]) == .reject(.unknownSession),"folder still loading is not noAccess")
+ try check(RemoteTargets.resolve(.existing(id:"unknown"),in:library,replacements:&replacements,records:records,lostFolders:[]) == .reject(.unknownSession),"unknown session")
+ print("PASS: a batch for a session in the Trash goes to one stable replacement with the same name, saved or not; a session from a lost team asks the iPhone for another")
+}
+
+/// Záznam na výšku: buffer 256×128 s otočením o 90°, jako iPhone ukládá video z kamery.
+private func portraitRecording(seconds:Int)throws->Data{
+ let url=fm.temporaryDirectory.appendingPathComponent("portrait-\(UUID().uuidString).mov");defer{try? fm.removeItem(at:url)}
+ let width=256,height=128
+ let writer=try AVAssetWriter(outputURL:url,fileType:.mov)
+ let input=AVAssetWriterInput(mediaType:.video,outputSettings:[AVVideoCodecKey:AVVideoCodecType.h264,AVVideoWidthKey:width,AVVideoHeightKey:height])
+ input.transform=CGAffineTransform(rotationAngle:.pi/2)
+ let adaptor=AVAssetWriterInputPixelBufferAdaptor(assetWriterInput:input,sourcePixelBufferAttributes:[kCVPixelBufferPixelFormatTypeKey as String:kCVPixelFormatType_32BGRA,kCVPixelBufferWidthKey as String:width,kCVPixelBufferHeightKey as String:height])
+ writer.add(input);guard writer.startWriting() else{throw writer.error ?? CocoaError(.fileWriteUnknown)};writer.startSession(atSourceTime:.zero)
+ for frame in 0..<(seconds*30){
+  while !input.isReadyForMoreMediaData{Thread.sleep(forTimeInterval:0.002)}
+  var buffer:CVPixelBuffer?;CVPixelBufferPoolCreatePixelBuffer(nil,adaptor.pixelBufferPool!,&buffer);guard let buffer else{throw CocoaError(.fileWriteUnknown)}
+  CVPixelBufferLockBaseAddress(buffer,[]);let base=CVPixelBufferGetBaseAddress(buffer)!.assumingMemoryBound(to:UInt8.self)
+  // Scéna se mění každé 3 s, aby vznikly klíčové snímky.
+  memset(base,Int32((frame/90)*37%256),CVPixelBufferGetBytesPerRow(buffer)*height)
+  CVPixelBufferUnlockBaseAddress(buffer,[])
+  adaptor.append(buffer,withPresentationTime:CMTime(value:CMTimeValue(frame),timescale:30))
+ }
+ input.markAsFinished();let done=DispatchSemaphore(value:0);writer.finishWriting{done.signal()};done.wait()
+ guard writer.status == .completed else{throw writer.error ?? CocoaError(.fileWriteUnknown)}
+ return try Data(contentsOf:url)
+}

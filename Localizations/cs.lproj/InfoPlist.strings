@@ -1,0 +1,2 @@
+/* Popisy oprávnění v Info.plist. */
+"NSLocalNetworkUsageDescription" = "Screenshot Note hledá spárovaný iPhone v místní síti, aby z něj šlo fotit obrazovku tohoto Macu.";

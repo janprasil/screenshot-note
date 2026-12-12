@@ -141,3 +141,33 @@ PASS: tag changes net out per label and merge with concurrent server tags
 PASS: tag lines revert to the written form for changed, added and deleted lines and shifted combined blocks
 PASS: tag diff waits offline, nets out in the outbox, goes via PATCH /tags, keeps changes queued in flight; rejected tags are set aside without blocking text
 PASS: hand-edited or deleted tag line in a cloud .md is queued as a diff once, other edits and foreign team sessions are left alone
+PASS: iPhone pairing needs the shown code, stores the device and keeps the listener on its port
+PASS: paired iPhone authenticates with a proof; forged keys and unknown devices are refused; requests reach the handler
+PASS: restarts run one after another on the same port; re-pairing closes connections with the old key
+PASS: a connection stops reading at the receive budget while its oldest frame is unfinished and resumes once it is processed
+PASS: revoking an iPhone closes its connections; the listener stops without paired devices
+iPhone link self-test passed
+PASS: pairing window shows the QR invite, then the iPhone's code; approval is bound to the shown iPhone and ends paired
+PASS: declined and expired pairings end with their own state; the expired invite no longer pairs
+PASS: a disconnect during confirmation shows interrupted; closing the window ends the invite and ignores late events
+PASS: Local Network PolicyDenied is recognised and shown in the pairing window until access returns
+PASS: paired iPhones persist in the Keychain; nothing is written before a successful load and an empty list removes the item
+PASS: a failed Keychain write blocks pairing with its own state; an unread Keychain is never overwritten and reloads; the next code pairs
+PASS: paired iPhones list shows connection and last seen; removing one closes its connection at once and reports a failed write
+PASS: a version mismatch sends the Mac's protocol version and the list says which app to update until a matching connection
+PASS: iPhone display list: name, pixel size and a small JPEG thumbnail; none when asleep, locked or without permission
+PASS: remote shot captures the whole display into the series, returns its index and a thumbnail, and holds local capture meanwhile
+PASS: remote shot errors are typed: locked or asleep Mac, missing permission, unplugged or moved display, failed capture, busy Mac, shots under 0.25 s apart, full series, bad target; idle series expire with their files
+PASS: paired iPhone lists displays and takes remote shots through the listener; errors arrive typed
+PASS: a session saved from iPhone shots keeps the ID the iPhone chose
+PASS: remote series checks its target on the first shot, Finish hands it over to open the session, idle series are saved instead of deleted
+PASS: confirming remote shots on the Mac: declining answers declinedOnMac without a shot, allowing takes it and shows the indicator, the question ends before the iPhone gives up
+PASS: remote shot indicator: asks on the Mac when confirming is on, allows a phone for 10 minutes, declines without an answer, hides before the next shot
+PASS: a batch from iPhone Photos arrives in chunks, passes its checksums and goes to review as PNGs ordered by capture time
+PASS: a retried batch gets its stored result after a restart and items already delivered to the target are skipped as duplicates until their review is discarded
+PASS: an interrupted batch resumes from the bytes the Mac already has; a gap in the chunks ends the batch
+PASS: a corrupted item, a vanished target or a delivery the Mac did not take fails the batch without recording it; the retry then delivers
+PASS: a screen recording from iPhone becomes a Mac recording (20 fps, upright) and anything over 60 s is split into captioned parts
+PASS: a batch for a session in the Trash goes to one stable replacement with the same name, saved or not; a session from a lost team asks the iPhone for another
+PASS: staging per iPhone: a re-export drops superseded parts, abandoned batches make room under the limit, too large a batch or a full disk is refused up front
+PASS: the receive HUD gets progress and the result with its notices; each delivered file carries its item key so removing it frees the item

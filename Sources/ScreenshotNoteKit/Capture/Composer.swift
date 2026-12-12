@@ -515,8 +515,8 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
   window.setFrame(NSRect(x:old.maxX-size.width,y:old.maxY-size.height,width:size.width,height:size.height),display:true,animate:animate)
  }
  func expandCompact(){guard isCompact,let content=expandedContent,let frame=expandedFrame else{return};window.sharingType = .readOnly;let visible=window.isVisible;let current=window.frame;let destination=NSRect(x:current.maxX-frame.width,y:current.maxY-frame.height,width:frame.width,height:frame.height);window.contentView=content;window.setFrame(destination,display:true,animate:visible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion && !isExportingDesign);isCompact=false;expandedContent=nil;expandedFrame=nil;if visible{window.makeKeyAndOrderFront(nil)}}
- func reveal(){cancelDockReturn();expandCompact();presentScreenshotPanel(window)}
- /// Okno se ukazuje rovnou (Otevřít relaci): rozjetá animace z Docku skončí bez kopie navíc.
+ func reveal(){cancelDockReturn();departProxy?.orderOut(nil);departProxy=nil;dockedFrame=nil;expandCompact();presentScreenshotPanel(window)}
+ /// Okno se ukazuje rovnou (Otevřít relaci): rozjetá animace k Docku i z něj skončí bez kopie navíc a snímek okno už nevrací.
  private func cancelDockReturn(){guard returnProxy != nil else{return};returnGeneration+=1;returnProxy?.orderOut(nil);returnProxy=nil}
  /// Rámeček okna, které před snímkem odletělo k Docku; nil = okno zůstalo, jak bylo.
  private var dockedFrame:NSRect?
@@ -549,13 +549,13 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
   if expand{expandCompact()}
   guard docked else{if expand{window.makeKeyAndOrderFront(nil)};return}
   let focus=expand || dockedWasKey
-  let show={if focus{window.makeKeyAndOrderFront(nil)}else{window.orderFront(nil)}}
+  // Okno, které má klávesnici (Nastavení, nastavení záznamu), zůstane nahoře a s klávesnicí.
+  let show={if let key=NSApp.keyWindow,key !== window,key.isVisible{window.order(.below,relativeTo:key.windowNumber)}else if focus{window.makeKeyAndOrderFront(nil)}else{window.orderFront(nil)}}
   guard dockAnimated,let image=DockTransition.snapshot(window) else{show();return}
   returnGeneration+=1;let generation=returnGeneration
   returnProxy=DockTransition.run(image:image,from:DockTransition.target(for:window.frame),to:window.frame,appearing:true,like:window){[weak self] in
    guard let self,self.returnGeneration == generation else{return}
-   // Okno, které si mezitím vzalo klávesnici (např. nastavení záznamu), ji nepřijde.
-   self.returnProxy=nil;if NSApp.keyWindow == nil || NSApp.keyWindow === window{show()}else{window.orderFront(nil)}
+   self.returnProxy=nil;show()
   }
  }
 

@@ -451,7 +451,9 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
   let quick=request?.saveNow == true
   // Otevřené okno poznámky se schová i při „Hned uložit“; ta relaci nemění, okno se vrátí, jak bylo.
   let open=composer
-  func finish(_ outcome:CaptureOutcome){if quick{open?.returnFromDock(expand:false)};completion?(outcome)}
+  // Vrací jen snímek, který okno schoval (ne odmítnutý souběžný).
+  var departed=false
+  func finish(_ outcome:CaptureOutcome){if quick && departed{open?.returnFromDock(expand:false)};completion?(outcome)}
   // „Hned uložit“ jde mimo otevřený koncept, ten zůstane beze změny.
   let active=quick ? nil:composer
   let fromOpenComposer = fromComposer || active != nil
@@ -543,6 +545,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
      }
     }
    }
+   departed=docking != nil
    if display != nil{if let docking{docking.departToDock(run)}else{run()}}
    // Bez displeje selektor nevytvoří panel a nikdy nezavolá dokončení.
    else if NSScreen.screens.isEmpty{capturing=false;restoreWindows();restoreComposer();if active == nil{try? fm.removeItem(at:root)};finish(.failed)}

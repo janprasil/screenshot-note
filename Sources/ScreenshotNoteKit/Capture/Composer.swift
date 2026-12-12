@@ -523,14 +523,15 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
  func departToDock(_ done:@escaping ()->Void){
   guard let window else{done();return}
   // Další snímek během návratu z Docku: návrat se zruší a okno zůstane schované.
-  if returnProxy != nil{returnGeneration+=1;returnProxy?.orderOut(nil);returnProxy=nil;dockedFrame=window.frame;done();return}
+  if returnProxy != nil{returnGeneration+=1;returnProxy?.orderOut(nil);returnProxy=nil;window.orderOut(nil);dockedFrame=window.frame;done();return}
   guard window.isVisible,dockedFrame == nil else{done();return}
   snapshotFields();let frame=window.frame;dockedFrame=frame
   let image=dockAnimated ? DockTransition.snapshot(window):nil
   window.orderOut(nil)
   guard let image else{done();return}
-  DockTransition.run(image:image,from:frame,to:DockTransition.target(for:frame),appearing:false,like:window,done)
+  departProxy=DockTransition.run(image:image,from:frame,to:DockTransition.target(for:frame),appearing:false,like:window){[weak self] in self?.departProxy=nil;done()}
  }
+ private var departProxy:NSWindow?
  private var returnProxy:NSWindow?;private var returnGeneration=0
  /// Okno právě roste z Docku (skutečné okno je ještě schované).
  var isReturningFromDock:Bool{returnProxy != nil}
@@ -538,6 +539,8 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
  func returnFromDock(expand:Bool){
   guard let window else{return}
   let docked=dockedFrame != nil;dockedFrame=nil
+  // Zrušení během odletu: odlétající kopie zmizí hned, ať nejsou vidět dvě.
+  departProxy?.orderOut(nil);departProxy=nil
   if expand{expandCompact()}
   guard docked else{if expand{window.makeKeyAndOrderFront(nil)};return}
   guard dockAnimated,let image=DockTransition.snapshot(window) else{window.makeKeyAndOrderFront(nil);return}

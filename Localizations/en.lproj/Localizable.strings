@@ -1074,3 +1074,11 @@
 "Přeskočené položky, které už v relaci jsou: %ld" = "Skipped items already in the session: %ld";
 "%@ si načetl náhled obrazovky" = "%@ loaded a screen preview";
 "Malý náhled displejů pro výběr na iPhonu" = "Small display previews for choosing on the iPhone";
+
+/* Odkaz z webu „Fotit do relace“ */
+"Otevřené okno poznámky nejdřív ulož nebo zavři a odkaz z webu otevři znovu." = "Save or close the open note window first, then open the link from the web again.";
+"Screenshot Note právě pracuje. Odkaz z webu otevři znovu za chvíli." = "Screenshot Note is busy right now. Open the link from the web again in a moment.";
+"Tahle relace na tomto Macu není. Zkontroluj, že je její složka synchronizovaná a stažená, a odkaz otevři znovu." = "This session is not on this Mac. Check that its folder is synced and downloaded, then open the link again.";
+"Do této relace nemůžeš přidávat snímky." = "You can’t add screenshots to this session.";
+"Máš rozpracovanou relaci. Ulož ji nebo zahoď a odkaz z webu otevři znovu." = "You have a session in progress. Save or discard it, then open the link from the web again.";
+"Už běží jiná verze Screenshot Note (%@). Ukonči ji a zkus to znovu." = "Another build of Screenshot Note (%@) is already running. Quit it and try again.";

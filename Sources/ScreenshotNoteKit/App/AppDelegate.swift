@@ -166,6 +166,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
   if showGuide{DispatchQueue.main.asyncAfter(deadline:.now()+0.6){[weak self] in self?.onboarding.show()}}
   if CommandLine.arguments.contains("--preview-test"){previewTest()}
   else if CommandLine.arguments.contains("--capture"){DispatchQueue.main.asyncAfter(deadline:.now()+0.3){self.capture(full:CommandLine.arguments.contains("--fullscreen"))}}
+  captureLinksReady()
  }
  @objc func external(_ notification:Notification){capture(full:notification.object as? String == "full")}
  lazy var onboarding:Onboarding={

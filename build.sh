@@ -74,6 +74,8 @@ smoke=0;"$app/Contents/MacOS/ScreenshotNote" --self-test 2>/dev/null || smoke=$?
 # Testy běží v kopii bundlu (stejný Info.plist, lproj, helper i podpis) s testovacím hostem místo appky.
 tests_app="$build_root/Screenshot Note Tests.app"
 ditto "$app" "$tests_app"
+# Testovací host odkazy z webu neobsluhuje; schéma nesmí registrovat.
+/usr/libexec/PlistBuddy -c 'Delete :CFBundleURLTypes' "$tests_app/Contents/Info.plist"
 cp -X "$bin/ScreenshotNoteTestHost" "$tests_app/Contents/MacOS/ScreenshotNote"
 codesign --force "${runtime[@]}" "${app_entitlements[@]}" --sign "${identity:--}" "$tests_app"
 tests="$tests_app/Contents/MacOS/ScreenshotNote"

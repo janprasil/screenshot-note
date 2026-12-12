@@ -66,6 +66,7 @@ if CommandLine.arguments.contains("--self-test") {
  try cloudUnitTests()
  try serverMarkdownTests()
  try MainActor.assumeIsolated{try openInTests();try linkPairingWindowTests()}
+ captureLinkTests()
  let interactiveUITests=CommandLine.arguments.contains("--interactive-ui-tests")
  _ = NSApplication.shared;NSApp.setActivationPolicy(interactiveUITests ? .accessory:.prohibited)
  AppLanguage.override="cs"

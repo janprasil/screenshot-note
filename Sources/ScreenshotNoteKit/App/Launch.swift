@@ -18,6 +18,13 @@ public enum ScreenshotNoteApp {
   try exportDesignPreviews(to:URL(fileURLWithPath:path,isDirectory:true));exit(0)
  }
  let running=NSRunningApplication.runningApplications(withBundleIdentifier:"cz.janprasil.screenshotnote").filter{$0.processIdentifier != ProcessInfo.processInfo.processIdentifier}
+ // Jiný build (produkce × staging × lokální) se stejným bundle ID: sdílí data, souběžně běžet nesmí a snímek mu posílat nejde.
+ let environment={(bundle:URL?) in bundle.flatMap{Bundle(url:$0)?.object(forInfoDictionaryKey:"ScreenshotNoteEnvironment") as? String}}
+ if let other=running.first(where:{environment($0.bundleURL) != environment(Bundle.main.bundleURL)}),!CommandLine.arguments.contains("--preview-test") {
+  _ = NSApplication.shared;NSApp.setActivationPolicy(.accessory);NSApp.activate(ignoringOtherApps:true)
+  let alert=NSAlert();alert.messageText=LF("Už běží jiná verze Screenshot Note (%@). Ukonči ji a zkus to znovu.",environment(other.bundleURL) ?? "?")
+  alert.runModal();exit(0)
+ }
  if !running.isEmpty && !CommandLine.arguments.contains("--preview-test") {
   DistributedNotificationCenter.default().postNotificationName(NSNotification.Name("cz.janprasil.screenshotnote.capture"),object:CommandLine.arguments.contains("--fullscreen") ? "full":"area",userInfo:nil,deliverImmediately:true);exit(0)
  }

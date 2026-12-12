@@ -527,7 +527,8 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
   // Další snímek během návratu z Docku: návrat se zruší a okno zůstane schované.
   if returnProxy != nil{cancelDockReturn();window.orderOut(nil);dockedFrame=window.frame;done();return}
   guard window.isVisible,dockedFrame == nil else{done();return}
-  snapshotFields();let frame=window.frame;dockedFrame=frame;dockedWasKey=window.isKeyWindow
+  // Pole se neukládají tady: běžný snímek je uloží v AppDelegate, „Hned uložit“ rozepsaný text nesmí přerušit.
+  let frame=window.frame;dockedFrame=frame;dockedWasKey=window.isKeyWindow
   let image=dockAnimated ? DockTransition.snapshot(window):nil
   window.orderOut(nil)
   guard let image else{done();return}
@@ -553,7 +554,8 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
   returnGeneration+=1;let generation=returnGeneration
   returnProxy=DockTransition.run(image:image,from:DockTransition.target(for:window.frame),to:window.frame,appearing:true,like:window){[weak self] in
    guard let self,self.returnGeneration == generation else{return}
-   self.returnProxy=nil;show()
+   // Okno, které si mezitím vzalo klávesnici (např. nastavení záznamu), ji nepřijde.
+   self.returnProxy=nil;if NSApp.keyWindow == nil || NSApp.keyWindow === window{show()}else{window.orderFront(nil)}
   }
  }
 

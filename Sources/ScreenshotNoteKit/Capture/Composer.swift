@@ -521,22 +521,31 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
  private var dockAnimated:Bool{!isExportingDesign && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion}
  /// Před snímkem: okno se zmenší a zprůhlední k Docku, pak zmizí. Ne miniaturize (zdržel by snímek a nechal dlaždici v Docku).
  func departToDock(_ done:@escaping ()->Void){
-  guard let window,window.isVisible,dockedFrame == nil else{done();return}
+  guard let window else{done();return}
+  // Další snímek během návratu z Docku: návrat se zruší a okno zůstane schované.
+  if returnProxy != nil{returnGeneration+=1;returnProxy?.orderOut(nil);returnProxy=nil;dockedFrame=window.frame;done();return}
+  guard window.isVisible,dockedFrame == nil else{done();return}
   snapshotFields();let frame=window.frame;dockedFrame=frame
   let image=dockAnimated ? DockTransition.snapshot(window):nil
   window.orderOut(nil)
   guard let image else{done();return}
-  DockTransition.run(image:image,from:frame,to:DockTransition.target(for:frame),appearing:false,level:window.level,done)
+  DockTransition.run(image:image,from:frame,to:DockTransition.target(for:frame),appearing:false,like:window,done)
  }
+ private var returnProxy:NSWindow?;private var returnGeneration=0
+ /// Okno právě roste z Docku (skutečné okno je ještě schované).
+ var isReturningFromDock:Bool{returnProxy != nil}
  /// Po snímku (expand) vyroste z Docku na plnou velikost; po zrušení se vrátí ve stavu před focením.
  func returnFromDock(expand:Bool){
   guard let window else{return}
   let docked=dockedFrame != nil;dockedFrame=nil
   if expand{expandCompact()}
   guard docked else{if expand{window.makeKeyAndOrderFront(nil)};return}
-  let show={window.makeKeyAndOrderFront(nil)}
-  guard dockAnimated,let image=DockTransition.snapshot(window) else{show();return}
-  DockTransition.run(image:image,from:DockTransition.target(for:window.frame),to:window.frame,appearing:true,level:window.level,show)
+  guard dockAnimated,let image=DockTransition.snapshot(window) else{window.makeKeyAndOrderFront(nil);return}
+  returnGeneration+=1;let generation=returnGeneration
+  returnProxy=DockTransition.run(image:image,from:DockTransition.target(for:window.frame),to:window.frame,appearing:true,like:window){[weak self] in
+   guard let self,self.returnGeneration == generation else{return}
+   self.returnProxy=nil;window.makeKeyAndOrderFront(nil)
+  }
  }
 
  /// Odebraný snímek z Fotek uvolní otisk své položky, když po ní v konceptu nic nezůstalo (části videa).

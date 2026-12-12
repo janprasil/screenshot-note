@@ -26,10 +26,11 @@ enum DockTransition {
   let image=NSImage(size:view.bounds.size);image.addRepresentation(rep);return image
  }
  /// appearing: okno roste a zviditelňuje se (done před zmizením pomocného okna), jinak mizí (done po něm).
- static func run(image:NSImage,from:NSRect,to:NSRect,appearing:Bool,level:NSWindow.Level,_ done:@escaping ()->Void) {
+ /// Pomocné okno přebírá úroveň a chování skutečného okna (fullscreen prostory); vrací ho, aby šlo animaci přerušit.
+ @discardableResult static func run(image:NSImage,from:NSRect,to:NSRect,appearing:Bool,like window:NSWindow,_ done:@escaping ()->Void)->NSWindow {
   let proxy=NSWindow(contentRect:from,styleMask:.borderless,backing:.buffered,defer:false)
   proxy.isReleasedWhenClosed=false;proxy.isOpaque=false;proxy.backgroundColor = .clear;proxy.hasShadow=false
-  proxy.ignoresMouseEvents=true;proxy.level=level;proxy.sharingType = .none;proxy.collectionBehavior=[.canJoinAllSpaces,.transient,.ignoresCycle]
+  proxy.ignoresMouseEvents=true;proxy.level=window.level;proxy.sharingType = .none;proxy.collectionBehavior=window.collectionBehavior.union(.ignoresCycle)
   let view=NSImageView(frame:NSRect(origin:.zero,size:from.size));view.image=image;view.imageScaling = .scaleAxesIndependently;view.autoresizingMask=[.width,.height]
   view.wantsLayer=true;view.layer?.cornerRadius=10;view.layer?.masksToBounds=true
   proxy.contentView=view;proxy.alphaValue=appearing ? 0:1;proxy.orderFrontRegardless()
@@ -39,5 +40,6 @@ enum DockTransition {
   },completionHandler:{
    if appearing{done();proxy.orderOut(nil)}else{proxy.orderOut(nil);done()}
   })
+  return proxy
  }
 }

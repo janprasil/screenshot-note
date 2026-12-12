@@ -491,7 +491,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
    let probe=window.flatMap{bounds in browser.flatMap{WebAreaProbe(pid:$0.pid,window:bounds)}}
    capturing=true
    // Okno poznámky odletí k Docku samo; s otevřeným editorem se jen schová s ostatními.
-   let docking=active.flatMap{$0.window.isVisible && !$0.childEditorOpen ? $0:nil}
+   let docking=active.flatMap{($0.window.isVisible || $0.isReturningFromDock) && !$0.childEditorOpen ? $0:nil}
    hiddenWindows=NSApp.orderedWindows.filter{$0.isVisible && $0 !== docking?.window}
    for window in hiddenWindows {window.orderOut(nil)}
    // Dokončení po screencapture i po výřezu ze zmrazené obrazovky; status je kód screencapture.

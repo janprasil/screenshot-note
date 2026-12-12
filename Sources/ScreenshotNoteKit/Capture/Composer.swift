@@ -95,6 +95,7 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
  let stopRecordingButton=AppButton()
  let imageCount=NSTextField(labelWithString:"")
  var childEditorOpen=false
+ var subfolderCheck:SubfolderNameCheck?
  // Snímek pořízený nad vnořeným editorem okno sbalí; po zavření editoru se zase rozbalí.
  func childEditorClosed(){childEditorOpen=false;if isCompact{expandCompact()}}
  let sessionPicker=NSPopUpButton();var previousChoices:[PreviousSession]=[]
@@ -231,8 +232,10 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
   let parents=subfolderChoices(topic).filter{$0.depth==0}
   let alert=NSAlert();alert.messageText=L("Nová podsložka")
   alert.informativeText=topic.cloudFolderID != nil ? L("Podsložka se vytvoří v cloudu a hned potom na tomto Macu."):L("Podsložka se vytvoří v místním adresáři složky.")
-  let view=NSView(frame:NSRect(x:0,y:0,width:300,height:62))
-  let field=NSTextField(frame:NSRect(x:0,y:36,width:300,height:24));field.placeholderString=L("Název podsložky");view.addSubview(field)
+  let view=NSView(frame:NSRect(x:0,y:0,width:300,height:94))
+  let field=NSTextField(frame:NSRect(x:0,y:68,width:300,height:24));field.placeholderString=L("Název podsložky");view.addSubview(field)
+  // Chyba názvu přímo pod polem, Vytvořit jde jen s platným názvem.
+  let error=NSTextField(wrappingLabelWithString:"");error.frame=NSRect(x:0,y:32,width:300,height:32);error.font = .systemFont(ofSize:NSFont.smallSystemFontSize);error.textColor = .systemRed;view.addSubview(error)
   let parent=NSPopUpButton(frame:NSRect(x:-2,y:0,width:304,height:26));parent.addItem(withTitle:L("V kořeni složky"))
   for choice in parents{parent.addItem(withTitle:LF("V podsložce %@",choice.name))}
   // Vnořit jde jen do první úrovně; vybraná podsložka je předvolená.
@@ -240,12 +243,22 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
   if let current,let i=parents.firstIndex(where:{$0.key==current}){parent.selectItem(at:i+1)}
   view.addSubview(parent);alert.accessoryView=view
   alert.addButton(withTitle:L("Vytvořit"));alert.addButton(withTitle:L("Zrušit"));alert.window.initialFirstResponder=field
+  let check=SubfolderNameCheck(field:field,parent:parent,error:error,create:alert.buttons[0]){[weak self] name,index in self?.subfolderNameProblem(name,topic:topic,parentKey:index>0 ? parents[index-1].key:nil)}
+  subfolderCheck=check;check.update()
   return (alert,field,parent,parents)
+ }
+ /// Důvod, proč název nejde použít; prázdný název jen vypne tlačítko.
+ func subfolderNameProblem(_ raw:String,topic:Topic,parentKey:String?)->String? {
+  let name=cleanSubfolderName(raw)
+  if name.isEmpty{return ""}
+  guard validNewSubfolderName(name) else{return name.lowercased()=="assets" ? L("„assets“ je vyhrazený pro složku obrázků."):L("Nejvýš 50 písmen, číslic, mezer, pomlček nebo podtržítek.")}
+  if subfolderChoices(topic).contains(where:{$0.parent==parentKey && subfolderNameKey($0.name)==subfolderNameKey(name)}){return L("Podsložka s tímto názvem už existuje.")}
+  return nil
  }
  @objc func newSubfolder(){
   guard let topic=liveTopic else{return}
   childEditorOpen=true;defer{childEditorClosed()};snapshotFields()
-  let (alert,field,parent,parents)=subfolderAlert(topic)
+  let (alert,field,parent,parents)=subfolderAlert(topic);defer{subfolderCheck=nil}
   guard alert.runModal() == .alertFirstButtonReturn else{window.makeKeyAndOrderFront(nil);return}
   window.makeKeyAndOrderFront(nil)
   let name=cleanSubfolderName(field.stringValue),parentKey=parent.indexOfSelectedItem>0 ? parents[parent.indexOfSelectedItem-1].key:nil
@@ -861,4 +874,16 @@ func thumbnailImage(_ url:URL,maxPixel:Int=480)->NSImage?{
 /// Systémové API fontů je anotované jako nenulové, ale může vrátit nil; nil ve slovníku atributů shodí CoreText.
 func nonNilFont(_ font:NSFont,fallback size:CGFloat)->NSFont{
  unsafeBitCast(font,to:Int.self) == 0 ? (NSFont(name:"Menlo",size:size) ?? NSFont.systemFont(ofSize:size)):font
+}
+
+/// Živá kontrola názvu v dialogu nové podsložky.
+final class SubfolderNameCheck:NSObject {
+ let field:NSTextField,parent:NSPopUpButton,error:NSTextField,create:NSButton,problem:(String,Int)->String?
+ init(field:NSTextField,parent:NSPopUpButton,error:NSTextField,create:NSButton,problem:@escaping (String,Int)->String?) {
+  self.field=field;self.parent=parent;self.error=error;self.create=create;self.problem=problem;super.init()
+  NotificationCenter.default.addObserver(self,selector:#selector(update),name:NSControl.textDidChangeNotification,object:field)
+  parent.target=self;parent.action=#selector(update)
+ }
+ deinit{NotificationCenter.default.removeObserver(self)}
+ @objc func update(){let result=problem(field.stringValue,parent.indexOfSelectedItem);error.stringValue=result ?? "";create.isEnabled=result==nil}
 }

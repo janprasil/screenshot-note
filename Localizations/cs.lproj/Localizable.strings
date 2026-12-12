@@ -985,3 +985,5 @@
 "Server odmítl štítky relace „%@“: %@" = "Server odmítl štítky relace „%@“: %@";
 "Štítky relace „%@“ v týmové složce smí měnit jen autor nebo správce. Změna je v Odložených." = "Štítky relace „%@“ v týmové složce smí měnit jen autor nebo správce. Změna je v Odložených.";
 "Název podsložky: nejvýš 50 písmen, číslic, mezer, pomlček nebo podtržítek. „assets“ je vyhrazený pro složku obrázků." = "Název podsložky: nejvýš 50 písmen, číslic, mezer, pomlček nebo podtržítek. „assets“ je vyhrazený pro složku obrázků.";
+"„assets“ je vyhrazený pro složku obrázků." = "„assets“ je vyhrazený pro složku obrázků.";
+"Nejvýš 50 písmen, číslic, mezer, pomlček nebo podtržítek." = "Nejvýš 50 písmen, číslic, mezer, pomlček nebo podtržítek.";

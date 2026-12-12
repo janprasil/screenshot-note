@@ -57,9 +57,10 @@ extension AppDelegate {
 
  func openLinkedSession(_ id:String,attempt:Int=0){
   // Během snímání (i před zpožděným snímkem) se nic neukazuje, okno ani dotaz by skončily ve snímku; zkusí se znovu.
-  if isBusy{
-   // Po minutě se pokus potichu zahodí; hláška by vzala fokus rozpracovanému snímání.
-   if attempt<60{DispatchQueue.main.asyncAfter(deadline:.now()+1){[weak self] in self?.openLinkedSession(id,attempt:attempt+1)}}
+  // Stejně se počká na zavření modálního dialogu (třeba potvrzení smazání v cloudu); druhý dialog by se mu vnutil.
+  if isBusy || !dialogsAllowed{
+   // Po pěti minutách se pokus potichu zahodí; hláška by vzala fokus rozpracovanému snímání nebo dialogu.
+   if attempt<300{DispatchQueue.main.asyncAfter(deadline:.now()+1){[weak self] in self?.openLinkedSession(id,attempt:attempt+1)}}
    return
   }
   NSApp.activate(ignoringOtherApps:true)

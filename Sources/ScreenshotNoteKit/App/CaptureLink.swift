@@ -41,9 +41,10 @@ extension AppDelegate {
   DispatchQueue.main.async{[weak self] in self?.openLinkedSession(id)}
  }
 
- /// Uložená relace s tímto ID ve složce, kam jde ukládat bez dialogu.
+ /// Uložená relace s tímto ID v cloudové složce, kam jde ukládat bez dialogu. Odkaz přichází z webu, takže
+ /// lokální kopie (třeba po vypnutí synchronizace) cílem není; cloudové složky se při čtení ani nepřevádějí.
  private func linkedSession(_ id:String)->(topic:Topic,session:PreviousSession)?{
-  let topics=Topics.all.filter{$0.savesLocally && !Topics.hasNoLocalDirectory($0) && !FolderDialogs.isMissing($0)}
+  let topics=Topics.all.filter{$0.cloudFolderID != nil && $0.savesLocally && !Topics.hasNoLocalDirectory($0) && !FolderDialogs.isMissing($0)}
   // Nejdřív index: čte se (a případně převádí na nový formát) jen složka, kde relace je, ne všechny.
   let file=SessionIndex.shared.all.first{$0.id.lowercased() == id}.map{URL(fileURLWithPath:$0.file).standardizedFileURL.path}
   let likely=file.map{path in topics.filter{path.hasPrefix(URL(fileURLWithPath:$0.folder).standardizedFileURL.path+"/")}} ?? []
@@ -57,8 +58,8 @@ extension AppDelegate {
  func openLinkedSession(_ id:String,attempt:Int=0){
   // Během snímání (i před zpožděným snímkem) se nic neukazuje, okno ani dotaz by skončily ve snímku; zkusí se znovu.
   if isBusy{
+   // Po minutě se pokus potichu zahodí; hláška by vzala fokus rozpracovanému snímání.
    if attempt<60{DispatchQueue.main.asyncAfter(deadline:.now()+1){[weak self] in self?.openLinkedSession(id,attempt:attempt+1)}}
-   else{showError(L("Screenshot Note právě pracuje. Odkaz z webu otevři znovu za chvíli."))}
    return
   }
   NSApp.activate(ignoringOtherApps:true)

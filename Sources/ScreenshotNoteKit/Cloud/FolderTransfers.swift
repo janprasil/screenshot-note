@@ -365,7 +365,7 @@ enum FolderDialogs {
     // Existující neprázdný adresář se nepřebírá, aby do něj stahování nepřimíchalo cizí soubory.
     let exists=fm.fileExists(atPath:candidate.path,isDirectory:&directory)
     let blocked=exists && (!directory.boolValue || ((try? fm.contentsOfDirectory(atPath:candidate.path)) ?? []).contains{!$0.hasPrefix(".")})
-    if !blocked,(try? folders.setFolder(topic,path:candidate.path)) != nil{break}
+    if !blocked,(try? folders.setFolder(topic,path:candidate.path,namedAfter:topic.name)) != nil{break}
     index+=1;guard index<=100 else{throw CloudFailure(LF("Pro „%@“ se nepodařilo najít volný adresář.",topic.displayName))}
    }
   }

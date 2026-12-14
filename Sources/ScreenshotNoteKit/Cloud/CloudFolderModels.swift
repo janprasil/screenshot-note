@@ -19,6 +19,8 @@ struct CloudFolderRecord:Codable {
  var remoteDeleted:Bool? = nil
  // Místní nastavení Macu, na server se neposílá.
  var confirmLocalDeletes:Bool? = nil
+ // Název složky, podle kterého appka pojmenovala místní adresář; nil = adresář vybral uživatel. Jen na Macu.
+ var namedAfter:String? = nil
  // Přihlášený uživatel; owner je library (uživatel nebo tým). Starší záznamy mají account = owner.
  var accountID:UUID? = nil
  var ownerKind:String? = nil;var ownerName:String? = nil;var role:String? = nil

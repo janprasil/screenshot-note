@@ -14,7 +14,7 @@ import AppKit
  let auto=UUID(),custom=UUID(),taken=UUID()
  try moving.accept([CloudFolderRecord(id:auto,name:"Klient",owner:owner,origin:c.endpoint),CloudFolderRecord(id:custom,name:"Interní",owner:owner,origin:c.endpoint),CloudFolderRecord(id:taken,name:"Staré",owner:owner,origin:c.endpoint)])
  try FolderDialogs.assign(moving.topics.filter{$0.cloudFolderID != custom},root:renameRoot,folders:moving)
- let customDir=renameRoot.appendingPathComponent("Moje interní");try fm.createDirectory(at:customDir,withIntermediateDirectories:true)
+ let customDir=renameRoot.appendingPathComponent("Interní");try fm.createDirectory(at:customDir,withIntermediateDirectories:true)
  try moving.setFolder(moving.topics.first{$0.cloudFolderID==custom}!,path:customDir.path)
  let autoDir=renameRoot.appendingPathComponent("Klient")
  for name in ["Klient","Staré"]{try fm.createDirectory(at:renameRoot.appendingPathComponent(name),withIntermediateDirectories:true)}
@@ -30,5 +30,19 @@ import AppKit
  assert(SessionIndex.shared.all.contains{$0.file==SessionIndex.key(renamedDir.appendingPathComponent("Relace/Relace.md")) && $0.base==SessionIndex.key(renamedDir)},"Index follows the renamed directory")
  assert(moving.topics.first{$0.cloudFolderID==custom}?.folder==customDir.path,"A directory with its own name stays")
  assert(moving.topics.first{$0.cloudFolderID==taken}.map{URL(fileURLWithPath:$0.folder).lastPathComponent}=="Nové 2","An occupied name gets a suffix")
+ // Otevřená relace přejmenování odloží; další synchronizace ho dokončí.
+ let open=sessionIsOpen;sessionIsOpen={true}
+ try moving.accept([CloudFolderRecord(id:auto,name:"Klient 2027",owner:owner,origin:c.endpoint),CloudFolderRecord(id:custom,name:"Interní tým",owner:owner,origin:c.endpoint),CloudFolderRecord(id:taken,name:"Nové",owner:owner,origin:c.endpoint)])
+ assert(fm.fileExists(atPath:renamedDir.path),"An open session postpones the rename")
+ sessionIsOpen=open
+ try moving.accept([CloudFolderRecord(id:auto,name:"Klient 2027",owner:owner,origin:c.endpoint),CloudFolderRecord(id:custom,name:"Interní tým",owner:owner,origin:c.endpoint),CloudFolderRecord(id:taken,name:"Nové",owner:owner,origin:c.endpoint)])
+ let laterDir=renameRoot.appendingPathComponent("Klient 2027")
+ assert(fm.fileExists(atPath:laterDir.appendingPathComponent("Záznam.mov").path),"The postponed rename runs on the next sync")
+ // Jen jiná velikost písmen: bez přípony, index jde s ním.
+ try moving.accept([CloudFolderRecord(id:auto,name:"KLIENT 2027",owner:owner,origin:c.endpoint),CloudFolderRecord(id:custom,name:"Interní tým",owner:owner,origin:c.endpoint),CloudFolderRecord(id:taken,name:"Nové",owner:owner,origin:c.endpoint)])
+ let upper=renameRoot.appendingPathComponent("KLIENT 2027")
+ let listing=try fm.contentsOfDirectory(atPath:renameRoot.path)
+ assert(moving.topics.first{$0.cloudFolderID==auto}?.folder==upper.path && listing.contains("KLIENT 2027"),"A case-only rename keeps the name without a suffix")
+ assert(SessionIndex.shared.all.contains{$0.base==SessionIndex.key(upper) && $0.file==SessionIndex.key(upper.appendingPathComponent("Relace/Relace.md"))},"Index follows a case-only rename")
  print("PASS: renamed cloud folders rename their app-named directory with content")
 }

@@ -130,11 +130,12 @@ final class CloudFolders {
  }
  /// Ostatní složky pro kontrolu adresáře; lokální přesunuté do cloudu se nepočítají.
  private var otherTopics:[Topic]{localTopics().filter{!migratedLocalIDs.contains($0.id)}+allTopics}
- func setFolder(_ topic:Topic,path:String)throws {
+ /// `namedAfter`: appka adresář pojmenovala podle složky (přejmenování na webu ho pak přejmenuje); jinak ho vybral uživatel.
+ func setFolder(_ topic:Topic,path:String,namedAfter:String?=nil)throws {
   guard let i=records.firstIndex(where:{matches($0,topic) && $0.unavailable != true}) else{throw CloudFailure.invalid}
   // Nový adresář nesmí ležet v jiné složce ani ji obsahovat.
   if !path.isEmpty{try Topics.validateDestination(records[i].topic,folder:URL(fileURLWithPath:path,isDirectory:true),among:otherTopics)}
-  var updated=records;updated[i].folder=path;updated[i].missingRoot=nil;updated[i].detached=path.isEmpty ? updated[i].detached:nil
+  var updated=records;updated[i].folder=path;updated[i].missingRoot=nil;updated[i].detached=path.isEmpty ? updated[i].detached:nil;updated[i].namedAfter=path.isEmpty ? nil:namedAfter
   try persist(updated)
  }
  /// Katalog aktivního účtu. `libraries` z /me; nil (starší server) znamená jen osobní library.
@@ -143,10 +144,12 @@ final class CloudFolders {
   let teams=Dictionary((libraries ?? []).filter{$0.isTeam && $0.id != account.0}.map{($0.id,$0)},uniquingKeysWith:{a,_ in a})
   guard folders.count<=400,Set(folders.map{[$0.owner,$0.id]}).count==folders.count,
         folders.allSatisfy({$0.account==account.0 && $0.origin==account.1 && ($0.owner==account.0 || teams[$0.owner] != nil) && !$0.name.isEmpty && $0.name.unicodeScalars.count<=100 && !$0.name.contains("\0") && ($0.ownerName?.unicodeScalars.count ?? 0)<=100 && ($0.markdownTemplate?.utf8.count ?? 0)<=100000 && ($0.combinedTemplate?.utf8.count ?? 0)<=100000 && ($0.description?.utf8.count ?? 0)<=10000}) else{throw CloudFailure.invalid}
-  var updated=records.filter{!mine($0)},lost:[CloudFolderRecord]=[],gone:[CloudFolderRecord]=[]
+  var updated=records.filter{!mine($0)},lost:[CloudFolderRecord]=[],gone:[CloudFolderRecord]=[],renamed:[(CloudFolderRecord,String)]=[]
   for var folder in folders {
    let previous=records.first(where:{mine($0) && $0.id==folder.id && $0.owner==folder.owner})
-   folder.folder=previous?.folder ?? "";folder.migratedLocalIDs=previous?.migratedLocalIDs;folder.confirmLocalDeletes=previous?.confirmLocalDeletes;folder.missingRoot=previous?.missingRoot;folder.detached=previous?.detached;folder.stopped=previous?.stopped
+   // Adresář pojmenovaný podle starého názvu (i odložené přejmenování z dřívější synchronizace).
+   if let previous,!previous.folder.isEmpty,let named=Self.namedAfter(previous),named != folder.name{renamed.append((previous,folder.name))}
+   folder.folder=previous?.folder ?? "";folder.migratedLocalIDs=previous?.migratedLocalIDs;folder.confirmLocalDeletes=previous?.confirmLocalDeletes;folder.namedAfter=previous.flatMap(Self.namedAfter);folder.missingRoot=previous?.missingRoot;folder.detached=previous?.detached;folder.stopped=previous?.stopped
    folder.accountID=account.0;folder.unavailable=nil
    // Týmová složka: chybějící název a role se doplní z /me.
    if let team=teams[folder.owner]{folder.ownerKind=LibraryKind.team.rawValue;folder.ownerName=folder.ownerName ?? team.name;folder.role=folder.role ?? team.role}
@@ -162,6 +165,7 @@ final class CloudFolders {
    else if previous.stopped==true{gone.append(previous)}
   }
   try persist(updated)
+  for (previous,name) in renamed{followRename(previous,to:name)}
   // Na webu smazaná složka, kterou tento Mac přestal synchronizovat: lokální kopie už není její kopií.
   if !gone.isEmpty {
    var local=storedLocal(),changed=false
@@ -253,6 +257,53 @@ final class CloudFolders {
   // Přesunutý adresář (stejná identita nebo známé relace uvnitř) si index ponechá; jinak nové stažení.
   if let old,!Topics.sameDestination(old,new){if !rebase(topic,from:old,to:new){forget(topic)}}
   NotificationCenter.default.post(name:.cloudFoldersChanged,object:nil)
+ }
+ /// Název, podle kterého appka pojmenovala adresář složky. Mapování z doby před `namedAfter`:
+ /// adresář přímo ve výchozí nadřazené složce cloudu s názvem podle složky.
+ static func namedAfter(_ record:CloudFolderRecord)->String? {
+  if let named=record.namedAfter{return named}
+  guard let root=FolderDialogs.cloudRoot,!record.folder.isEmpty else{return nil}
+  let dir=URL(fileURLWithPath:record.folder,isDirectory:true)
+  return SessionIndex.key(dir.deletingLastPathComponent())==SessionIndex.key(root) && dir.lastPathComponent==FolderDialogs.folderName(record.name) ? record.name:nil
+ }
+ /// Na webu přejmenovaná složka: adresář, který appka pojmenovala podle složky, se přejmenuje i s obsahem
+ /// (soubory, které appka nenahrává, jdou s ním). Adresář vybraný uživatelem zůstává, mění se jen název složky.
+ /// Při otevřené relaci, chybějícím disku nebo chybě zůstane adresář beze změny a zkusí se při další synchronizaci.
+ func followRename(_ previous:CloudFolderRecord,to name:String) {
+  guard previous.stopped != true,previous.remoteDeleted != true,previous.unavailable != true,!previous.folder.isEmpty,let named=Self.namedAfter(previous) else{return}
+  let old=URL(fileURLWithPath:previous.folder,isDirectory:true),fresh=FolderDialogs.folderName(name),was=FolderDialogs.folderName(named)
+  func record()->CloudFolderRecord?{records.first(where:{$0.id==previous.id && $0.owner==previous.owner && $0.accountID==previous.accountID})}
+  // Jen název, který appka dala (případně s příponou " 2" při kolizi); jinak adresář přejmenoval uživatel.
+  let current=old.lastPathComponent
+  guard current==was || (current.hasPrefix(was+" ") && Int(current.dropFirst(was.count+1)) != nil) else{if let r=record(){try? setFolder(r.topic,path:r.folder)};return}
+  // Stejný název adresáře (jiný jen mimo povolené znaky): jen se zapamatuje nový název.
+  if current==fresh{if let r=record(){try? setFolder(r.topic,path:r.folder,namedAfter:name)};return}
+  guard !sessionIsOpen(),!Topics.volumeMissing(old.path) else{return}
+  var directory:ObjCBool=false
+  guard fm.fileExists(atPath:old.path,isDirectory:&directory),directory.boolValue else{return}
+  let parent=old.deletingLastPathComponent()
+  // Změna jen velikosti písmen: na APFS bez rozlišení velikosti je cíl tentýž adresář, přípona by nedávala smysl.
+  let sameName=current.precomposedStringWithCanonicalMapping.lowercased()==fresh.precomposedStringWithCanonicalMapping.lowercased()
+  let target=parent.appendingPathComponent(sameName ? fresh:uniqueName(fresh){fm.fileExists(atPath:parent.appendingPathComponent($0).path)},isDirectory:true)
+  let from=SessionIndex.key(old)
+  guard rename(old.path,target.path)==0 else{NSLog("Cloud folder directory not renamed: \(String(cString:strerror(errno)))");return}
+  let to=SessionIndex.key(target),index=SessionIndex.shared
+  if from != to{index.movePaths(from:from,to:to)}
+  guard let r=record() else{return}
+  do{
+   try relocate(r.topic,path:target.path)
+   // Stejný adresář (jen jiná velikost písmen) relocate nepřepíše a klíč staré cesty se po přejmenování
+   // vyhodnotí jako nový; kořen záznamů se přepíše podle klíčů zachycených před přejmenováním.
+   if sameName,from != to,let id=r.topic.cloudFolderID?.uuidString.lowercased() {
+    index.batch{for record in index.all where record.base==from && record.folder==id{var next=record;next.base=to;index.remove(record);index.put(next)}}
+   }
+   if let moved=record(){try? setFolder(moved.topic,path:moved.folder,namedAfter:name)}
+  }
+  catch{
+   // Nový adresář nejde použít (kolize s jinou složkou): vše zpět.
+   if rename(target.path,old.path)==0,from != to{index.movePaths(from:to,to:from)}
+   NSLog("Cloud folder directory rename reverted: \(error.localizedDescription)")
+  }
  }
  /// Přepíše záznamy indexu na nový kořen, pokud jde o tentýž přesunutý adresář.
  private func rebase(_ topic:Topic,from old:URL,to new:URL)->Bool {

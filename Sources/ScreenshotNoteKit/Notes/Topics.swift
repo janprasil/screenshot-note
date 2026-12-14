@@ -160,7 +160,14 @@ enum Topics {
  static func rememberLast(_ topic:Topic?){if let topic,!isExportingDesign{UserDefaults.standard.set(topic.id,forKey:"lastTopic")}}
  static var defaultTopic:Topic{let list=all;return list.first{$0.id==UserDefaults.standard.string(forKey:"defaultTopic")} ?? list[0]}
  /// Uloží lokální složky bez kontroly; volající kontroluje kolize sám.
- static func storeLocal(_ list:[Topic])throws{UserDefaults.standard.set(try JSONEncoder().encode(list.filter{$0.cloudFolderID==nil}),forKey:"topics")}
+ static func storeLocal(_ list:[Topic])throws{UserDefaults.standard.set(try JSONEncoder().encode(list.filter{$0.cloudFolderID==nil}),forKey:"topics");prepareLocalDirectories()}
+ /// Adresář lokální složky vznikne hned, ne až s první relací (jinak v nastavení ukazuje cestu, která na disku není).
+ /// Adresář, který zmizel po uložení relací, se nezakládá znovu: appka se zeptá, kam se složka přesunula (missingLocal).
+ static func prepareLocalDirectories(){
+  for topic in local where topic.savesLocally && !topic.folder.isEmpty && !fm.fileExists(atPath:topic.folder) && !volumeMissing(topic.folder) && !missingLocal(topic){
+   do{try fm.createDirectory(at:topic.destination,withIntermediateDirectories:true)}catch{NSLog("Local folder directory not created: \(error.localizedDescription)")}
+  }
+ }
  static func save(_ list:[Topic],defaultID:String)throws{
   guard CloudFolders.shared.isReadable else{throw CloudFailure.invalid}
   let local=list.filter{$0.cloudFolderID == nil}

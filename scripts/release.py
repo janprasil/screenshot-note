@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Plan nightly release candidates and weekly promotions from Conventional Commits.
 
-  release.py rc                       -> next vX.Y.Z-rc.N if HEAD has releasable changes
+  release.py rc [--force]             -> next vX.Y.Z-rc.N if HEAD has releasable changes (--force: any new commit)
   release.py promote --min-age-days 7 -> oldest-enough newest RC to promote to vX.Y.Z
   release.py staging [--if-changed]   -> staging build of HEAD, versioned after the nearest tag
   release.py hotfix                   -> patch release of a release/* branch cut from the latest stable tag
@@ -22,7 +22,8 @@ RC = re.compile(r"^v(\d+)\.(\d+)\.(\d+)-rc\.(\d+)$")
 HEADER = re.compile(r"^(?P<type>[a-z]+)(?:\((?P<scope>[^)]*)\))?(?P<bang>!)?: (?P<subject>.+)$")
 STAGING_ASSETS = {"Screenshot-Note-staging.dmg", "Screenshot-Note-staging.dmg.sha256"}
 RELEASABLE = {"feat", "fix", "perf", "revert"}
-SECTIONS = [("breaking", "Breaking Changes"), ("feat", "Features"), ("fix", "Bug Fixes"), ("perf", "Performance"), ("revert", "Reverts")]
+SECTIONS = [("breaking", "Breaking Changes"), ("feat", "Features"), ("fix", "Bug Fixes"), ("perf", "Performance"), ("revert", "Reverts"),
+            ("other", "Other Changes")]
 
 
 def git(*args):
@@ -62,11 +63,15 @@ def notes(commits, title):
 
 
 def commits_between(start, end):
-    """Parsed non-merge commits in start..end (start may be None)."""
+    """Parsed non-merge commits in start..end (start may be None).
+
+    Commits without a Conventional Commits header (e.g. a PR merged past the title check)
+    come back as type "other": listed in the notes, never releasable on their own.
+    """
     rng = f"{start}..{end}" if start else end
     raw = git("log", "--no-merges", "--format=%s%x1f%b%x1e", rng)
-    parsed = [parse_commit(*entry.strip("\n").split("\x1f", 1)) for entry in raw.split("\x1e") if entry.strip()]
-    return [c for c in parsed if c]
+    entries = [entry.strip("\n").split("\x1f", 1) for entry in raw.split("\x1e") if entry.strip()]
+    return [parse_commit(*entry) or ("other", None, entry[0].strip(), False) for entry in entries]
 
 
 def tags():
@@ -113,7 +118,7 @@ def missing_hotfixes(stable_tag, sha):
     return [src for src in cherry_sources(base, stable_tag).values() if src and not is_ancestor(src, sha)]
 
 
-def plan_rc(head):
+def plan_rc(head, force=False):
     all_tags = tags()
     stable_version, stable_tag = latest_stable(all_tags)
     # RC, jehož verzi mezitím obsadil hotfix, už povýšit nejde; stejný commit dostane vyšší RC.
@@ -126,9 +131,11 @@ def plan_rc(head):
         previous = None
     if (m := RC.match(previous or "")) and tuple(map(int, m.groups()[:3])) <= stable_version:
         previous = stable_tag
-    if not bump((0, 0, 0), commits_between(previous, head)):
+    new = commits_between(previous, head)
+    # Ruční --force vydá i commity bez feat/fix (jinak by je RC nikdy nevzalo), ale jen když nějaké přibyly.
+    if not bump((0, 0, 0), new) and not (force and new):
         return {"release": "false", "reason": f"no feat/fix/perf/revert since {previous}"}
-    version = bump(stable_version, commits_between(stable_tag, head))
+    version = bump(stable_version, commits_between(stable_tag, head)) or bump(stable_version, [("fix", None, "", False)])
     rc = max((int(m[4]) for t in all_tags if (m := RC.match(t)) and tuple(map(int, m.groups()[:3])) == version), default=0) + 1
     tag = f"v{fmt(version)}-rc.{rc}"
     return {
@@ -216,13 +223,14 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("mode", choices=["rc", "staging", "promote", "hotfix"])
     parser.add_argument("--if-changed", action="store_true")
+    parser.add_argument("--force", action="store_true", help="rc: release even without feat/fix/perf/revert commits")
     parser.add_argument("--head", default="HEAD")
     parser.add_argument("--main-ref", default="origin/main")
     parser.add_argument("--min-age-days", type=float, default=7)
     parser.add_argument("--notes", default="release-notes.md")
     args = parser.parse_args()
     if args.mode == "rc":
-        result = plan_rc(args.head)
+        result = plan_rc(args.head, args.force)
     elif args.mode == "hotfix":
         result = plan_hotfix(args.head, args.main_ref)
     elif args.mode == "staging":

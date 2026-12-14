@@ -500,7 +500,7 @@ enum FolderDialogs {
   do {
    try folders.resumeStopped(local)
    if !(try await folders.repair(local)){showError(L("Přesun čeká na potvrzené nahrání všech poznámek. Místní složka zůstává dostupná a přesun se zkusí znovu."))}
-  } catch {folders.restopStopped(local);showError(error.localizedDescription)}
+  } catch {folders.restopStopped(local);showError(error.localizedDescription);return false}
   return true
  }
  /// Cloudová složka bez místního adresáře: ukládání se zastaví, dokud se adresář nevybere.

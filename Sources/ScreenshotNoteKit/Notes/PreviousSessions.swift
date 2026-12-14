@@ -354,13 +354,13 @@ func resolveDraftTarget(_ draft:Draft,folders:CloudFolders = .shared)->DraftTarg
 /// Rozpracovaná relace ve skryté týmové složce (ztráta přístupu) přejde do výchozí složky s upozorněním.
 func fallbackFromHiddenFolder(_ draft:Draft,folders:CloudFolders = .shared,defaultTopic:@autoclosure ()->Topic = Topics.defaultTopic)->Draft? {
  guard let topic=draft.topic,topic.cloudFolderID != nil,folders.isUnavailable(topic) else{return nil}
- var next=draft;next.topic=defaultTopic();next.previous=nil
+ var next=draft;next.topic=defaultTopic();next.previous=nil;next.remote=nil
  folders.notify(LF("Složka %@ už není dostupná. Rozpracovaná relace se uloží do výchozí složky %@.",topic.displayName,next.topic!.displayName))
  return next
 }
 /// Volba u zaniklé relace: uložit jako novou (bez vazby), nebo zahodit rozpracované změny.
 func applyStaleChoice(_ draft:Draft,keep:Bool,root:URL)throws->Draft {
- if keep{var next=draft;next.previous=nil;try stage(next,root:root);return next}
+ if keep{var next=draft;next.previous=nil;next.remote=nil;try stage(next,root:root);return next}
  clearDraft(draft,root:root);return Draft(images:[],comment:"",topic:draft.topic.flatMap{$0.cloudFolderID == nil ? $0:nil})
 }
 /// Jednorázově přepíše odkazy ![[assets/…]] na standardní Markdown v souborech aplikace, které nikdo neupravil.

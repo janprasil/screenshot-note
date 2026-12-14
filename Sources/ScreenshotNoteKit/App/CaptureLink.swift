@@ -115,12 +115,13 @@ extension AppDelegate {
    let folder:LinkedFolder
    do{folder=try await CloudFolders.shared.linkedFolder(of:uuid)}catch{showError(Self.linkMissing);return}
    // Během zjišťování mohlo začít snímání nebo se otevřít jiné okno; dotaz by se vnutil.
-   guard !isBusy,dialogsAllowed,composer == nil else{openLinkedSession(id,lookedUp:true);return}
+   // lookedUp:false: po skončení snímání nebo dialogu se nabídka zobrazí znovu (lookups už ID nedrží, defer proběhne dřív).
+   guard !isBusy,dialogsAllowed,composer == nil else{DispatchQueue.main.async{[weak self] in self?.openLinkedSession(id)};return}
    switch folder {
    case .unknown:showError(Self.linkMissing)
    case .synced(let topic):
     // Složka se stahuje, relace ještě nedorazila: stáhne se jen tahle složka a zkusí se znovu.
-    if let folderID=topic.cloudFolderID{await CloudFolders.shared.refresh(CloudLibrary.shared.connection,folders:[folderID])}
+    if let folderID=topic.cloudFolderID{await syncLinkedFolder(id,folder:folderID)}
     openLinkedSession(id,lookedUp:true)
    case .stopped(_,let local,let title):
     NSApp.activate(ignoringOtherApps:true)
@@ -139,12 +140,24 @@ extension AppDelegate {
     switch alert.runModal() {
     case .alertFirstButtonReturn:
      guard let mapped=mapLinkedFolder(topic),let folderID=mapped.cloudFolderID else{return}
-     await CloudFolders.shared.refresh(CloudLibrary.shared.connection,folders:[folderID])
+     await syncLinkedFolder(id,folder:folderID)
      openLinkedSession(id,lookedUp:true)
     case .alertSecondButtonReturn:await openTemporarySession(uuid,topic:topic)
     default:return
     }
    }
+  }
+ }
+
+ /// Stažení složky z odkazu. Běžící průchod si požadavek jen zapamatuje a vrátí se hned; počká se na jeho konec
+ /// (i s odloženým průchodem této složky), každý ze tří pokusů nejvýš 40 s.
+ @MainActor func syncLinkedFolder(_ id:String,folder:UUID)async{
+  let store=CloudFolders.shared
+  for _ in 0..<3 {
+   await store.refresh(CloudLibrary.shared.connection,folders:[folder])
+   var waited=0
+   while store.syncing && waited<80{try? await Task.sleep(nanoseconds:500_000_000);waited+=1}
+   if linkedSession(id) != nil{return}
   }
  }
 

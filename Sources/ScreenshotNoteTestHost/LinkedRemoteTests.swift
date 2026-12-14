@@ -42,6 +42,8 @@ import Foundation
  try stage(draft,root:temp);let restored=try readDraft(temp)
  assert(restored.remote==draft.remote)
  guard case .current=resolveDraftTarget(restored,folders:store) else{throw CloudFailure("temporary draft resolved as stale")}
+ // Uložení jako nové relace (zaniklý cíl) zapomene i serverový základ.
+ let detached=try applyStaleChoice(restored,keep:true,root:temp);assert(detached.remote==nil && detached.previous==nil)
  // Čekající úprava textu z fronty má přednost před serverovou verzí.
  let queued=CloudLibrary.CloudEdit.Fields(title:"Nový",comment:"Upraveno",captions:["A","B"])
  let edited=try await store.temporaryCopy(session,topic:topic,root:temp,queuedEdit:{$0==session ? queued:nil})

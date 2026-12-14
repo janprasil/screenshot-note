@@ -22,6 +22,8 @@ enum CaptureLink {
  /// Čte a mění se jen z hlavního vlákna (delegát aplikace a jeho dispatch na main).
  nonisolated(unsafe) static var ready=false
  nonisolated(unsafe) static var pending:String?
+ /// Relace, jejichž složka se právě zjišťuje na serveru; druhý klik na stejný odkaz nečeká na další dotaz.
+ nonisolated(unsafe) static var lookups=Set<String>()
 }
 
 extension AppDelegate {
@@ -55,12 +57,13 @@ extension AppDelegate {
   return nil
  }
 
- func openLinkedSession(_ id:String,attempt:Int=0){
+ /// lookedUp: složka relace už se zjišťovala na serveru (synchronizace nebo dočasná kopie); nenalezená relace pak jen hlásí chybu.
+ func openLinkedSession(_ id:String,attempt:Int=0,lookedUp:Bool=false){
   // Během snímání (i před zpožděným snímkem) se nic neukazuje, okno ani dotaz by skončily ve snímku; zkusí se znovu.
   // Stejně se počká na zavření modálního dialogu (třeba potvrzení smazání v cloudu); druhý dialog by se mu vnutil.
   if isBusy || !dialogsAllowed{
    // Po pěti minutách se pokus potichu zahodí; hláška by vzala fokus rozpracovanému snímání nebo dialogu.
-   if attempt<300{DispatchQueue.main.asyncAfter(deadline:.now()+1){[weak self] in self?.openLinkedSession(id,attempt:attempt+1)}}
+   if attempt<300{DispatchQueue.main.asyncAfter(deadline:.now()+1){[weak self] in self?.openLinkedSession(id,attempt:attempt+1,lookedUp:lookedUp)}}
    return
   }
   NSApp.activate(ignoringOtherApps:true)
@@ -71,24 +74,119 @@ extension AppDelegate {
    return
   }
   guard let found=linkedSession(id) else{
-   showError(L("Tahle relace na tomto Macu není. Zkontroluj, že je její složka synchronizovaná a stažená, a odkaz otevři znovu."))
+   if lookedUp{showError(Self.linkMissing)}else{openUnsyncedSession(id)}
    return
   }
   // V týmové složce smí do cizí relace přidávat jen autor nebo správce.
   if found.topic.cloudFolderID != nil,!(UUID(uuidString:id).map{CloudFolders.shared.mayChange($0,topic:found.topic)} ?? false){
    showError(L("Do této relace nemůžeš přidávat snímky."));return
   }
-  // Rozpracovaný koncept má přednost; odkaz ho jen čte, nemění ani neřeší jeho cíl (to dělá běžné otevření z menu).
-  // Nečitelný koncept se nebere jako prázdný: odkaz by ho mohl nechat přepsat.
-  let parked:Draft
-  do{parked=try readDraft(draftRoot)}catch{showError(error.localizedDescription);return}
-  if !parked.images.isEmpty || !parked.comment.isEmpty || !(parked.title ?? "").isEmpty{
-   showError(L("Máš rozpracovanou relaci. Ulož ji nebo zahoď a odkaz z webu otevři znovu."));return
-  }
+  guard !parkedDraftBlocksLink() else{return}
   let root=fm.temporaryDirectory.appendingPathComponent("ScreenshotNote-"+UUID().uuidString)
   do{
    try fm.createDirectory(at:root,withIntermediateDirectories:true)
    let draft=try workingDraft(from:found.session,topic:found.topic,root:root)
+   session=root;present(draft,root:root);composer?.reveal()
+  }catch{try? fm.removeItem(at:root);session=nil;showError(error.localizedDescription)}
+ }
+
+ static var linkMissing:String{L("Tahle relace na tomto Macu není. Zkontroluj, že je její složka synchronizovaná a stažená, a odkaz otevři znovu.")}
+
+ /// Rozpracovaný koncept má přednost; odkaz ho jen čte, nemění ani neřeší jeho cíl (to dělá běžné otevření z menu).
+ /// Nečitelný koncept se nebere jako prázdný: odkaz by ho mohl nechat přepsat.
+ func parkedDraftBlocksLink()->Bool{
+  let parked:Draft
+  do{parked=try readDraft(draftRoot)}catch{showError(error.localizedDescription);return true}
+  if !parked.images.isEmpty || !parked.comment.isEmpty || !(parked.title ?? "").isEmpty{
+   showError(L("Máš rozpracovanou relaci. Ulož ji nebo zahoď a odkaz z webu otevři znovu."));return true
+  }
+  return false
+ }
+
+ /// Relace z odkazu, která na Macu není: složku zjistí ze serveru a nabídne její synchronizaci, nebo otevře jen tuto relaci
+ /// v dočasné složce (snímky ze serveru, uložení jde frontou do cloudu, po zavření okna se složka smaže).
+ func openUnsyncedSession(_ id:String){
+  guard let uuid=UUID(uuidString:id),CloudLibrary.shared.connection != nil else{showError(Self.linkMissing);return}
+  guard !CaptureLink.lookups.contains(id) else{return}
+  CaptureLink.lookups.insert(id)
+  Task{@MainActor [weak self] in
+   defer{CaptureLink.lookups.remove(id)}
+   guard let self else{return}
+   let folder:LinkedFolder
+   do{folder=try await CloudFolders.shared.linkedFolder(of:uuid)}catch{showError(Self.linkMissing);return}
+   // Během zjišťování mohlo začít snímání nebo se otevřít jiné okno; dotaz by se vnutil.
+   // lookedUp:false: po skončení snímání nebo dialogu se nabídka zobrazí znovu (lookups už ID nedrží, defer proběhne dřív).
+   guard !isBusy,dialogsAllowed,composer == nil else{DispatchQueue.main.async{[weak self] in self?.openLinkedSession(id)};return}
+   switch folder {
+   case .unknown:showError(Self.linkMissing)
+   case .synced(let topic):
+    // Složka se stahuje, relace ještě nedorazila: stáhne se jen tahle složka a zkusí se znovu.
+    if let folderID=topic.cloudFolderID{await syncLinkedFolder(id,folder:folderID)}
+    openLinkedSession(id,lookedUp:true)
+   case .stopped(_,let local,let title):
+    NSApp.activate(ignoringOtherApps:true)
+    let alert=NSAlert()
+    alert.messageText=LF("Relace „%@“ je ve složce %@, která se na tomto Macu nesynchronizuje.",title.isEmpty ? L("Bez názvu"):title,local.displayName)
+    alert.informativeText=L("Po zapnutí synchronizace se relace otevře. Dočasně ji otevřít nejde, změny ve složce bez synchronizace se do cloudu nenahrají.")
+    alert.addButton(withTitle:L("Znovu synchronizovat…"));let cancel=alert.addButton(withTitle:L("Zrušit"));cancel.keyEquivalent="\u{1b}"
+    guard alert.runModal() == .alertFirstButtonReturn,await FolderDialogs.resumeSync(local) else{return}
+    openLinkedSession(id,lookedUp:true)
+   case .unmapped(let topic,let title):
+    NSApp.activate(ignoringOtherApps:true)
+    let alert=NSAlert()
+    alert.messageText=LF("Relace „%@“ je ve složce %@, kterou tento Mac nestahuje.",title.isEmpty ? L("Bez názvu"):title,topic.displayName)
+    alert.informativeText=L("Synchronizace stáhne složku do adresáře na tomto Macu a relaci pak otevře. Můžeš taky otevřít jen tuto relaci: stáhne se do dočasné složky, uložením se změny nahrají do cloudu a po zavření okna se dočasná kopie smaže.")
+    alert.addButton(withTitle:L("Synchronizovat složku…"));alert.addButton(withTitle:L("Otevřít jen tuto relaci"));let cancel=alert.addButton(withTitle:L("Zrušit"));cancel.keyEquivalent="\u{1b}"
+    switch alert.runModal() {
+    case .alertFirstButtonReturn:
+     guard let mapped=mapLinkedFolder(topic),let folderID=mapped.cloudFolderID else{return}
+     await syncLinkedFolder(id,folder:folderID)
+     openLinkedSession(id,lookedUp:true)
+    case .alertSecondButtonReturn:await openTemporarySession(uuid,topic:topic)
+    default:return
+    }
+   }
+  }
+ }
+
+ /// Stažení složky z odkazu. Běžící průchod si požadavek jen zapamatuje a vrátí se hned; počká se na jeho konec
+ /// (i s odloženým průchodem této složky), každý ze tří pokusů nejvýš 40 s.
+ @MainActor func syncLinkedFolder(_ id:String,folder:UUID)async{
+  let store=CloudFolders.shared
+  for _ in 0..<3 {
+   await store.refresh(CloudLibrary.shared.connection,folders:[folder])
+   var waited=0
+   while store.syncing && waited<80{try? await Task.sleep(nanoseconds:500_000_000);waited+=1}
+   if linkedSession(id) != nil{return}
+  }
+ }
+
+ /// Adresář pro cloudovou složku: podsložka v nastavené nadřazené složce, jinak výběr. nil = zrušeno nebo chyba.
+ @MainActor func mapLinkedFolder(_ topic:Topic)->Topic?{
+  do{
+   if let root=FolderDialogs.cloudRoot,fm.fileExists(atPath:root.path){try FolderDialogs.assign([topic],root:root,folders:.shared)}
+   else{
+    let panel=NSOpenPanel();panel.canChooseDirectories=true;panel.canChooseFiles=false;panel.canCreateDirectories=true;panel.prompt=L("Vybrat")
+    panel.message=LF("Vyber místní adresář pro cloudovou složku „%@“.",topic.displayName)
+    guard panel.runModal() == .OK,let url=panel.url else{return nil}
+    try CloudFolders.shared.setFolder(topic,path:url.path)
+   }
+  }catch{showError(error.localizedDescription);return nil}
+  NotificationCenter.default.post(name:.cloudFoldersChanged,object:nil)
+  return CloudFolders.shared.allTopics.first{$0.id==topic.id}
+ }
+
+ /// Jen tahle relace v dočasné složce; okno je stejné jako u uložené relace (přidat snímky, upravit text).
+ @MainActor func openTemporarySession(_ id:UUID,topic:Topic)async{
+  let root=fm.temporaryDirectory.appendingPathComponent("ScreenshotNote-"+UUID().uuidString)
+  do{
+   try fm.createDirectory(at:root,withIntermediateDirectories:true)
+   let draft=try await CloudFolders.shared.temporaryCopy(id,topic:topic,root:root)
+   guard draft.remote?.mayChange == true else{try? fm.removeItem(at:root);showError(L("Do této relace nemůžeš přidávat snímky."));return}
+   // Mezitím otevřené okno nebo koncept mají přednost, stejně jako u stažené relace.
+   guard composer == nil,!isBusy else{try? fm.removeItem(at:root);showError(L("Otevřené okno poznámky nejdřív ulož nebo zavři a odkaz z webu otevři znovu."));return}
+   guard !parkedDraftBlocksLink() else{try? fm.removeItem(at:root);return}
+   NSApp.activate(ignoringOtherApps:true)
    session=root;present(draft,root:root);composer?.reveal()
   }catch{try? fm.removeItem(at:root);session=nil;showError(error.localizedDescription)}
  }

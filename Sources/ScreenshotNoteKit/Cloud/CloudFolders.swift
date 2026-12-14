@@ -2234,3 +2234,54 @@ extension CloudFolders {
   }
  }
 }
+
+// MARK: - Odkaz z webu na relaci mimo stažené složky
+private struct LinkedNote:Decodable{let id:UUID;let title:String;let folder_id:UUID?;let deleting:Bool?;let trashed_at:String?}
+/// Kde je relace z odkazu podle serveru: ve stažené složce (zatím nedorazila), ve složce bez místního adresáře,
+/// ve složce s vypnutou synchronizací (místní kopie), nebo mimo složky, které tento Mac zná.
+enum LinkedFolder{case synced(Topic),unmapped(Topic,title:String),stopped(Topic,local:Topic,title:String),unknown}
+extension CloudFolders {
+ /// Složka relace z detailu na serveru; jen složky aktivního účtu, které aplikace zná.
+ @MainActor func linkedFolder(of id:UUID)async throws->LinkedFolder {
+  guard let c=currentConnection(),let endpoint=CloudEndpoint(c.endpoint),let account,account.0==c.ownerID else{throw CloudFailure.invalid}
+  let data=try await request(endpoint,"/api/v1/sessions/"+id.uuidString.lowercased(),c.token,CloudTransport.jsonLimit)
+  let note=try JSONDecoder().decode(FolderEnvelope<LinkedNote>.self,from:data).data
+  guard note.id==id,note.deleting != true,note.trashed_at==nil,let folder=note.folder_id,
+        let record=records.first(where:{mine($0) && $0.id==folder && $0.remoteDeleted != true && $0.unavailable != true}) else{return .unknown}
+  let title=unescapeServerMarkdown(note.title).trimmingCharacters(in:.whitespacesAndNewlines)
+  if record.stopped==true {
+   guard let local=Topics.local.first(where:{$0.formerCloudFolderID==folder && $0.formerCloudOwnerID==record.owner && $0.formerCloudOrigin==record.origin}) else{return .unknown}
+   return .stopped(record.topic,local:local,title:title)
+  }
+  return record.folder.isEmpty ? .unmapped(record.topic,title:title):.synced(record.topic)
+ }
+ /// Jen tahle relace do dočasné složky root: snímky bajtově jako na serveru (otisky pro doplnění), texty a revize.
+ /// Nic se nezapíše do indexu ani do adresáře složky; uložení jde frontou do cloudu.
+ @MainActor func temporaryCopy(_ id:UUID,topic:Topic,root:URL,queuedEdit:(UUID)->CloudLibrary.CloudEdit.Fields? = {CloudLibrary.shared.queuedEdit($0)})async throws->Draft {
+  guard let c=currentConnection(),let endpoint=CloudEndpoint(c.endpoint),let account,account.0==c.ownerID,isCurrent(topic,token:c.token) else{throw CloudFailure.invalid}
+  let (note,stamp,_)=try await fetchNote(id,endpoint:endpoint,token:c.token)
+  let data=try await images(note,topic:topic,endpoint:endpoint,token:c.token)
+  var names:[String]=[],notes:[String:String]=[:]
+  do {
+   for (index,bytes) in data.enumerated() {
+    let name=UUID().uuidString+".png"
+    try bytes.write(to:root.appendingPathComponent(name),options:.atomic);names.append(name)
+    let caption=unescapeServerMarkdown(note.captions[index]);if !caption.isEmpty{notes[name]=caption}
+   }
+  } catch {for name in names{try? fm.removeItem(at:root.appendingPathComponent(name))};throw error}
+  // Týmová relace: doplnit smí autor nebo správce, jako u stažené relace.
+  let mayChange=topic.canManageCloudFolder || note.author?.id==account.0
+  let original=CloudLibrary.CloudEdit.Fields(title:note.title,comment:note.comment,captions:note.captions)
+  let title=unescapeServerMarkdown(note.title)
+  // Cíl bez souboru: okno ho bere jako uloženou relaci (jen přidávat snímky a měnit text), uložení použije remote.
+  let target=PreviousSessionTarget(path:root.appendingPathComponent("cloud-session.md").path,start:0,length:0,original:"",fingerprint:"remote:"+id.uuidString.lowercased(),session:id.uuidString.lowercased())
+  var draft=Draft(images:names,comment:unescapeServerMarkdown(note.comment),title:title,topic:topic,previous:target,imageNotes:notes)
+  draft.remote=RemoteBase(title:title.isEmpty ? DefaultTitle.resolve(topic):title,shas:data.map(sessionFingerprint),original:original,revision:stamp?.revision?.value,mayChange:mayChange)
+  // Čekající úprava textu z fronty se zobrazí místo serverové verze, aby se druhou úpravou neztratila.
+  if let queued=queuedEdit(id),queued.captions.count==names.count {
+   draft.title=queued.title;draft.comment=queued.comment;draft.cloudBase=queued
+   for (name,caption) in zip(names,queued.captions){draft.imageNotes?[name]=caption.isEmpty ? nil:caption}
+  }
+  return draft
+ }
+}

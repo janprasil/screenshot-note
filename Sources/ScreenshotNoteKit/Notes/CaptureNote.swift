@@ -3,6 +3,9 @@ import CoreGraphics
 import Darwin
 
 struct Draft: Codable { var images: [String]; var comment: String; var title: String? = nil; var topic:Topic? = nil; var previous:PreviousSessionTarget? = nil; var imageNotes:[String:String]? = nil
+ // Relace otevřená z webu jen v dočasné složce (její cloudová složka na tomto Macu není): základ pro doplnění ze serveru
+ // místo indexu stažených relací. Uložení ji nahraje do cloudu, na Macu po zavření nic nezůstane.
+ var remote:RemoteBase? = nil
  // Texty čekající cloudové úpravy, ze kterých koncept vznikl; nová úprava se na ně položí.
  var cloudBase:CloudLibrary.CloudEdit.Fields? = nil
  // Obrázek → soubor kontextu z prohlížeče v pracovní složce (`<obrázek>.context.json`, vedle něj `.har`).
@@ -249,3 +252,8 @@ func combinedFolderText(_ topic:Topic?)->(String,String) {
  return topic.cloudFolderID == nil ? (topic.name,topic.detail):(serverTitle(topic.name),escapeServerMarkdown(topic.detail))
 }
 func validCombinedTemplate(_ template:String)->Bool{template.components(separatedBy:"{sessions}").count==2 && template.count<=20000 && !template.contains("\0")}
+
+/// Stav cloudové relace v době stažení do dočasné složky: otisky snímků, texty a revize ze serveru, právo ji doplnit.
+struct RemoteBase:Codable,Equatable {
+ var title:String;var shas:[String];var original:CloudLibrary.CloudEdit.Fields;var revision:String?;var mayChange:Bool
+}

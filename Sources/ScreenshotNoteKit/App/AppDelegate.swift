@@ -669,6 +669,19 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
  }
  /// Doplní uloženou relaci cloudové složky (snímky nebo jen text); okno i vzdálené snímky stejnou cestou.
  func appendToCloudSession(_ stored:Draft,previous:PreviousSessionTarget,topic:Topic,root:URL)throws{
+  // Relace z dočasné složky: základ ze serveru z doby stažení, ne z indexu (složka na Macu není).
+  if let remote=stored.remote,let id=previous.session.flatMap({UUID(uuidString:$0)}) {
+   // Koncept z jiného účtu nebo serveru (odložený, obnovený po pádu) se do aktivního účtu nepošle.
+   guard let c=CloudLibrary.shared.connection,topic.cloudOrigin==c.endpoint,
+         CloudFolders.shared.topics.contains(where:{$0.cloudFolderID==topic.cloudFolderID && $0.cloudOwnerID==topic.cloudOwnerID && $0.cloudOrigin==c.endpoint}) else{throw CloudFailure.invalid}
+   guard remote.mayChange else{throw CloudFailure(L("Do cizí relace v týmové složce smí snímky přidat jen autor nebo správce. Ulož je jako novou relaci."))}
+   if stored.images.count==remote.shas.count{try CloudLibrary.shared.enqueueEdit(stored,root:root,sessionID:id,base:remote.shas,original:remote.original,revision:remote.revision,draftBase:stored.cloudBase)}
+   else {
+    var current=stored;if let folder=CloudFolders.shared.topics.first(where:{$0.cloudFolderID==topic.cloudFolderID}){current.topic?.markdownTemplate=folder.markdownTemplate;current.topic?.commentTemplate=folder.commentTemplate;current.topic?.imageTemplate=folder.imageTemplate}
+    try CloudLibrary.shared.enqueue(current,root:root,sessionID:id,base:remote.shas,revision:remote.revision,original:remote.original)
+   }
+   return
+  }
   guard let (id,shas)=CloudFolders.shared.serverImages(for:previous,topic:topic) else{throw CloudFailure(L("Relaci zatím nejde doplnit, protože její cloudová kopie není stažená. Zkus to po synchronizaci."))}
   // Cizí relace v týmové složce: text zůstane jen v místním souboru, snímky přidat nejde.
   if !CloudFolders.shared.mayChange(id,topic:topic) {

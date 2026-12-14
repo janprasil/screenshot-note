@@ -322,6 +322,8 @@ func workingDraft(from session:PreviousSession,topic:Topic,root:URL,queuedEdit:(
 enum DraftTarget{case current(Draft),stale(String)}
 /// Ověří cíl rozpracované relace přes index; po migraci cestu opraví, smazanou relaci nikdy znovu neotevře.
 func resolveDraftTarget(_ draft:Draft,folders:CloudFolders = .shared)->DraftTarget {
+ // Relace z dočasné složky nemá místní soubor; o jejím stavu rozhodne server při uložení (revize, otisky snímků).
+ if draft.remote != nil{return .current(draft)}
  guard let previous=draft.previous,let topic=draft.topic else{return .current(draft)}
  let trimmed=draft.title?.trimmingCharacters(in:.whitespacesAndNewlines) ?? "",title=trimmed.isEmpty ? DefaultTitle.resolve(draft.topic):trimmed
  var current=topic

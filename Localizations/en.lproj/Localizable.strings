@@ -1082,3 +1082,10 @@
 "Do této relace nemůžeš přidávat snímky." = "You can’t add screenshots to this session.";
 "Máš rozpracovanou relaci. Ulož ji nebo zahoď a odkaz z webu otevři znovu." = "You have a session in progress. Save or discard it, then open the link from the web again.";
 "Už běží jiná verze Screenshot Note (%@). Ukonči ji a zkus to znovu." = "Another build of Screenshot Note (%@) is already running. Quit it and try again.";
+"Relace „%@“ je ve složce %@, která se na tomto Macu nesynchronizuje." = "The session “%@” is in the folder %@, which is not synced on this Mac.";
+"Po zapnutí synchronizace se relace otevře. Dočasně ji otevřít nejde, změny ve složce bez synchronizace se do cloudu nenahrají." = "Turn on syncing and the session opens. It can’t be opened temporarily: changes in a folder that is not synced are not uploaded to the cloud.";
+"Znovu synchronizovat…" = "Sync Again…";
+"Relace „%@“ je ve složce %@, kterou tento Mac nestahuje." = "The session “%@” is in the folder %@, which this Mac does not download.";
+"Synchronizace stáhne složku do adresáře na tomto Macu a relaci pak otevře. Můžeš taky otevřít jen tuto relaci: stáhne se do dočasné složky, uložením se změny nahrají do cloudu a po zavření okna se dočasná kopie smaže." = "Syncing downloads the folder to a directory on this Mac and then opens the session. You can also open just this session: it is downloaded to a temporary folder, saving uploads your changes to the cloud, and the temporary copy is deleted when you close the window.";
+"Synchronizovat složku…" = "Sync Folder…";
+"Otevřít jen tuto relaci" = "Open Only This Session";

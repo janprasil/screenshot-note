@@ -288,8 +288,9 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
   if let target=draft.previous,let index=previousChoices.firstIndex(where:{$0.target.id==target.id}){sessionPicker.selectItem(at:index+1)}else{sessionPicker.selectItem(at:0)}
   updatePreviousAvailability()
  }
- func updatePreviousAvailability(){sessionLink.title=draft.previous.flatMap{target in previousChoices.first{$0.target.id==target.id}?.title} ?? L("Nová relace");sessionLink.toolTip=sessionLink.title
-  sessionLink.isEnabled=draft.topic?.savesLocally != false
+ func updatePreviousAvailability(){sessionLink.title=draft.previous.flatMap{target in previousChoices.first{$0.target.id==target.id}?.title} ?? draft.remote?.title ?? L("Nová relace");sessionLink.toolTip=sessionLink.title
+  // Relace z dočasné složky (odkaz z webu) zůstává svou relací; jiná na Macu k výběru není.
+  sessionLink.isEnabled=draft.topic?.savesLocally != false && draft.remote == nil
   topicLink.isEnabled=draft.previous == nil;topicLink.needsDisplay=true
   subfolderLink.isEnabled=draft.previous == nil;subfolderLink.needsDisplay=true
   topicLink.toolTip=draft.previous == nil ? draft.topic.map{$0.displayName+($0.detail.isEmpty ? "":"\n"+$0.detail)}:L("Konfiguraci uložené relace nelze změnit.")

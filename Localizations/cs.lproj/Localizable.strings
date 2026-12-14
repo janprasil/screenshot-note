@@ -1082,3 +1082,10 @@
 "Do této relace nemůžeš přidávat snímky." = "Do této relace nemůžeš přidávat snímky.";
 "Máš rozpracovanou relaci. Ulož ji nebo zahoď a odkaz z webu otevři znovu." = "Máš rozpracovanou relaci. Ulož ji nebo zahoď a odkaz z webu otevři znovu.";
 "Už běží jiná verze Screenshot Note (%@). Ukonči ji a zkus to znovu." = "Už běží jiná verze Screenshot Note (%@). Ukonči ji a zkus to znovu.";
+"Relace „%@“ je ve složce %@, která se na tomto Macu nesynchronizuje." = "Relace „%@“ je ve složce %@, která se na tomto Macu nesynchronizuje.";
+"Po zapnutí synchronizace se relace otevře. Dočasně ji otevřít nejde, změny ve složce bez synchronizace se do cloudu nenahrají." = "Po zapnutí synchronizace se relace otevře. Dočasně ji otevřít nejde, změny ve složce bez synchronizace se do cloudu nenahrají.";
+"Znovu synchronizovat…" = "Znovu synchronizovat…";
+"Relace „%@“ je ve složce %@, kterou tento Mac nestahuje." = "Relace „%@“ je ve složce %@, kterou tento Mac nestahuje.";
+"Synchronizace stáhne složku do adresáře na tomto Macu a relaci pak otevře. Můžeš taky otevřít jen tuto relaci: stáhne se do dočasné složky, uložením se změny nahrají do cloudu a po zavření okna se dočasná kopie smaže." = "Synchronizace stáhne složku do adresáře na tomto Macu a relaci pak otevře. Můžeš taky otevřít jen tuto relaci: stáhne se do dočasné složky, uložením se změny nahrají do cloudu a po zavření okna se dočasná kopie smaže.";
+"Synchronizovat složku…" = "Synchronizovat složku…";
+"Otevřít jen tuto relaci" = "Otevřít jen tuto relaci";

@@ -15,6 +15,10 @@ on:
       min_age_days:
         description: Minimální stáří RC pro promote (0 = hotfix hned)
         default: "7"
+      force:
+        description: Jen rc – vydat i bez commitů feat/fix/perf/revert (např. PR mergnuté bez konvenčního titulku)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -61,7 +65,8 @@ jobs:
           MIN_AGE: ${{ inputs.min_age_days || '7' }}
           # Plánovaný staging se přeskočí, pokud vydání už nese tenhle commit; ruční běh staví vždy.
           IF_CHANGED: ${{ github.event_name == 'schedule' && '--if-changed' || '' }}
-        run: python3 scripts/release.py "$MODE" --head "$GITHUB_SHA" --min-age-days "$MIN_AGE" --notes release-notes.md $IF_CHANGED
+          FORCE: ${{ inputs.force && '--force' || '' }}
+        run: python3 scripts/release.py "$MODE" --head "$GITHUB_SHA" --min-age-days "$MIN_AGE" --notes release-notes.md $IF_CHANGED $FORCE
       - if: steps.plan.outputs.release == 'true'
         uses: actions/upload-artifact@v7
         with:

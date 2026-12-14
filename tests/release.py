@@ -31,6 +31,7 @@ class Parsing(unittest.TestCase):
         self.assertIn("### Features\n\n- **ui:** a", text)
         self.assertIn("### Bug Fixes\n\n- b", text)
         self.assertNotIn("- c", text)
+        self.assertIn("### Other Changes\n\n- e", release.notes([("other", None, "e", False)], "T"))
 
 
 class Planning(unittest.TestCase):
@@ -67,6 +68,21 @@ class Planning(unittest.TestCase):
         subprocess.run(["git", "tag", plan["tag"]], check=True)
         self.commit("fix: another")
         self.assertEqual(release.plan_rc("HEAD")["tag"], "v4.5.0-rc.2")
+
+    def test_rc_force_releases_non_conventional_commits(self):
+        self.commit("feat: thing")
+        subprocess.run(["git", "tag", "v4.5.0-rc.1"], check=True)
+        self.assertEqual(release.plan_rc("HEAD", force=True)["release"], "false")
+        self.commit("Own focus ring (#168)")
+        self.commit("chore: tidy")
+        self.assertEqual(release.plan_rc("HEAD")["release"], "false")
+        plan = release.plan_rc("HEAD", force=True)
+        self.assertEqual((plan["tag"], plan["version"]), ("v4.5.0-rc.2", "4.5.0"))
+        self.assertIn("### Other Changes\n\n- Own focus ring (#168)", plan["notes_body"])
+        self.assertNotIn("tidy", plan["notes_body"])
+        subprocess.run(["git", "tag", "v4.5.0"], check=True)
+        self.commit("Polish")
+        self.assertEqual(release.plan_rc("HEAD", force=True)["tag"], "v4.5.1-rc.1")
 
     def test_staging_version_follows_nearest_tag(self):
         plan = release.plan_staging("HEAD")

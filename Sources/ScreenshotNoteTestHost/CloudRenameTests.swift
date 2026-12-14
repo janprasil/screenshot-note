@@ -44,5 +44,17 @@ import AppKit
  let listing=try fm.contentsOfDirectory(atPath:renameRoot.path)
  assert(moving.topics.first{$0.cloudFolderID==auto}?.folder==upper.path && listing.contains("KLIENT 2027"),"A case-only rename keeps the name without a suffix")
  assert(SessionIndex.shared.all.contains{$0.base==SessionIndex.key(upper) && $0.file==SessionIndex.key(upper.appendingPathComponent("Relace/Relace.md"))},"Index follows a case-only rename")
+ // Mapování z doby před namedAfter (adresář ve výchozí nadřazené složce): odložené přejmenování se dokončí později.
+ let legacyRoot=root.appendingPathComponent("legacy"),legacyDir=legacyRoot.appendingPathComponent("Archiv");try fm.createDirectory(at:legacyDir,withIntermediateDirectories:true)
+ let savedRoot=FolderDialogs.cloudRoot;FolderDialogs.cloudRoot=legacyRoot;defer{FolderDialogs.cloudRoot=savedRoot}
+ let legacy=CloudFolders(file:root.appendingPathComponent("legacy.json"),connection:{c},localTopics:{[]},request:{_,_,_,_ in throw CloudFailure.invalid});legacy.activate(c)
+ let archive=UUID()
+ try legacy.accept([CloudFolderRecord(id:archive,name:"Archiv",owner:owner,origin:c.endpoint)])
+ try legacy.setFolder(legacy.topics[0],path:legacyDir.path)
+ sessionIsOpen={true}
+ try legacy.accept([CloudFolderRecord(id:archive,name:"Archiv 2026",owner:owner,origin:c.endpoint)])
+ sessionIsOpen=open
+ try legacy.accept([CloudFolderRecord(id:archive,name:"Archiv 2026",owner:owner,origin:c.endpoint)])
+ assert(legacy.topics[0].folder==legacyRoot.appendingPathComponent("Archiv 2026").path,"A postponed rename of a legacy mapping runs later")
  print("PASS: renamed cloud folders rename their app-named directory with content")
 }

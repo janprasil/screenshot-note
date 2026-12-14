@@ -149,7 +149,7 @@ final class CloudFolders {
    let previous=records.first(where:{mine($0) && $0.id==folder.id && $0.owner==folder.owner})
    // Adresář pojmenovaný podle starého názvu (i odložené přejmenování z dřívější synchronizace).
    if let previous,!previous.folder.isEmpty,let named=Self.namedAfter(previous),named != folder.name{renamed.append((previous,folder.name))}
-   folder.folder=previous?.folder ?? "";folder.migratedLocalIDs=previous?.migratedLocalIDs;folder.confirmLocalDeletes=previous?.confirmLocalDeletes;folder.namedAfter=previous?.namedAfter;folder.missingRoot=previous?.missingRoot;folder.detached=previous?.detached;folder.stopped=previous?.stopped
+   folder.folder=previous?.folder ?? "";folder.migratedLocalIDs=previous?.migratedLocalIDs;folder.confirmLocalDeletes=previous?.confirmLocalDeletes;folder.namedAfter=previous.flatMap(Self.namedAfter);folder.missingRoot=previous?.missingRoot;folder.detached=previous?.detached;folder.stopped=previous?.stopped
    folder.accountID=account.0;folder.unavailable=nil
    // Týmová složka: chybějící název a role se doplní z /me.
    if let team=teams[folder.owner]{folder.ownerKind=LibraryKind.team.rawValue;folder.ownerName=folder.ownerName ?? team.name;folder.role=folder.role ?? team.role}
@@ -297,7 +297,7 @@ final class CloudFolders {
    if sameName,from != to,let id=r.topic.cloudFolderID?.uuidString.lowercased() {
     index.batch{for record in index.all where record.base==from && record.folder==id{var next=record;next.base=to;index.remove(record);index.put(next)}}
    }
-   if let moved=record(){try setFolder(moved.topic,path:moved.folder,namedAfter:name)}
+   if let moved=record(){try? setFolder(moved.topic,path:moved.folder,namedAfter:name)}
   }
   catch{
    // Nový adresář nejde použít (kolize s jinou složkou): vše zpět.

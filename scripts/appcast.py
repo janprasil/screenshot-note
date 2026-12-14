@@ -3,19 +3,28 @@
 
   appcast.py sparkle-meta DMG VERSION BUILD < sign_update-output > DMG.sparkle
   appcast.py feed --repo OWNER/NAME --out appcast.xml
+  appcast.py sign appcast.xml   (SPARKLE_ED_PRIVATE_KEY, SPARKLE_ED_PUBLIC_KEY in env)
 
 Stable releases (vX.Y.Z) become items without a channel, release candidates
 (vX.Y.Z-rc.N) items in the "rc" channel. Releases without a .sparkle asset
 (older ones, the rolling staging build) are skipped. The feed is signed afterwards
-with sign_update, so it must not change after this script writes it.
+with `sign`, so it must not change after that.
+
+`sign` does what Sparkle's macOS-only `sign_update` does to an XML feed: an Ed25519
+signature over the file bytes, appended as a sparkle-signatures comment. It uses
+OpenSSL, so the appcast can be built on Linux runners.
 """
 import argparse
+import base64
+import binascii
 import email.utils
 import datetime as dt
 import json
 import os
 import re
+import subprocess
 import sys
+import tempfile
 import urllib.request
 from xml.sax.saxutils import escape, quoteattr
 
@@ -97,6 +106,62 @@ def render(entries, link):
     return "\n".join(out) + "\n"
 
 
+# DER hlavičky Ed25519 klíčů (RFC 8410); za nimi následuje 32 bajtů klíče.
+PRIVATE_DER = bytes.fromhex("302e020100300506032b657004220420")
+PUBLIC_DER = bytes.fromhex("302a300506032b6570032100")
+SIGNATURES = "<!-- sparkle-signatures:"
+
+
+def ed_key(value, name):
+    try:
+        raw = base64.b64decode(value.strip(), validate=True)
+    except binascii.Error:
+        raw = b""
+    # Sparkle exportuje 32bajtový seed; starší 96bajtový formát seed neobsahuje.
+    if len(raw) != 32:
+        raise ValueError(f"{name} must be a base64 32-byte Ed25519 key")
+    return raw
+
+
+def pem(der, kind):
+    body = base64.encodebytes(der).decode().strip()
+    return f"-----BEGIN {kind}-----\n{body}\n-----END {kind}-----\n"
+
+
+def openssl(*args):
+    return subprocess.run(["openssl", "pkeyutl", *args], capture_output=True)
+
+
+def sign_feed(data, private_key, public_key):
+    """Signed feed bytes in sign_update's format; the signature is verified with the public key."""
+    if SIGNATURES.encode() in data:
+        raise ValueError("Feed is already signed")
+    seed, public = ed_key(private_key, "SPARKLE_ED_PRIVATE_KEY"), ed_key(public_key, "SPARKLE_ED_PUBLIC_KEY")
+    with tempfile.TemporaryDirectory() as tmp:
+        paths = {name: os.path.join(tmp, name) for name in ("key.pem", "pub.pem", "data", "sig")}
+        # Soukromý klíč jen do souboru s právy 0600 v dočasném adresáři.
+        fd = os.open(paths["key.pem"], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(pem(PRIVATE_DER + seed, "PRIVATE KEY"))
+        with open(paths["pub.pem"], "w") as f:
+            f.write(pem(PUBLIC_DER + public, "PUBLIC KEY"))
+        with open(paths["data"], "wb") as f:
+            f.write(data)
+        signed = openssl("-sign", "-rawin", "-inkey", paths["key.pem"], "-in", paths["data"], "-out", paths["sig"])
+        if signed.returncode != 0:
+            raise ValueError("openssl could not sign the feed")
+        # Cizí veřejný klíč v appce by podepsaný feed odmítl.
+        verified = openssl("-verify", "-rawin", "-pubin", "-inkey", paths["pub.pem"], "-in", paths["data"], "-sigfile", paths["sig"])
+        if verified.returncode != 0:
+            raise ValueError("Signature does not verify with SPARKLE_ED_PUBLIC_KEY")
+        with open(paths["sig"], "rb") as f:
+            signature = f.read()
+    if len(signature) != 64:
+        raise ValueError("Unexpected Ed25519 signature length")
+    trailer = f"{SIGNATURES}\nedSignature: {base64.b64encode(signature).decode()}\nlength: {len(data)}\n-->\n"
+    return data + trailer.encode()
+
+
 def fetch(url, token, accept="application/vnd.github+json"):
     request = urllib.request.Request(url, headers={"Accept": accept, "Authorization": f"Bearer {token}", "User-Agent": "screenshot-note-appcast"})
     with urllib.request.urlopen(request, timeout=30) as response:
@@ -129,10 +194,18 @@ if __name__ == "__main__":
     cast = sub.add_parser("feed")
     cast.add_argument("--repo", required=True)
     cast.add_argument("--out", required=True)
+    sign = sub.add_parser("sign")
+    sign.add_argument("file")
     args = parser.parse_args()
     try:
         if args.command == "sparkle-meta":
             print(json.dumps(sparkle_meta(os.path.basename(args.dmg), args.version, args.build, sys.stdin.read())))
+        elif args.command == "sign":
+            with open(args.file, "rb") as f:
+                signed = sign_feed(f.read(), os.environ.get("SPARKLE_ED_PRIVATE_KEY", ""), os.environ.get("SPARKLE_ED_PUBLIC_KEY", ""))
+            with open(args.file, "wb") as f:
+                f.write(signed)
+            print("Appcast signed and verified")
         else:
             xml = feed(args.repo, os.environ["GH_TOKEN"])
             with open(args.out, "w", encoding="utf-8") as f:

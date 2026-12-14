@@ -1,5 +1,7 @@
+import base64
 import importlib.util
 from pathlib import Path
+import subprocess
 import unittest
 import xml.etree.ElementTree as ET
 
@@ -89,6 +91,33 @@ class Feed(unittest.TestCase):
         root = ET.fromstring(appcast.render([entry], "https://x.invalid"))
         self.assertEqual(root.findtext("channel/item/title"), "A & <B>")
         self.assertEqual(root.find("channel/item/enclosure").get("url"), 'https://x.invalid/"q".dmg')
+
+
+def openssl_ed25519():
+    probe = subprocess.run(["openssl", "genpkey", "-algorithm", "ed25519"], capture_output=True)
+    return probe.returncode == 0
+
+
+@unittest.skipUnless(openssl_ed25519(), "openssl without Ed25519 (macOS LibreSSL); runs on the Linux appcast runner")
+class Signing(unittest.TestCase):
+    # RFC 8032, 7.1 TEST 2: deterministic Ed25519 signature of the byte 0x72.
+    SEED = base64.b64encode(bytes.fromhex("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb")).decode()
+    PUBLIC = base64.b64encode(bytes.fromhex("3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c")).decode()
+    SIGNATURE = bytes.fromhex("92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da"
+                              "085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00")
+
+    def test_sign_update_format(self):
+        signed = appcast.sign_feed(b"r", self.SEED, self.PUBLIC)
+        expected = f"r<!-- sparkle-signatures:\nedSignature: {base64.b64encode(self.SIGNATURE).decode()}\nlength: 1\n-->\n"
+        self.assertEqual(signed, expected.encode())
+
+    def test_refuses_wrong_key_and_resigning(self):
+        other = base64.b64encode(bytes(32)).decode()
+        for private, public in [(self.SEED, other), ("bm9wZQ==", self.PUBLIC), (self.SEED, "")]:
+            with self.subTest(private=private, public=public), self.assertRaises(ValueError):
+                appcast.sign_feed(b"r", private, public)
+        with self.assertRaises(ValueError):
+            appcast.sign_feed(appcast.sign_feed(b"r", self.SEED, self.PUBLIC), self.SEED, self.PUBLIC)
 
 
 unittest.main()

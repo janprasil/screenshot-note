@@ -35,7 +35,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
   let automated=CommandLine.arguments.dropFirst().contains(where:{$0.hasPrefix("--")})
   let showGuide=CommandLine.arguments.contains("--onboarding") || (!automated && !isExportingDesign && Onboarding.pending())
   // Stará složka se fixuje i při spuštění z automatizace (--capture), jinak by první snímek odešel do nové výchozí.
-  if !isExportingDesign && !CommandLine.arguments.contains(where:{$0.hasSuffix("-test")}){pinLegacyDestination()}
+  if !isExportingDesign && !CommandLine.arguments.contains(where:{$0.hasSuffix("-test")}){pinLegacyDestination();if !showGuide{Topics.prepareLocalDirectories()}}
   sessionIsOpen={[weak self] in self.map{$0.composer != nil || $0.capturing} ?? false}
   installEditingMenu()
   CloudFolders.shared.activate(CloudLibrary.shared.connection)

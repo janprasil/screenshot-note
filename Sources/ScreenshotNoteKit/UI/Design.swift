@@ -39,6 +39,10 @@ class AppButton:NSButton {
  override func viewWillMove(toWindow newWindow:NSWindow?){super.viewWillMove(toWindow:newWindow);if newWindow==nil,let area=tracking{removeTrackingArea(area);tracking=nil;hovered=false}}
  override func mouseEntered(with event:NSEvent){hovered=true;needsDisplay=true}
  override func mouseExited(with event:NSEvent){hovered=false;needsDisplay=true}
+ // Systémový modrý rámeček nezná tvar tlačítka (u řádků výběru se kreslí kolem textu); fokus kreslí draw() sám.
+ override var focusRingType:NSFocusRingType{get{.none}set{}}
+ override func becomeFirstResponder()->Bool{let ok=super.becomeFirstResponder();if ok{needsDisplay=true};return ok}
+ override func resignFirstResponder()->Bool{let ok=super.resignFirstResponder();if ok{needsDisplay=true};return ok}
  override func viewDidChangeEffectiveAppearance(){super.viewDidChangeEffectiveAppearance();needsDisplay=true}
  override func draw(_ dirtyRect:NSRect){
   let active=role == .primary;let r=bounds.insetBy(dx:0.5,dy:0.5);let p=NSBezierPath(roundedRect:r,xRadius:8,yRadius:8)
@@ -116,10 +120,14 @@ final class SplitChevronButton:NSButton {
  override init(frame:NSRect){super.init(frame:frame);isBordered=false;title="";setButtonType(.momentaryChange)}
  required init?(coder:NSCoder){super.init(coder:coder)}
  override func resetCursorRects(){super.resetCursorRects();if isEnabled{addCursorRect(bounds,cursor:.pointingHand)}}
+ override var focusRingType:NSFocusRingType{get{.none}set{}}
+ override func becomeFirstResponder()->Bool{let ok=super.becomeFirstResponder();if ok{needsDisplay=true};return ok}
+ override func resignFirstResponder()->Bool{let ok=super.resignFirstResponder();if ok{needsDisplay=true};return ok}
  override func draw(_ dirtyRect:NSRect){
   if isHighlighted{NSColor.black.withAlphaComponent(0.18).setFill();NSBezierPath(roundedRect:bounds.insetBy(dx:0,dy:0.5),xRadius:8,yRadius:8).fill()}
   let color=ink ?? NSColor.white
   color.withAlphaComponent(isEnabled ? 0.35:0.15).setFill();NSRect(x:0,y:8,width:1,height:bounds.height-16).fill()
   drawAdaptiveSymbol(NSImage(systemSymbolName:"chevron.down",accessibilityDescription:nil),in:NSRect(x:bounds.midX-6,y:bounds.midY-6,width:12,height:12),color:color.withAlphaComponent(isEnabled ? 1:0.5))
+  if window?.firstResponder === self{AppPalette.accent.setStroke();let focus=NSBezierPath(roundedRect:bounds.insetBy(dx:2,dy:2),xRadius:6,yRadius:6);focus.lineWidth=1.5;focus.stroke()}
  }
 }

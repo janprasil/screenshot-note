@@ -143,9 +143,10 @@ final class CloudFolders {
   let teams=Dictionary((libraries ?? []).filter{$0.isTeam && $0.id != account.0}.map{($0.id,$0)},uniquingKeysWith:{a,_ in a})
   guard folders.count<=400,Set(folders.map{[$0.owner,$0.id]}).count==folders.count,
         folders.allSatisfy({$0.account==account.0 && $0.origin==account.1 && ($0.owner==account.0 || teams[$0.owner] != nil) && !$0.name.isEmpty && $0.name.unicodeScalars.count<=100 && !$0.name.contains("\0") && ($0.ownerName?.unicodeScalars.count ?? 0)<=100 && ($0.markdownTemplate?.utf8.count ?? 0)<=100000 && ($0.combinedTemplate?.utf8.count ?? 0)<=100000 && ($0.description?.utf8.count ?? 0)<=10000}) else{throw CloudFailure.invalid}
-  var updated=records.filter{!mine($0)},lost:[CloudFolderRecord]=[],gone:[CloudFolderRecord]=[]
+  var updated=records.filter{!mine($0)},lost:[CloudFolderRecord]=[],gone:[CloudFolderRecord]=[],renamed:[(CloudFolderRecord,String)]=[]
   for var folder in folders {
    let previous=records.first(where:{mine($0) && $0.id==folder.id && $0.owner==folder.owner})
+   if let previous,previous.name != folder.name,!previous.folder.isEmpty{renamed.append((previous,folder.name))}
    folder.folder=previous?.folder ?? "";folder.migratedLocalIDs=previous?.migratedLocalIDs;folder.confirmLocalDeletes=previous?.confirmLocalDeletes;folder.missingRoot=previous?.missingRoot;folder.detached=previous?.detached;folder.stopped=previous?.stopped
    folder.accountID=account.0;folder.unavailable=nil
    // Týmová složka: chybějící název a role se doplní z /me.
@@ -162,6 +163,7 @@ final class CloudFolders {
    else if previous.stopped==true{gone.append(previous)}
   }
   try persist(updated)
+  for (previous,name) in renamed{followRename(previous,to:name)}
   // Na webu smazaná složka, kterou tento Mac přestal synchronizovat: lokální kopie už není její kopií.
   if !gone.isEmpty {
    var local=storedLocal(),changed=false
@@ -253,6 +255,29 @@ final class CloudFolders {
   // Přesunutý adresář (stejná identita nebo známé relace uvnitř) si index ponechá; jinak nové stažení.
   if let old,!Topics.sameDestination(old,new){if !rebase(topic,from:old,to:new){forget(topic)}}
   NotificationCenter.default.post(name:.cloudFoldersChanged,object:nil)
+ }
+ /// Na webu přejmenovaná složka: adresář, který appka pojmenovala podle složky, se přejmenuje i s obsahem
+ /// (soubory, které appka nenahrává, jdou s ním). Adresář s vlastním názvem uživatele zůstává, mění se jen název složky.
+ /// Při otevřené relaci, chybějícím disku nebo chybě přejmenování zůstane adresář beze změny.
+ func followRename(_ previous:CloudFolderRecord,to name:String) {
+  guard !sessionIsOpen(),previous.stopped != true,previous.remoteDeleted != true,previous.unavailable != true,!previous.folder.isEmpty else{return}
+  let old=URL(fileURLWithPath:previous.folder,isDirectory:true),fresh=FolderDialogs.folderName(name)
+  guard old.lastPathComponent==FolderDialogs.folderName(previous.name),old.lastPathComponent != fresh,!Topics.volumeMissing(old.path) else{return}
+  var directory:ObjCBool=false
+  guard fm.fileExists(atPath:old.path,isDirectory:&directory),directory.boolValue else{return}
+  let parent=old.deletingLastPathComponent()
+  let target=parent.appendingPathComponent(uniqueName(fresh){fm.fileExists(atPath:parent.appendingPathComponent($0).path)},isDirectory:true)
+  let from=SessionIndex.key(old)
+  guard rename(old.path,target.path)==0 else{NSLog("Cloud folder directory not renamed: \(String(cString:strerror(errno)))");return}
+  let to=SessionIndex.key(target),index=SessionIndex.shared
+  index.movePaths(from:from,to:to)
+  guard let record=records.first(where:{$0.id==previous.id && $0.owner==previous.owner && $0.accountID==previous.accountID}) else{return}
+  do{try relocate(record.topic,path:target.path)}
+  catch{
+   // Nový adresář nejde použít (kolize s jinou složkou): vše zpět.
+   if rename(target.path,old.path)==0{index.movePaths(from:to,to:from)}
+   NSLog("Cloud folder directory rename reverted: \(error.localizedDescription)")
+  }
  }
  /// Přepíše záznamy indexu na nový kořen, pokud jde o tentýž přesunutý adresář.
  private func rebase(_ topic:Topic,from old:URL,to new:URL)->Bool {

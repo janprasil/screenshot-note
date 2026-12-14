@@ -191,7 +191,8 @@ final class SessionIndex {
   func moved(_ path:String)->String{path==old ? new:path.hasPrefix(prefix) ? new+path.dropFirst(old.count):path}
   for i in value.records.indices{value.records[i].file=moved(value.records[i].file);value.records[i].away=value.records[i].away.map(moved);value.records[i].trashNote=value.records[i].trashNote.map(moved)}
   value.generated=Dictionary(value.generated.map{(moved($0.key),$0.value)},uniquingKeysWith:{a,_ in a})
-  if let links=value.subfolders{value.subfolders=links.mapValues{SubfolderLink(path:moved($0.path),inode:$0.inode)}}
+  // Odkazy podsložek jsou klíčované kořenem složky (`kořen|id`); přesunutý kořen je přenese.
+  if let links=value.subfolders{value.subfolders=Dictionary(links.map{key,link in (key.hasPrefix(old+"|") ? new+key.dropFirst(old.count):key,SubfolderLink(path:moved(link.path),inode:link.inode))},uniquingKeysWith:{a,_ in a})}
   store=value
  }
  func isMigrated(_ url:URL)->Bool{store.migrated.contains(Self.key(url))}

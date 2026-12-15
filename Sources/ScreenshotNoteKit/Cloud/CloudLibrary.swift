@@ -848,9 +848,13 @@ final class CloudLibrary {
  private struct Failure:Codable{var count=0;var permanent=0;var timeouts=0;var next:Double=0;var message=""}
  private var failuresFile:URL{queue.appendingPathComponent(".failures.json")}
  private func failures()->[String:Failure]{(try? Data(contentsOf:failuresFile)).flatMap{try? JSONDecoder().decode([String:Failure].self,from:$0)} ?? [:]}
+ /// Nezapsané čítače chyb znamenají opakování bez odstupu; selhání se zaloguje.
  private func saveFailures(_ value:[String:Failure]) {
-  try? fm.createDirectory(at:queue,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
-  if value.isEmpty{try? fm.removeItem(at:failuresFile)}else{try? JSONEncoder().encode(value).write(to:failuresFile,options:.atomic)}
+  if value.isEmpty{bestEffort("outbox failure counters removal"){if fm.fileExists(atPath:failuresFile.path){try fm.removeItem(at:failuresFile)}};return}
+  bestEffort("outbox failure counters write") {
+   try fm.createDirectory(at:queue,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+   try JSONEncoder().encode(value).write(to:failuresFile,options:.atomic)
+  }
  }
  private func clearFailure(_ key:String){var all=failures();if all.removeValue(forKey:key) != nil{saveFailures(all)}}
  /// Mazání příloh má odstup po souboru fronty (relace a účet); odložení nebo zahození položky ruší odstupy relace ve všech účtech.

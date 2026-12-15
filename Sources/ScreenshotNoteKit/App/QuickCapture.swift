@@ -16,8 +16,8 @@ public struct CaptureRequest:Equatable {
 /// Snímek, který do konceptu nepatří: duplicita, název s lomítkem nebo soubor mimo adresář konceptu.
 struct ShotRejected:LocalizedError{var errorDescription:String?{L("Snímek se nepodařilo přidat do relace.")}}
 extension Draft {
- /// Jediné místo, kde místní snímek nebo záznam vstupuje do konceptu (okno poznámky i doručení bez okna).
- /// Snímek z iPhonu (RemoteSessions.moveRemote) má vlastní cestu s návratem přesunu; sjednocení je ve fázi 4.
+ /// Jediné místo, kde snímek nebo záznam vstupuje do konceptu: okno poznámky, doručení bez okna i snímek z iPhonu
+ /// do odloženého konceptu (RemoteSessions.moveRemote).
  /// Kontext z prohlížeče se zapíše jako <název>.context.json, nadpis a poznámka přijdou z akce Zkratek.
  mutating func appendShot(_ name:String,root:URL,context:Bool,request:CaptureRequest?)throws {
   // Jen běžný soubor přímo v adresáři konceptu (attributesOfItem nenásleduje symlink).

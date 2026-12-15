@@ -276,6 +276,10 @@ func directoryUnmodified(_ directory:URL,_ files:[String:String])->Bool {
  return found==Set(files.keys) && files.allSatisfy{fileHash(directory.appendingPathComponent($0.key))==$0.value}
 }
 
+/// Neúspěšné průchody migrace značek podle složky (jen v paměti).
+private var markerMigrationFailures:[String:Int]=[:]
+/// Po tolika neúspěšných průchodech se migrace složky vzdá; staré značky zůstanou a čtou se dál.
+let markerMigrationAttempts=10
 /// Odstraní staré značky z bloků, které nikdo neupravil, a zapíše je do indexu.
 func migrateLegacyMarkers(in folder:URL,skip:Set<String> = []) {
  let index=SessionIndex.shared
@@ -288,7 +292,9 @@ func migrateLegacyMarkers(in folder:URL,skip:Set<String> = []) {
  var failed=false
  index.batch {
   for file in files {
-   guard let data=try? boundedData(file,max:markdownReadLimit),let text=String(data:data,encoding:.utf8),text.contains("<!-- screenshot-note:") else{continue}
+   // Nečitelný soubor (iCloud placeholder, práva) není soubor bez značek: složka se dokončí až po jeho přečtení.
+   guard let data=try? boundedData(file,max:markdownReadLimit) else{failed=true;continue}
+   guard let text=String(data:data,encoding:.utf8),text.contains("<!-- screenshot-note:") else{continue}
    let ns=text as NSString
    var strips:[(NSRange,NSRange,SessionMetadata)]=[]
    for match in pattern.matches(in:text,range:NSRange(location:0,length:ns.length)) {
@@ -314,7 +320,14 @@ func migrateLegacyMarkers(in folder:URL,skip:Set<String> = []) {
    }
    if placed.count==1 && placed[0].0==0 && placed[0].1==total{writeSessionTag(file,placed[0].2.sessionID)}else{tagCombinedFile(file)}
   }
-  if !failed{index.markMigrated(folder)}
+  // Trvale nečitelný nebo nezapsatelný soubor nesmí spouštět migraci při každé synchronizaci.
+  let key=SessionIndex.key(folder)
+  if failed {
+   markerMigrationFailures[key,default:0]+=1
+   guard markerMigrationFailures[key,default:0]>=markerMigrationAttempts else{return}
+   stateLog.error("legacy marker migration gave up after \(markerMigrationAttempts, privacy: .public) passes")
+  }
+  markerMigrationFailures[key]=nil;index.markMigrated(folder)
  }
 }
 /// Svazek a inode položky; pro rozpoznání přejmenování a výměny kořene.

@@ -559,7 +559,7 @@ final class CloudFolders {
     for j in ranges.indices where j>i{ranges[j].location+=delta}
    }
    let normalized=output as String,hash=sessionFingerprint(Data(normalized.utf8))
-   if normalized != text,(try? Data(normalized.utf8).write(to:file,options:.atomic))==nil{continue}
+   if normalized != text,!bestEffort("tag line write",{try Data(normalized.utf8).write(to:file,options:.atomic)}){continue}
    // Nezařazená změna (cizí relace, chyba fronty) drží soubor jako ručně upravený.
    let local=queued.count<changed.count
    index.batch {
@@ -589,7 +589,7 @@ final class CloudFolders {
    let piece=(text as NSString).substring(with:range)
    guard let normal=revertTagLines(piece,blocks:[TagBlock(start:0,length:(piece as NSString).length,template:target.template,tags:tags,hash:nil)])?.restored else{continue}
    let output=(text as NSString).replacingCharacters(in:range,with:normal),delta=(normal as NSString).length-range.length,hash=sessionFingerprint(Data(output.utf8))
-   if output != text,(try? Data(output.utf8).write(to:file,options:.atomic))==nil{continue}
+   if output != text,!bestEffort("rejected tag line write",{try Data(output.utf8).write(to:file,options:.atomic)}){continue}
    index.batch {
     for (j,record) in group.enumerated() {
      var next=record
@@ -617,7 +617,8 @@ final class CloudFolders {
    // Beze změny textu soubor zůstane, jak je (i ve starším tvaru), aby přepis nevypadal jako místní úprava.
    if fields.title==r.title && fields.comment==r.comment && fields.captions==r.images.map({r.notes[$0] ?? ""}){written=true;continue}
    let screenshots=renderImageBlocks(zip(r.images,fields.captions.map(escapeServerMarkdown)).map{ImageBlock(name:$0.0,caption:$0.1)},template:r.imageTemplate)
-   guard (try? Data(renderSessionTemplate(r.template,title:titleWithoutLinks(fields.title.isEmpty ? (r.fallback.flatMap{$0.isEmpty ? nil:$0} ?? DefaultTitle.global ?? builtInSessionTitle):fields.title),screenshots:screenshots,text:escapeServerMarkdown(fields.comment),author:serverTitle(r.author ?? ""),tags:r.tags ?? []).utf8).write(to:file,options:.atomic)) != nil else{continue}
+   let text=renderSessionTemplate(r.template,title:titleWithoutLinks(fields.title.isEmpty ? (r.fallback.flatMap{$0.isEmpty ? nil:$0} ?? DefaultTitle.global ?? builtInSessionTitle):fields.title),screenshots:screenshots,text:escapeServerMarkdown(fields.comment),author:serverTitle(r.author ?? ""),tags:r.tags ?? [])
+   guard bestEffort("kept local edit write",{try Data(text.utf8).write(to:file,options:.atomic)}) else{continue}
    writeSessionTag(file,r.id);written=true
   }
   return written
@@ -1376,16 +1377,15 @@ final class CloudFolders {
    let stem=(original.lastPathComponent as NSString).deletingPathExtension
    let parent=fm.fileExists(atPath:original.deletingLastPathComponent().path) ? original.deletingLastPathComponent():base
    let target=parent.appendingPathComponent(uniqueName(stem){fm.fileExists(atPath:parent.appendingPathComponent($0+".md").path)}+".md")
-   if (try? fm.moveItem(at:current,to:target)) != nil{next.file=SessionIndex.key(target)}
+   if bestEffort("restored session move",{try fm.moveItem(at:current,to:target)}){next.file=SessionIndex.key(target)}
   }
   if let hash=next.files.removeValue(forKey:current.lastPathComponent){next.files[URL(fileURLWithPath:next.file).lastPathComponent]=hash}
   var renamed:[String:String]=[:]
   for image in record.rootMoved ?? [] where fm.fileExists(atPath:trash.appendingPathComponent("assets/"+image).path) {
    let stem=(image as NSString).deletingPathExtension,ext=(image as NSString).pathExtension
    let name=uniqueName(stem){candidate in [ext,"mp4","frames"].contains{fm.fileExists(atPath:assets.appendingPathComponent(candidate+"."+$0).path)}}+"."+ext
-   try? fm.createDirectory(at:assets,withIntermediateDirectories:true)
-   if (try? fm.moveItem(at:trash.appendingPathComponent("assets/"+image),to:assets.appendingPathComponent(name))) != nil {
-    for (source,side) in zip(assetVideoFiles(trash.appendingPathComponent("assets"),image),assetVideoFiles(assets,name)) where fm.fileExists(atPath:source.path) && !fm.fileExists(atPath:side.path){try? fm.moveItem(at:source,to:side)}
+   if bestEffort("restored image move",{try fm.createDirectory(at:assets,withIntermediateDirectories:true);try fm.moveItem(at:trash.appendingPathComponent("assets/"+image),to:assets.appendingPathComponent(name))}) {
+    for (source,side) in zip(assetVideoFiles(trash.appendingPathComponent("assets"),image),assetVideoFiles(assets,name)) where fm.fileExists(atPath:source.path) && !fm.fileExists(atPath:side.path){bestEffort("restored video move"){try fm.moveItem(at:source,to:side)}}
     if name != image{renamed[image]=name}
    }
   }
@@ -1402,7 +1402,7 @@ final class CloudFolders {
    let markdown=URL(fileURLWithPath:next.file),key=markdown.lastPathComponent
    if let text=(try? boundedData(markdown,max:markdownReadLimit)).flatMap({String(data:$0,encoding:.utf8)}) {
     let pristine=fileHash(markdown)==next.files[key],output=rewriteImageLinks(text,order:record.images,rename:renamed)
-    if output != text,(try? Data(output.utf8).write(to:markdown,options:.atomic)) != nil {
+    if output != text,bestEffort("image links write",{try Data(output.utf8).write(to:markdown,options:.atomic)}) {
      writeSessionTag(markdown,record.id)
      if pristine{next.files[key]=sessionFingerprint(Data(output.utf8));next.length=(output as NSString).length;next.hash=sessionFingerprint(Data(output.utf8));next.heading=firstLine(output)}
     }
@@ -1496,7 +1496,7 @@ final class CloudFolders {
     guard let note=record.note,let stem=record.stem,let renamed=retainImages(record,base:base) else{return false}
     let body=cloudSessionBody(note,images:record.images.map{renamed[$0] ?? $0},fallbackTitle:record.fallback.flatMap{$0.isEmpty ? nil:$0})
     let file=trash.appendingPathComponent(uniqueName(stem){fm.fileExists(atPath:trash.appendingPathComponent($0+".md").path)}+".md")
-    guard (try? Data(body.utf8).write(to:file,options:.withoutOverwriting)) != nil else{return false}
+    guard bestEffort("retained combined session write",{try Data(body.utf8).write(to:file,options:.withoutOverwriting)}) else{return false}
     writeSessionTag(file,record.id)
    } else if isRoot(record,base) {
     // Obrázky dřív než Markdown, aby šlo přepsat odkazy na přejmenované.
@@ -1504,17 +1504,19 @@ final class CloudFolders {
     let markdown=URL(fileURLWithPath:record.file)
     if fm.fileExists(atPath:markdown.path),!SessionIndex.key(markdown).hasPrefix(SessionIndex.key(trash)+"/") {
      let target=trash.appendingPathComponent(uniqueName(markdown.deletingPathExtension().lastPathComponent){fm.fileExists(atPath:trash.appendingPathComponent($0+".md").path)}+".md")
-     guard (try? fm.moveItem(at:markdown,to:target)) != nil else{return false}
+     guard bestEffort("retained session move",{try fm.moveItem(at:markdown,to:target)}) else{return false}
      if !renamed.isEmpty,let text=(try? boundedData(target,max:markdownReadLimit)).flatMap({String(data:$0,encoding:.utf8)}) {
       let output=rewriteImageLinks(text,order:record.images,rename:renamed)
-      if output != text{try? Data(output.utf8).write(to:target,options:.atomic);writeSessionTag(target,record.id)}
+      if output != text,bestEffort("retained image links write",{try Data(output.utf8).write(to:target,options:.atomic)}){writeSessionTag(target,record.id)}
      }
     }
    } else {
     let directory=record.directory
     if fm.fileExists(atPath:directory.path),SessionIndex.key(directory).hasPrefix(SessionIndex.key(base)+"/"),!SessionIndex.key(directory).hasPrefix(SessionIndex.key(trash)+"/") {
-     guard (try? fm.createDirectory(at:trash,withIntermediateDirectories:true)) != nil,
-      (try? fm.moveItem(at:directory,to:trash.appendingPathComponent(uniqueName(directory.lastPathComponent){fm.fileExists(atPath:trash.appendingPathComponent($0).path)}))) != nil else{return false}
+     guard bestEffort("retained session directory move",{
+      try fm.createDirectory(at:trash,withIntermediateDirectories:true)
+      try fm.moveItem(at:directory,to:trash.appendingPathComponent(uniqueName(directory.lastPathComponent){fm.fileExists(atPath:trash.appendingPathComponent($0).path)}))
+     }) else{return false}
     }
    }
   }
@@ -2192,7 +2194,7 @@ extension CloudFolders {
    }
    if let text=(try? boundedData(markdown,max:markdownReadLimit)).flatMap({String(data:$0,encoding:.utf8)}) {
     let key=markdown.lastPathComponent,pristine=fileHash(markdown)==next.files[key],output=rewriteImageLinks(text,order:record.images,rename:renamed)
-    if output != text,(try? Data(output.utf8).write(to:markdown,options:.atomic)) != nil {
+    if output != text,bestEffort("image links write",{try Data(output.utf8).write(to:markdown,options:.atomic)}) {
      if pristine{next.files[key]=sessionFingerprint(Data(output.utf8));next.length=(output as NSString).length;next.hash=sessionFingerprint(Data(output.utf8));next.heading=firstLine(output)}
     }
    }

@@ -223,7 +223,9 @@ extension AppDelegate {
   for image in images{
    let name=UUID().uuidString+".png"
    guard moveRemoteItem(root.appendingPathComponent(image),to:folder.appendingPathComponent(name)) else{continue}
-   draft.images.append(name);renamed[name]=image
+   // Stejná kontrola jako u snímku z Macu; odmítnutý snímek se vrátí a počká zvlášť.
+   do{try draft.appendShot(name,root:folder,context:false,request:nil)}catch{_ = moveRemoteItem(folder.appendingPathComponent(name),to:root.appendingPathComponent(image));continue}
+   renamed[name]=image
    notes.apply(image,as:name,to:&draft)
   }
   do{try stage(draft,root:folder)}catch{

@@ -246,6 +246,8 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
  /// immediate přeskočí nastavení záznamu a použije zapamatovanou volbu (akce Zkratek).
  func startRecording(request:CaptureRequest?=nil,maxDuration:TimeInterval?=nil,immediate:Bool=false,started:((RecordingController.StartOutcome)->Void)?=nil) {
   guard !capturing,!browsingSavedSessions,recording.state == .idle,!deliveringRecording else{return}
+  // „Hned uložit“ ověří zvolenou složku hned jako snímek; při doručení znovu (mohla mezitím zmizet).
+  if request?.saveNow == true{do{_ = try quickTopic(request)}catch{started?(.failed);notifyLater(L("Uložení se nepodařilo: ")+error.localizedDescription);return}}
   if request?.saveNow != true{composer?.collapseCompact()}
   recordingBrowser=browserCaptureTarget();recordingRequest=request
   // Rozšíření v režimu „jen během relace“ začne nahrávat se začátkem záznamu; konec řeší updateRecordingState a recordingFinished.
@@ -331,8 +333,8 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
     if target != poster{do{for (source,side) in zip([poster]+contextSidecars(poster)+videoSidecars(poster),[target]+contextSidecars(target)+videoSidecars(target)) where fm.fileExists(atPath:source.path){try fm.moveItem(at:source,to:side)}}
     catch{removeAnnotatedImage(target);if active == nil{try? fm.removeItem(at:root)};throw error}}
     if let active {
-     guard active.appendCapturedImage(target.lastPathComponent,context:attached,request:request) else{removeAnnotatedImage(target);active.expandCompact();return}
-     active.snapshotFields();self.autosave(active.draft,root:root);active.expandCompact();active.window.makeKeyAndOrderFront(nil)
+     guard self.appendToComposer(active,target,root:root,attached:attached,request:request) else{active.expandCompact();return}
+     active.expandCompact();active.window.makeKeyAndOrderFront(nil)
     }else{self.deliverCapture(target.lastPathComponent,draft:draft,root:root,attached:attached,request:request,quick:saveNow)}
    }catch{if !saveNow{self.composer?.expandCompact()};showError((saveNow ? L("Uložení se nepodařilo: "):"")+error.localizedDescription)}
   }
@@ -467,6 +469,12 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
   return try workingDraft(from:saved[index-1].1,topic:saved[index-1].0,root:root)
  }
 
+ /// Snímek nebo záznam do otevřeného okna poznámky: přidání a uložení konceptu, odmítnutý soubor zmizí.
+ /// Okna vrací volající podle toho, jak je před focením nebo záznamem schoval (Dock, nebo kompaktní okno).
+ func appendToComposer(_ active:Composer,_ file:URL,root:URL,attached:Bool,request:CaptureRequest?)->Bool {
+  guard active.appendCapturedImage(file.lastPathComponent,context:attached,request:request) else{removeAnnotatedImage(file);return false}
+  active.snapshotFields();autosave(active.draft,root:root);return true
+ }
  /// Doručení snímku nebo záznamu bez otevřeného okna poznámky: „hned uložit“ uloží novou relaci, jinak se otevře koncept.
  /// Cílová složka rychlého uložení se ověří až tady, u snímku i záznamu stejně. false = snímek se nepřidal nebo relace zůstala mezi neuloženými.
  @discardableResult func deliverCapture(_ name:String,draft before:Draft,root:URL,attached:Bool,request:CaptureRequest?,quick:Bool)->Bool {
@@ -563,8 +571,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
     let attached=files.map{(try? $0.restrictingElements(to:geometry).attaching(geometry).write(besides:file)) != nil} ?? false
     if attached,geometry != nil,ElementDebug.enabled{DispatchQueue.global(qos:.utility).async{if let debug=ElementDebug.render(image:file,elements:mapElements(contextFile:contextSidecars(file)[0])){NSLog("Browser bridge element map: %@",debug.path)}}}
     if let active=active {
-     guard active.appendCapturedImage(file.lastPathComponent,context:attached,request:request) else{removeAnnotatedImage(file);restoreWindows();restoreComposer();finish(.failed);return}
-     active.snapshotFields();self.autosave(active.draft,root:root)
+     guard self.appendToComposer(active,file,root:root,attached:attached,request:request) else{restoreWindows();restoreComposer();finish(.failed);return}
      // Keep an open annotation/Markdown editor in front. Otherwise grow from the Dock with the new thumbnail.
      restoreWindows()
      if !active.childEditorOpen {active.returnFromDock(expand:true)}

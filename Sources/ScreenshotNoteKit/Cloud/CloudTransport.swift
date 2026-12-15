@@ -36,6 +36,14 @@ struct CloudFailure: LocalizedError {
    case let other?: return .unknown(other)
   }
  }
+ /// 404, kterou ověřeně poslalo API (obálka `not_found` se známým důvodem nebo bez něj): objekt na serveru není.
+ /// Holá 404 (proxy, výchozí stránka Next při nasazení) a neznámý důvod jsou přechodné, zkusí se znovu.
+ var isConfirmedNotFound: Bool {
+  switch notFoundReason {
+   case .deleted?, .retention?, .blocked?: return true
+   case .unknown?, nil: return false
+  }
+ }
 }
 
 /// Důvod 404 podle `error.reason` z API. Počítá se pro každou 404 s kódem `not_found`, ale `.deleted`

@@ -13,7 +13,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
  var unsavedEntry:NSMenuItem?
  var updateEntry:NSMenuItem?
  let cloudSettings=CloudSettings()
- var item:NSStatusItem!;var statusMenu:NSMenu?;let hotkeys=Hotkeys();var settings:SettingsController!;var composer:Composer?;var capturing=false;var browsingSavedSessions=false;var session:URL?
+ var item:NSStatusItem!;var statusMenu:NSMenu?;let hotkeys=Hotkeys();var settings:SettingsController!;var composer:Composer?{didSet{syncBrowserSession()}};var capturing=false{didSet{syncBrowserSession()}};var browsingSavedSessions=false;var session:URL?
  /// Appka končí: vzdálené série se odkládají bez oken.
  var terminatingRemote=false
  /// Název cílové relace po sériích pro indikátor.
@@ -25,7 +25,9 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
  /// Požadavek akce Zkratek pro video (složka, texty, hned uložit).
  private var recordingRequest:CaptureRequest?
  /// Hotové video čeká na kontext a doručení do konceptu; snímek ani nový záznam zatím ne.
- private var deliveringRecording=false
+ private var deliveringRecording=false{didSet{syncBrowserSession()}}
+ /// Snímek nebo záznam právě začíná: relace se otevře dřív, než vznikne okno, snímání nebo stav záznamu.
+ private var browserSessionStarting=false{didSet{syncBrowserSession()}}
  /// Snímek, výběr relace nebo záznam právě běží; nová akce by se tiše nespustila.
  /// Zrušení probíhajícího výběru oblasti zvenku (zastavená zkratka); jen do výběru, pak už je snímek pořízený.
  var cancelPendingCapture:(()->Void)?
@@ -240,10 +242,29 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
   guard !capturing,!browsingSavedSessions,recording.state == .idle,!deliveringRecording else{return}
   if request?.saveNow != true{composer?.collapseCompact()}
   recordingBrowser=browserCaptureTarget();recordingRequest=request
+  // Rozšíření v režimu „jen během relace“ začne nahrávat se začátkem záznamu; konec řeší updateRecordingState a recordingFinished.
+  browserSessionStarting=true
   recording.start(output:fm.temporaryDirectory.appendingPathComponent("ScreenshotNote-\(UUID().uuidString).mp4"),maxDuration:maxDuration,immediate:immediate,started:started)
  }
+ /// ID relace pro rozšíření; appka má jen jeden rozpracovaný koncept.
+ static let browserSession="draft"
+ /// Relace pro režim rozšíření „jen během relace“: otevřené okno poznámky, snímání nebo záznam do ní.
+ /// Uložení, zahození i odložení okno zavře a relaci ukončí.
+ /// Konec se posílá se zpožděním: předání mezi stavy (snímek → okno, záznam → doručení) relaci nesmí přerušit,
+ /// jinak by rozšíření smazalo, co nahrálo.
+ func syncBrowserSession(){
+  let open=browserSessionStarting || composer != nil || capturing || deliveringRecording || recording.state != .idle
+  browserSessionEnd?.cancel();browserSessionEnd=nil
+  if open{BrowserBridge.shared.setSession(Self.browserSession,open:true);return}
+  let end=DispatchWorkItem{BrowserBridge.shared.setSession(Self.browserSession,open:false)}
+  browserSessionEnd=end;DispatchQueue.main.asyncAfter(deadline:.now()+Self.browserSessionGrace,execute:end)
+ }
+ static let browserSessionGrace:TimeInterval=2
+ private var browserSessionEnd:DispatchWorkItem?
  func updateRecordingState() {
   let active=recording.state != .idle
+  // Stav záznamu relaci drží dál sám.
+  if active{browserSessionStarting=false}else{syncBrowserSession()}
   // Esc zastaví výběr, odpočet i záznam, i když je v popředí jiná aplikace.
   hotkeys.setEscape(recording.state.stopsOnEscape)
   composer?.setRecordingState(recording.state)
@@ -265,6 +286,8 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
  }
  /// Hotový záznam: poster jako obrázek položky, video a snímky vedle něj, kontext prohlížeče za celou dobu.
  func recordingFinished(_ result:Result<RecordingResult,Error>?) {
+  // I záznam, který vůbec nezačal (chybí oprávnění), relaci ukončí; doručení ji drží přes deliveringRecording.
+  defer{browserSessionStarting=false}
   guard let result else{composer?.expandCompact();return}
   let recorded:RecordingResult
   switch result{case .failure(let error):composer?.expandCompact();showError(error.localizedDescription);return;case .success(let value):recorded=value}
@@ -332,7 +355,11 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
   let unsaved=unsavedQuickSessions().count;unsavedEntry?.isHidden=unsaved == 0;unsavedEntry?.title=LF("Neuložené relace (%d)…",unsaved)
   updateEntry?.title=Updates.shared.updateWaiting ? L("Nainstalovat aktualizaci…"):L("Zkontrolovat aktualizace…")
  }
- func applicationWillTerminate(_ notification:Notification){if LinkFeature.enabled{terminatingRemote=true;LinkHost.shared.stop();RemoteCaptureService.shared.clear()}}
+ func applicationWillTerminate(_ notification:Notification){
+  // Bridge po ukončení appky pošle offline hello taky; tohle ukončí relaci hned.
+  BrowserBridge.shared.setSession(Self.browserSession,open:false)
+  if LinkFeature.enabled{terminatingRemote=true;LinkHost.shared.stop();RemoteCaptureService.shared.clear()}
+ }
  /// Ukončení aplikace (i odhlášení systému) odloží otevřenou poznámku jako rozpracovanou.
  func applicationShouldTerminate(_ sender:NSApplication)->NSApplication.TerminateReply {
   guard let composer,let root=session else{return .terminateNow}
@@ -490,11 +517,13 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
    // Kontext z prohlížeče v popředí se žádá souběžně se snímkem; bez rozšíření je nil hned.
    var browser:BrowserWindow?
    let folder=draft.topic.flatMap{saved in Topics.all.first{$0.id==saved.id}}
+   // Začátek relace jde rozšíření před žádostí o kontext; dál ji drží capturing.
+   browserSessionStarting=true
    let context=PendingCaptureContext.start(topic:folder,target:{browser=browserCaptureWindow();return browser?.target})
    // Mapa elementů u celé obrazovky i výřezu, jen když ji politika složky zapíná.
    let window=context != nil && folder?.effectiveContextPolicy?.includeElements==true ? browser?.bounds:nil
    let probe=window.flatMap{bounds in browser.flatMap{WebAreaProbe(pid:$0.pid,window:bounds)}}
-   capturing=true
+   capturing=true;browserSessionStarting=false
    // Okno poznámky odletí k Docku samo; s otevřeným editorem se jen schová s ostatními.
    let docking=open.flatMap{($0.window.isVisible || $0.isReturningFromDock) && !$0.childEditorOpen ? $0:nil}
    hiddenWindows=NSApp.orderedWindows.filter{$0.isVisible && $0 !== docking?.window && !($0 is DockProxyWindow)}

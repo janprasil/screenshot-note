@@ -2,6 +2,16 @@
 
 How the app stores, syncs and shows the browser context from the Screenshot Note Context Chrome extension. The wire protocol and bundle format are in the extension repository: `docs/PROTOCOL.md` in `screenshot-note-chrome-extension`.
 
+## Sessions for the extension
+
+The extension can record only while a session is open ("Only during a session" in its popup). The app reports one session, ID `draft`, through `BrowserBridge.setSession` (`session.start` / `session.end`, see the extension's `docs/PROTOCOL.md`):
+
+- Open while the note window exists, a screenshot is being taken, or a screen recording runs or is being delivered (`AppDelegate.syncBrowserSession`). A screenshot and a recording send `session.start` before the context request, so the first screenshot asks too and gets what the extension has. Any open note window counts, also one opened without a screenshot (a parked draft, a saved session, an iPhone handover that opens the window).
+- `session.end` waits 2 s (`browserSessionGrace`) and is cancelled when the session reopens, so handovers (screenshot → note window, recording → delivery) do not end it and the extension keeps what it recorded.
+- Saving, discarding or parking closes the note window and ends the session; quitting the app ends it too. A crash is covered by the bridge's offline `hello`, which ends every session in the extension.
+- After every `hello` from an extension the app re-sends its open sessions, because the extension ends all sessions on `hello`.
+- "Save now" captures open and end the session around the single screenshot. Shots from the iPhone that land in a session without opening the window do not request browser context and do not open a session.
+
 ## Storage
 
 ```text

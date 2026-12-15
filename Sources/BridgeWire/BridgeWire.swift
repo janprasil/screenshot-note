@@ -10,6 +10,10 @@ public enum BridgeWire {
  public static var defaultSocketPath:String{
   FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Screenshot Note/bridge.sock").path
  }
+ /// Začátek nebo konec relace pro režim rozšíření „jen během relace“ (session.start / session.end).
+ public static func sessionMessage(_ id:String,open:Bool)->Data?{
+  try? JSONSerialization.data(withJSONObject:["type":open ? "session.start":"session.end","session":id])
+ }
  public static func frame(_ payload:Data)->Data{
   var length=UInt32(payload.count).littleEndian
   var data=Data(bytes:&length,count:4);data.append(payload);return data

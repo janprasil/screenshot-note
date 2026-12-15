@@ -523,15 +523,15 @@ enum FolderDialogs {
   for item in library.parkedItems {
    NSApp.activate(ignoringOtherApps:true)
    let alert=NSAlert()
-   alert.messageText=item.stranded ? LF("Relace „%@“ čeká ve frontě jiného účtu nebo odpojeného Macu.",item.title):LF("Relace „%@“ se nenahrála do cloudu.",item.title)
+   alert.messageText=item.stranded ? LF("Relace „%@“ čeká ve frontě jiného účtu nebo odpojeného Macu.",item.title):item.kind == .removal ? LF("Z relace „%@“ se v cloudu neodebral kontext stránky.",item.title):LF("Relace „%@“ se nenahrála do cloudu.",item.title)
    var info:[String]=[]
-   switch item.kind{case .upload:info.append(L("Nová relace se snímky."));case .addition:info.append(L("Doplnění relace o nové snímky."));case .edit:info.append(L("Úprava textu relace."))}
+   switch item.kind{case .upload:info.append(L("Nová relace se snímky."));case .addition:info.append(L("Doplnění relace o nové snímky."));case .edit:info.append(L("Úprava textu relace."));case .removal:info.append(L("Odebrání kontextu stránky a HAR z cloudu."))}
    if let reason=item.reason{info.append(reason)}
    if item.stranded{info.append(L("Nahraje se po připojení stejného účtu. Mezitím ji můžeš uložit lokálně."))}
    alert.informativeText=info.joined(separator:"\n\n")
    var actions:[String]=[]
    if item.retryable{alert.addButton(withTitle:L("Zkusit znovu"));actions.append("retry")}
-   alert.addButton(withTitle:L("Uložit lokálně…"));actions.append("save")
+   if item.kind != .removal{alert.addButton(withTitle:L("Uložit lokálně…"));actions.append("save")}
    alert.addButton(withTitle:L("Zahodit…"));actions.append("discard")
    let later=alert.addButton(withTitle:L("Později"));later.keyEquivalent="\u{1b}";actions.append("later")
    alert.window.level = .modalPanel
@@ -547,9 +547,10 @@ enum FolderDialogs {
      guard panel.runModal() == .OK,let url=panel.url else{continue}
      NSWorkspace.shared.activateFileViewerSelecting([try library.saveParkedLocally(item,to:url)])
     default:
-     let confirm=NSAlert();confirm.messageText=LF("Zahodit relaci „%@“?",item.title);confirm.informativeText=L("Položka se přesune do Koše v macOS a do cloudu se nenahraje.")
+     let confirm=NSAlert();confirm.messageText=item.kind == .removal ? LF("Zahodit odebrání kontextu z relace „%@“?",item.title):LF("Zahodit relaci „%@“?",item.title)
+     confirm.informativeText=item.kind == .removal ? L("Přílohy, které se neodebraly, zůstanou v cloudu."):L("Položka se přesune do Koše v macOS a do cloudu se nenahraje.")
      confirm.addButton(withTitle:L("Zahodit")).hasDestructiveAction=true;confirm.addButton(withTitle:L("Zrušit"))
-     if confirm.runModal() == .alertFirstButtonReturn{try library.discardParked(item)}
+     if confirm.runModal() == .alertFirstButtonReturn{try library.discardParked(item,permanently:item.kind == .removal)}
     }
    } catch {showError(error.localizedDescription)}
   }

@@ -372,19 +372,31 @@ final class CloudLibrary {
  }
  func enqueueAttachmentRemoval(_ draft:Draft,sessionID:UUID)throws {
   let indices=Self.removedAttachmentIndices(draft);guard !indices.isEmpty,let c=connection,let owner=c.ownerID else{return}
-  let file=removalsDirectory.appendingPathComponent(sessionID.uuidString.lowercased()+".json")
-  let pending=(try? Data(contentsOf:file)).flatMap{try? JSONDecoder().decode(AttachmentRemoval.self,from:$0)}.flatMap{$0.endpoint==c.endpoint && $0.ownerID==owner ? $0:nil}
-  let all=Array(Set((pending?.indices ?? [])+indices)).sorted()
+  try storeRemoval(AttachmentRemoval(endpoint:c.endpoint,ownerID:owner,sessionID:sessionID,indices:indices));didChange?()
+ }
+ /// Zapíše mazání do fronty a sloučí ho s čekajícím mazáním stejného účtu. Čekající mazání jiného účtu
+ /// (fronta je po relacích) se nepřepíše: přesune se do Odložených, kde ho jde zahodit nebo poslat po přepnutí účtu.
+ private func storeRemoval(_ removal:AttachmentRemoval)throws {
+  let file=removalsDirectory.appendingPathComponent(removal.sessionID.uuidString.lowercased()+".json");var merged=removal
+  if let pending=readRemoval(file) {
+   if pending.endpoint==removal.endpoint && pending.ownerID==removal.ownerID{merged.indices=Array(Set(pending.indices+removal.indices)).sorted()}
+   else {
+    parkRemoval(file,pending,reason:L("Odebrání kontextu z jiného účtu se neodeslalo. Přepni na ten účet a zkus to znovu, nebo ho zahoď."))
+    if let still=readRemoval(file),still.endpoint != removal.endpoint || still.ownerID != removal.ownerID{throw CloudFailure(L("Odebrání kontextu se nepodařilo uložit do fronty."))}
+   }
+  }
   try fm.createDirectory(at:removalsDirectory,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
-  try JSONEncoder().encode(AttachmentRemoval(endpoint:c.endpoint,ownerID:owner,sessionID:sessionID,indices:all)).write(to:file,options:.atomic);didChange?()
+  try JSONEncoder().encode(merged).write(to:file,options:.atomic)
  }
  private func removals()->[(URL,AttachmentRemoval)] {
   guard let c=connection else{return []}
   return ((try? fm.contentsOfDirectory(at:removalsDirectory,includingPropertiesForKeys:nil)) ?? []).filter{$0.pathExtension=="json"}.compactMap{file in
-   (try? Data(contentsOf:file)).flatMap{try? JSONDecoder().decode(AttachmentRemoval.self,from:$0)}.flatMap{$0.endpoint==c.endpoint && $0.ownerID==c.ownerID ? (file,$0):nil}
+   readRemoval(file).flatMap{$0.endpoint==c.endpoint && $0.ownerID==c.ownerID ? (file,$0):nil}
   }
  }
- /// Mazání příloh čeká na nahrání doplnění stejné relace; chybějící relace (404) frontu uzavře.
+ private func readRemoval(_ file:URL)->AttachmentRemoval?{(try? Data(contentsOf:file)).flatMap{try? JSONDecoder().decode(AttachmentRemoval.self,from:$0)}}
+ /// Mazání příloh čeká na nahrání doplnění stejné relace. Konečná je jen ověřená 404 z API (příloha ani relace na serveru není).
+ /// Holá 404, koš (409 session_trashed) a souběh (409 job_conflict) se zkusí znovu s odstupem; 400 a 403 mazání odloží (Odložené…).
  @MainActor private func sendRemovals(endpoint:CloudEndpoint,connection c:CloudConnection)async throws {
   for (file,item) in removals() {
    if stopped(nil,item.sessionID){try? fm.removeItem(at:file);continue}
@@ -394,17 +406,43 @@ final class CloudLibrary {
     for index in item.indices where (1...30).contains(index) {
      for kind in ["context","har"] {
       do{_ = try await CloudTransport.shared.request(endpoint,"/api/v1/sessions/\(item.sessionID.uuidString.lowercased())/attachments/\(index)/\(kind)",method:"DELETE",token:c.token)}
-      catch let failure as CloudFailure where failure.status==404{}
-      // Bez oprávnění nebo v koši se mazání neopakuje; přílohy zůstanou na serveru.
-      catch let failure as CloudFailure where [400,403,409].contains(failure.status){lastError=failure.message;break}
+      catch let failure as CloudFailure where failure.isConfirmedNotFound{}
      }
     }
-    try? fm.removeItem(at:file);clearFailure(key)
-   } catch {
+    settleRemoval(file,sent:item);clearFailure(key)
+   }
+   // Odmítnutí (neplatný požadavek, cizí relace, zařízení bez práva) opakování nespraví; přílohy zůstávají na serveru.
+   catch let failure as CloudFailure where failure.status==400 || failure.status==403 {
+    let reason=failure.isRoleForbidden ? LF("Kontext stránky z relace „%@“ v týmové složce smí odebrat jen autor nebo správce. V cloudu zůstal.",sessionTitle(item.sessionID))
+     :LF("Server odmítl odebrat kontext stránky z relace „%@“: %@",sessionTitle(item.sessionID),failure.message)
+    parkRemoval(file,item,reason:reason)
+   }
+   catch {
     let (stop,parkIt)=noteFailure(error,key:key);if stop{throw error}
-    if parkIt{try? fm.removeItem(at:file);lastError=(error as? CloudFailure)?.message ?? error.localizedDescription}
+    if parkIt{parkRemoval(file,item,reason:LF("Odebrání kontextu stránky z relace „%@“ opakovaně selhalo: %@",sessionTitle(item.sessionID),(error as? CloudFailure)?.message ?? error.localizedDescription))}
    }
   }
+ }
+ /// Název cloudové relace z indexu (pro hlášky fronty bez vlastního textu).
+ private func sessionTitle(_ id:UUID)->String {
+  let lower=id.uuidString.lowercased(),title=SessionIndex.shared.all.first{$0.isCloud && $0.id==lower}?.title.trimmingCharacters(in:.whitespacesAndNewlines) ?? ""
+  return title.isEmpty ? L("Relace bez názvu"):title
+ }
+ /// Odloží mazání příloh mezi odložené; když se odložení nepovede, zůstane ve frontě.
+ private func parkRemoval(_ file:URL,_ item:AttachmentRemoval,reason:String) {
+  lastError=reason
+  guard let target=try? parkedLocation("removal-"+item.sessionID.uuidString.lowercased()),
+        (try? fm.createDirectory(at:target,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])) != nil,
+        (try? JSONEncoder().encode(item).write(to:target.appendingPathComponent("removal.json"),options:.atomic)) != nil else{return}
+  try? Data(reason.utf8).write(to:target.appendingPathComponent("reason.txt"),options:.atomic)
+  settleRemoval(file,sent:item);clearFailure("removal:"+item.sessionID.uuidString.lowercased());didChange?()
+ }
+ /// Odeslané (nebo odložené) mazání se uzavře; indexy přidané do fronty během odesílání v ní zůstanou.
+ private func settleRemoval(_ file:URL,sent:AttachmentRemoval) {
+  // Soubor mezitím zmizel nebo patří jinému účtu (přepnutí účtu během odesílání): zůstane, jak je.
+  guard var current=readRemoval(file),current.endpoint==sent.endpoint,current.ownerID==sent.ownerID,current.sessionID==sent.sessionID else{return}
+  current.indices=current.indices.filter{!sent.indices.contains($0)}
+  if current.indices.isEmpty || (try? JSONEncoder().encode(current).write(to:file,options:.atomic)) == nil{try? fm.removeItem(at:file)}
  }
  /// Rozpracované doplnění relace, které ještě není potvrzené serverem.
  func hasPending(_ id:UUID)->Bool{jobs().contains{$0.1.sessionID==id} || edits().contains{$0.1.sessionID==id}}
@@ -487,8 +525,9 @@ final class CloudLibrary {
      if current.tags==nil && current.sending==nil{try? fm.removeItem(at:file)}else{try? JSONEncoder().encode(current).write(to:file,options:.atomic)}
     }
    }
-   catch let failure as CloudFailure where failure.status==404 || (failure.status==409 && ["session_trashed","folder_trashed"].contains(failure.code ?? "")) {
-    parkTagEdit(file,entry,change,reason:failure.status==404 ? L("Úpravu relace se nepodařilo nahrát: server ji nepodporuje nebo relace neexistuje. Úprava zůstala odložená ve frontě."):L("Relace je na webu v koši. Úprava zůstala odložená ve frontě."))
+   // Holá 404 a 405 (proxy, nasazení) jsou přechodné; odkládá jen ověřená 404 z API.
+   catch let failure as CloudFailure where failure.isConfirmedNotFound || (failure.status==409 && ["session_trashed","folder_trashed"].contains(failure.code ?? "")) {
+    parkTagEdit(file,entry,change,reason:failure.status==404 ? L("Úpravu relace se nepodařilo nahrát: relace v cloudu už neexistuje. Úprava zůstala odložená ve frontě."):L("Relace je na webu v koši. Úprava zůstala odložená ve frontě."))
    }
    catch let failure as CloudFailure where failure.isQuota {
     cooldowns[.edit(id)]=now().addingTimeInterval(max(900,failure.retryAfter)+Double.random(in:0...2));if passQuota==nil{passQuota=failure.message}
@@ -605,8 +644,9 @@ final class CloudLibrary {
     let reason=LF("Relaci „%@“ v týmové složce smí upravit jen autor nebo správce. Úprava zůstala jen v místním souboru.",edit.fields.title)
     parkEdit(file,edit,reason:reason);onEditConflict?(edit.sessionID,edit.fields);lastError=reason
    }
-   catch let failure as CloudFailure where failure.status==404 || failure.status==405 {
-    let reason=L("Úpravu relace se nepodařilo nahrát: server ji nepodporuje nebo relace neexistuje. Úprava zůstala odložená ve frontě.");parkEdit(file,edit,reason:reason);lastError=reason
+   // Holá 404 a 405 (proxy, nasazení; PATCH server má) jsou přechodné a zkusí se znovu; odkládá jen ověřená 404 z API.
+   catch let failure as CloudFailure where failure.isConfirmedNotFound {
+    let reason=L("Úpravu relace se nepodařilo nahrát: relace v cloudu už neexistuje. Úprava zůstala odložená ve frontě.");parkEdit(file,edit,reason:reason);lastError=reason
    }
    // Úprava nezná složku; tarif nebo úložiště odloží jen ji, ne celou frontu.
    catch let failure as CloudFailure where failure.isQuota {
@@ -989,7 +1029,7 @@ final class CloudLibrary {
  }
  // Odložené a osiřelé položky fronty: vždy viditelné s možností Zkusit znovu / Uložit lokálně / Zahodit.
  struct ParkedItem {
-  enum Kind{case upload,addition,edit}
+  enum Kind{case upload,addition,edit,removal}
   let url:URL;let kind:Kind;let sessionID:UUID;let title:String;let reason:String?
   // Položka jiného účtu nebo bez připojení zůstala ve frontě.
   let stranded:Bool;let retryable:Bool
@@ -1003,6 +1043,8 @@ final class CloudLibrary {
     result.append(ParkedItem(url:url,kind:job.manifest.base_images==nil ? .upload:.addition,sessionID:job.sessionID,title:job.manifest.title,reason:reason,stranded:false,retryable:belongs(job.endpoint,job.ownerID)))
    } else if let edit=readEdit(url.hasDirectoryPath || url.pathExtension.isEmpty ? url.appendingPathComponent("edit.json"):url) ?? readEdit(url) {
     result.append(ParkedItem(url:url,kind:.edit,sessionID:edit.sessionID,title:edit.fields.title,reason:reason,stranded:false,retryable:belongs(edit.endpoint,edit.ownerID)))
+   } else if let removal=readRemoval(url.appendingPathComponent("removal.json")) {
+    result.append(ParkedItem(url:url,kind:.removal,sessionID:removal.sessionID,title:sessionTitle(removal.sessionID),reason:reason,stranded:false,retryable:belongs(removal.endpoint,removal.ownerID)))
    }
   }
   // Fronta jiného účtu (nebo po odpojení) se nenahrává, ale nesmí zmizet z očí.
@@ -1036,8 +1078,8 @@ final class CloudLibrary {
   }
   return result
  }
- /// Čekající mazání příloh relací složky; po ukončení synchronizace se už neposílají.
- func folderRemovals(sessions:Set<UUID>)->[URL]{removals().filter{sessions.contains($0.1.sessionID)}.map(\.0)}
+ /// Čekající i odložená mazání příloh relací složky; po ukončení synchronizace se už neposílají.
+ func folderRemovals(sessions:Set<UUID>)->[URL]{removals().filter{sessions.contains($0.1.sessionID)}.map(\.0)+parkedItems.filter{$0.kind == .removal && sessions.contains($0.sessionID)}.map(\.url)}
  func dropRemovals(_ files:[URL]){for file in files{try? fm.removeItem(at:file)};didChange?()}
  /// Text čekající úpravy (pro zápis do místního souboru).
  func editFields(_ item:ParkedItem)->CloudEdit.Fields?{item.kind == .edit ? readEdit(editFile(item))?.fields:nil}
@@ -1045,6 +1087,14 @@ final class CloudLibrary {
  func retryParked(_ item:ParkedItem)throws {
   guard item.retryable,!item.stranded else{throw CloudFailure.invalid}
   let lower=item.sessionID.uuidString.lowercased()
+  if item.kind == .removal {
+   // Čekající mazání stejné relace se sloučí; indexy se nezdvojí.
+   guard let removal=readRemoval(item.url.appendingPathComponent("removal.json")) else{throw CloudFailure.invalid}
+   // Ukončená synchronizace by mazání z fronty zahodila; zůstane odložené.
+   if stopped(nil,item.sessionID){throw Self.stoppedFailure}
+   try storeRemoval(removal);try fm.removeItem(at:item.url)
+   clearFailure("removal:"+lower);retryAt = .distantPast;didChange?();return
+  }
   if item.kind == .edit {
    let target=editsDirectory.appendingPathComponent(lower+".json")
    guard !fm.fileExists(atPath:target.path) else{throw CloudFailure(L("Pro tuto relaci už čeká jiná úprava. Zkus to znovu po jejím nahrání."))}
@@ -1060,6 +1110,8 @@ final class CloudLibrary {
  /// Uloží obsah položky jako místní relaci do zvoleného adresáře a položku z fronty odebere.
  /// `onlyAdded`: u doplnění jen nové snímky (původní relace na disku už je).
  @discardableResult func saveParkedLocally(_ item:ParkedItem,to folder:URL,onlyAdded:Bool=false)throws->URL {
+  // Mazání příloh nemá co uložit.
+  if item.kind == .removal{throw CloudFailure.invalid}
   if item.kind == .edit {
    guard let edit=readEdit(editFile(item)) else{throw CloudFailure.invalid}
    try fm.createDirectory(at:folder,withIntermediateDirectories:true)
@@ -1099,7 +1151,7 @@ final class CloudLibrary {
  /// Zahodí položku (do Koše v macOS); obsah po uložení lokálně se maže rovnou.
  func discardParked(_ item:ParkedItem,permanently:Bool=false)throws {
   if permanently{try fm.removeItem(at:item.url)}else{try recycle(item.url)}
-  let lower=item.sessionID.uuidString.lowercased();clearFailure("job:"+lower);clearFailure("edit:"+lower);didChange?()
+  let lower=item.sessionID.uuidString.lowercased();clearFailure("job:"+lower);clearFailure("edit:"+lower);clearFailure("removal:"+lower);didChange?()
  }
 }
 

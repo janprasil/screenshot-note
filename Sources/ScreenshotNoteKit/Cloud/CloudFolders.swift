@@ -965,6 +965,14 @@ final class CloudFolders {
   let orphans=fm.fileExists(atPath:base.path) ? applySubfolders(topic,base:base):[]
   // Adresáře smazaných podsložek se uklidí až po zpracování koše.
   defer{removeOrphans(orphans,base:base)}
+  // Relace, která už na webu není aktivní (koš, smazání), na koš z tohoto Macu nečeká.
+  // Koš potvrzený seznamem (odpověď na POST se ztratila) převezme kopii, kterou uživatel dal do .trash; druhá kopie nevznikne.
+  let activeIDs=Set(active.map{$0.id.uuidString.lowercased()}),trashedIDs=Set((trashed ?? []).map{$0.id.uuidString.lowercased()})
+  index.batch{for var record in index.cloudRecords(base:base,folder:folderID) where record.trashPending != nil && !activeIDs.contains(record.id) {
+   if trashedIDs.contains(record.id),!topic.combined,let pending=record.trashPending,fm.fileExists(atPath:pending){index.put(adoptLocalTrash(record,location:URL(fileURLWithPath:pending),topic:topic,base:base))}
+   // Seznam koše se nenačetl (trashed == nil): čekání zůstane a rozhodne se v dalším průchodu.
+   else if trashed != nil{record.trashPending=nil;index.put(record)}
+  }}
   if trashed != nil {
    // Relace vrácená uživatelem z .trash se obnoví i na serveru.
    for record in index.cloudRecords(base:base,folder:folderID) where record.trashed==true {
@@ -1029,7 +1037,7 @@ final class CloudFolders {
    let saved=index.root(base),fresh=saved==nil && index.cloudRecords(base:base,folder:folderID).filter{$0.trashed != true}.allSatisfy{!fm.fileExists(atPath:$0.file)}
    if (saved != nil && saved != identity) || fresh || isMissing(topic) {
     // Vyměněný, vrácený nebo nový kořen: tento průchod nic nemaže a chybějící relace se stáhnou znovu.
-    index.batch{for var record in index.cloudRecords(base:base,folder:folderID) where record.keptLocal != true && (record.missingSince != nil || record.held != nil || record.askDelete != nil){record.missingSince=nil;record.held=nil;record.askDelete=nil;record.confirmed=nil;index.put(record)};index.setRoot(base,identity)}
+    index.batch{for var record in index.cloudRecords(base:base,folder:folderID) where record.keptLocal != true && (record.missingSince != nil || record.held != nil || record.askDelete != nil || record.trashPending != nil){record.missingSince=nil;record.held=nil;record.askDelete=nil;record.confirmed=nil;record.trashPending=nil;index.put(record)};index.setRoot(base,identity)}
     try markMissing(topic,false)
    } else {
     index.setRoot(base,identity)
@@ -1099,7 +1107,7 @@ final class CloudFolders {
   let authors=Dictionary(active.map{($0.id.uuidString.lowercased(),$0.author?.id)},uniquingKeysWith:{a,_ in a})
   func mayTrash(_ record:SessionRecord)->Bool{topic.canManageCloudFolder || (account != nil && authors[record.id].flatMap{$0}==account?.0)}
   var kept=0
-  func keepLocal(_ record:SessionRecord){var next=record;next.keptLocal=true;next.missingSince=next.missingSince ?? stamp;next.held=nil;next.askDelete=nil;next.confirmed=nil;index.put(next);kept+=1}
+  func keepLocal(_ record:SessionRecord){var next=record;next.keptLocal=true;next.trashPending=nil;next.missingSince=next.missingSince ?? stamp;next.held=nil;next.askDelete=nil;next.confirmed=nil;index.put(next);kept+=1}
   defer{if kept>0{say(LF("Smazání ve složce %@ zůstává jen na tomto Macu: cizí relace v týmové složce smí do Koše přesunout jen autor nebo správce.",topic.displayName))}}
   let records=index.cloudRecords(base:base,folder:folderID).filter{$0.trashed != true && activeIDs.contains($0.id) && ($0.stem != nil)==topic.combined}
   guard !records.isEmpty else{return active}
@@ -1162,7 +1170,7 @@ final class CloudFolders {
     }
    }
    if present {
-    record.missingSince=nil;record.held=nil;record.confirmed=nil;record.askDelete=nil;record.keptLocal=nil;index.put(record)
+    record.missingSince=nil;record.held=nil;record.confirmed=nil;record.askDelete=nil;record.keptLocal=nil;record.trashPending=nil;index.put(record)
     // Relace v jiném adresáři, než ji má cloud: přesun z Finderu (jen se stromem ze serveru a známou podsložkou).
     if !topic.combined,topic.subfolders != nil,resolved(record.subfolder,base:base) {
      let actual=home(record,base:base),expected=container(record.subfolder,base:base)
@@ -1192,32 +1200,49 @@ final class CloudFolders {
    for (record,location) in gone where location==nil && record.confirmed != true && record.askDelete != true{var next=record;next.askDelete=true;index.put(next)}
    gone.removeAll{$0.1==nil && $0.0.confirmed != true}
   }
-  var removed=Set<String>()
+  var removed=Set<String>(),waiting=Set<String>(),stopBatch=false
+  // Relace v .trash čeká na koš: stažení ji nevrátí do složky a koš se pošle v dalším průchodu.
+  func keepPendingTrash(_ record:SessionRecord,_ location:URL?){guard let location else{return};var next=record;next.trashPending=location.path;index.put(next);waiting.insert(record.id)}
   for (record,location) in gone {
+   if stopBatch{keepPendingTrash(record,location);continue}
    do{_ = try await send(endpoint,"/api/v1/sessions/"+record.id+"/trash","POST",token,Data("{}".utf8))}
    // Záznam zahodí jen ověřená 404 z API; holá 404 se zkusí v dalším průchodu.
    catch let failure as CloudFailure where failure.isConfirmedNotFound{index.remove(record);removed.insert(record.id);continue}
    catch let failure as CloudFailure where failure.isRoleForbidden{keepLocal(record);continue}
-   catch{continue}
-   guard isCurrent(topic,token:token) else{throw CloudFailure.invalid}
-   var next=record;next.missingSince=nil;next.held=nil;next.confirmed=nil
-   if !topic.combined,isRoot(record,base),let location {
-    // Relace z kořene: s Markdownem do .trash putují i její obrázky.
-    let images=trashImages(record,base:base),name=URL(fileURLWithPath:record.file).lastPathComponent
-    if let hash=next.files.removeValue(forKey:name){next.files[location.lastPathComponent]=hash}
-    next.trashed=true;next.away=record.file;next.file=SessionIndex.key(location);next.rootMoved=images.moved;next.trashCopies=images.copied
-   } else if !topic.combined {
-    next.trashed=true;next.away=SessionIndex.key(record.directory)
-    if let location{next.file=SessionIndex.key(sessionMarkdown(in:location,record) ?? location.appendingPathComponent(URL(fileURLWithPath:record.file).lastPathComponent));next.inode=itemIdentity(location)}
+   catch {
+    // Odmítnutý požadavek (400, 413) ani zařízení bez přístupu (401, 403) opakování nespraví: relace se stáhne zpět jako dřív.
+    let kind=CloudLibrary.classify(error),denied=[401,403].contains((error as? CloudFailure)?.status ?? 0)
+    if kind != .permanent && !denied{keepPendingTrash(record,location)}
+    // Dřív čekající koš se po trvalé chybě vzdá, jinak by relace v .trash uvízla.
+    else if record.trashPending != nil{var next=record;next.trashPending=nil;index.put(next)}
+    // Rate limit nebo výpadek připojení: zbytek dávky počká na další průchod.
+    if kind == .stop && !denied{stopBatch=true}
+    continue
    }
-   next.askDelete=nil;index.put(next);removed.insert(record.id)
+   guard isCurrent(topic,token:token) else{throw CloudFailure.invalid}
+   let next=adoptLocalTrash(record,location:location,topic:topic,base:base)
+   index.put(next);removed.insert(record.id)
    // Bez dotazu jde zpráva do systémové notifikace s akcí Obnovit; jinak do stavu v okně Cloudu.
    if !ask && location==nil && record.confirmed != true,let post=onTrashedQuietly{post(next,topic)}
    else{say(LF("Relace „%@“ přesunuta do Koše na webu (lze obnovit 30 dní).",record.title))}
   }
-  var remaining=active.filter{!removed.contains($0.id.uuidString.lowercased())}
+  var remaining=active.filter{let id=$0.id.uuidString.lowercased();return !removed.contains(id) && !waiting.contains(id)}
   if !moves.isEmpty{try await applyLocalMoves(moves,topic:topic,base:base,active:&remaining,endpoint:endpoint,token:token)}
   return remaining
+ }
+ /// Relace potvrzená v koši na webu: index převezme umístění v .trash (u relace z kořene i s obrázky).
+ private func adoptLocalTrash(_ record:SessionRecord,location:URL?,topic:Topic,base:URL)->SessionRecord {
+  var next=record;next.missingSince=nil;next.held=nil;next.confirmed=nil;next.trashPending=nil
+  if !topic.combined,isRoot(record,base),let location {
+   // Relace z kořene: s Markdownem do .trash putují i její obrázky.
+   let images=trashImages(record,base:base),name=URL(fileURLWithPath:record.file).lastPathComponent
+   if let hash=next.files.removeValue(forKey:name){next.files[location.lastPathComponent]=hash}
+   next.trashed=true;next.away=record.file;next.file=SessionIndex.key(location);next.rootMoved=images.moved;next.trashCopies=images.copied
+  } else if !topic.combined {
+   next.trashed=true;next.away=SessionIndex.key(record.directory)
+   if let location{next.file=SessionIndex.key(sessionMarkdown(in:location,record) ?? location.appendingPathComponent(URL(fileURLWithPath:record.file).lastPathComponent));next.inode=itemIdentity(location)}
+  }
+  next.askDelete=nil;return next
  }
  var onTrashedQuietly:((SessionRecord,Topic)->Void)?
  /// Systémové oznámení o relacích smazaných po konci předplatného.
@@ -1584,6 +1609,9 @@ final class CloudFolders {
   if let saved=record,saved.stem != nil{record=nil}
   // Místně smazaná relace čeká na potvrzení a znovu se nestahuje.
   if let saved=record,saved.missingSince != nil || saved.held==true{return}
+  // Relace přesunutá do .trash čeká na koš na webu; v kořeni se znovu neobjeví.
+  // Vrácená z .trash (soubor tam už není) se stáhne jako dřív, i když seznam koše tento průchod chybí.
+  if let saved=record,let pending=saved.trashPending,saved.trashed != true,fm.fileExists(atPath:pending){return}
   // Na webu obnovená relace se vrací z koše.
   // Přesun z Finderu čeká na server: nic se nestahuje ani nepřesouvá, obrázky zatím leží na starém místě.
   if localMoves.contains(lower),record?.trashed != true{return}

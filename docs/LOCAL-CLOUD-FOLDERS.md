@@ -45,7 +45,13 @@ Without the server trash API the downloader falls back to the previous behaviour
 Local deletion propagates to the web Trash (`POST /trash`): moving a session into
 `.trash/` is sent after one scan; deleting it (Finder, rm) after two scans at least
 10 s apart in which it is missing from the whole mapped tree (xattr, volume+inode,
-fingerprint). Renames and moves inside the folder only update the index. In combined
+fingerprint). When `POST /trash` fails temporarily (network, 5xx, bare 404, rate limit), a
+session moved into `.trash/` stays there (`trashPending` in the index), is not downloaded
+back, and the trash is sent again next pass; a trash confirmed by the trash list after a
+lost response adopts the copy in `.trash/`. A rejected request (400, 413), 401 or a device
+without write access (403 `device_forbidden`) downloads the session back as before; a team session of
+another member (403 `role_forbidden`) stays only on this Mac. When the trash list cannot be loaded,
+the pending trash waits for the next pass. Renames and moves inside the folder only update the index. In combined
 mode a removed block is trashed; a deleted combined file is just regenerated.
 Nothing propagates when the root is missing, unreadable or replaced, or while the
 session has unsent uploads. More than 5 sessions or over half of the folder at once
@@ -138,8 +144,8 @@ members are unaffected.
   removals of the folder and offers „Nejdřív odeslat změny“ when online. On stop, a queued
   text edit is written into the local file when unchanged, otherwise it is saved as a local
   note; a new session is saved as a local note and an addition as a note with only the added
-  screenshots. What cannot be saved goes to Set Aside…. Attachment removals and Folder
-  Transfers plans into the folder are dropped. The outbox never sends a job, edit or removal
+  screenshots. What cannot be saved goes to Set Aside…. Attachment removals (queued and set
+  aside) and Folder Transfers plans into the folder are dropped. The outbox never sends a job, edit or removal
   of a stopped folder (matched by folder ID or by the session's index record); a stale draft
   saved into it is refused with `folder_stopped`.
 - **Only with a local directory.** A cloud folder without a directory cannot be stopped (the

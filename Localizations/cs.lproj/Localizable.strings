@@ -403,7 +403,6 @@
 "%ld relace byly ručně upraveny, nová verze je uložená vedle (_template)." = "%ld relace byly ručně upraveny, nová verze je uložená vedle (_template).";
 "Relace „%@“ byla mezitím změněna jinde. Tvoje úprava zůstala v místním souboru, cloudová verze je vedle jako _cloud.md." = "Relace „%@“ byla mezitím změněna jinde. Tvoje úprava zůstala v místním souboru, cloudová verze je vedle jako _cloud.md.";
 "Relace je na webu v koši. Úprava zůstala odložená ve frontě." = "Relace je na webu v koši. Úprava zůstala odložená ve frontě.";
-"Úpravu relace se nepodařilo nahrát: server ji nepodporuje nebo relace neexistuje. Úprava zůstala odložená ve frontě." = "Úpravu relace se nepodařilo nahrát: server ji nepodporuje nebo relace neexistuje. Úprava zůstala odložená ve frontě.";
 "Relace „%@“ byla smazána z disku. Přesunout ji do Koše na webu? Lze ji obnovit 30 dní." = "Relace „%@“ byla smazána z disku. Přesunout ji do Koše na webu? Lze ji obnovit 30 dní.";
 "Ve složce %@ byly z disku smazány %ld relace:" = "Ve složce %@ byly z disku smazány %ld relace:";
 "Ve složce %@ bylo z disku smazáno %ld relací:" = "Ve složce %@ bylo z disku smazáno %ld relací:";
@@ -1091,3 +1090,13 @@
 "Otevřít jen tuto relaci" = "Otevřít jen tuto relaci";
 "Licence" = "Licence";
 "Ochrana soukromí" = "Ochrana soukromí";
+"Kontext stránky z relace „%@“ v týmové složce smí odebrat jen autor nebo správce. V cloudu zůstal." = "Kontext stránky z relace „%@“ v týmové složce smí odebrat jen autor nebo správce. V cloudu zůstal.";
+"Server odmítl odebrat kontext stránky z relace „%@“: %@" = "Server odmítl odebrat kontext stránky z relace „%@“: %@";
+"Odebrání kontextu stránky z relace „%@“ opakovaně selhalo: %@" = "Odebrání kontextu stránky z relace „%@“ opakovaně selhalo: %@";
+"Úpravu relace se nepodařilo nahrát: relace v cloudu už neexistuje. Úprava zůstala odložená ve frontě." = "Úpravu relace se nepodařilo nahrát: relace v cloudu už neexistuje. Úprava zůstala odložená ve frontě.";
+"Z relace „%@“ se v cloudu neodebral kontext stránky." = "Z relace „%@“ se v cloudu neodebral kontext stránky.";
+"Odebrání kontextu stránky a HAR z cloudu." = "Odebrání kontextu stránky a HAR z cloudu.";
+"Zahodit odebrání kontextu z relace „%@“?" = "Zahodit odebrání kontextu z relace „%@“?";
+"Přílohy, které se neodebraly, zůstanou v cloudu." = "Přílohy, které se neodebraly, zůstanou v cloudu.";
+"Odebrání kontextu z jiného účtu se neodeslalo. Přepni na ten účet a zkus to znovu, nebo ho zahoď." = "Odebrání kontextu z jiného účtu se neodeslalo. Přepni na ten účet a zkus to znovu, nebo ho zahoď.";
+"Odebrání kontextu se nepodařilo uložit do fronty." = "Odebrání kontextu se nepodařilo uložit do fronty.";

@@ -399,7 +399,7 @@ final class CloudLibrary {
       catch let failure as CloudFailure where failure.isConfirmedNotFound{}
      }
     }
-    try? fm.removeItem(at:file);clearFailure(key)
+    settleRemoval(file,sent:item);clearFailure(key)
    }
    // Odmítnutí (neplatný požadavek, cizí relace, zařízení bez práva) opakování nespraví; přílohy zůstávají na serveru.
    catch let failure as CloudFailure where failure.status==400 || failure.status==403 {
@@ -425,7 +425,13 @@ final class CloudLibrary {
         (try? fm.createDirectory(at:target,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])) != nil,
         (try? JSONEncoder().encode(item).write(to:target.appendingPathComponent("removal.json"),options:.atomic)) != nil else{return}
   try? Data(reason.utf8).write(to:target.appendingPathComponent("reason.txt"),options:.atomic)
-  try? fm.removeItem(at:file);clearFailure("removal:"+item.sessionID.uuidString.lowercased());didChange?()
+  settleRemoval(file,sent:item);clearFailure("removal:"+item.sessionID.uuidString.lowercased());didChange?()
+ }
+ /// Odeslané (nebo odložené) mazání se uzavře; indexy přidané do fronty během odesílání v ní zůstanou.
+ private func settleRemoval(_ file:URL,sent:AttachmentRemoval) {
+  guard var current=readRemoval(file),current.endpoint==sent.endpoint,current.ownerID==sent.ownerID,current.sessionID==sent.sessionID else{try? fm.removeItem(at:file);return}
+  current.indices=current.indices.filter{!sent.indices.contains($0)}
+  if current.indices.isEmpty || (try? JSONEncoder().encode(current).write(to:file,options:.atomic)) == nil{try? fm.removeItem(at:file)}
  }
  /// Rozpracované doplnění relace, které ještě není potvrzené serverem.
  func hasPending(_ id:UUID)->Bool{jobs().contains{$0.1.sessionID==id} || edits().contains{$0.1.sessionID==id}}
@@ -1073,8 +1079,14 @@ final class CloudLibrary {
   if item.kind == .removal {
    // Čekající mazání stejné relace se sloučí; indexy se nezdvojí.
    guard var removal=readRemoval(item.url.appendingPathComponent("removal.json")) else{throw CloudFailure.invalid}
+   // Ukončená synchronizace by mazání z fronty zahodila; zůstane odložené.
+   if stopped(nil,item.sessionID){throw Self.stoppedFailure}
    let target=removalsDirectory.appendingPathComponent(lower+".json")
-   if let pending=readRemoval(target),pending.endpoint==removal.endpoint,pending.ownerID==removal.ownerID{removal.indices=Array(Set(pending.indices+removal.indices)).sorted()}
+   if let pending=readRemoval(target) {
+    // Fronta jiného účtu pro stejnou relaci se nepřepíše.
+    guard pending.endpoint==removal.endpoint,pending.ownerID==removal.ownerID else{throw CloudFailure(L("Pro tuto relaci už čeká jiná úprava. Zkus to znovu po jejím nahrání."))}
+    removal.indices=Array(Set(pending.indices+removal.indices)).sorted()
+   }
    try fm.createDirectory(at:removalsDirectory,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
    try JSONEncoder().encode(removal).write(to:target,options:.atomic);try fm.removeItem(at:item.url)
    clearFailure("removal:"+lower);retryAt = .distantPast;didChange?();return

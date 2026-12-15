@@ -8,7 +8,7 @@ import AppKit
  let c=cloudFixtureConnection(),folderID=UUID(),archive=UUID(),root:URL,png=cloudFixturePNG(0.6)
  let ids:[UUID],bundle=Data(#"{"format":"screenshot-note-context","version":1}"#.utf8)
  var failing:[String:Reply]=[:],states:[UUID:String]=[:],subfolders:[UUID:UUID]=[:],locations:[UUID:Int]=[:]
- var moves=0,trashes=0,detailHits:[UUID]=[],clock=Date(timeIntervalSince1970:1_800_000_000)
+ var moves=0,trashes=0,lostTrash=false,detailHits:[UUID]=[],clock=Date(timeIntervalSince1970:1_800_000_000)
  var store:CloudFolders!
  init(_ root:URL,count:Int=3)throws {
   self.root=root;ids=(0..<count).map{_ in UUID()};for id in ids{states[id]="active"}
@@ -42,6 +42,7 @@ import AppKit
     self.subfolders[id]=(json(body)["subfolder_id"] as? String).flatMap(UUID.init(uuidString:));self.locations[id,default:1]+=1
     return try JSONSerialization.data(withJSONObject:["data":["id":id.uuidString,"folder_id":self.folderID.uuidString,"subfolder_id":self.subfolders[id].map{$0.uuidString as Any} ?? NSNull(),"location_revision":String(self.locations[id,default:1]),"revision":"1"]])
    }
+   if path.hasSuffix("/trash"),self.lostTrash{self.trashes+=1;self.states[id]="trashed";throw CloudFailure("503",status:503)}
    if path.hasSuffix("/trash"){self.trashes+=1;if let kind=self.failing["trash"]{try await self.reply(kind,path,method:method)};self.states[id]="trashed"}else{self.states[id]="active"}
    return try JSONSerialization.data(withJSONObject:["data":["id":id.uuidString]])
   },now:{[unowned self] in self.clock},pending:{_ in false},recycle:{try fm.removeItem(at:$0)})
@@ -101,14 +102,24 @@ import AppKit
   assert(f.trashes==1 && f.states[s2]=="active" && (f.record(s2)==nil)==final && (final || f.record(s2)?.trashed != true),kind.rawValue)
   if !final {
    // Relace aktivní v cloudu se nestáhne zpět do kořene: zůstává v .trash a další průchod pošle koš znovu.
-   assert(!fm.fileExists(atPath:s2File.path) && fm.fileExists(atPath:s2Trashed.path) && f.record(s2)?.pendingTrash==true,kind.rawValue)
+   assert(!fm.fileExists(atPath:s2File.path) && fm.fileExists(atPath:s2Trashed.path) && f.record(s2)?.trashPending != nil,kind.rawValue)
    f.failing["trash"]=nil;await f.scan()
-   assert(f.trashes==2 && f.states[s2]=="trashed" && f.record(s2)?.trashed==true && f.record(s2)?.pendingTrash==nil && !fm.fileExists(atPath:s2File.path)
+   assert(f.trashes==2 && f.states[s2]=="trashed" && f.record(s2)?.trashed==true && f.record(s2)?.trashPending==nil && !fm.fileExists(atPath:s2File.path)
     && f.record(s2)?.file.contains("/.trash/")==true && fm.fileExists(atPath:s2Trashed.path),kind.rawValue)
   }
  }
  print("PASS: bare and HTML 404 on context attachment download, session move and trash are transient; only the API not_found is final")
- print("PASS: a session moved to .trash stays there when the web trash fails transiently, and the next pass sends the trash again")
+ // Koš proběhl, ale odpověď se ztratila: seznam koše ho potvrdí a index převezme kopii v .trash (bez dalšího POST a bez druhé kopie).
+ let lostDir=root.appendingPathComponent("lost");try fm.createDirectory(at:lostDir,withIntermediateDirectories:true)
+ SessionIndex.shared=SessionIndex(file:lostDir.appendingPathComponent("index.json"))
+ let l=try NotFoundFixture(lostDir);try await l.start();let lost=l.ids[2],lostFile=l.file(lost)
+ let lostTrash=l.target.appendingPathComponent(".trash");try fm.createDirectory(at:lostTrash,withIntermediateDirectories:true)
+ l.lostTrash=true;try fm.moveItem(at:lostFile,to:lostTrash.appendingPathComponent(lostFile.lastPathComponent));await l.scan(after:5)
+ assert(l.trashes==1 && l.states[lost]=="trashed" && l.record(lost)?.trashPending?.hasSuffix("/.trash/"+lostFile.lastPathComponent)==true && !fm.fileExists(atPath:lostFile.path),"lost trash response")
+ l.lostTrash=false;await l.scan()
+ assert(l.trashes==1 && l.record(lost)?.trashed==true && l.record(lost)?.trashPending==nil && l.record(lost)?.file.hasSuffix("/.trash/"+lostFile.lastPathComponent)==true && !fm.fileExists(atPath:lostFile.path),"lost trash adopted")
+ assert(((try? fm.contentsOfDirectory(atPath:lostTrash.path)) ?? []).filter{$0.hasSuffix(".md")}.count==1,"no second copy in .trash")
+ print("PASS: a session moved to .trash stays there when the web trash fails transiently, the next pass sends it again, and a lost response is adopted from the trash list")
  // Limit 20 kontrol na průchod: nerozhodnuté relace jdou na konec, smazaná mimo prvních 20 se vyřídí hned v dalším průchodu.
  let dir=root.appendingPathComponent("rotation");try fm.createDirectory(at:dir,withIntermediateDirectories:true)
  SessionIndex.shared=SessionIndex(file:dir.appendingPathComponent("index.json"))
@@ -144,11 +155,12 @@ import AppKit
  let bare=(404,Data()) as (Int,Any),html=(404,Data("<!DOCTYPE html><title>404: This page could not be found.</title>".utf8)) as (Int,Any)
  let notFound=(404,["error":["code":"not_found","message":"Not found."]]) as (Int,Any),ok=(200,["data":["deleted":1]]) as (Int,Any)
  func failure(_ status:Int,_ code:String)->(Int,Any){(status,["error":["code":code,"message":"Odmítnuto."]])}
- var deleteReply=ok,patchReply=ok,deletes=0,patches=0
+ var deleteReply=ok,patchReply=ok,tagReply=ok,deletes=0,patches=0,tagPatches=0
  var server=["title":"T0","comment":"C0","captions":[""],"revision":"4"] as [String:Any]
  ReviewStub.handler={method,path,body in
   if path=="/api/v1/me"{return (200,["data":["id":owner.uuidString]])}
   if method=="DELETE"{deletes+=1;return deleteReply}
+  if method=="PATCH",path.hasSuffix("/tags"){tagPatches+=1;return tagReply}
   if method=="PATCH" {
    patches+=1;if (patchReply.1 as? [String:Any])?["data"]==nil{return patchReply}
    let sent=json(body);for key in ["title","comment","captions"]{server[key]=sent[key]};server["revision"]=String(Int(server["revision"] as! String)!+1)
@@ -156,20 +168,34 @@ import AppKit
   return (200,["data":server])
  }
  let removals=root.appendingPathComponent("queue/.attachment-removals")
- func enqueue(_ id:UUID)throws->URL {
+ func enqueue(_ id:UUID,_ indices:[Int]=[1])throws->URL {
   try fm.createDirectory(at:removals,withIntermediateDirectories:true)
   let file=removals.appendingPathComponent(id.uuidString.lowercased()+".json")
-  try JSONSerialization.data(withJSONObject:["endpoint":c.endpoint,"ownerID":owner.uuidString,"sessionID":id.uuidString,"indices":[1]]).write(to:file);return file
+  try JSONSerialization.data(withJSONObject:["endpoint":c.endpoint,"ownerID":owner.uuidString,"sessionID":id.uuidString,"indices":indices]).write(to:file);return file
  }
+ func indices(_ file:URL)->[Int]?{(try? Data(contentsOf:file)).flatMap{json($0)["indices"] as? [Int]}}
  func pass()async{clock=clock.addingTimeInterval(4000);await lib.sync()}
 
  // Holá a HTML 404 (proxy, nasazení): mazání zůstává ve frontě a po návratu API projde.
  for (name,reply) in [("bare",bare),("html",html)] {
   let file=try enqueue(UUID());deleteReply=reply;deletes=0;await pass()
   assert(deletes==1 && fm.fileExists(atPath:file.path) && lib.parkedItems.isEmpty,name)
-  deleteReply=ok;await pass()
+  // Před koncem odstupu se znovu neposílá.
+  deleteReply=ok;clock=clock.addingTimeInterval(5);await lib.sync();assert(deletes==1,name)
+  await pass()
   assert(deletes==3 && !fm.fileExists(atPath:file.path) && lib.parkedItems.isEmpty,name)
  }
+ // Index přidaný do fronty během odesílání zůstane ve frontě a pošle se příště.
+ let growing=UUID(),growFile=try enqueue(growing);var grew=false
+ let grown=try JSONSerialization.data(withJSONObject:["endpoint":c.endpoint,"ownerID":owner.uuidString,"sessionID":growing.uuidString,"indices":[1,2]])
+ let plainHandler=ReviewStub.handler
+ ReviewStub.handler={method,path,body in
+  if method=="DELETE",!grew{grew=true;try? grown.write(to:growFile)}
+  return plainHandler(method,path,body)
+ }
+ deleteReply=ok;deletes=0;await pass();ReviewStub.handler=plainHandler
+ assert(deletes==2 && indices(growFile)==[2],"index added in flight stays queued")
+ await pass();assert(deletes==4 && !fm.fileExists(atPath:growFile.path),"index added in flight sent next")
  // Ověřená 404 z API: příloha ani relace na serveru není, mazání je hotové.
  let gone=try enqueue(UUID());deleteReply=notFound;deletes=0;await pass()
  assert(deletes==2 && !fm.fileExists(atPath:gone.path) && lib.parkedItems.isEmpty && lib.lastError==nil,"not_found")
@@ -187,7 +213,13 @@ import AppKit
  let parked=lib.parkedItems[0]
  assert(parked.kind == .removal && parked.sessionID==team && parked.retryable && parked.reason?.contains("autor nebo správce")==true && lib.lastError==parked.reason,"parked removal")
  do{_ = try lib.saveParkedLocally(parked,to:root);assertionFailure("removal saved locally")}catch{}
- try lib.retryParked(parked);assert(fm.fileExists(atPath:teamFile.path) && lib.parkedItems.isEmpty,"retry returns the removal")
+ // Složka, jejíž synchronizace skončila: Zkusit znovu mazání nezahodí, zůstane odložené.
+ lib.isStopped={_,id in id==team}
+ do{try lib.retryParked(parked);assertionFailure("retry of a stopped folder")}catch{}
+ assert(lib.parkedItems.count==1 && !fm.fileExists(atPath:teamFile.path),"stopped retry keeps the parked removal");lib.isStopped=nil
+ // Zkusit znovu sloučí indexy s čekajícím mazáním stejné relace.
+ _ = try enqueue(team,[3])
+ try lib.retryParked(parked);assert(indices(teamFile)==[1,3] && lib.parkedItems.isEmpty,"retry merges the removal")
  deleteReply=ok;await pass();assert(!fm.fileExists(atPath:teamFile.path) && lib.parkedItems.isEmpty,"retried removal sent")
  // Neplatný požadavek a zařízení bez práva: odloží se, Zahodit je odstraní.
  for (status,code) in [(400,"invalid_parameters"),(403,"device_forbidden")] {
@@ -196,7 +228,7 @@ import AppKit
   try lib.discardParked(lib.parkedItems[0]);assert(lib.parkedItems.isEmpty,code)
  }
  deleteReply=ok
- print("PASS: attachment removals finish only on the API not_found; bare and HTML 404 and 409 retry, 400 and 403 park with Retry and Discard")
+ print("PASS: attachment removals finish only on the API not_found; bare and HTML 404 and 409 retry after backoff, 400 and 403 park with Retry and Discard, indices queued in flight stay")
 
  // Úprava textu: 405 a holá 404 jsou přechodné, odloží jen ověřená 404.
  let shots=root.appendingPathComponent("shots");try fm.createDirectory(at:shots,withIntermediateDirectories:true)
@@ -212,5 +244,15 @@ import AppKit
  try lib.enqueueEdit(Draft(images:["old.png"],comment:"C0",title:"T2"),root:shots,sessionID:edit,base:shas,original:Fields(title:"T1",comment:"C0",captions:[""]),revision:server["revision"] as? String)
  patchReply=notFound;await pass()
  assert(lib.pendingCount==0 && lib.parkedItems.count==1 && lib.parkedItems[0].kind == .edit && lib.parkedItems[0].reason?.contains("už neexistuje")==true,"confirmed 404 parks the edit")
- print("PASS: text edits retry 405 and bare or HTML 404; only the API not_found parks the edit")
+ try lib.discardParked(lib.parkedItems[0])
+ // Štítky (PATCH /tags): stejně, 405 a holá 404 se opakují, odloží jen ověřená 404.
+ let tagged=UUID()
+ try lib.enqueueTags(.init(add:["bug"],remove:[]),sessionID:tagged,folder:nil,base:Fields(title:"T",comment:"",captions:[""]))
+ for (name,reply) in [("405",(405,Data()) as (Int,Any)),("bare",bare),("html",html)] {
+  tagReply=reply;tagPatches=0;await pass()
+  assert(tagPatches==1 && lib.pendingCount==1 && lib.parkedItems.isEmpty,"tags "+name)
+ }
+ tagReply=notFound;await pass()
+ assert(lib.pendingCount==0 && lib.parkedItems.count==1 && lib.parkedItems[0].reason?.contains("už neexistuje")==true,"confirmed 404 parks the tags")
+ print("PASS: text and tag edits retry 405 and bare or HTML 404; only the API not_found parks them")
 }

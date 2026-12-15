@@ -1097,4 +1097,4 @@
 "Z relace „%@“ se v cloudu neodebral kontext stránky." = "The page context of the session “%@” was not removed from the cloud.";
 "Odebrání kontextu stránky a HAR z cloudu." = "Removal of the page context and HAR from the cloud.";
 "Zahodit odebrání kontextu z relace „%@“?" = "Discard the context removal for the session “%@”?";
-"Kontext stránky a HAR zůstanou v cloudu." = "The page context and HAR will stay in the cloud.";
+"Přílohy, které se neodebraly, zůstanou v cloudu." = "Attachments that were not removed will stay in the cloud.";

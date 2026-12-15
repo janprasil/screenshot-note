@@ -548,9 +548,9 @@ enum FolderDialogs {
      NSWorkspace.shared.activateFileViewerSelecting([try library.saveParkedLocally(item,to:url)])
     default:
      let confirm=NSAlert();confirm.messageText=item.kind == .removal ? LF("Zahodit odebrání kontextu z relace „%@“?",item.title):LF("Zahodit relaci „%@“?",item.title)
-     confirm.informativeText=item.kind == .removal ? L("Kontext stránky a HAR zůstanou v cloudu."):L("Položka se přesune do Koše v macOS a do cloudu se nenahraje.")
+     confirm.informativeText=item.kind == .removal ? L("Přílohy, které se neodebraly, zůstanou v cloudu."):L("Položka se přesune do Koše v macOS a do cloudu se nenahraje.")
      confirm.addButton(withTitle:L("Zahodit")).hasDestructiveAction=true;confirm.addButton(withTitle:L("Zrušit"))
-     if confirm.runModal() == .alertFirstButtonReturn{try library.discardParked(item)}
+     if confirm.runModal() == .alertFirstButtonReturn{try library.discardParked(item,permanently:item.kind == .removal)}
     }
    } catch {showError(error.localizedDescription)}
   }

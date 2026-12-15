@@ -1,3 +1,4 @@
+import BridgeWire
 import CryptoKit
 import Foundation
 import Network
@@ -75,7 +76,7 @@ final class LinkHost:@unchecked Sendable{
  /// Na potvrzení kódu na iPhonu (uživatel ho může číst až po Macu).
  static let phoneConfirmTimeout:TimeInterval=120
 
- let queue=DispatchQueue(label:"cz.janprasil.screenshotnote.link-host")
+ let queue=DispatchQueue(label:AppEnvironment.current.identifier("link-host"))
  let store:LinkDeviceStore;let macName:String;let advertise:Bool
 
  /// Požadavek ověřeného iPhonu, v pořadí příchodu. `done` se volá jednou, až rámec není potřeba.

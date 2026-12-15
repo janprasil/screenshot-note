@@ -73,9 +73,28 @@ Use build-time variables for development:
 SCREENSHOT_NOTE_ENV=local ./build.sh
 # Defaults to http://localhost:5173; another loopback port can be set explicitly.
 SCREENSHOT_NOTE_ENV=local SCREENSHOT_NOTE_WEB_ORIGIN=http://localhost:6000 ./build.sh
-# Supply the actual test deployment origin; no test URL is assumed.
+# A test build needs an explicit origin; build.sh --env staging below supplies the project's staging origin.
 SCREENSHOT_NOTE_ENV=test SCREENSHOT_NOTE_WEB_ORIGIN=https://YOUR_TEST_HOST ./build.sh
 ```
+
+Shortcuts for the two development environments; `--install` replaces the copy of the same environment in `~/Applications` and leaves the others running:
+
+```sh
+./build.sh --env local --install     # Screenshot Note (Local).app, http://localhost:5173
+./build.sh --env staging --install   # Screenshot Note (Staging).app, the project's staging origin unless SCREENSHOT_NOTE_WEB_ORIGIN is set
+```
+
+Each environment is a separate app that can run next to the others:
+
+| Environment | Bundle ID | Name | Icon | Data in `~/Library/Application Support/` | Browser extension host |
+| --- | --- | --- | --- | --- | --- |
+| production | `cz.janprasil.screenshotnote` | Screenshot Note | original | `Screenshot Note` | `cz.janprasil.screenshotnote.bridge` |
+| test (staging) | `cz.janprasil.screenshotnote.staging` | Screenshot Note (Staging) | orange **S** badge | `Screenshot Note (Staging)` | `cz.janprasil.screenshotnote.staging.bridge` |
+| local | `cz.janprasil.screenshotnote.local` | Screenshot Note (Local) | green **L** badge | `Screenshot Note (Local)` | `cz.janprasil.screenshotnote.local.bridge` |
+
+Default screenshot folders carry the environment too (`~/Documents/ScreenshotNote (Staging)/Default`). Settings (`UserDefaults`), Shortcuts actions, the running-instance check, the capture notification, paired iPhones and the bridge socket follow the bundle ID. The menu bar menu of staging and local builds starts with a STAGING / LOCAL row. The extension from the Chrome Web Store talks only to the production host; a development build of the extension picks its host at build time (`npm run build:staging` in the extension repository).
+
+Switching from a build made before environments were split: staging and local copies then used the production bundle ID and data. The new builds start without settings, drafts or paired iPhones; pair the iPhone again and delete the old copy (for example `Screenshot Note (test).app`). Production installs are unchanged.
 
 Test builds require an explicit HTTPS origin separate from production. Production
 rejects a custom origin. Runtime environment variables and old `cloudWebURL`

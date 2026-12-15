@@ -22,6 +22,13 @@ func browserBridgeTests()async throws{
  func json(_ object:[String:Any])->Data{try! JSONSerialization.data(withJSONObject:object)}
  func blocking<T>(_ work:@escaping @Sendable ()->T)async->T{await withCheckedContinuation{c in Thread.detachNewThread{c.resume(returning:work())}}}
 
+ // Produkce drží původní identifikátory a cesty; staging a lokální build vlastní.
+ try check(AppEnvironment.production.bundleID=="cz.janprasil.screenshotnote" && AppEnvironment.production.identifier("bridge")=="cz.janprasil.screenshotnote.bridge" && AppEnvironment.production.identifier("capture")=="cz.janprasil.screenshotnote.capture" && AppEnvironment.production.identifier("link.v1")=="cz.janprasil.screenshotnote.link.v1","production identifiers changed")
+ try check(AppEnvironment.production.supportDirectory.lastPathComponent=="Screenshot Note" && AppEnvironment.test.supportDirectory.lastPathComponent=="Screenshot Note (Staging)" && AppEnvironment.local.supportDirectory.lastPathComponent=="Screenshot Note (Local)","support directories")
+ try check(AppEnvironment.test.identifier("bridge")=="cz.janprasil.screenshotnote.staging.bridge" && AppEnvironment.local.identifier("bridge")=="cz.janprasil.screenshotnote.local.bridge","per-environment native hosts")
+ // Test host má Info.plist appky: prostředí, bundle ID, host i data musí sedět s ním.
+ try check(Bundle.main.bundleIdentifier==AppEnvironment.current.bundleID && NativeHostRegistration.name==AppEnvironment.current.identifier("bridge") && draftRoot.deletingLastPathComponent()==AppEnvironment.current.supportDirectory && BridgeWire.defaultSocketPath.hasPrefix(AppEnvironment.current.supportDirectory.path),"current environment does not match the bundle (\(AppEnvironment.current))")
+
  // Framing roundtrip a odmítnutí nadměrné hlavičky.
  let pipe=Pipe();let readFD=pipe.fileHandleForReading.fileDescriptor,writeFD=pipe.fileHandleForWriting.fileDescriptor
  let payload=Data(#"{"type":"hello","text":"Příliš žluťoučký"}"#.utf8)

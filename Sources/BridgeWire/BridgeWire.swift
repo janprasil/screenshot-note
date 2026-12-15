@@ -3,12 +3,33 @@ import Foundation
 // Sdílený framing pro bridge helper i appku: 4 B délka v little endian + JSON.
 public enum BridgeFrame:Equatable{case message(Data),tooLarge(Int),end}
 
+/// Prostředí buildu z Info.plist (`ScreenshotNoteEnvironment`). Produkce drží původní identifikátory a cesty;
+/// staging a lokální build mají vlastní bundle ID, data, socket i native host, ať se kopie na jednom Macu nepřepisují.
+/// Helper bridge leží v Contents/MacOS, Bundle.main je proto bundle appky a prostředí sedí i pro něj.
+public enum AppEnvironment:String,Sendable {
+ case production,test,local
+ public static let current:AppEnvironment=(Bundle.main.object(forInfoDictionaryKey:"ScreenshotNoteEnvironment") as? String).flatMap(AppEnvironment.init(rawValue:)) ?? .production
+ /// Krátký název pro uživatele; produkce žádný nemá.
+ public var label:String?{
+  switch self{case .production:return nil;case .test:return "Staging";case .local:return "Local"}
+ }
+ public var bundleID:String{
+  switch self{case .production:return "cz.janprasil.screenshotnote";case .test:return "cz.janprasil.screenshotnote.staging";case .local:return "cz.janprasil.screenshotnote.local"}
+ }
+ public var appName:String{label.map{"Screenshot Note (\($0))"} ?? "Screenshot Note"}
+ /// Identifikátor odvozený od bundle ID (notifikace, native host, Klíčenka); v produkci beze změny.
+ public func identifier(_ name:String)->String{bundleID+"."+name}
+ public var supportDirectory:URL{
+  FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support",isDirectory:true).appendingPathComponent(appName,isDirectory:true)
+ }
+}
+
 public enum BridgeWire {
  public static let protocolVersion=1
  public static let inputLimit=64<<20
  public static let browserOutputLimit=1<<20
  public static var defaultSocketPath:String{
-  FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Screenshot Note/bridge.sock").path
+  AppEnvironment.current.supportDirectory.appendingPathComponent("bridge.sock").path
  }
  /// Začátek nebo konec relace pro režim rozšíření „jen během relace“ (session.start / session.end).
  public static func sessionMessage(_ id:String,open:Bool)->Data?{

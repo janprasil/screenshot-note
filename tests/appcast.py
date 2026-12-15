@@ -1,7 +1,9 @@
 import base64
 import importlib.util
+import os
 from pathlib import Path
 import subprocess
+import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 
@@ -94,11 +96,17 @@ class Feed(unittest.TestCase):
 
 
 def openssl_ed25519():
-    probe = subprocess.run(["openssl", "genpkey", "-algorithm", "ed25519"], capture_output=True)
-    return probe.returncode == 0
+    """Raw Ed25519 signing as sign_feed uses it; some macOS runner builds create the key but cannot sign with -rawin."""
+    with tempfile.TemporaryDirectory() as tmp:
+        key, data = os.path.join(tmp, "key.pem"), os.path.join(tmp, "data")
+        with open(data, "wb") as f:
+            f.write(b"probe")
+        if subprocess.run(["openssl", "genpkey", "-algorithm", "ed25519", "-out", key], capture_output=True).returncode != 0:
+            return False
+        return subprocess.run(["openssl", "pkeyutl", "-sign", "-rawin", "-inkey", key, "-in", data], capture_output=True).returncode == 0
 
 
-@unittest.skipUnless(openssl_ed25519(), "openssl without Ed25519 (macOS LibreSSL); runs on the Linux appcast runner")
+@unittest.skipUnless(openssl_ed25519(), "openssl cannot sign raw Ed25519 here (macOS); runs on the Linux appcast runner")
 class Signing(unittest.TestCase):
     # RFC 8032, 7.1 TEST 2: deterministic Ed25519 signature of the byte 0x72.
     SEED = base64.b64encode(bytes.fromhex("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb")).decode()

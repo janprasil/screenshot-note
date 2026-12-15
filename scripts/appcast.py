@@ -149,7 +149,7 @@ def sign_feed(data, private_key, public_key):
             f.write(data)
         signed = openssl("-sign", "-rawin", "-inkey", paths["key.pem"], "-in", paths["data"], "-out", paths["sig"])
         if signed.returncode != 0:
-            raise ValueError("openssl could not sign the feed")
+            raise ValueError("openssl could not sign the feed: " + signed.stderr.decode(errors="replace").strip()[:300])
         # Cizí veřejný klíč v appce by podepsaný feed odmítl.
         verified = openssl("-verify", "-rawin", "-pubin", "-inkey", paths["pub.pem"], "-in", paths["data"], "-sigfile", paths["sig"])
         if verified.returncode != 0:

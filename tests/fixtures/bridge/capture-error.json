@@ -1,0 +1,6 @@
+{
+  "type": "capture.error",
+  "id": "req-2",
+  "code": "no-tab",
+  "message": "No browser tab found."
+}

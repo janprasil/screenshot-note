@@ -166,6 +166,7 @@ PASS: paired iPhones persist in the Keychain; nothing is written before a succes
 PASS: a failed Keychain write blocks pairing with its own state; an unread Keychain is never overwritten and reloads; the next code pairs
 PASS: paired iPhones list shows connection and last seen; removing one closes its connection at once and reports a failed write
 PASS: a version mismatch sends the Mac's protocol version and the list says which app to update until a matching connection
+PASS: Mac link budgets derive from LinkTiming and answer before the iPhone stops waiting; the Mac keeps a series for the package lifetime
 PASS: iPhone display list: name, pixel size and a small JPEG thumbnail; none when asleep, locked or without permission
 PASS: remote shot captures the whole display into the series, returns its index and a thumbnail, and holds local capture meanwhile
 PASS: remote shot errors are typed: locked or asleep Mac, missing permission, unplugged or moved display, failed capture, busy Mac, shots under 0.25 s apart, full series, bad target; idle series expire with their files
@@ -202,3 +203,4 @@ PASS: pairing window is excluded from screen capture
 PASS: recording setup defaults, region requirement, countdown choice and saved preferences
 PASS: renamed cloud folders rename their app-named directory with content
 PASS: web link to an unsynced bucket finds the folder and opens a temporary copy with the server base
+PASS: bridge golden fixtures from the extension: protocol, window tolerance edge, list limits and dedup, hello/pong/capture.result/capture.error shapes

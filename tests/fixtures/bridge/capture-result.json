@@ -1,0 +1,156 @@
+{
+  "type": "capture.result",
+  "id": "req-1",
+  "bundle": {
+    "format": "screenshot-note-context",
+    "version": 1,
+    "capturedAt": "1970-01-01T00:00:00.000Z",
+    "extensionVersion": "0.0.0-fixture",
+    "page": {
+      "url": "https://app.example.com/orders?access_token=%5Bredacted%5D",
+      "title": "Orders",
+      "userAgent": "fixture",
+      "language": "cs",
+      "geometry": {
+        "screenX": 100,
+        "screenY": 50,
+        "outerWidth": 1200,
+        "outerHeight": 800,
+        "innerWidth": 1200,
+        "innerHeight": 700,
+        "devicePixelRatio": 2,
+        "scrollX": 0,
+        "scrollY": 0
+      }
+    },
+    "policy": {
+      "includeConsole": true,
+      "includeNetwork": true,
+      "includeBodies": false,
+      "includeElements": true,
+      "includeElementText": true,
+      "redactCookies": true,
+      "redactAuthHeaders": true,
+      "redactHeaders": [],
+      "redactQueryParams": [
+        "token",
+        "access_token",
+        "refresh_token",
+        "id_token",
+        "code",
+        "state",
+        "key",
+        "api_key",
+        "apikey",
+        "password",
+        "secret",
+        "signature",
+        "sig",
+        "session",
+        "jwt",
+        "sid",
+        "phpsessid",
+        "ticket"
+      ],
+      "redactBodyKeys": [
+        "password",
+        "passwd",
+        "secret",
+        "token",
+        "access_token",
+        "refresh_token",
+        "authorization",
+        "api_key",
+        "apikey"
+      ],
+      "maxBodyBytes": 65536,
+      "windowMs": 120000
+    },
+    "summary": {
+      "consoleErrors": 1,
+      "consoleWarnings": 0,
+      "uncaughtErrors": 0,
+      "failedRequests": [
+        {
+          "method": "GET",
+          "url": "https://api.example.com/orders?token=%5Bredacted%5D",
+          "status": 500
+        }
+      ],
+      "requestCount": 1
+    },
+    "console": [
+      {
+        "kind": "console",
+        "time": 1,
+        "level": "error",
+        "args": [
+          "boom"
+        ],
+        "url": "https://app.example.com/orders"
+      }
+    ],
+    "har": {
+      "log": {
+        "version": "1.2",
+        "creator": {
+          "name": "Screenshot Note",
+          "version": "0.0.0-fixture"
+        },
+        "pages": [
+          {
+            "startedDateTime": "1970-01-01T00:00:00.001Z",
+            "id": "page_1",
+            "title": "https://app.example.com/orders?access_token=%5Bredacted%5D",
+            "pageTimings": {},
+            "_title": "Orders"
+          }
+        ],
+        "entries": [
+          {
+            "pageref": "page_1",
+            "startedDateTime": "1970-01-01T00:00:00.001Z",
+            "time": 1,
+            "request": {
+              "method": "GET",
+              "url": "https://api.example.com/orders?token=%5Bredacted%5D",
+              "httpVersion": "",
+              "cookies": [],
+              "headers": [],
+              "queryString": [
+                {
+                  "name": "token",
+                  "value": "[redacted]"
+                }
+              ],
+              "headersSize": -1,
+              "bodySize": 0
+            },
+            "response": {
+              "status": 500,
+              "statusText": "",
+              "httpVersion": "",
+              "cookies": [],
+              "headers": [],
+              "content": {
+                "size": 0,
+                "mimeType": ""
+              },
+              "redirectURL": "",
+              "headersSize": -1,
+              "bodySize": -1
+            },
+            "cache": {},
+            "timings": {
+              "send": 0,
+              "wait": 1,
+              "receive": 0
+            },
+            "_resourceType": "fetch",
+            "_fromCache": false
+          }
+        ]
+      }
+    }
+  }
+}

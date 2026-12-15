@@ -73,8 +73,8 @@ final class LinkHost:@unchecked Sendable{
  /// Neověřené spojení se zavře; čekající párování ne, to má vlastní platnost pozvánky.
  static let authTimeout:TimeInterval=15
  static let confirmTimeout:TimeInterval=30
- /// Na potvrzení kódu na iPhonu (uživatel ho může číst až po Macu).
- static let phoneConfirmTimeout:TimeInterval=120
+ /// Na potvrzení kódu na iPhonu (uživatel ho může číst až po Macu); iPhone čeká déle (`LinkTiming.pairConfirmGuard`).
+ static let phoneConfirmTimeout:TimeInterval=LinkTiming.pairConfirmTimeout
 
  let queue=DispatchQueue(label:AppEnvironment.current.identifier("link-host"))
  let store:LinkDeviceStore;let macName:String;let advertise:Bool

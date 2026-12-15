@@ -49,6 +49,11 @@ func remoteCaptureTests()async throws{
  func onMain<T>(_ work:@escaping (@escaping (T)->Void)->Void)async->T{
   await withCheckedContinuation{c in DispatchQueue.main.async{work{c.resume(returning:$0)}}}
  }
+ // Rozpočty Macu se odvozují z LinkTiming: odpověď odejde dřív, než iPhone přestane čekat.
+ try check(RemoteCaptureService.listBudget < LinkTiming.requestTimeout && RemoteCaptureService.uncorrelatedExpiry < LinkTiming.requestTimeout
+  && RemoteCaptureService.captureBudget < LinkTiming.captureTimeout && RemoteCaptureService.batchEndLimit < LinkTiming.batchEndTimeout
+  && LinkHost.phoneConfirmTimeout == LinkTiming.pairConfirmTimeout,"timing contract")
+ print("PASS: Mac link budgets derive from LinkTiming and answer before the iPhone stops waiting; the Mac keeps a series for the package lifetime")
  func pixelSize(_ data:Data?)->(Int,Int)?{
   guard let data,let source=CGImageSourceCreateWithData(data as CFData,nil),let p=CGImageSourceCopyPropertiesAtIndex(source,0,nil) as? [CFString:Any],
    let w=p[kCGImagePropertyPixelWidth] as? Int,let h=p[kCGImagePropertyPixelHeight] as? Int else{return nil}
@@ -62,6 +67,7 @@ func remoteCaptureTests()async throws{
  let external=RemoteDisplay(id:7,name:"LG UltraFine",bounds:CGRect(x:-640,y:-360,width:640,height:360),pixelWidth:640,pixelHeight:360)
  system.list=[builtIn,external]
  let service=RemoteCaptureService(system:system,staging:staging)
+ try check(service.seriesLifetime == LinkTiming.remoteSeriesLifetime,"series lifetime from LinkTiming")
  var busy=false
  var capturingStates:[Bool]=[]
  service.isBusy={busy}

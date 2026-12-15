@@ -250,10 +250,17 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
  static let browserSession="draft"
  /// Relace pro režim rozšíření „jen během relace“: otevřené okno poznámky, snímání nebo záznam do ní.
  /// Uložení, zahození i odložení okno zavře a relaci ukončí.
+ /// Konec se posílá se zpožděním: předání mezi stavy (snímek → okno, záznam → doručení) relaci nesmí přerušit,
+ /// jinak by rozšíření smazalo, co nahrálo.
  func syncBrowserSession(){
   let open=browserSessionStarting || composer != nil || capturing || deliveringRecording || recording.state != .idle
-  BrowserBridge.shared.setSession(Self.browserSession,open:open)
+  browserSessionEnd?.cancel();browserSessionEnd=nil
+  if open{BrowserBridge.shared.setSession(Self.browserSession,open:true);return}
+  let end=DispatchWorkItem{BrowserBridge.shared.setSession(Self.browserSession,open:false)}
+  browserSessionEnd=end;DispatchQueue.main.asyncAfter(deadline:.now()+Self.browserSessionGrace,execute:end)
  }
+ static let browserSessionGrace:TimeInterval=2
+ private var browserSessionEnd:DispatchWorkItem?
  func updateRecordingState() {
   let active=recording.state != .idle
   // Stav záznamu relaci drží dál sám.

@@ -210,3 +210,8 @@ PASS: attachment removals keep the attachment identity: a shifted image is found
 PASS: the attachment removal queue is keyed by session and account; another account's pending removal stays queued for that account
 PASS: 403 device_forbidden on an attachment removal parks it and asks the app to verify the device
 PASS: an edit whose parked copy cannot be written stays queued with a backoff and a message that does not claim it was parked
+PASS: an attachment removal picks the image matching the most attachment hashes, not the first image sharing a HAR hash
+PASS: a removal queued for a different attachment at the same position while another is being sent stays queued and is sent next
+PASS: the attachment removal backoff belongs to the account: a 409 in one account does not defer the same team session in another
+PASS: undoing a text edit while its PATCH is in flight is sent afterwards, so the server does not keep the undone text
+PASS: a newer save during the merge read is sent on its own; the stale merge neither parks it nor writes older text to the local file

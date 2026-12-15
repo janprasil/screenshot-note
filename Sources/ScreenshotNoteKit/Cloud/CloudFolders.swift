@@ -1219,9 +1219,9 @@ final class CloudFolders {
     // Odmítnutý požadavek (400, 413) ani zařízení bez přístupu (401, 403) opakování nespraví: relace se stáhne zpět jako dřív.
     let kind=CloudLibrary.classify(error),denied=[401,403].contains((error as? CloudFailure)?.status ?? 0)
     if kind != .permanent && !denied {
-     // Odstup 15 s, pak dvojnásobný až po hodinu; Retry-After má přednost.
+     // Odstup 15 s, pak dvojnásobný až po hodinu, od chvíle, kdy chyba dorazila; Retry-After má přednost.
      let count=(trashRetry[record.id]?.count ?? 0)+1
-     trashRetry[record.id]=(count,stamp+max((error as? CloudFailure)?.retryAfter ?? 0,min(3600,15*pow(2,Double(min(count,9)-1)))))
+     trashRetry[record.id]=(count,now().timeIntervalSince1970+max((error as? CloudFailure)?.retryAfter ?? 0,min(3600,15*pow(2,Double(min(count,9)-1)))))
      keepPendingTrash(record,location)
     }
     // Dřív čekající koš se po trvalé chybě vzdá, jinak by relace v .trash uvízla.

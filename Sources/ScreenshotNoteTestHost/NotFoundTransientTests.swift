@@ -8,7 +8,7 @@ import AppKit
  let c=cloudFixtureConnection(),folderID=UUID(),archive=UUID(),root:URL,png=cloudFixturePNG(0.6)
  let ids:[UUID],bundle=Data(#"{"format":"screenshot-note-context","version":1}"#.utf8)
  var failing:[String:Reply]=[:],states:[UUID:String]=[:],subfolders:[UUID:UUID]=[:],locations:[UUID:Int]=[:]
- var moves=0,trashes=0,lostTrash=false,trashListFails=false,trashFailure:CloudFailure?=nil,detailHits:[UUID]=[],clock=Date(timeIntervalSince1970:1_800_000_000)
+ var moves=0,trashes=0,lostTrash=false,trashListFails=false,trashFailure:CloudFailure?=nil,trashDelay:Double=0,detailHits:[UUID]=[],clock=Date(timeIntervalSince1970:1_800_000_000)
  var store:CloudFolders!
  init(_ root:URL,count:Int=3)throws {
   self.root=root;ids=(0..<count).map{_ in UUID()};for id in ids{states[id]="active"}
@@ -43,7 +43,7 @@ import AppKit
     self.subfolders[id]=(json(body)["subfolder_id"] as? String).flatMap(UUID.init(uuidString:));self.locations[id,default:1]+=1
     return try JSONSerialization.data(withJSONObject:["data":["id":id.uuidString,"folder_id":self.folderID.uuidString,"subfolder_id":self.subfolders[id].map{$0.uuidString as Any} ?? NSNull(),"location_revision":String(self.locations[id,default:1]),"revision":"1"]])
    }
-   if path.hasSuffix("/trash"),let failure=self.trashFailure{self.trashes+=1;throw failure}
+   if path.hasSuffix("/trash"),let failure=self.trashFailure{self.trashes+=1;self.clock=self.clock.addingTimeInterval(self.trashDelay);throw failure}
    if path.hasSuffix("/trash"),self.lostTrash{self.trashes+=1;self.states[id]="trashed";throw CloudFailure("503",status:503)}
    if path.hasSuffix("/trash"){self.trashes+=1;if let kind=self.failing["trash"]{try await self.reply(kind,path,method:method)};self.states[id]="trashed"}else{self.states[id]="active"}
    return try JSONSerialization.data(withJSONObject:["data":["id":id.uuidString]])
@@ -141,6 +141,11 @@ import AppKit
  await l.scan(after:20);assert(l.trashes==trashesBefore+1,"second backoff is longer")
  l.trashFailure=CloudFailure("400",status:400,code:.invalidParameters);await l.scan()
  assert(l.record(stuck)?.trashPending==nil && l.record(stuck)?.trashed != true && fm.fileExists(atPath:l.file(stuck).path) && !l.file(stuck).path.contains("/.trash/"),"permanent failure after a transient one downloads back")
+ // Pomalá chyba (POST trval 20 s): odstup se měří od chvíle, kdy chyba dorazila, ne od začátku průchodu.
+ let slowFile=l.file(stuck);l.trashFailure=CloudFailure("503",status:503);l.trashDelay=20
+ try fm.moveItem(at:slowFile,to:lostTrash.appendingPathComponent(slowFile.lastPathComponent));await l.scan(after:5)
+ let slowBefore=l.trashes;l.trashDelay=0;await l.scan(after:5)
+ assert(l.record(stuck)?.trashPending != nil && l.trashes==slowBefore,"backoff starts when the slow failure arrives")
  l.trashFailure=nil
  print("PASS: a session moved to .trash stays there when the web trash fails transiently, a later pass sends it again after a backoff, and a lost response is adopted from the trash list")
  // Limit 20 kontrol na průchod: nerozhodnuté relace jdou na konec, smazaná mimo prvních 20 se vyřídí hned v dalším průchodu.

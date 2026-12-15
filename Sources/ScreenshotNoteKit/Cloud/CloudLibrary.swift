@@ -406,9 +406,11 @@ final class CloudLibrary {
   let file=removalFile(removal);var merged=removal
   if let pending=readRemoval(file),pending.endpoint==removal.endpoint,pending.ownerID==removal.ownerID {
    merged.indices=Array(Set(pending.indices+removal.indices)).sorted()
-   // Index bez identity (starší fronta) zůstane poziční; novější identita téhož indexu vyhrává.
-   let known=Dictionary(((pending.targets ?? [])+(removal.targets ?? [])).map{($0.index,$0)},uniquingKeysWith:{_,b in b})
-   merged.targets=known.isEmpty ? nil:merged.indices.compactMap{known[$0]}
+   // Každá identita zůstává samostatně, i když dvě sdílí pozici (snímky se mezi uloženími posunuly);
+   // index bez identity (starší fronta) zůstane poziční.
+   var targets=pending.targets ?? []
+   for target in removal.targets ?? [] where !targets.contains(target){targets.append(target)}
+   merged.targets=targets.isEmpty ? nil:targets
   }
   try JSONEncoder().encode(merged).write(to:file,options:.atomic)
  }
@@ -419,13 +421,15 @@ final class CloudLibrary {
   }
  }
  private func readRemoval(_ file:URL)->AttachmentRemoval?{(try? boundedData(file,max:1048576)).flatMap{try? JSONDecoder().decode(AttachmentRemoval.self,from:$0)}}
- /// Aktuální index snímku s mazanými přílohami: podle sha256 v detailu relace; nil = přílohy na serveru už nejsou.
- @MainActor private func currentIndices(_ item:AttachmentRemoval,endpoint:CloudEndpoint,token:String)async throws->[Int:Int] {
-  guard let targets=item.targets,!targets.isEmpty else{return [:]}
+ /// Aktuální index snímku s mazanými přílohami podle sha256 v detailu relace, načteném těsně před mazáním; 0 = přílohy na serveru už nejsou.
+ /// Vyhrává snímek s nejvíc shodnými přílohami; při shodě více snímků původní pozice, jinak nejbližší nižší (mazání na webu posouvá dolů).
+ @MainActor private func currentIndex(_ item:AttachmentRemoval,_ target:AttachmentRemoval.Target,endpoint:CloudEndpoint,token:String)async throws->Int {
   let remote=try JSONDecoder().decode(Envelope<RemoteNote>.self,from:await CloudTransport.shared.request(endpoint,"/api/v1/sessions/"+item.sessionID.uuidString.lowercased(),token:token,limit:CloudTransport.jsonLimit)).data
-  var result:[Int:Int]=[:]
-  for target in targets{result[target.index]=remote.images.first{image in (image.attachments ?? []).contains{["context","har"].contains($0.kind) && target.sha256.contains($0.sha256)}}?.index ?? 0}
-  return result
+  let wanted=Set(target.sha256)
+  let scored=remote.images.map{image in (image.index,Set((image.attachments ?? []).filter{["context","har"].contains($0.kind)}.map(\.sha256)).intersection(wanted).count)}.filter{$0.1>0}
+  guard let best=scored.map(\.1).max() else{return 0}
+  let top=scored.filter{$0.1==best}.map(\.0)
+  return top.contains(target.index) ? target.index:(top.filter{$0<target.index}.max() ?? top[0])
  }
  /// Mazání příloh čeká na nahrání doplnění stejné relace. Konečná je jen ověřená 404 z API (příloha ani relace na serveru není).
  /// Holá 404, koš (409 session_trashed) a souběh (409 job_conflict) se zkusí znovu s odstupem; 400 a 403 mazání odloží (Odložené…).
@@ -433,12 +437,17 @@ final class CloudLibrary {
   for (file,item) in removals() {
    if stopped(nil,item.sessionID){try? fm.removeItem(at:file);continue}
    if jobs().contains(where:{$0.1.sessionID==item.sessionID}){continue}
-   let key="removal:"+item.sessionID.uuidString.lowercased();if deferred(key){continue}
+   let key=removalKey(file);if deferred(key){continue}
    do {
-    // Index s identitou se dohledá v aktuální relaci; 0 = příloha už na serveru není, nic se nemaže.
-    let moved=try await currentIndices(item,endpoint:endpoint,token:c.token)
-    for index in item.indices where (1...30).contains(index) {
-     let target=moved[index] ?? index;guard target>0 else{continue}
+    // Identita se dohledá v aktuální relaci před každým snímkem; 0 = přílohy už na serveru nejsou, nic se nemaže.
+    // Index bez identity (starší fronta) se maže podle pozice.
+    let identified=Set((item.targets ?? []).map(\.index))
+    var positions:[(Int,AttachmentRemoval.Target?)]=(item.targets ?? []).map{($0.index,$0)}
+    positions+=item.indices.filter{!identified.contains($0)}.map{($0,nil)}
+    for (index,identity) in positions where (1...30).contains(index) {
+     var target=index
+     if let identity{target=try await currentIndex(item,identity,endpoint:endpoint,token:c.token)}
+     guard target>0 else{continue}
      for kind in ["context","har"] {
       do{_ = try await CloudTransport.shared.request(endpoint,"/api/v1/sessions/\(item.sessionID.uuidString.lowercased())/attachments/\(target)/\(kind)",method:"DELETE",token:c.token)}
       catch where OutboxPolicy.disposition(for:error,operation:.removal) == .done{}
@@ -484,14 +493,20 @@ final class CloudLibrary {
   }
   lastError=reason
   bestEffort("parked reason write"){try Data(reason.utf8).write(to:target.appendingPathComponent("reason.txt"),options:.atomic)}
-  settleRemoval(file,sent:item);clearFailure("removal:"+item.sessionID.uuidString.lowercased());didChange?();return true
+  settleRemoval(file,sent:item);clearFailure(removalKey(file));didChange?();return true
  }
  /// Odeslané (nebo odložené) mazání se uzavře; indexy přidané do fronty během odesílání v ní zůstanou.
  private func settleRemoval(_ file:URL,sent:AttachmentRemoval) {
   // Soubor mezitím zmizel nebo patří jinému účtu (přepnutí účtu během odesílání): zůstane, jak je.
   guard var current=readRemoval(file),current.endpoint==sent.endpoint,current.ownerID==sent.ownerID,current.sessionID==sent.sessionID else{return}
-  current.indices=current.indices.filter{!sent.indices.contains($0)};current.targets=current.targets?.filter{current.indices.contains($0.index)}
-  if current.indices.isEmpty || (try? JSONEncoder().encode(current).write(to:file,options:.atomic)) == nil{try? fm.removeItem(at:file)}
+  // Hotové jsou odeslané identity; nová identita na stejné pozici (zařazená během odesílání) zůstává.
+  let sentTargets=sent.targets ?? []
+  current.targets=current.targets?.filter{!sentTargets.contains($0)};if current.targets?.isEmpty == true{current.targets=nil}
+  let identified=Set((current.targets ?? []).map(\.index))
+  current.indices=current.indices.filter{!sent.indices.contains($0) || identified.contains($0)}
+  if current.indices.isEmpty{try? fm.removeItem(at:file);return}
+  // Nezapsaný zbytek nesmí zmizet: soubor zůstane celý a odeslané se příště dohledá znovu (identita bez shody nic nesmaže).
+  bestEffort("removal queue write"){try JSONEncoder().encode(current).write(to:file,options:.atomic)}
  }
  /// Rozpracované doplnění relace, které ještě není potvrzené serverem.
  func hasPending(_ id:UUID)->Bool{jobs().contains{$0.1.sessionID==id} || edits().contains{$0.1.sessionID==id}}
@@ -666,7 +681,8 @@ final class CloudLibrary {
   // Nová úprava se položí na čekající; pole změněné znovu vyhrává novější text.
   let next=pending.map{Self.overlay(fields,base:draftBase ?? original,onto:$0.fields)} ?? fields
   let base=pending?.base ?? draftBase ?? original
-  guard next != base else{try? fm.removeItem(at:file);return false}
+  // Vrácení na základ během odesílání PATCH: server po něm bude mít odesílaný text, takže se návrat musí poslat.
+  guard next != base || editsInFlight.contains(sessionID) else{try? fm.removeItem(at:file);return false}
   try fm.createDirectory(at:editsDirectory,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
   var edit=CloudEdit(endpoint:c.endpoint,ownerID:owner,sessionID:sessionID,fields:next,revision:pending?.revision ?? revision,base:base);edit.generation=(pending?.generation ?? 0)+1
   try JSONEncoder().encode(edit).write(to:file,options:.atomic)
@@ -677,6 +693,8 @@ final class CloudLibrary {
   func caption(_ i:Int)->String{let mine=local.captions[i];return i<base.captions.count && i<queued.captions.count && mine==base.captions[i] ? queued.captions[i]:mine}
   return CloudEdit.Fields(title:local.title==base.title ? queued.title:local.title,comment:local.comment==base.comment ? queued.comment:local.comment,captions:local.captions.indices.map(caption))
  }
+ /// Relace, jejichž úprava se právě odesílá (PATCH nebo načtení pro sloučení).
+ private var editsInFlight=Set<UUID>()
  /// Úpravy textu se pošlou PATCHem; při změně jinde se sloučí, nebo zůstanou místní s _cloud.md.
  @MainActor private func sendEdits(endpoint:CloudEndpoint,token:String)async throws {
   for (file,original) in edits() {
@@ -695,6 +713,9 @@ final class CloudLibrary {
     // Nezapsaný stav neublíží: PATCH soubor smaže, jinak se štítky příště zařadí znovu (sloučení je idempotentní).
     bestEffort("edit queue write"){try JSONEncoder().encode(edit).write(to:file,options:.atomic)}
    }
+   // Návrat na základ uložený během dřívějšího odesílání, které nedoběhlo: na serveru nic nezměnil, není co posílat.
+   if edit.fields==edit.base{try? fm.removeItem(at:file);continue}
+   editsInFlight.insert(edit.sessionID);defer{editsInFlight.remove(edit.sessionID)}
    do {
     // Bez revize se nejdřív načte stav serveru; PATCH s revizí null by server odmítl.
     if !CloudManifest.validRevision(edit.revision){guard try await rebaseEdit(&edit,file:file,path:path,endpoint:endpoint,token:token) else{continue}}
@@ -754,14 +775,14 @@ final class CloudLibrary {
  @MainActor private func rebaseEdit(_ edit:inout CloudEdit,file:URL,path:String,endpoint:CloudEndpoint,token:String)async throws->Bool {
   let remote=try JSONDecoder().decode(Envelope<EditedSession>.self,from:await CloudTransport.shared.request(endpoint,path,token:token,limit:CloudTransport.jsonLimit)).data
   guard let revision=remote.revision?.value,CloudManifest.validRevision(revision) else{throw CloudFailure.invalid}
+  // Uložení během načítání: příští průchod pošle novější úpravu (i se sloučením), stará se neslučuje ani neodkládá.
+  if editSuperseded(file,edit){return false}
   let theirs=CloudEdit.Fields(title:remote.title,comment:remote.comment,captions:remote.captions)
   guard let merged=Self.merge(edit.fields,base:edit.base,remote:theirs) else {
    // Konflikt: místní verze zůstane v souboru, cloudová se stáhne vedle jako _cloud.md.
    let reason=LF("Relace „%@“ byla mezitím změněna jinde. Tvoje úprava zůstala v místním souboru, cloudová verze je vedle jako _cloud.md.",edit.fields.title)
    if parkEditOrHold(file,edit,reason:reason,error:CloudFailure(reason,status:409,code:.sessionChanged)){onEditConflict?(edit.sessionID,edit.fields)};return false
   }
-  // Uložení během načítání: příští průchod pošle novější úpravu.
-  if editSuperseded(file,edit){return false}
   // Další sloučení vychází z právě načtené verze serveru.
   edit.fields=merged;edit.revision=revision;edit.base=theirs
   if merged==theirs{try? fm.removeItem(at:file);return false}
@@ -830,6 +851,9 @@ final class CloudLibrary {
   if value.isEmpty{try? fm.removeItem(at:failuresFile)}else{try? JSONEncoder().encode(value).write(to:failuresFile,options:.atomic)}
  }
  private func clearFailure(_ key:String){var all=failures();if all.removeValue(forKey:key) != nil{saveFailures(all)}}
+ /// Mazání příloh má odstup po souboru fronty (relace a účet); odložení nebo zahození položky ruší odstupy relace ve všech účtech.
+ private func clearRemovalFailures(_ session:String){var all=failures();let keys=all.keys.filter{$0=="removal:"+session || $0.hasPrefix("removal:"+session+"-")};guard !keys.isEmpty else{return};for key in keys{all.removeValue(forKey:key)};saveFailures(all)}
+ private func removalKey(_ file:URL)->String{"removal:"+file.deletingPathExtension().lastPathComponent}
  private func deferred(_ key:String)->Bool{(failures()[key]?.next ?? 0)>now().timeIntervalSince1970}
  /// Počet neúspěšných pokusů úlohy relace (pro zobrazení a testy).
  func failureCount(_ id:UUID)->Int{let lower=id.uuidString.lowercased();return (failures()["job:"+lower]?.count ?? 0)+(failures()["edit:"+lower]?.count ?? 0)}
@@ -915,10 +939,10 @@ final class CloudLibrary {
    while let (directory, original) = jobs().first(where:{!tried.contains($0.0.lastPathComponent) && !deferred("job:"+$0.0.lastPathComponent) && cooldown(library($0.1)) == nil}) {
     let key="job:"+directory.lastPathComponent
     // Složka, kterou tento Mac přestal synchronizovat: nic se neodešle, položka zůstane odložená.
-    if stopped(original.manifest.folder_id,original.sessionID){try park(directory,original,reason:Self.stoppedFailure.message);continue}
+    if stopped(original.manifest.folder_id,original.sessionID){parkJobOrHold(directory,original,reason:Self.stoppedFailure.message,report:false);continue}
     // Starší úloha bez složky by server odmítl, proto se odloží.
     if original.manifest.folder_id == nil && original.manifest.base_images == nil {
-     let reason=L("Relace bez cloudové složky už nejde nahrát. Zůstala odložená ve frontě.");try park(directory,original,reason:reason);lastError=reason;continue
+     parkJobOrHold(directory,original,reason:L("Relace bez cloudové složky už nejde nahrát. Zůstala odložená ve frontě."));continue
     }
     do { if let title=try await upload(directory,original,endpoint:endpoint,connection:c,owner:owner){titles.append(title)};clearFailure(key);if library(original) == .personal{personalUploaded=true} }
     catch {
@@ -928,14 +952,19 @@ final class CloudLibrary {
       // Relace se mezitím změnila jinde: texty se sloučí a nové snímky přesunou za cizí.
       rebased[original.sessionID, default:0] += 1
       do { try await rebase(directory,original,endpoint:endpoint,token:c.token) }
-      catch { tried.insert(directory.lastPathComponent);if try jobFailed(error,key:key,directory:directory,job:original){throw error} }
+      catch {
+       tried.insert(directory.lastPathComponent)
+       // Chyba načtení relace pro sloučení rozhoduje stejná tabulka (ověřená 404 doplnění odloží).
+       if case .park(let cause)=OutboxPolicy.disposition(for:error,operation:.upload(addition:addition,team:teamFolder(original) != nil)){parkJobOrHold(directory,original,reason:uploadParkReason(cause,original))}
+       else if try jobFailed(error,key:key,directory:directory,job:original){throw error}
+      }
      case .toFolderRoot where original.manifest.subfolder_id != nil && original.manifestDigest == nil:
       // Podsložka mezitím zmizela: relace se nahraje do kořene složky.
       var job = original; job.manifest.subfolder_id = nil
       do { try JSONEncoder().encode(job).write(to:directory.appendingPathComponent("job.json"),options:.atomic) } catch { tried.insert(directory.lastPathComponent); if try jobFailed(error,key:key,directory:directory,job:original){throw error} }
      case .park(let cause):
       // Neodeslatelná úloha se odloží stranou (Odložené…), aby neblokovala frontu.
-      let reason=uploadParkReason(cause,original);try park(directory,original,reason:reason);lastError=reason
+      parkJobOrHold(directory,original,reason:uploadParkReason(cause,original))
      case .cooldown:
       // Tarif nebo kapacita zastaví jen knihovnu úlohy; ostatní knihovny pokračují ve stejném průchodu.
       let failure=error as! CloudFailure,owner=library(original)
@@ -990,7 +1019,7 @@ final class CloudLibrary {
   let (stop,parkIt)=noteFailure(error,key:key)
   if stop{return true}
   let message=(error as? CloudFailure)?.message ?? L("Přenos se nezdařil. Lokální fronta zůstává zachovaná pro další pokus.")
-  if parkIt{let reason=(error as? CloudFailure)?.status==413 ? LF("Relace „%@“ se nenahrála: %@",job.manifest.title,message):LF("Nahrání relace „%@“ opakovaně selhalo: %@",job.manifest.title,message);try park(directory,job,reason:reason);lastError=reason}
+  if parkIt{parkJobOrHold(directory,job,reason:(error as? CloudFailure)?.status==413 ? LF("Relace „%@“ se nenahrála: %@",job.manifest.title,message):LF("Nahrání relace „%@“ opakovaně selhalo: %@",job.manifest.title,message))}
   else{drainFailure=message}
   return false
  }
@@ -1048,7 +1077,7 @@ final class CloudLibrary {
    }
   }
   // Odmítnuté video je jediná kopie záznamu; job se odloží, místo aby se smazal.
-  if let videoRejected { try park(directory, job, reason: videoRejected); return nil }
+  if let videoRejected { parkJobOrHold(directory, job, reason: videoRejected, report: false); return nil }
   // Nová relace bez názvu (AI složka): AI název se čeká před stažením, souběžně s dalšími úlohami.
   try fm.removeItem(at:directory)
   guard job.manifest.base_images == nil, job.manifest.title.isEmpty else { return nil }
@@ -1063,6 +1092,12 @@ final class CloudLibrary {
   _ = await call.value;limit.cancel()
  }
  static var aiTitleWait:UInt64=15_000_000_000
+ /// Odloží úlohu; když se přesun nepovede, úloha zůstane ve frontě s odstupem (průchod pokračuje dalšími)
+ /// a hláška netvrdí, že je odložená. report: hláška odložení do lastError. true = odloženo.
+ @discardableResult private func parkJobOrHold(_ directory:URL,_ job:CloudJob,reason:String,report:Bool=true)->Bool {
+  do{try park(directory,job,reason:reason);if report{lastError=reason};return true}
+  catch{holdUnparked(error,key:"job:"+directory.lastPathComponent);lastError=Self.unparkedReason(job.manifest.title,error);return false}
+ }
  private func park(_ directory:URL,_ job:CloudJob,reason:String)throws {
   let target=try parkedLocation(job.sessionID.uuidString.lowercased())
   try fm.moveItem(at:directory,to:target)
@@ -1084,7 +1119,7 @@ final class CloudLibrary {
   if let base=job.base {
    guard let value=Self.merge(ours,base:base,remote:theirs) else {
     let reason=LF("Relace „%@“ byla mezitím změněna jinde ve stejném textu. Doplnění se neodeslalo a zůstalo odložené.",job.manifest.title)
-    try park(directory,job,reason:reason);lastError=reason;return
+    parkJobOrHold(directory,job,reason:reason);return
    }
    merged=value
   } else {
@@ -1184,7 +1219,7 @@ final class CloudLibrary {
    // Ukončená synchronizace by mazání z fronty zahodila; zůstane odložené.
    if stopped(nil,item.sessionID){throw Self.stoppedFailure}
    try storeRemoval(removal);try fm.removeItem(at:item.url)
-   clearFailure("removal:"+lower);retryAt = .distantPast;didChange?();return
+   clearRemovalFailures(lower);retryAt = .distantPast;didChange?();return
   }
   if item.kind == .edit {
    let target=editsDirectory.appendingPathComponent(lower+".json")
@@ -1242,7 +1277,7 @@ final class CloudLibrary {
  /// Zahodí položku (do Koše v macOS); obsah po uložení lokálně se maže rovnou.
  func discardParked(_ item:ParkedItem,permanently:Bool=false)throws {
   if permanently{try fm.removeItem(at:item.url)}else{try recycle(item.url)}
-  let lower=item.sessionID.uuidString.lowercased();clearFailure("job:"+lower);clearFailure("edit:"+lower);clearFailure("removal:"+lower);didChange?()
+  let lower=item.sessionID.uuidString.lowercased();clearFailure("job:"+lower);clearFailure("edit:"+lower);clearRemovalFailures(lower);didChange?()
  }
 }
 

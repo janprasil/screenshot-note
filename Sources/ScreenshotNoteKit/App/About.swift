@@ -25,9 +25,16 @@ final class AboutController:NSObject {
    view.addSubview(designLabel(entry.1,NSRect(x:left+36,y:y,width:textWidth,height:20),size:12))
   }
   view.addSubview(DesignDivider(NSRect(x:28,y:78,width:524,height:1)))
-  view.addSubview(designLabel("Swift & AppKit · macOS 13+",NSRect(x:28,y:31,width:360,height:22),size:11,color:AppPalette.secondary))
+  view.addSubview(styledButton(L("Licence"),role:.quiet,frame:NSRect(x:22,y:24,width:120,height:34),target:self,action:#selector(openLicences)))
+  view.addSubview(styledButton(L("Ochrana soukromí"),role:.quiet,frame:NSRect(x:146,y:24,width:170,height:34),target:self,action:#selector(openPrivacy)))
   let done=styledButton(L("Hotovo"),role:.primary,frame:NSRect(x:432,y:24,width:120,height:34),target:self,action:#selector(close));done.keyEquivalent="\r";view.addSubview(done)
   presentAppWindow(panel)
  }
  @objc func close(){window?.orderOut(nil)}
+ // Soubor s licencemi skládá build.sh; bez něj (vývojový běh) zůstane stránka licencí na webu.
+ @objc func openLicences(){
+  if let file=Bundle.main.url(forResource:"THIRD-PARTY-NOTICES",withExtension:"txt"){NSWorkspace.shared.open(file);return}
+  NSWorkspace.shared.open(URL(string:"https://screenshotnote.com/legal/apps_license")!)
+ }
+ @objc func openPrivacy(){NSWorkspace.shared.open(URL(string:"https://screenshotnote.com/legal/apps_privacy")!)}
 }

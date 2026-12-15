@@ -1089,3 +1089,5 @@
 "Synchronizace stáhne složku do adresáře na tomto Macu a relaci pak otevře. Můžeš taky otevřít jen tuto relaci: stáhne se do dočasné složky, uložením se změny nahrají do cloudu a po zavření okna se dočasná kopie smaže." = "Synchronizace stáhne složku do adresáře na tomto Macu a relaci pak otevře. Můžeš taky otevřít jen tuto relaci: stáhne se do dočasné složky, uložením se změny nahrají do cloudu a po zavření okna se dočasná kopie smaže.";
 "Synchronizovat složku…" = "Synchronizovat složku…";
 "Otevřít jen tuto relaci" = "Otevřít jen tuto relaci";
+"Licence" = "Licence";
+"Ochrana soukromí" = "Ochrana soukromí";

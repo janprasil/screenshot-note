@@ -403,7 +403,6 @@
 "%ld relace byly ručně upraveny, nová verze je uložená vedle (_template)." = "%ld sessions were edited by hand; the new version is saved alongside (_template).";
 "Relace „%@“ byla mezitím změněna jinde. Tvoje úprava zůstala v místním souboru, cloudová verze je vedle jako _cloud.md." = "Session “%@” was changed elsewhere in the meantime. Your edit stays in the local file; the cloud version is saved alongside as _cloud.md.";
 "Relace je na webu v koši. Úprava zůstala odložená ve frontě." = "The session is in the web Trash. The edit was set aside in the queue.";
-"Úpravu relace se nepodařilo nahrát: server ji nepodporuje nebo relace neexistuje. Úprava zůstala odložená ve frontě." = "The session edit couldn’t be uploaded: the server doesn’t support it or the session no longer exists. The edit was set aside in the queue.";
 "Relace „%@“ byla smazána z disku. Přesunout ji do Koše na webu? Lze ji obnovit 30 dní." = "Session “%@” was deleted from disk. Move it to the web Trash? It can be restored for 30 days.";
 "Ve složce %@ byly z disku smazány %ld relace:" = "%2$ld sessions were deleted from disk in folder %1$@:";
 "Ve složce %@ bylo z disku smazáno %ld relací:" = "%2$ld sessions were deleted from disk in folder %1$@:";
@@ -1091,3 +1090,11 @@
 "Otevřít jen tuto relaci" = "Open Only This Session";
 "Licence" = "Licences";
 "Ochrana soukromí" = "Privacy";
+"Kontext stránky z relace „%@“ v týmové složce smí odebrat jen autor nebo správce. V cloudu zůstal." = "Only the author or an admin can remove the page context from the session “%@” in a team folder. It stays in the cloud.";
+"Server odmítl odebrat kontext stránky z relace „%@“: %@" = "The server refused to remove the page context from the session “%@”: %@";
+"Odebrání kontextu stránky z relace „%@“ opakovaně selhalo: %@" = "Removing the page context from the session “%@” failed repeatedly: %@";
+"Úpravu relace se nepodařilo nahrát: relace v cloudu už neexistuje. Úprava zůstala odložená ve frontě." = "The session edit couldn’t be uploaded: the session no longer exists in the cloud. The edit was set aside in the queue.";
+"Z relace „%@“ se v cloudu neodebral kontext stránky." = "The page context of the session “%@” was not removed from the cloud.";
+"Odebrání kontextu stránky a HAR z cloudu." = "Removal of the page context and HAR from the cloud.";
+"Zahodit odebrání kontextu z relace „%@“?" = "Discard the context removal for the session “%@”?";
+"Kontext stránky a HAR zůstanou v cloudu." = "The page context and HAR will stay in the cloud.";

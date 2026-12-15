@@ -34,6 +34,8 @@ struct SessionRecord:Codable,Equatable {
  var author:String? = nil;var authorID:String? = nil
  // Smazání cizí relace v týmové složce zůstalo jen na tomto Macu; znovu se neposílá.
  var keptLocal:Bool? = nil
+ // Uživatel relaci přesunul do .trash, ale koš na webu zatím selhal; stažení ji nevrací do složky a koš se zopakuje.
+ var pendingTrash:Bool? = nil
  // Umístění podle serveru: podsložka (nil = kořen složky) a její revize.
  var subfolder:String? = nil;var location:String? = nil
  // Štítky relace: u cloudové poslední synchronizované, u místní přečtené z .md.

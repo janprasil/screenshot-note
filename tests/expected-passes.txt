@@ -178,6 +178,9 @@ PASS: the receive HUD gets progress and the result with its notices; each delive
 PASS: capture link accepts only the build scheme, capture host and one session UUID
 PASS: bare and HTML 404 on context attachment download, session move and trash are transient; only the API not_found is final
 PASS: orphan detail checks rotate: 20 undecided sessions do not block the rest, a deleted one is handled on the next pass
+PASS: a session moved to .trash stays there when the web trash fails transiently, and the next pass sends the trash again
+PASS: attachment removals finish only on the API not_found; bare and HTML 404 and 409 retry, 400 and 403 park with Retry and Discard
+PASS: text edits retry 405 and bare or HTML 404; only the API not_found parks the edit
 PASS: a key waiting for the phone's confirmation is never saved by other changes
 PASS: a Keychain item readable by any app is ignored and replaced by an app-only one
 PASS: AI title upload: empty title and immediate /ai-title only for AI folders, default title elsewhere

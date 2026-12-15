@@ -1089,3 +1089,5 @@
 "Synchronizace stáhne složku do adresáře na tomto Macu a relaci pak otevře. Můžeš taky otevřít jen tuto relaci: stáhne se do dočasné složky, uložením se změny nahrají do cloudu a po zavření okna se dočasná kopie smaže." = "Syncing downloads the folder to a directory on this Mac and then opens the session. You can also open just this session: it is downloaded to a temporary folder, saving uploads your changes to the cloud, and the temporary copy is deleted when you close the window.";
 "Synchronizovat složku…" = "Sync Folder…";
 "Otevřít jen tuto relaci" = "Open Only This Session";
+"Licence" = "Licences";
+"Ochrana soukromí" = "Privacy";

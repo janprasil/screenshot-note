@@ -39,6 +39,8 @@ fi
 mkdir -p "$app/Contents/Frameworks"
 ditto "$bin/Sparkle.framework" "$app/Contents/Frameworks/Sparkle.framework"
 rm -rf "$app/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices" "$app/Contents/Frameworks/Sparkle.framework/XPCServices"
+# MIT licence Sparkle i appky musí jít s každou kopií; O aplikaci soubor otevírá.
+scripts/third-party-notices.sh "$app/Contents/Resources/THIRD-PARTY-NOTICES.txt"
 xattr -cr "$app"
 # Stabilní podpis drží přístup do Klíčenky napříč buildy; ad-hoc podpis se mění s každým buildem.
 # Hardened runtime brání vložení cizích knihoven přes DYLD_* proměnné.

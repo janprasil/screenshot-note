@@ -1098,7 +1098,9 @@
 "Odebrání kontextu stránky a HAR z cloudu." = "Odebrání kontextu stránky a HAR z cloudu.";
 "Zahodit odebrání kontextu z relace „%@“?" = "Zahodit odebrání kontextu z relace „%@“?";
 "Přílohy, které se neodebraly, zůstanou v cloudu." = "Přílohy, které se neodebraly, zůstanou v cloudu.";
-"Odebrání kontextu z jiného účtu se neodeslalo. Přepni na ten účet a zkus to znovu, nebo ho zahoď." = "Odebrání kontextu z jiného účtu se neodeslalo. Přepni na ten účet a zkus to znovu, nebo ho zahoď.";
 "Odebrání kontextu se nepodařilo uložit do fronty." = "Odebrání kontextu se nepodařilo uložit do fronty.";
 "Snímek se nepodařilo přidat do relace." = "Snímek se nepodařilo přidat do relace.";
 "Relace už má nejvíc štítků, kolik cloud dovolí. Odeber nějaký štítek a změnu zopakuj." = "Relace už má nejvíc štítků, kolik cloud dovolí. Odeber nějaký štítek a změnu zopakuj.";
+"Odebrání kontextu stránky z relace „%@“ se nepodařilo odeslat ani odložit. Zůstává ve frontě a zkusí se znovu." = "Odebrání kontextu stránky z relace „%@“ se nepodařilo odeslat ani odložit. Zůstává ve frontě a zkusí se znovu.";
+"Změnu relace „%@“ se nepodařilo nahrát ani odložit: %@ Zůstává ve frontě a zkusí se znovu." = "Změnu relace „%@“ se nepodařilo nahrát ani odložit: %@ Zůstává ve frontě a zkusí se znovu.";
+"Úpravu se nepodařilo odložit. Zůstává ve frontě." = "Úpravu se nepodařilo odložit. Zůstává ve frontě.";

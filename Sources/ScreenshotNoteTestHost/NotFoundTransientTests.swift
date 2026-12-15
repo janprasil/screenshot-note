@@ -134,10 +134,15 @@ import AppKit
  l.trashFailure=CloudFailure("503",status:503)
  try fm.moveItem(at:stuckFile,to:lostTrash.appendingPathComponent(stuckFile.lastPathComponent));await l.scan(after:5)
  assert(l.record(stuck)?.trashPending != nil && !fm.fileExists(atPath:stuckFile.path),"transient trash failure waits")
+ // Čekající koš se v odstupu (15 s, pak dvojnásobný) znovu neposílá; trvalá 5xx tak nevolá POST v každém průchodu.
+ let trashesBefore=l.trashes;await l.scan(after:5);await l.scan(after:5)
+ assert(l.trashes==trashesBefore && l.record(stuck)?.trashPending != nil,"pending trash backs off")
+ await l.scan(after:10);assert(l.trashes==trashesBefore+1,"pending trash retried after the backoff")
+ await l.scan(after:20);assert(l.trashes==trashesBefore+1,"second backoff is longer")
  l.trashFailure=CloudFailure("400",status:400,code:.invalidParameters);await l.scan()
  assert(l.record(stuck)?.trashPending==nil && l.record(stuck)?.trashed != true && fm.fileExists(atPath:l.file(stuck).path) && !l.file(stuck).path.contains("/.trash/"),"permanent failure after a transient one downloads back")
  l.trashFailure=nil
- print("PASS: a session moved to .trash stays there when the web trash fails transiently, the next pass sends it again, and a lost response is adopted from the trash list")
+ print("PASS: a session moved to .trash stays there when the web trash fails transiently, a later pass sends it again after a backoff, and a lost response is adopted from the trash list")
  // Limit 20 kontrol na průchod: nerozhodnuté relace jdou na konec, smazaná mimo prvních 20 se vyřídí hned v dalším průchodu.
  let dir=root.appendingPathComponent("rotation");try fm.createDirectory(at:dir,withIntermediateDirectories:true)
  SessionIndex.shared=SessionIndex(file:dir.appendingPathComponent("index.json"))
@@ -237,17 +242,18 @@ import AppKit
  lib.isStopped={_,id in id==team}
  do{try lib.retryParked(parked);assertionFailure("retry of a stopped folder")}catch{}
  assert(lib.parkedItems.count==1 && !fm.fileExists(atPath:teamFile.path),"stopped retry keeps the parked removal");lib.isStopped=nil
- // Čekající mazání jiného účtu se nepřepíše ani nezablokuje Zkusit znovu: přesune se do Odložených jako cizí.
+ // Čekající mazání jiného účtu stejné relace se nepřepíše ani nezablokuje Zkusit znovu: vlastní jde do souboru svého účtu.
  let foreignOwner=UUID()
  try JSONSerialization.data(withJSONObject:["endpoint":c.endpoint,"ownerID":foreignOwner.uuidString,"sessionID":team.uuidString,"indices":[2]]).write(to:teamFile)
  try lib.retryParked(parked)
- assert(indices(teamFile)==[1] && lib.parkedItems.count==1 && !lib.parkedItems[0].retryable && lib.parkedItems[0].kind == .removal,"foreign removal set aside, own one queued")
- try lib.discardParked(lib.parkedItems[0],permanently:true)
- await pass();assert(lib.parkedItems.count==1 && !fm.fileExists(atPath:teamFile.path),"own removal parks again");parked=lib.parkedItems[0]
- // Zkusit znovu sloučí indexy s čekajícím mazáním stejné relace.
+ let ownFile=removals.appendingPathComponent((try fm.contentsOfDirectory(atPath:removals.path)).first{$0.hasPrefix(team.uuidString.lowercased()+"-")} ?? "missing")
+ assert(indices(teamFile)==[2] && indices(ownFile)==[1] && lib.parkedItems.isEmpty,"foreign removal kept, own one queued")
+ try fm.removeItem(at:teamFile)
+ await pass();assert(lib.parkedItems.count==1 && !fm.fileExists(atPath:ownFile.path),"own removal parks again");parked=lib.parkedItems[0]
+ // Zkusit znovu sloučí indexy s čekajícím mazáním stejné relace (i ze staršího souboru pojmenovaného jen podle relace).
  _ = try enqueue(team,[3])
- try lib.retryParked(parked);assert(indices(teamFile)==[1,3] && lib.parkedItems.isEmpty,"retry merges the removal")
- deleteReply=ok;await pass();assert(!fm.fileExists(atPath:teamFile.path) && lib.parkedItems.isEmpty,"retried removal sent")
+ try lib.retryParked(parked);assert(indices(ownFile)==[1,3] && !fm.fileExists(atPath:teamFile.path) && lib.parkedItems.isEmpty,"retry merges the removal")
+ deleteReply=ok;await pass();assert(!fm.fileExists(atPath:ownFile.path) && lib.parkedItems.isEmpty,"retried removal sent")
  // Neplatný požadavek a zařízení bez práva: odloží se, Zahodit je odstraní.
  for (status,code) in [(400,"invalid_parameters"),(403,"device_forbidden")] {
   let file=try enqueue(UUID());deleteReply=failure(status,code);await pass()

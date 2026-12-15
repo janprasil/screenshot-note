@@ -1102,6 +1102,8 @@ final class CloudFolders {
    ?? directories.first{hash != nil && fm.fileExists(atPath:$0.appendingPathComponent(expected).path) && fileHash($0.appendingPathComponent(expected))==hash}
  }
  /// Místně smazané relace jdou do Koše na webu; přejmenování jen aktualizuje index.
+ /// Odstup opakovaného koše podle ID relace (jen v paměti; po spuštění appky se koš zkusí hned).
+ private var trashRetry:[String:(count:Int,next:Double)]=[:]
  @MainActor private func propagateLocalDeletions(_ topic:Topic,active:[RemoteNoteList.Note],base:URL,endpoint:CloudEndpoint,token:String)async throws->[RemoteNoteList.Note] {
   let index=SessionIndex.shared,folderID=topic.cloudFolderID!,stamp=now().timeIntervalSince1970,trash=SessionIndex.key(trashURL(base))+"/"
   let activeIDs=Set(active.map{$0.id.uuidString.lowercased()})
@@ -1207,16 +1209,23 @@ final class CloudFolders {
   func keepPendingTrash(_ record:SessionRecord,_ location:URL?){guard let location else{return};var next=record;next.trashPending=location.path;index.put(next);waiting.insert(record.id)}
   for (record,location) in gone {
    if stopBatch{keepPendingTrash(record,location);continue}
-   do{_ = try await send(endpoint,"/api/v1/sessions/"+record.id+"/trash","POST",token,Data("{}".utf8))}
+   // Čekající koš po přechodné chybě se opakuje s odstupem, ne v každém průchodu.
+   if record.trashPending != nil,let retry=trashRetry[record.id],retry.next>stamp{keepPendingTrash(record,location);continue}
+   do{_ = try await send(endpoint,"/api/v1/sessions/"+record.id+"/trash","POST",token,Data("{}".utf8));trashRetry[record.id]=nil}
    // Záznam zahodí jen ověřená 404 z API; holá 404 se zkusí v dalším průchodu.
-   catch let failure as CloudFailure where failure.isConfirmedNotFound{index.remove(record);removed.insert(record.id);continue}
-   catch let failure as CloudFailure where failure.isRoleForbidden{keepLocal(record);continue}
+   catch let failure as CloudFailure where failure.isConfirmedNotFound{trashRetry[record.id]=nil;index.remove(record);removed.insert(record.id);continue}
+   catch let failure as CloudFailure where failure.isRoleForbidden{trashRetry[record.id]=nil;keepLocal(record);continue}
    catch {
     // Odmítnutý požadavek (400, 413) ani zařízení bez přístupu (401, 403) opakování nespraví: relace se stáhne zpět jako dřív.
     let kind=CloudLibrary.classify(error),denied=[401,403].contains((error as? CloudFailure)?.status ?? 0)
-    if kind != .permanent && !denied{keepPendingTrash(record,location)}
+    if kind != .permanent && !denied {
+     // Odstup 15 s, pak dvojnásobný až po hodinu; Retry-After má přednost.
+     let count=(trashRetry[record.id]?.count ?? 0)+1
+     trashRetry[record.id]=(count,stamp+max((error as? CloudFailure)?.retryAfter ?? 0,min(3600,15*pow(2,Double(min(count,9)-1)))))
+     keepPendingTrash(record,location)
+    }
     // Dřív čekající koš se po trvalé chybě vzdá, jinak by relace v .trash uvízla.
-    else if record.trashPending != nil{var next=record;next.trashPending=nil;index.put(next)}
+    else if record.trashPending != nil{trashRetry[record.id]=nil;var next=record;next.trashPending=nil;index.put(next)}
     // Rate limit nebo výpadek připojení: zbytek dávky počká na další průchod.
     if kind == .stop && !denied{stopBatch=true}
     continue

@@ -42,7 +42,7 @@ func cloudUnitTests() throws {
  assert(annotationDensity(retinaData)==2 && annotationDensity(cloudFixturePNG())==1)
  let lib=CloudLibrary(queue:root.appendingPathComponent("queue"),vault:vault,endpoint:CloudEndpoint("https://fixture.invalid")!)
  // Nová cloudová relace bez cloudové složky se do fronty nedostane.
- do{try lib.enqueue(Draft(images:["shot.png"],comment:"",title:"Bez složky"),root:root);assertionFailure("Folderless upload queued")}catch let failure as CloudFailure{assert(failure.code=="folder_required" && lib.pendingCount==0)}
+ do{try lib.enqueue(Draft(images:["shot.png"],comment:"",title:"Bez složky"),root:root);assertionFailure("Folderless upload queued")}catch let failure as CloudFailure{assert(failure.code == .folderRequired && lib.pendingCount==0)}
  let fixture=vault.value!,cloudTopic=Topic(id:"cloud",name:"Cloud",detail:"",folder:"",combined:false,combinedFile:"N.md",cloudFolderID:UUID(),cloudOwnerID:fixture.ownerID,cloudOrigin:fixture.endpoint)
  let draft=Draft(images:["shot.png"],comment:"Offline note",title:"Frozen title",topic:cloudTopic)
  try lib.enqueue(draft,root:root,folders:[cloudTopic]);assert(lib.pendingCount == 1)
@@ -221,11 +221,14 @@ func cloudFolderUnitTests()throws {
  copyShareLink(link,to:board);assert(board.string(forType:.string)==link.absoluteString)
  func shareFailure(_ id:String)async->CloudFailure?{do{_ = try await sharer.shareLink(UUID(uuidString:id)!);return nil}catch{return error as? CloudFailure}}
  let missing=await shareFailure(UUID().uuidString);assert(missing?.status==404)
- let trashed=await shareFailure("00000000-0000-4000-8000-000000000409");assert(trashed?.status==409 && trashed?.code=="session_trashed")
- let teamLink=await shareFailure("00000000-0000-4000-8000-000000000410");assert(teamLink?.status==409 && teamLink?.code=="link_exists" && teamLink?.message==L("Relace už má týmový odkaz. Zkopíruj ho nebo ho změň na webu."))
+ let trashed=await shareFailure("00000000-0000-4000-8000-000000000409");assert(trashed?.status==409 && trashed?.code == .sessionTrashed)
+ let teamLink=await shareFailure("00000000-0000-4000-8000-000000000410");assert(teamLink?.status==409 && teamLink?.code == .linkExists && teamLink?.message==L("Relace už má týmový odkaz. Zkopíruj ho nebo ho změň na webu."))
  let unpaid=await shareFailure("00000000-0000-4000-8000-000000000402");assert(unpaid?.status==402 && unpaid?.message==L("Veřejné odkazy potřebují aktivní placený tarif, ve zkušebním období nejsou. Tarif vybereš na webu v nastavení."))
  let forbidden=await shareFailure("00000000-0000-4000-8000-000000000403");assert(forbidden?.status==403)
- let full=await shareFailure("00000000-0000-4000-8000-000000000413");assert(full?.status==413 && full?.message==L("Je dosažen limit sdílených odkazů. Odvolej nepotřebný odkaz na webu a zkus to znovu."))
+ let full=await shareFailure("00000000-0000-4000-8000-000000000413");assert(full?.status==409 && full?.code == .shareLinkLimit && full?.message==L("Je dosažen limit sdílených odkazů. Odvolej nepotřebný odkaz na webu a zkus to znovu."))
+ // Web před katalogem kódů posílá limit odkazů jako 413 resource_limit: Mac ho dál hlásí jako limit odkazů.
+ // Větev v shareCall zmizí, až produkční web posílá 409 share_link_limit a starší web už nikdo nepoužívá.
+ let olderLimit=await shareFailure("00000000-0000-4000-8000-000000000414");assert(olderLimit?.status==413 && olderLimit?.code == .resourceLimit && olderLimit?.message==L("Je dosažen limit sdílených odkazů. Odvolej nepotřebný odkaz na webu a zkus to znovu."))
  let down=await shareFailure("00000000-0000-4000-8000-000000000503");assert(down?.status==503 && down?.message==L("Sdílení je teď dočasně nedostupné. Zkus to znovu za chvíli."))
  let bad=await shareFailure("00000000-0000-4000-8000-000000000401");assert(bad?.status==400 && bad?.message==LF("Odkaz se nepodařilo vytvořit (HTTP %ld).",400))
  let foreign=await shareFailure("00000000-0000-4000-8000-000000000400");assert(foreign != nil && foreign?.status==0)
@@ -235,7 +238,7 @@ func cloudFolderUnitTests()throws {
  clock=clock.addingTimeInterval(61);let later=try await sharer.shareLink(shared);assert(later==link)
  // Dialog Sdílet odkaz: stav, druhé publikum jen s replace, výměna a zrušení všech.
  let shown=try await sharer.shareState(shared);assert(shown==ShareState(audience:.public,url:link,revocable:true))
- do{_ = try await sharer.createShare(shared,audience:.team,replace:false);assert(false)}catch{assert((error as? CloudFailure)?.code=="link_exists")}
+ do{_ = try await sharer.createShare(shared,audience:.team,replace:false);assert(false)}catch{assert((error as? CloudFailure)?.code == .linkExists)}
  let teamURL=try await sharer.createShare(shared,audience:.team,replace:true);assert(teamURL != link)
  let teamState=try await sharer.shareState(shared);assert(teamState?.audience == .team)
  let publicAgain=try await sharer.createShare(shared,audience:.public,replace:true);assert(publicAgain != link && publicAgain != teamURL)

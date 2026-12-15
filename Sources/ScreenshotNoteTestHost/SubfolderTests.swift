@@ -22,7 +22,7 @@ import AppKit
     let wanted=path.contains("state=trashed") ? "trashed":"active"
     data=["data":self.order.filter{self.sessions[$0]?.state==wanted}.map{id in let s=self.sessions[id]!;return ["id":id.uuidString,"updated_at":s.updated,"trashed_at":wanted=="trashed" ? "2026-01-01T00:00:00Z":NSNull(),"subfolder_id":s.subfolder.map{$0.uuidString as Any} ?? NSNull(),"location_revision":String(s.location)] as [String:Any]},"pagination":["has_more":false]]
    } else {
-    guard let id=self.order.first(where:{path.contains($0.uuidString.lowercased())}),let s=self.sessions[id],s.state != "deleted" else{throw CloudFailure("missing",status:404,code:"not_found")}
+    guard let id=self.order.first(where:{path.contains($0.uuidString.lowercased())}),let s=self.sessions[id],s.state != "deleted" else{throw CloudFailure("missing",status:404,code:.notFound)}
     data=["data":["id":id.uuidString,"title":s.title,"comment":"Text","template":defaultMarkdownTemplate,"captions":[""],"updated_at":s.updated,"created_at":"2026-01-02T10:00:00Z","subfolder_id":s.subfolder.map{$0.uuidString as Any} ?? NSNull(),"location_revision":String(s.location),
      "images":[["index":1,"path":"/api/v1/sessions/"+id.uuidString.lowercased()+"/images/1"]]]]
    }
@@ -31,9 +31,9 @@ import AppKit
    let sent=json(body)
    if path.hasSuffix("/subfolders") {
     self.creates.append(sent)
-    if self.role=="member"{throw CloudFailure("forbidden",status:403,code:"role_forbidden")}
+    if self.role=="member"{throw CloudFailure("forbidden",status:403,code:.roleForbidden)}
     let id=UUID(uuidString:sent["id"] as! String)!,parent=(sent["parent_id"] as? String).flatMap(UUID.init(uuidString:)),name=sent["name"] as! String
-    if self.tree.contains(where:{$0.parent==parent && subfolderNameKey($0.name)==subfolderNameKey(name) && $0.id != id}){throw CloudFailure("taken",status:409,code:"subfolder_name_taken")}
+    if self.tree.contains(where:{$0.parent==parent && subfolderNameKey($0.name)==subfolderNameKey(name) && $0.id != id}){throw CloudFailure("taken",status:409,code:.subfolderNameTaken)}
     if !self.tree.contains(where:{$0.id==id}){self.tree.append((id,parent,name,1));self.treeRevision+=1}
     return try JSONSerialization.data(withJSONObject:["data":["id":id.uuidString,"folder_id":self.folderID.uuidString,"parent_id":parent.map{$0.uuidString as Any} ?? NSNull(),"name":name,"revision":"1","subfolders_revision":String(self.treeRevision)]])
    }
@@ -43,9 +43,9 @@ import AppKit
     let target=(sent["subfolder_id"] as? String).flatMap(UUID.init(uuidString:))
     if sent["location_revision"] as? String != String(s.location) {
      let current:[String:Any]=["id":id.uuidString,"folder_id":self.folderID.uuidString,"subfolder_id":s.subfolder.map{$0.uuidString as Any} ?? NSNull(),"location_revision":String(s.location)]
-     throw CloudFailure("conflict",status:409,code:"location_conflict",details:try JSONSerialization.data(withJSONObject:["code":"location_conflict","current":current]))
+     throw CloudFailure("conflict",status:409,code:.locationConflict,details:try JSONSerialization.data(withJSONObject:["code":"location_conflict","current":current]))
     }
-    if let target,!self.tree.contains(where:{$0.id==target}){throw CloudFailure("missing",status:409,code:"subfolder_not_found")}
+    if let target,!self.tree.contains(where:{$0.id==target}){throw CloudFailure("missing",status:409,code:.subfolderNotFound)}
     if s.subfolder != target{s.subfolder=target;s.location+=1;self.sessions[id]=s}
     return try JSONSerialization.data(withJSONObject:["data":["id":id.uuidString,"folder_id":self.folderID.uuidString,"subfolder_id":s.subfolder.map{$0.uuidString as Any} ?? NSNull(),"location_revision":String(s.location),"revision":"1"]])
    }
@@ -164,7 +164,7 @@ import AppKit
  assert(f.creates.last?["name"] as? String=="Rodič" && f.creates.last?["parent_id"] as? String==archive.uuidString.lowercased() && fm.fileExists(atPath:f.dir("Archiv/Rodič").path))
  assert(f.store.topics[0].subfolders?.contains{$0.id==made.id}==true && f.store.subfolderDirectory(f.store.topics[0],made.id)?.lastPathComponent=="Rodič")
  do{_ = try await f.store.createSubfolder(f.store.topics[0],name:"rodič",parent:archive);assertionFailure("Duplicate name must fail")}catch{assert(error.localizedDescription=="Podsložka s tímto názvem už existuje.")}
- do{_ = try await f.store.createSubfolder(f.store.topics[0],name:"assets",parent:nil);assertionFailure("Invalid name must fail")}catch{assert((error as? CloudFailure)?.code=="invalid_subfolder_name")}
+ do{_ = try await f.store.createSubfolder(f.store.topics[0],name:"assets",parent:nil);assertionFailure("Invalid name must fail")}catch{assert((error as? CloudFailure)?.code == .invalidSubfolderName)}
  _ = try await f.store.createSubfolder(f.store.topics[0],name:"Rodič",parent:archive,id:made.id);assert(f.tree.filter{$0.id==made.id}.count==1)
  print("PASS: New subfolder… creates it on the server first (own id, NFC name), then the directory; duplicates and invalid names are refused")
 

@@ -16,8 +16,10 @@ struct PreviousSession {
  var tags:[String] = []
  // Umístění v podsložce „Složka › Podsložka“; v kořeni nil.
  var place:String? = nil
- // Název je hodnota ze serveru z indexu, ne text rozparsovaný z Markdownu; čte se jako dřív, ne jako titleWithoutLinks.
+ // Název je hodnota z indexu (u cloudu surový text ze serveru), ne text rozparsovaný z Markdownu; neunescapuje se.
  var titleFromIndex=false
+ // Text a popisky jsou hodnoty z indexu (blok sedí na otisk záznamu); neunescapují se.
+ var textFromIndex=false
  var display:String{[title,place,localizedImageCount(images.count),URL(fileURLWithPath:target.path).lastPathComponent,LF("Část %ld",section)].compactMap{$0}.joined(separator:" · ")}
 }
 /// Název, text, obrázky, popisky obrázků a štítky přečtené z bloku.
@@ -45,9 +47,9 @@ func previousSessions(in folder:URL,template fallback:String?=nil)throws->[Previ
   let ns=text as NSString,fingerprint=sessionFingerprint(data)
   var recognized:[NSRange]=[];var known=Set<String>()
   let date=(try? file.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-  func add(_ range:NSRange,_ id:String?,_ values:ParsedSessionValues,titleFromIndex:Bool=false) {
+  func add(_ range:NSRange,_ id:String?,_ values:ParsedSessionValues,titleFromIndex:Bool=false,textFromIndex:Bool=false) {
    recognized.append(range);if let id{known.insert(id)}
-   result.append(PreviousSession(target:PreviousSessionTarget(path:file.path,start:range.location,length:range.length,original:ns.substring(with:range),fingerprint:fingerprint,session:id),title:values.0,comment:values.1,images:values.2,modified:date,section:recognized.count,imageNotes:values.3,tags:values.4,titleFromIndex:titleFromIndex))
+   result.append(PreviousSession(target:PreviousSessionTarget(path:file.path,start:range.location,length:range.length,original:ns.substring(with:range),fingerprint:fingerprint,session:id),title:values.0,comment:values.1,images:values.2,modified:date,section:recognized.count,imageNotes:values.3,tags:values.4,titleFromIndex:titleFromIndex,textFromIndex:textFromIndex))
   }
   // Starší soubory se značkami zůstávají čitelné.
   for match in text.contains("<!-- screenshot-note:v1 ") ? metadataPattern.matches(in:text,range:NSRange(location:0,length:ns.length)):[]{
@@ -71,9 +73,11 @@ func previousSessions(in folder:URL,template fallback:String?=nil)throws->[Previ
    guard var (range,values)=locateSession(record,in:ns,avoid:recognized),available(values.2) else{continue}
    // Název bloku odpovídá názvu ze serveru (přesná shoda vrací hodnoty záznamu, jinak starší i nový tvar Markdownu):
    // vezme se název ze záznamu, takže posunutý nebo místně upravený blok nezmění zpětná lomítka v názvu.
-   let fromServer=record.isCloud && [record.title,titleWithoutLinks(record.title),serverTitle(record.title)].contains(values.0)
+   // Přesná shoda s otiskem vrací uložené (surové) hodnoty záznamu.
+   let exact=range.length==record.length && sessionFingerprint(Data(ns.substring(with:range).utf8))==record.hash
+   let fromServer=exact || record.isCloud && [record.title,titleWithoutLinks(record.title),serverTitle(record.title)].contains(values.0)
    if fromServer{values.0=record.title}
-   add(range,record.id,values,titleFromIndex:fromServer)
+   add(range,record.id,values,titleFromIndex:fromServer,textFromIndex:exact)
   }
   let tagged=sessionTagIDs(file).filter{!known.contains($0)}
   if records.isEmpty,!tagged.isEmpty {
@@ -313,9 +317,10 @@ func workingDraft(from session:PreviousSession,topic:Topic,root:URL,queuedEdit:(
  var draft=Draft(images:images,comment:session.comment,title:session.title,topic:topic,previous:target,imageNotes:notes)
  if !contexts.isEmpty{draft.contexts=contexts};draft.origins=origins;if !session.tags.isEmpty{draft.tags=session.tags}
  if topic.cloudFolderID != nil {
-  // Cloudová relace: escapovaný text se vrátí do původní podoby. Název z Markdownu má tvar titleWithoutLinks,
-  // název z indexu je hodnota ze serveru (jako u API jen starší escapování ![ a ---).
-  draft.title=session.titleFromIndex ? unescapeServerMarkdown(session.title):unescapeTitle(session.title);draft.comment=unescapeServerMarkdown(session.comment);draft.imageNotes=notes.mapValues(unescapeServerMarkdown)
+  // Cloudová relace: text rozparsovaný z Markdownu se vrátí z escapované podoby (název má tvar titleWithoutLinks).
+  // Hodnoty z indexu jsou surové jako v API (server text neescapuje) a zůstávají beze změny.
+  if !session.titleFromIndex{draft.title=unescapeTitle(session.title)}
+  if !session.textFromIndex{draft.comment=unescapeServerMarkdown(session.comment);draft.imageNotes=notes.mapValues(unescapeServerMarkdown)}
   // Čekající úprava textu se zobrazí místo stažené verze, aby se druhou úpravou neztratila.
   if let id=target.session.flatMap(UUID.init(uuidString:)),let queued=queuedEdit(id),queued.captions.count==images.count {
    draft.title=queued.title;draft.comment=queued.comment;draft.cloudBase=queued

@@ -221,11 +221,13 @@ import AppKit
  assert(tagPatches().last?.1["add"] as? [String]==["první"] && library.queuedTags(id)==[Change(add:[],remove:["první"])])
  clock=clock.addingTimeInterval(3600);await library.sync();assert(library.pendingCount==0 && tagPatches().last?.1["remove"] as? [String]==["první"])
  // Neplatný popisek a konflikt skupiny se odloží s chybou; cizí relace jen se štítky nespouští konflikt textu.
- for (httpStatus,errorCode) in [(400,"invalid_label"),(409,"group_conflict"),(403,"role_forbidden")] {
+ // tag_limit od nového webu, resource_limit od webu před katalogem kódů.
+ for (httpStatus,errorCode) in [(400,"invalid_label"),(409,"group_conflict"),(403,"role_forbidden"),(409,"tag_limit"),(409,"resource_limit")] {
   status=httpStatus;code=errorCode;let other=UUID()
   try library.enqueueTags(Change(add:["špatný štítek"],remove:[]),sessionID:other,folder:nil,base:fields)
   clock=clock.addingTimeInterval(3600);await library.sync()
   assert(library.pendingCount==0 && library.lastError?.contains("Relace")==true,"\(errorCode)")
+  if httpStatus==409 && errorCode != "group_conflict" { assert(library.lastError?.contains("nejvíc štítků")==true,"tag limit text for \(errorCode)") }
   assert(conflicts.isEmpty && rejected.last==other)
  }
  // Odložení se nezapíše (.conflicts jen pro čtení): změna zůstane ve frontě s odstupem a hláškou, nic se neztratí.
@@ -248,7 +250,7 @@ import AppKit
  status=200;clock=clock.addingTimeInterval(3600);await library.sync()
  assert(library.pendingCount==0 && tagPatches().last?.1["add"] as? [String]==["stav:c"] && (tagPatches().last?.1["remove"] as? [String])?.isEmpty==true)
  func parked()->Int{((try? fm.contentsOfDirectory(atPath:root.appendingPathComponent("outbox/.conflicts").path)) ?? []).filter{$0.hasPrefix("edit-")}.count}
- assert(parked()==5)
+ assert(parked()==7)
  // Odmítnuté štítky nezablokují úpravu textu stejné relace.
  status=409;code="group_conflict";let mixed=UUID(),shotDir=root.appendingPathComponent("shotDir");try fm.createDirectory(at:shotDir,withIntermediateDirectories:true)
  let png=cloudFixturePNG(0.4);try png.write(to:shotDir.appendingPathComponent("s.png"))
@@ -256,12 +258,12 @@ import AppKit
  try library.enqueueEdit(Draft(images:["s.png"],comment:"Nový text",title:"Relace"),root:shotDir,sessionID:mixed,base:[sessionFingerprint(png)],original:fields,revision:"1")
  clock=clock.addingTimeInterval(3600);await library.sync()
  let text=ReviewStub.log.last{$0.0=="PATCH" && !$0.1.hasSuffix("/tags")}
- assert(text?.1=="/api/v1/sessions/\(mixed.uuidString.lowercased())" && json(text!.2)["comment"] as? String=="Nový text" && library.pendingCount==0 && parked()==6)
+ assert(text?.1=="/api/v1/sessions/\(mixed.uuidString.lowercased())" && json(text!.2)["comment"] as? String=="Nový text" && library.pendingCount==0 && parked()==8)
  // Ukončení synchronizace: čekající štítky jsou ve frontě složky a dají se odložit i se odesílanou částí.
  let stoppedID=UUID();try library.enqueueTags(Change(add:["stav:d"],remove:[]),sessionID:stoppedID,folder:nil,base:fields)
  let items=library.folderQueue(folder:UUID(),sessions:[stoppedID])
  assert(items.count==1 && library.editFields(items[0])==fields);try library.parkStopped(items[0])
- assert(library.pendingCount==0 && parked()==7)
+ assert(library.pendingCount==0 && parked()==9)
  print("PASS: tag diff waits offline, nets out in the outbox, goes via PATCH /tags, keeps changes queued in flight; rejected tags are set aside without blocking text, or stay queued with backoff when setting aside fails")
 
  // Ruční změna řádku štítků v cloudovém .md: rozdíl do fronty, soubor zůstane netknutý pro stahování.

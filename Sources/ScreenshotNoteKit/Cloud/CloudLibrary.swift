@@ -266,7 +266,7 @@ final class CloudLibrary {
   let id = sessionID, title = draft.title?.trimmingCharacters(in: .whitespacesAndNewlines)
   if stopped(draft.topic?.cloudFolderID, id) { throw Self.stoppedFailure }
   // Nová cloudová relace musí patřit do cloudové složky.
-  guard base != nil || draft.topic?.cloudFolderID != nil else { throw CloudFailure(L("Do cloudu lze ukládat jen do cloudové složky. Vyber cloudovou složku; poznámka zůstává uložená lokálně."),code:"folder_required") }
+  guard base != nil || draft.topic?.cloudFolderID != nil else { throw CloudFailure(L("Do cloudu lze ukládat jen do cloudové složky. Vyber cloudovou složku; poznámka zůstává uložená lokálně."),code:.folderRequired) }
   if base == nil && isCommitted(id,folder:draft.topic?.cloudFolderID){return id}
   if let base { guard draft.images.count > base.count else { throw CloudFailure(L("Přidej do cloudové relace alespoň jeden nový snímek.")) } }
   // Selektor a texty prvků jdou do cloudu jen se zapnutým kontextem složky.
@@ -515,7 +515,9 @@ final class CloudLibrary {
     _ = try await CloudTransport.shared.request(endpoint,"/api/v1/sessions/"+id.uuidString.lowercased()+"/tags",method:"PATCH",token:token,body:body,limit:CloudTransport.jsonLimit)
     settleTags(file);clearFailure(key)
    }
-   catch let failure as CloudFailure where Self.tagRejection(failure) {
+   catch let rejected as CloudFailure where Self.tagRejection(rejected) {
+    // Starší web: limit štítků přijde jako 409 resource_limit s obecným textem.
+    let failure = rejected.status==409 && rejected.has(.resourceLimit) ? rejected.withMessage(CloudTransport.message(.tagLimit,status:409)) : rejected
     // Neodložená změna zůstává ve frontě s odstupem a hláškou; novější změny se nepřepočítají.
     guard parkTagEdit(file,entry,change,reason:failure.isRoleForbidden ? LF("Štítky relace „%@“ v týmové složce smí měnit jen autor nebo správce. Změna je v Odložených.",entry.fields.title):LF("Server odmítl štítky relace „%@“: %@",entry.fields.title,failure.message)) else{
      holdUnparked(failure,key:key);lastError=LF("Server odmítl štítky relace „%@“: %@",entry.fields.title,failure.message);continue
@@ -529,7 +531,7 @@ final class CloudLibrary {
     }
    }
    // Holá 404 a 405 (proxy, nasazení) jsou přechodné; odkládá jen ověřená 404 z API.
-   catch let failure as CloudFailure where failure.isConfirmedNotFound || (failure.status==409 && ["session_trashed","folder_trashed"].contains(failure.code ?? "")) {
+   catch let failure as CloudFailure where failure.isConfirmedNotFound || (failure.status==409 && failure.has(.sessionTrashed,.folderTrashed)) {
     parkTagEdit(file,entry,change,reason:failure.status==404 ? L("Úpravu relace se nepodařilo nahrát: relace v cloudu už neexistuje. Úprava zůstala odložená ve frontě."):L("Relace je na webu v koši. Úprava zůstala odložená ve frontě."))
    }
    catch let failure as CloudFailure where failure.isQuota {
@@ -636,12 +638,12 @@ final class CloudLibrary {
     for _ in 0..<3 {
      let body:[String:Any]=["title":edit.fields.title,"comment":edit.fields.comment,"captions":edit.fields.captions,"revision":edit.revision ?? ""]
      do{_ = try await CloudTransport.shared.request(endpoint,path,method:"PATCH",token:token,body:JSONSerialization.data(withJSONObject:body),limit:CloudTransport.jsonLimit);try? fm.removeItem(at:file);clearFailure(key);break}
-     catch let failure as CloudFailure where failure.status==409 && failure.code=="session_changed" {
+     catch let failure as CloudFailure where failure.status==409 && failure.code == .sessionChanged {
       guard try await rebaseEdit(&edit,file:file,path:path,endpoint:endpoint,token:token) else{break}
      }
     }
    }
-   catch let failure as CloudFailure where failure.status==409 && ["session_trashed","folder_trashed"].contains(failure.code ?? "") {
+   catch let failure as CloudFailure where failure.status==409 && failure.has(.sessionTrashed,.folderTrashed) {
     let reason=L("Relace je na webu v koši. Úprava zůstala odložená ve frontě.");parkEdit(file,edit,reason:reason);lastError=reason
    }
    // Cizí týmová relace: úprava zůstane v místním souboru a znovu se neposílá.
@@ -671,7 +673,9 @@ final class CloudLibrary {
  }
  /// Chyba štítků, kterou opakování nespraví (neplatný popisek, skupina, limit, cizí relace).
  static func tagRejection(_ failure:CloudFailure)->Bool {
-  failure.isRoleForbidden || (failure.status==400 && ["invalid_label","invalid_parameters"].contains(failure.code ?? "")) || (failure.status==409 && ["group_conflict","resource_limit","session_limit"].contains(failure.code ?? ""))
+  // Limit štítků: web před katalogem kódů posílá 409 resource_limit, nový web 409 tag_limit.
+  failure.isRoleForbidden || (failure.status==400 && failure.has(.invalidLabel,.invalidParameters))
+   || (failure.status==409 && failure.has(.groupConflict,.tagLimit,.resourceLimit))
  }
  /// Načte relaci ze serveru, sloučí úpravu a převezme revizi; při střetu úpravu odloží.
  @MainActor private func rebaseEdit(_ edit:inout CloudEdit,file:URL,path:String,endpoint:CloudEndpoint,token:String)async throws->Bool {
@@ -745,7 +749,7 @@ final class CloudLibrary {
   if let failure=error as? CloudFailure {
    // Přístup, tarif, plné úložiště a rate limit zastaví úlohu; tarif a úložiště pak sync blokuje jen pro její knihovnu.
    if [401,403,429].contains(failure.status) || failure.isQuota{return .stop}
-   if [400,413,415].contains(failure.status) || failure.code=="invalid_response"{return .permanent}
+   if [400,413,415].contains(failure.status) || failure.invalidResponse{return .permanent}
    return .transient
   }
   if let failure=error as? URLError {
@@ -828,24 +832,24 @@ final class CloudLibrary {
      let reason=L("Relace bez cloudové složky už nejde nahrát. Zůstala odložená ve frontě.");try park(directory,original,reason:reason);lastError=reason;continue
     }
     do { if let title=try await upload(directory,original,endpoint:endpoint,connection:c,owner:owner){titles.append(title)};clearFailure(key);if library(original) == .personal{personalUploaded=true} }
-    catch let failure as CloudFailure where failure.status == 409 && failure.code == "session_changed" && original.manifest.base_images != nil && rebased[original.sessionID, default:0] < 3 {
+    catch let failure as CloudFailure where failure.status == 409 && failure.code == .sessionChanged && original.manifest.base_images != nil && rebased[original.sessionID, default:0] < 3 {
      // Relace se mezitím změnila jinde: texty se sloučí a nové snímky přesunou za cizí.
      rebased[original.sessionID, default:0] += 1
      do { try await rebase(directory,original,endpoint:endpoint,token:c.token) }
      catch { tried.insert(directory.lastPathComponent);if try jobFailed(error,key:key,directory:directory,job:original){throw error} }
     }
-    catch let failure as CloudFailure where failure.status == 409 && failure.code == "subfolder_not_found" && original.manifest.subfolder_id != nil && original.manifestDigest == nil {
+    catch let failure as CloudFailure where failure.status == 409 && failure.code == .subfolderNotFound && original.manifest.subfolder_id != nil && original.manifestDigest == nil {
      // Podsložka mezitím zmizela: relace se nahraje do kořene složky.
      var job = original; job.manifest.subfolder_id = nil
      do { try JSONEncoder().encode(job).write(to:directory.appendingPathComponent("job.json"),options:.atomic) } catch { tried.insert(directory.lastPathComponent); if try jobFailed(error,key:key,directory:directory,job:original){throw error} }
     }
-    catch let failure as CloudFailure where failure.status == 400 && failure.code == "folder_required" {
+    catch let failure as CloudFailure where failure.status == 400 && failure.code == .folderRequired {
      let reason=L("Relace bez cloudové složky už nejde nahrát. Zůstala odložená ve frontě.");try park(directory,original,reason:reason);lastError=reason
     }
-    catch let failure as CloudFailure where failure.status == 409 && failure.code == "folder_trashed" {
+    catch let failure as CloudFailure where failure.status == 409 && failure.code == .folderTrashed {
      let reason=L("Cloudová složka je v Koši na webu. Obnov ji na webu a snímky ulož znovu; nové snímky zůstaly odložené ve frontě.");try park(directory,original,reason:reason);lastError=reason
     }
-    catch let failure as CloudFailure where failure.status == 409 && failure.code == "session_trashed" {
+    catch let failure as CloudFailure where failure.status == 409 && failure.code == .sessionTrashed {
      // Relace je na webu v koši; úloha se odloží jako ostatní konflikty.
      let reason=L("Relace je na webu v koši. Obnov ji na webu a snímky přidej znovu; nové snímky zůstaly odložené ve frontě.");try park(directory,original,reason:reason);lastError=reason
     }
@@ -857,7 +861,7 @@ final class CloudLibrary {
     catch let failure as CloudFailure where failure.status == 404 && teamFolder(original) != nil {
      let name=teamFolder(original) ?? "",reason=LF("Cloudová složka „%@“ není dostupná (třeba po odchodu z týmu). Poznámka zůstala odložená; po obnovení přístupu ji nahraješ přes Odložené… → Zkusit znovu.",name);try park(directory,original,reason:reason);lastError=reason
     }
-    catch let failure as CloudFailure where (failure.status == 409 && failure.code == "job_conflict") || (failure.status == 404 && original.manifest.base_images != nil) {
+    catch let failure as CloudFailure where (failure.status == 409 && failure.code == .jobConflict) || (failure.status == 404 && original.manifest.base_images != nil) {
      // Neodeslatelná úloha se odloží stranou, aby neblokovala frontu.
      let reason=original.manifest.base_images == nil ? L("Jedna relace už v cloudu existuje v jiné podobě. Místní kopie zůstala odložená ve frontě.") : L("Relaci nelze v cloudu doplnit. Nové snímky zůstaly odložené ve frontě.")
      try park(directory,original,reason:reason);lastError=reason
@@ -967,7 +971,7 @@ final class CloudLibrary {
    do {
     _ = try await CloudTransport.shared.request(endpoint,"/api/v1/sessions/\(job.sessionID.uuidString.lowercased())/attachments/\(item.index)/\(item.kind)",method:"PUT",token:c.token,file:file,
      headers:headers)
-   } catch let failure as CloudFailure where [400,402,403,404,413,415].contains(failure.status) || failure.code=="session_trashed" {
+   } catch let failure as CloudFailure where [400,402,403,404,413,415].contains(failure.status) || failure.code == .sessionTrashed {
     // Odmítnutá příloha relaci neblokuje; snímky jsou už v cloudu, uživatel dostane hlášku.
     lastError=item.isContext ? LF("Kontext snímku %ld se do cloudu nenahrál: %@",item.index,failure.message):LF("Video položky %ld se do cloudu nenahrálo: %@",item.index,failure.message)
     if item.kind == "video" { videoRejected = lastError; rejectedVideos.insert(item.index) }
@@ -1074,7 +1078,7 @@ final class CloudLibrary {
  /// Složka nebo relace, jejíž synchronizaci tento Mac ukončil; nastavuje AppDelegate.
  var isStopped:((UUID?,UUID)->Bool)?
  private func stopped(_ folder:UUID?,_ session:UUID)->Bool{isStopped?(folder,session) ?? false}
- static var stoppedFailure:CloudFailure{CloudFailure(L("Složka se na tomto Macu už nesynchronizuje. Do cloudu se nic neodešle; relaci ulož lokálně nebo do jiné složky."),code:"folder_stopped")}
+ static var stoppedFailure:CloudFailure{var failure=CloudFailure(L("Složka se na tomto Macu už nesynchronizuje. Do cloudu se nic neodešle; relaci ulož lokálně nebo do jiné složky."));failure.local = .folderStopped;return failure}
  /// Položku, kterou se nepodařilo uložit lokálně, přesune mezi odložené (Odložené…).
  func parkStopped(_ item:ParkedItem)throws {
   if item.kind == .edit{guard let edit=readEdit(editFile(item)) else{throw CloudFailure.invalid};parkEdit(editFile(item),edit,reason:Self.stoppedFailure.message);return}
@@ -1212,7 +1216,7 @@ extension CloudLibrary {
  @MainActor func revokeShares(_ id: UUID) async throws { _ = try await shareCall(id, method: "DELETE") }
  @MainActor private func shareCall(_ id: UUID, method: String, body: Data? = nil) async throws -> (CloudEndpoint, Data) {
   try requireAccount(); guard let c = connection, let account = shareAccount, let endpoint = CloudEndpoint(c.endpoint), endpoint == self.endpoint else { throw CloudFailure.invalid }
-  func limited(_ wait: TimeInterval) -> CloudFailure { CloudFailure(LF("Příliš mnoho požadavků na sdílení. Zkus to znovu za %ld s.", max(1, Int(ceil(wait)))), status: 429, retryAfter: wait, code: "rate_limited") }
+  func limited(_ wait: TimeInterval) -> CloudFailure { CloudFailure(LF("Příliš mnoho požadavků na sdílení. Zkus to znovu za %ld s.", max(1, Int(ceil(wait)))), status: 429, retryAfter: wait, code:.rateLimited) }
   let wait = shareRetryAt.timeIntervalSince(now()); guard wait <= 0 else { throw limited(wait) }
   let path = "/api/v1/sessions/" + id.uuidString.lowercased() + "/share"
   do { return (endpoint, try await CloudTransport.shared.request(endpoint, path, method: method, token: c.token, body: body, limit: 65536)) }
@@ -1221,19 +1225,24 @@ extension CloudLibrary {
    let message: String
    switch (failure.status, failure.code) {
     case (401, _): throw failure
-    case (402, "plan_required"): message = L("Veřejné odkazy potřebují aktivní placený tarif, ve zkušebním období nejsou. Tarif vybereš na webu v nastavení.")
-    case (403, "role_forbidden"): message = L("V týmové složce můžeš sdílet jen vlastní relace.")
+    case (402, .planRequired?): message = L("Veřejné odkazy potřebují aktivní placený tarif, ve zkušebním období nejsou. Tarif vybereš na webu v nastavení.")
+    case (403, .roleForbidden?): message = L("V týmové složce můžeš sdílet jen vlastní relace.")
     case (403, _): message = L("Tuto relaci nemůžeš sdílet. Zkontroluj na webu, že má tento Mac oprávnění zapisovat do knihovny.")
     case (404, _): message = L("Relace v cloudu není dostupná nebo je sdílení vypnuté.")
-    case (409, "session_trashed"): message = L("Relace je v koši. Obnov ji na webu a odkaz zkopíruj znovu.")
-    case (409, "link_exists"): message = L("Relace už má týmový odkaz. Zkopíruj ho nebo ho změň na webu.")
-    case (413, _): message = L("Je dosažen limit sdílených odkazů. Odvolej nepotřebný odkaz na webu a zkus to znovu.")
+    case (409, .sessionTrashed?): message = L("Relace je v koši. Obnov ji na webu a odkaz zkopíruj znovu.")
+    case (409, .linkExists?): message = L("Relace už má týmový odkaz. Zkopíruj ho nebo ho změň na webu.")
+    case (409, .shareLinkLimit?): message = L("Je dosažen limit sdílených odkazů. Odvolej nepotřebný odkaz na webu a zkus to znovu.")
+    // Web před katalogem kódů hlásí limit odkazů jako 413 resource_limit (stejný kód má i příliš velké tělo,
+    // z Macu prakticky nedosažitelné); 413 bez tohoto kódu je příliš velký požadavek.
+    // Odstranit, až produkční web posílá 409 share_link_limit (fáze 3 webu).
+    case (413, .resourceLimit?): message = L("Je dosažen limit sdílených odkazů. Odvolej nepotřebný odkaz na webu a zkus to znovu.")
+    case (413, _): message = failure.message
     case (429, _): let delay = failure.retryAfter > 0 ? failure.retryAfter : 30; shareRetry = (account, now().addingTimeInterval(delay)); throw failure.withMessage(limited(delay).message, retryAfter: delay)
     case (0, _), (500..., _): message = L("Sdílení je teď dočasně nedostupné. Zkus to znovu za chvíli.")
     default: message = LF("Odkaz se nepodařilo vytvořit (HTTP %ld).", failure.status)
    }
    throw failure.withMessage(message)
-  } catch { throw CloudFailure(L("Odkaz se nepodařilo získat. Zkontroluj připojení k internetu a zkus to znovu."), code: "network") }
+  } catch { throw CloudFailure(L("Odkaz se nepodařilo získat. Zkontroluj připojení k internetu a zkus to znovu.")) }
  }
  /// Přijme jen `/s/sn_share_v1_<43 znaků>` na stejném originu jako API (schéma, host bez velikosti písmen, efektivní port).
  static func shareURL(_ raw: String, endpoint: CloudEndpoint) -> URL? {

@@ -23,7 +23,7 @@ import AppKit
     return try JSONSerialization.data(withJSONObject:["data":items.map{["id":$0.0.uuidString,"updated_at":"t1","trashed_at":wanted ? "2026-03-02T00:00:00Z":NSNull()]},"pagination":["has_more":false]])
    }
    let (id,manifest)=AcceptingUploadStub.manifests.first{path.contains($0.0.uuidString.lowercased())}!
-   if purged.contains(id){throw CloudFailure("404",status:404,code:"not_found")}
+   if purged.contains(id){throw CloudFailure("404",status:404,code:.notFound)}
    if path.contains("/images/"){return try Data(contentsOf:base.appendingPathComponent("outbox-images/"+id.uuidString.lowercased()+"-"+String(path.split(separator:"/").last!)+".png"))}
    details+=1;let count=(manifest["images"] as! [Any]).count
    return try JSONSerialization.data(withJSONObject:["data":["id":id.uuidString,"title":manifest["title"]!,"comment":manifest["comment"]!,"template":manifest["template"]!,"captions":manifest["captions"]!,"updated_at":"t1","created_at":"2026-03-01T10:00:00Z","images":(1...count).map{["index":$0,"path":"/api/v1/sessions/"+id.uuidString.lowercased()+"/images/\($0)"]}]])

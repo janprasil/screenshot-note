@@ -135,6 +135,7 @@ PASS: Shortcuts capture request texts, heading only for untitled sessions and re
 PASS: bestEffort state writes report failure to the caller and log it instead of dropping it silently
 PASS: a legacy marker migration whose write failed is retried on the next pass instead of being marked done
 PASS: friendly cloud folder and subfolder messages keep Retry-After, reason, details and the team flag
+PASS: every catalog error code round-trips, has a status and a user message; an unknown code stays .unknown
 PASS: Draft.appendShot is the one place a capture enters a draft: rejects duplicates, slashes, directories, symlinks and missing files, adds context and Shortcuts texts
 PASS: stop syncing a personal folder: local copy keeps the directory, index and xattr; the cloud folder stays, is hidden on this Mac and is not offered for mapping or repair
 PASS: re-enabling returns the cloud folder as a repair candidate; also deleting from the cloud trashes only the cloud folder and keeps local files

@@ -7,7 +7,15 @@ struct CloudFailure: LocalizedError {
  let message: String
  let status: Int
  let retryAfter: TimeInterval
- var code: String? = nil
+ /// Kód chyby z obálky API (katalog webu, `CloudErrorCode.swift`); neznámý kód je `.unknown`.
+ var code: CloudErrorCode? = nil
+ /// Chyba, kterou zjistil Mac sám (bez odpovědi API).
+ var local: LocalReason? = nil
+ enum LocalReason { case invalidResponse, folderStopped }
+ /// Odpověď serveru nešla přečíst (tělo, tvar, limit); opakování nepomůže.
+ var invalidResponse: Bool { local == .invalidResponse }
+ /// Je některý z kódů API.
+ func has(_ codes: CloudErrorCode...) -> Bool { code.map(codes.contains) ?? false }
  // Strojový důvod chyby, např. "retention" u smazání po konci předplatného.
  var reason: String? = nil
  // Odpověď nesla `reason` jiného typu než řetězec (null, číslo); `reason` je pak nil.
@@ -16,24 +24,24 @@ struct CloudFailure: LocalizedError {
  var details: Data? = nil
  // Chyba tarifu týmové složky; řeší ji tým, ne osobní tarif.
  var team = false
- init(_ message: String, status: Int = 0, retryAfter: TimeInterval = 0, code: String? = nil, reason: String? = nil, malformedReason: Bool = false, details: Data? = nil) { self.message = message; self.status = status; self.retryAfter = retryAfter; self.code = code; self.reason = reason; self.malformedReason = malformedReason; self.details = details }
+ init(_ message: String, status: Int = 0, retryAfter: TimeInterval = 0, code: CloudErrorCode? = nil, reason: String? = nil, malformedReason: Bool = false, details: Data? = nil) { self.message = message; self.status = status; self.retryAfter = retryAfter; self.code = code; self.reason = reason; self.malformedReason = malformedReason; self.details = details }
  var errorDescription: String? { message }
  /// Kopie chyby s jiným textem pro uživatele; status, kód, Retry-After, důvod, detaily i příznak týmu zůstávají.
  func withMessage(_ message: String, retryAfter delay: TimeInterval? = nil) -> Self {
   var copy = Self(message, status: status, retryAfter: delay ?? retryAfter, code: code, reason: reason, malformedReason: malformedReason, details: details)
-  copy.team = team; return copy
+  copy.team = team; copy.local = local; return copy
  }
  // Kvóta účtu (tarif nebo plné úložiště); 413 resource_limit je jen příliš velký požadavek.
- var isQuota: Bool { status == 402 || (status == 413 && code == "billing_storage_limit") }
+ var isQuota: Bool { status == 402 || code == .billingStorageLimit }
  static var keychain: Self { Self(L("Přístup do Keychain se nezdařil. Připojení nebylo změněno.")) }
- static var invalid: Self { Self(L("Server vrátil neplatnou odpověď. Lokální data zůstávají zachovaná."),code:"invalid_response") }
+ static var invalid: Self { var failure = Self(L("Server vrátil neplatnou odpověď. Lokální data zůstávají zachovaná.")); failure.local = .invalidResponse; return failure }
  /// Viditelný obsah, ale role na akci nestačí; neopakovat.
- var isRoleForbidden: Bool { status == 403 && code == "role_forbidden" }
+ var isRoleForbidden: Bool { code == .roleForbidden }
  /// Zařízení bez přístupu (odebrané na webu, nebo bez práva); jistotu dá párovací endpoint.
- var isDeviceForbidden: Bool { status == 403 && code == "device_forbidden" }
+ var isDeviceForbidden: Bool { code == .deviceForbidden }
  /// Důvod 404 z obálky API (`not_found`) u kteréhokoli endpointu; 404 bez obálky (proxy, výchozí stránka Next) nebo s jiným kódem je nil.
  var notFoundReason: NotFoundReason? {
-  guard status == 404, code == "not_found" else { return nil }
+  guard status == 404, code == .notFound else { return nil }
   switch reason {
    case nil: return malformedReason ? .unknown(nil) : .deleted
    case "retention": return .retention
@@ -80,6 +88,40 @@ final class CloudTransport: NSObject, URLSessionTaskDelegate {
  lazy var transferSession: URLSession = URLSession(configuration: Self.configuration(resource: 14400), delegate: self, delegateQueue: nil)
  func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                  newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
+ /// Text chyby API pro uživatele. Výčet kódů je úplný (bez `default`): nový kód z katalogu webu se tu musí zařadit.
+ static func message(_ code: CloudErrorCode?, status: Int) -> String {
+  guard let code else { return message(status: status) }
+  switch code {
+   case .roleForbidden: return L("Na tuto akci nemáš v týmu oprávnění.")
+   case .billingStorageLimit: return L("V cloudu už pro tuto relaci nezbývá místo. Poznámka zůstává uložená lokálně; uvolni místo nebo zvyš tarif na webu.")
+   case .dailyLimit: return L("Byl překročen denní limit nahrávání do cloudu. Poznámky zůstávají na Macu a synchronizují se další den.")
+   case .tagLimit: return L("Relace už má nejvíc štítků, kolik cloud dovolí. Odeber nějaký štítek a změnu zopakuj.")
+   // Ostatní kódy mají obecný text podle statusu; konkrétní obrazovky (složky, podsložky, AI, sdílení) si ho přepisují.
+   case .invalidParameters, .invalidSubfolderName, .invalidLabel, .templateActive, .folderRequired, .imageMismatch,
+        .unauthorized, .planRequired, .billingUploadDenied, .deviceForbidden, .notFound, .timeout,
+        .accountDeleting, .aiDisabled, .aiNoticeOutdated, .billingUsageUnknown, .busy, .commentLimit, .copyRunning, .folderConflict,
+        .folderCopyLimit, .folderLimit, .folderNameTaken, .folderNotFound, .folderTrashed, .groupConflict, .imageLimit, .jobConflict,
+        .linkExists, .locationConflict, .pairingClosed, .parentNotFound, .sessionChanged, .sessionTrashed, .shareLinkLimit,
+        .subfolderConflict, .subfolderDepthLimit, .subfolderLimit, .subfolderNameTaken, .subfolderNotEmpty, .subfolderNotFound,
+        .templatesConflict, .titleMismatch, .unsupported, .uploadIncomplete, .uploadOrder, .uploadExpired,
+        .resourceLimit, .imageTooLarge, .invalidImage, .imageTooSmall, .rateLimited, .downloadLimit,
+        .serviceUnavailable, .foldersUnavailable, .aiTitleUnavailable, .defaultTitleUnavailable, .folderCopyUnavailable,
+        .unknown:
+    return message(status: status)
+  }
+ }
+ private static func message(status: Int) -> String {
+  switch status {
+   case 401, 403: return L("Zařízení nemá přístup. Zkontroluj připojení na webu nebo jej spáruj znovu.")
+   case 402: return L("Nahrávání do cloudu vyžaduje aktivní tarif nebo trial. Poznámka zůstává uložená lokálně.")
+   case 413: return L("Požadavek je pro cloud příliš velký (překračuje limit serveru). Opakování nepomůže; poznámka zůstává uložená lokálně.")
+   case 415: return L("Server nepřijal obrázek. Lokální relace zůstává ve frontě.")
+   case 429: return L("Příliš mnoho požadavků. Další pokus počká na povolený interval.")
+   case 503: return L("Cloud je teď nedostupný. Poznámky počkají na Macu a nahrají se později.")
+   case 409, 410: return L("Přenos zatím nelze dokončit. Zkus jej později znovu; lokální data zůstávají zachovaná.")
+   default: return LF("Cloud vrátil chybu HTTP %ld.", status)
+  }
+ }
  func request(_ endpoint: CloudEndpoint, _ path: String, method: String = "GET", token: String? = nil,
               body: Data? = nil, file: URL? = nil, limit:Int=524288, headers:[String:String]=[:]) async throws -> Data {
   guard path.hasPrefix("/api/v1/"), !path.contains("#"), !path.contains(".."), (1...Self.imageLimit).contains(limit) else { throw CloudFailure.invalid }
@@ -102,24 +144,11 @@ final class CloudTransport: NSObject, URLSessionTaskDelegate {
   guard (200..<300).contains(http.statusCode) else {
    let retry = min(3600, max(0, Double(http.value(forHTTPHeaderField: "Retry-After") ?? "") ?? 0))
    let error = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any]).flatMap { $0["error"] as? [String: Any] }
-   let code = error?["code"] as? String
-   let message: String
-   switch http.statusCode {
-    case 403 where code == "role_forbidden": message = L("Na tuto akci nemáš v týmu oprávnění.")
-    case 401, 403: message = L("Zařízení nemá přístup. Zkontroluj připojení na webu nebo jej spáruj znovu.")
-    case 402: message = L("Nahrávání do cloudu vyžaduje aktivní tarif nebo trial. Poznámka zůstává uložená lokálně.")
-    case 413 where code == "billing_storage_limit": message = L("V cloudu už pro tuto relaci nezbývá místo. Poznámka zůstává uložená lokálně; uvolni místo nebo zvyš tarif na webu.")
-    case 413: message = L("Požadavek je pro cloud příliš velký (překračuje limit serveru). Opakování nepomůže; poznámka zůstává uložená lokálně.")
-    case 415: message = L("Server nepřijal obrázek. Lokální relace zůstává ve frontě.")
-    case 429 where code == "daily_limit": message = L("Byl překročen denní limit nahrávání do cloudu. Poznámky zůstávají na Macu a synchronizují se další den.")
-    case 429: message = L("Příliš mnoho požadavků. Další pokus počká na povolený interval.")
-    case 503: message = L("Cloud je teď nedostupný. Poznámky počkají na Macu a nahrají se později.")
-    case 409, 410: message = L("Přenos zatím nelze dokončit. Zkus jej později znovu; lokální data zůstávají zachovaná.")
-    default: message = LF("Cloud vrátil chybu HTTP %ld.", http.statusCode)
-   }
+   let code = (error?["code"] as? String).map(CloudErrorCode.init)
+   let message = Self.message(code, status: http.statusCode)
    // Přítomný důvod jiného typu (null, číslo) není „bez důvodu“; z 404 pak nevznikne smazání.
    let reason = error?["reason"]
-   throw CloudFailure(message, status: http.statusCode, retryAfter: max(retry, code == "upload_incomplete" ? 90 : 0), code: code, reason: reason as? String, malformedReason: reason != nil && !(reason is String), details: error.flatMap { try? JSONSerialization.data(withJSONObject: $0) })
+   throw CloudFailure(message, status: http.statusCode, retryAfter: max(retry, code == .uploadIncomplete ? 90 : 0), code: code, reason: reason as? String, malformedReason: reason != nil && !(reason is String), details: error.flatMap { try? JSONSerialization.data(withJSONObject: $0) })
   }
   return data
  }

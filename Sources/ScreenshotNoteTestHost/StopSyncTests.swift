@@ -143,7 +143,7 @@ import AppKit
  assert(!fm.fileExists(atPath:plans.appendingPathComponent("plan.json").path) && fm.fileExists(atPath:plans.appendingPathComponent("other.json").path))
  // Po ukončení už nová relace do složky nejde (zastaralý koncept), fronta to odmítne.
  library.isStopped={folder,session in store.isStopped(folder:folder,session:session)}
- do{try library.enqueue(Draft(images:["a.png"],comment:"Pozdě",title:"Pozdě",topic:topic),root:work,folders:[topic]);assertionFailure("Stopped folder must refuse uploads")}catch let failure as CloudFailure{assert(failure.code=="folder_stopped")}
+ do{try library.enqueue(Draft(images:["a.png"],comment:"Pozdě",title:"Pozdě",topic:topic),root:work,folders:[topic]);assertionFailure("Stopped folder must refuse uploads")}catch let failure as CloudFailure{assert(failure.local == .folderStopped)}
  // Položka, kterou nejde uložit lokálně, se odloží a ve frontě nezůstane.
  let late=try fm.contentsOfDirectory(at:root.appendingPathComponent("outbox"),includingPropertiesForKeys:nil).filter{!$0.lastPathComponent.hasPrefix(".")}
  assert(late.isEmpty && library.parkedItems.isEmpty)

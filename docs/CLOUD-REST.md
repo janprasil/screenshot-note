@@ -80,6 +80,20 @@ revision fetch it before PATCH; 400 and 413 `resource_limit` park the edit, a fu
 Text and tag edits park on 404 only when the API envelope says `not_found`; 405 and a
 404 without the envelope (proxy, deploy) are retried with backoff.
 
+Error codes come from the web catalog (`screenshot-note-web/docs/API-ERRORS.md`): one code always has one
+HTTP status, an unknown database code is 503 `service_unavailable`. `CloudErrorCode.swift` is generated from
+that catalog (`node --experimental-strip-types web/scripts/gen-error-codes.mjs --swift <file>` in the web repo,
+do not edit by hand); `catalogDigest` lets `scripts/gen-endpoints.py` in the project folder flag a stale enum.
+`CloudFailure.code` is that enum (`.unknown` for a code this version does not know) and queues compare cases,
+not strings. `CloudTransport.message` maps every case without `default`, so a new catalog code does not compile
+until it is placed. Count limits are 409 (`tag_limit`, `comment_limit`, `share_link_limit`, `folder_copy_limit`);
+413 `resource_limit` is only a request that is too large.
+
+Text from the API (title, comment, captions) is stored as sent: the server never escapes it. The Mac escapes it
+only when it writes Markdown (`escapeServerMarkdown`, `titleWithoutLinks`) and unescapes only text parsed back
+from Markdown. Values from the API (`linkedFolder`, `temporaryCopy`) and from the session index when the block
+matches its fingerprint are used as they are, so a literal `!\[` in a title keeps its backslash.
+
 Parked items and queue entries of another account (or after Disconnect) are
 listed under Cloud Library → Set Aside… and in the menu bar. Each offers Try
 Again (own account only), Save Locally (writes Markdown + PNGs into a chosen
@@ -167,7 +181,7 @@ server already holds (downloaded index record or local commit receipt) and that 
 index does not mark as trashed or locally deleted. The returned `url` must be
 `/s/sn_share_v1_<43 base64url>` on the API origin (scheme, case-insensitive host, effective
 port); anything else is rejected. Share errors have their own messages (403, 404, 409
-`session_trashed`, 413 link limit, 429, 5xx/temporary, other HTTP). Without `Retry-After`,
+`session_trashed`, 409 `share_link_limit` (an older web sends 413 `resource_limit` for the same limit; the Mac shows the link limit text for it), other 413 request too large, 429, 5xx/temporary, other HTTP). Without `Retry-After`,
 a `429` waits 30 s; during the wait no request is sent, and the wait is tied to the
 account/origin. Network errors only show a message.
 Strings are localized cs+en (`tests/localization-keys.py`). `tests/cloud-rest.py`

@@ -10,7 +10,7 @@ import AppKit
  let owner=UUID(),other=UUID()
  func access(_ state:String,_ allowed:Bool)->CloudAccess{CloudAccess(state:state,upload_allowed:allowed)}
  func block(_ access:CloudAccess?,personal:Bool=true,owner id:UUID?=owner,repair:Bool=false)->SyncBlock?{notice.block(owner:id,needsRepair:repair,access:access,personal:personal)}
- func failure(_ status:Int,_ code:String?=nil,team:Bool=false)->CloudFailure{var f=CloudFailure("x",status:status,code:code);f.team=team;return f}
+ func failure(_ status:Int,_ code:String?=nil,team:Bool=false)->CloudFailure{var f=CloudFailure("x",status:status,code:code.map(CloudErrorCode.init));f.team=team;return f}
 
  // Bez připojeného účtu nic, odvolaný Mac vždy (i jen s týmovými složkami).
  assert(block(access("trial_expired",false),owner:nil)==nil)

@@ -752,7 +752,7 @@ final class TopicSettings:NSObject,NSTableViewDataSource,NSTableViewDelegate,NST
    Task{@MainActor in
     defer{self.saveButton.isEnabled=true}
     do{let saved=try await CloudFolders.shared.update(changed);self.list=Topics.all;self.editingID=saved.id;self.reloadFolders();self.showStatus(L("Konfigurace byla uložena."));self.refreshCloud()}
-    catch let failure as CloudFailure where failure.code=="folder_conflict"{self.list=Topics.all;self.reloadFolders();self.showStatus(failure.message,warning:true)}
+    catch let failure as CloudFailure where failure.code == .folderConflict{self.list=Topics.all;self.reloadFolders();self.showStatus(failure.message,warning:true)}
     catch{self.saveStatus.stringValue="";showError(error.localizedDescription)}
    }
    return

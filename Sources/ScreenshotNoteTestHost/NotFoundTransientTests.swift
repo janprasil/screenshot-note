@@ -27,7 +27,7 @@ import AppKit
     let id=self.ids.first{path.contains($0.uuidString.lowercased())}!,n=self.ids.firstIndex(of:id)!
     self.detailHits.append(id)
     if self.states[id]=="bare"{throw CloudFailure("404",status:404)}
-    if self.states[id]=="purged"{throw CloudFailure("404",status:404,code:"not_found")}
+    if self.states[id]=="purged"{throw CloudFailure("404",status:404,code:.notFound)}
     let p="/api/v1/sessions/"+id.uuidString.lowercased()
     let attachments:[[String:Any]]=n==0 ? [["kind":"context","bytes":self.bundle.count,"sha256":sessionFingerprint(self.bundle),"path":p+"/attachments/1/context"]]:[]
     var detail=self.item(id,trashed:self.states[id]=="trashed")
@@ -126,7 +126,7 @@ import AppKit
  assert(((try? fm.contentsOfDirectory(atPath:lostTrash.path)) ?? []).filter{$0.hasSuffix(".md")}.count==1,"no second copy in .trash")
  // Zařízení bez práva zápisu (403 device_forbidden): opakování nepomůže, relace se stáhne zpět jako dřív a nečeká v .trash.
  let denied=l.ids[1],deniedFile=l.file(denied)
- l.trashFailure=CloudFailure("403",status:403,code:"device_forbidden")
+ l.trashFailure=CloudFailure("403",status:403,code:.deviceForbidden)
  try fm.moveItem(at:deniedFile,to:lostTrash.appendingPathComponent(deniedFile.lastPathComponent));await l.scan(after:5)
  assert(l.trashes==2 && l.record(denied)?.trashPending==nil && l.record(denied)?.trashed != true && fm.fileExists(atPath:l.file(denied).path) && !l.file(denied).path.contains("/.trash/"),"device_forbidden downloads back")
  // Přechodná chyba a pak trvalá: čekající koš se vzdá a relace se stáhne zpět (neuvízne v .trash).
@@ -134,7 +134,7 @@ import AppKit
  l.trashFailure=CloudFailure("503",status:503)
  try fm.moveItem(at:stuckFile,to:lostTrash.appendingPathComponent(stuckFile.lastPathComponent));await l.scan(after:5)
  assert(l.record(stuck)?.trashPending != nil && !fm.fileExists(atPath:stuckFile.path),"transient trash failure waits")
- l.trashFailure=CloudFailure("400",status:400,code:"invalid_parameters");await l.scan()
+ l.trashFailure=CloudFailure("400",status:400,code:.invalidParameters);await l.scan()
  assert(l.record(stuck)?.trashPending==nil && l.record(stuck)?.trashed != true && fm.fileExists(atPath:l.file(stuck).path) && !l.file(stuck).path.contains("/.trash/"),"permanent failure after a transient one downloads back")
  l.trashFailure=nil
  print("PASS: a session moved to .trash stays there when the web trash fails transiently, the next pass sends it again, and a lost response is adopted from the trash list")

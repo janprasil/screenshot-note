@@ -614,8 +614,10 @@ final class CloudFolders {
   for r in SessionIndex.shared.all where r.isCloud && r.id==id.uuidString.lowercased() && r.stem==nil && r.trashed != true && (base.map{r.base==SessionIndex.key($0)} ?? true) {
    let file=URL(fileURLWithPath:r.file)
    guard fileHash(file)==r.files[file.lastPathComponent],r.images.count==fields.captions.count else{continue}
+   // Beze změny textu soubor zůstane, jak je (i ve starším tvaru), aby přepis nevypadal jako místní úprava.
+   if fields.title==r.title && fields.comment==r.comment && fields.captions==r.images.map({r.notes[$0] ?? ""}){written=true;continue}
    let screenshots=renderImageBlocks(zip(r.images,fields.captions.map(escapeServerMarkdown)).map{ImageBlock(name:$0.0,caption:$0.1)},template:r.imageTemplate)
-   guard (try? Data(renderSessionTemplate(r.template,title:serverTitle(fields.title.isEmpty ? (r.fallback.flatMap{$0.isEmpty ? nil:$0} ?? DefaultTitle.global ?? builtInSessionTitle):fields.title),screenshots:screenshots,text:escapeServerMarkdown(fields.comment),author:serverTitle(r.author ?? ""),tags:r.tags ?? []).utf8).write(to:file,options:.atomic)) != nil else{continue}
+   guard (try? Data(renderSessionTemplate(r.template,title:titleWithoutLinks(fields.title.isEmpty ? (r.fallback.flatMap{$0.isEmpty ? nil:$0} ?? DefaultTitle.global ?? builtInSessionTitle):fields.title),screenshots:screenshots,text:escapeServerMarkdown(fields.comment),author:serverTitle(r.author ?? ""),tags:r.tags ?? []).utf8).write(to:file,options:.atomic)) != nil else{continue}
    writeSessionTag(file,r.id);written=true
   }
   return written
@@ -1630,11 +1632,11 @@ final class CloudFolders {
   // Relace bez názvu se vykreslí znovu i po změně výchozího názvu.
   // fallback: nil = starší záznam, "" = server má název, jinak použitý výchozí název.
   func fallbackCurrent(_ r:SessionRecord)->Bool{guard let f=r.fallback else{return !r.title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty};return f.isEmpty || f==DefaultTitle.resolve(topic)}
-  if let saved=record,let updated=item.updated_at,saved.updated==updated,item.revision==nil || item.revision?.value==saved.revision,saved.render==cloudRenderVersion,fallbackCurrent(saved),present(saved){return}
+  if let saved=record,let updated=item.updated_at,saved.updated==updated,item.revision==nil || item.revision?.value==saved.revision,renderUpToDate(saved.render,title:saved.title,combined:false),fallbackCurrent(saved),present(saved){return}
   let (note,stamp,digest)=try await fetchNote(id,endpoint:endpoint,token:token)
   let created=stamp?.created_at ?? item.created_at
   if record==nil{record=migrateSeparate(id,note:note,created:created,topic:topic,base:base,endpoint:endpoint,owner:owner)}
-  if var saved=record,saved.digest==digest,Self.renderCurrent(saved,note),fallbackCurrent(saved),present(saved) {
+  if var saved=record,saved.digest==digest,Self.renderCurrent(saved,note,combined:false),fallbackCurrent(saved),present(saved) {
    saved.updated=stamp?.updated_at ?? item.updated_at;saved.created=saved.created ?? created;saved.revision=stamp?.revision?.value ?? saved.revision;saved.render=cloudRenderVersion
    if saved != record{index.put(saved)};return
   }
@@ -1757,7 +1759,7 @@ final class CloudFolders {
     if topic.subfolders != nil,resolved(item.subfolder,base:base),!saved.file.isEmpty,SessionIndex.key(home(saved,base:base)) != SessionIndex.key(want){saved=moveCombinedImages(saved,to:want,file:want.appendingPathComponent(name),base:base);relocated.insert(saved.id)}
     if saved != record{index.put(saved);record=saved}
    }
-   if var saved=record,let updated=item.updated_at,saved.updated==updated,item.revision==nil || item.revision?.value==saved.revision,saved.render==cloudRenderVersion,present(saved){markFallback(&saved);sections.append((saved,order));continue}
+   if var saved=record,let updated=item.updated_at,saved.updated==updated,item.revision==nil || item.revision?.value==saved.revision,renderUpToDate(saved.render,title:saved.title,combined:true),present(saved){markFallback(&saved);sections.append((saved,order));continue}
    let fetched:(RemoteNote,RemoteNoteStamp?,String)
    do{fetched=try await fetchNote(item.id,endpoint:endpoint,token:token)}
    catch {
@@ -1768,7 +1770,7 @@ final class CloudFolders {
    let (note,stamp,digest)=fetched
    let created=stamp?.created_at ?? item.created_at
    if record==nil{record=migrateCombined(item.id,created:created,topic:topic,base:base,endpoint:endpoint,owner:owner)}
-   if var saved=record,saved.digest==digest,Self.renderCurrent(saved,note),present(saved) {
+   if var saved=record,saved.digest==digest,Self.renderCurrent(saved,note,combined:true),present(saved) {
     saved.updated=stamp?.updated_at ?? item.updated_at;saved.created=saved.created ?? created;saved.revision=stamp?.revision?.value ?? saved.revision;saved.render=cloudRenderVersion;index.put(saved);markFallback(&saved);sections.append((saved,order));continue
    }
    let data:[Data]
@@ -1914,7 +1916,12 @@ final class CloudFolders {
   return DownloadReceipt(fingerprint:String(text[..<split]),name:String(text[text.index(after:split)...]))
  }
  /// Vykreslení je aktuální; relace bez štítků z verze 4 vypadá stejně a obrázky se znovu nestahují.
- static func renderCurrent(_ record:SessionRecord,_ note:RemoteNote)->Bool{record.render==cloudRenderVersion || (record.render==4 && note.tags==nil)}
+ static func renderCurrent(_ record:SessionRecord,_ note:RemoteNote,combined:Bool)->Bool{
+  // Issue s [ ] \ v názvu nebo štítku se vykreslí znovu (verze 6); bez nich zůstane starší vykreslení.
+  let plainIssues=combined || (note.issues ?? []).allSatisfy{issueLabelSameAsV5($0.label) && titleSameAsV5($0.title ?? "")}
+  guard plainIssues else{return record.render==cloudRenderVersion}
+  return renderUpToDate(record.render,title:record.title,combined:combined) || (record.render==4 && note.tags==nil && (combined || titleSameAsV5(record.title)))
+ }
  private func fetchNote(_ id:UUID,endpoint:CloudEndpoint,token:String)async throws->(RemoteNote,RemoteNoteStamp?,String) {
   let path="/api/v1/sessions/"+id.uuidString.lowercased()
   let data=try await request(endpoint,path,token,CloudTransport.jsonLimit)

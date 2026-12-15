@@ -55,9 +55,19 @@ func unescapeServerMarkdown(_ text:String)->String {
  text.replacingOccurrences(of:"!(\\\\*)\\\\\\[",with:"!$1[",options:.regularExpression)
   .replacingOccurrences(of:"(?m)^(\\\\*)\\\\(---[ \\t]*)$",with:"$1$2",options:.regularExpression)
 }
-/// Název ze serveru je vždy jeden řádek a nevloží obrázek.
-func serverTitle(_ title:String)->String {
- escapeServerMarkdown(title.replacingOccurrences(of:"\r\n",with:" ").replacingOccurrences(of:"\n",with:" ").replacingOccurrences(of:"\r",with:" "))
+private func oneLine(_ text:String)->String{text.replacingOccurrences(of:"\r\n",with:" ").replacingOccurrences(of:"\n",with:" ").replacingOccurrences(of:"\r",with:" ")}
+/// Jméno ze serveru (autor, komentující) je vždy jeden řádek a nevloží obrázek.
+func serverTitle(_ title:String)->String{escapeServerMarkdown(oneLine(title))}
+/// Název relace a issue bez odkazů a obrázků (IN-2, stejně jako web `titleWithoutLinks`): `\ [ ]` se escapují přímo ze vstupu,
+/// takže vykreslený název je původní text i se zpětnými lomítky. Ostatní Markdown (zvýraznění, autolinky) zůstává.
+func titleWithoutLinks(_ title:String)->String {
+ oneLine(title).replacingOccurrences(of:"[\\\\\\[\\]]",with:"\\\\$0",options:.regularExpression)
+  .replacingOccurrences(of:"(?m)^(\\\\*)(---[ \\t]*)$",with:"$1\\\\$2",options:.regularExpression)
+}
+/// Název přečtený zpět z Markdownu. Umí tvar `titleWithoutLinks` i starší soubory, kde bylo escapované jen `![` a `---`.
+func unescapeTitle(_ text:String)->String {
+ text.replacingOccurrences(of:"(?m)^(\\\\*)\\\\(---[ \\t]*)$",with:"$1$2",options:.regularExpression)
+  .replacingOccurrences(of:"\\\\([\\\\\\[\\]])",with:"$1",options:.regularExpression)
 }
 let fm = FileManager.default
 // Data appky leží ve složce prostředí (Screenshot Note, … (Staging), … (Local)); ostatní cesty se odvozují od ní.

@@ -68,7 +68,7 @@ import AppKit
  assert(cloudSessionBody(note,images:["S-1.png"]).hasPrefix("# T\n\nTags: stav:vyřešeno, bug\n\n# Screenshots\n"))
  // Po aktualizaci se znovu vykreslí jen relace se štítky; ostatní obrázky znovu nestahují.
  var stored=SessionRecord(id:"x",file:"",start:0,length:0,hash:"",heading:"",title:"",comment:"",template:"",images:[],notes:[:],combined:false,footer:"",files:[:],seen:0);stored.render=4
- assert(CloudFolders.renderCurrent(stored,RemoteNote(id:note.id,title:"T",comment:"",template:"",captions:[],images:[])) && !CloudFolders.renderCurrent(stored,note))
+ assert(CloudFolders.renderCurrent(stored,RemoteNote(id:note.id,title:"T",comment:"",template:"",captions:[],images:[]),combined:false) && !CloudFolders.renderCurrent(stored,note,combined:false))
  print("PASS: cloud session body renders server tags, drops invalid labels, unchanged encoding without tags")
 
  // Místní relace: štítky jdou z .md do indexu, znovuotevření je zachová a ruční změna přežije přegenerování.

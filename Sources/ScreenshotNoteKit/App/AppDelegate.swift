@@ -333,14 +333,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
     if let active {
      guard active.appendCapturedImage(target.lastPathComponent,context:attached,request:request) else{removeAnnotatedImage(target);active.expandCompact();return}
      active.snapshotFields();self.autosave(active.draft,root:root);active.expandCompact();active.window.makeKeyAndOrderFront(nil)
-    }else{
-     let before=draft;draft.images.append(target.lastPathComponent);if attached{draft.contexts=(draft.contexts ?? [:]).merging([target.lastPathComponent:target.lastPathComponent+".context.json"]){$1}}
-     applyCaptureTexts(request,image:target.lastPathComponent,to:&draft)
-     if saveNow {
-      do{_ = try self.quickTopic(request);try self.saveNewSession(draft,root:root);try? fm.removeItem(at:root)}catch{self.keepUnsavedQuickSession(draft,root:root,error:error)}
-     }
-     else{self.autosave(draft,root:root);self.present(draft,root:root,baseline:before)}
-    }
+    }else{self.deliverCapture(target.lastPathComponent,draft:draft,root:root,attached:attached,request:request,quick:saveNow)}
    }catch{if !saveNow{self.composer?.expandCompact()};showError((saveNow ? L("Uložení se nepodařilo: "):"")+error.localizedDescription)}
   }
   if let context{context.wait(upTo:1,deliver)}else{deliver(nil)}
@@ -474,6 +467,18 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
   return try workingDraft(from:saved[index-1].1,topic:saved[index-1].0,root:root)
  }
 
+ /// Doručení snímku nebo záznamu bez otevřeného okna poznámky: „hned uložit“ uloží novou relaci, jinak se otevře koncept.
+ /// Cílová složka rychlého uložení se ověří až tady, u snímku i záznamu stejně. false = snímek se nepřidal nebo relace zůstala mezi neuloženými.
+ @discardableResult func deliverCapture(_ name:String,draft before:Draft,root:URL,attached:Bool,request:CaptureRequest?,quick:Bool)->Bool {
+  var draft=before
+  do{try draft.appendShot(name,root:root,context:attached,request:request)}
+  // Hláška až po dokončení: akce Zkratek nesmí čekat na modální alert.
+  catch{removeAnnotatedImage(root.appendingPathComponent(name));if session==root{session=nil};try? fm.removeItem(at:root);notifyLater(error.localizedDescription);return false}
+  guard quick else{autosave(draft,root:root);present(draft,root:root,baseline:before);return true}
+  // Zmizelá zvolená složka nezmění cíl potichu: relace skončí mezi neuloženými.
+  do{_ = try quickTopic(request);try saveNewSession(draft,root:root);try? fm.removeItem(at:root);return true}
+  catch{keepUnsavedQuickSession(draft,root:root,error:error);return false}
+ }
  /// Složka z akce Zkratek platí jen pro novou prázdnou relaci; rozpracovaná si svou ponechá.
  func applyRequestedTopic(_ id:String?,to draft:inout Draft){
   guard let id,draft.images.isEmpty,draft.comment.isEmpty,(draft.title ?? "").isEmpty,draft.previous == nil,let chosen=Topics.all.first(where:{$0.id==id}),!Topics.hasNoLocalDirectory(chosen) else{return}
@@ -564,11 +569,8 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
      restoreWindows()
      if !active.childEditorOpen {active.returnFromDock(expand:true)}
     }else{
-     restoreWindows();let before=draft;draft.images.append(file.lastPathComponent);if attached{draft.contexts=(draft.contexts ?? [:]).merging([file.lastPathComponent:file.lastPathComponent+".context.json"]){$1}}
-     applyCaptureTexts(request,image:file.lastPathComponent,to:&draft)
-     if quick {
-      do{try self.saveNewSession(draft,root:root);try? fm.removeItem(at:root)}catch{self.keepUnsavedQuickSession(draft,root:root,error:error);finish(.failed);return}
-     } else {self.autosave(draft,root:root);self.present(draft,root:root,baseline:before)}
+     restoreWindows()
+     guard self.deliverCapture(file.lastPathComponent,draft:draft,root:root,attached:attached,request:request,quick:quick) else{finish(.failed);return}
     }
     finish(.captured)
     }

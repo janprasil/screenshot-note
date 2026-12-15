@@ -380,7 +380,7 @@ func migrateImageLinks(in folder:URL) {
     placed.append((record,(output as NSString).length,block));output+=block;cursor=record.start+record.length
    }
    output+=ns.substring(from:cursor)
-   guard output != text,(try? Data(output.utf8).write(to:file,options:.atomic)) != nil else{continue}
+   guard output != text,bestEffort("image link migration write",{try Data(output.utf8).write(to:file,options:.atomic)}) else{continue}
    let old=sessionFingerprint(data),new=sessionFingerprint(Data(output.utf8))
    if index.generated(file)==old{index.setGenerated(file,new)}
    for (record,start,block) in placed {

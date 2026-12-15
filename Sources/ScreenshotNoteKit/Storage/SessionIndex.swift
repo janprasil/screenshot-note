@@ -280,8 +280,12 @@ func directoryUnmodified(_ directory:URL,_ files:[String:String])->Bool {
 func migrateLegacyMarkers(in folder:URL,skip:Set<String> = []) {
  let index=SessionIndex.shared
  guard !index.isMigrated(folder),fm.fileExists(atPath:folder.path) else{return}
- let files=((try? fm.contentsOfDirectory(at:folder,includingPropertiesForKeys:nil,options:[.skipsHiddenFiles])) ?? []).filter{$0.pathExtension.lowercased()=="md" && !skip.contains($0.lastPathComponent)}
+ // Nečitelný adresář není prázdný: migrace se zkusí příště.
+ guard let listed=try? fm.contentsOfDirectory(at:folder,includingPropertiesForKeys:nil,options:[.skipsHiddenFiles]) else{return}
+ let files=listed.filter{$0.pathExtension.lowercased()=="md" && !skip.contains($0.lastPathComponent)}
  let pattern=try! NSRegularExpression(pattern:"<!-- screenshot-note:v1 ([A-Za-z0-9+/=]+) -->\\n?")
+ // Složka je hotová, až když se zapsaly všechny soubory; nepovedený zápis se zopakuje při další synchronizaci.
+ var failed=false
  index.batch {
   for file in files {
    guard let data=try? boundedData(file,max:markdownReadLimit),let text=String(data:data,encoding:.utf8),text.contains("<!-- screenshot-note:") else{continue}
@@ -302,7 +306,7 @@ func migrateLegacyMarkers(in folder:URL,skip:Set<String> = []) {
     placed.append(((output as NSString).length,(body as NSString).length,metadata,body));output+=body;cursor=NSMaxRange(suffix)
    }
    output+=ns.substring(from:cursor)
-   guard (try? Data(output.utf8).write(to:file,options:.atomic)) != nil else{continue}
+   guard bestEffort("session marker migration write",{try Data(output.utf8).write(to:file,options:.atomic)}) else{failed=true;continue}
    let total=(output as NSString).length,assets=folder.appendingPathComponent("assets")
    for (start,length,metadata,body) in placed {
     var hashes:[String:String]=[:];for image in metadata.images{hashes["assets/"+image]=fileHash(assets.appendingPathComponent(image))}
@@ -310,7 +314,7 @@ func migrateLegacyMarkers(in folder:URL,skip:Set<String> = []) {
    }
    if placed.count==1 && placed[0].0==0 && placed[0].1==total{writeSessionTag(file,placed[0].2.sessionID)}else{tagCombinedFile(file)}
   }
-  index.markMigrated(folder)
+  if !failed{index.markMigrated(folder)}
  }
 }
 /// Svazek a inode položky; pro rozpoznání přejmenování a výměny kořene.

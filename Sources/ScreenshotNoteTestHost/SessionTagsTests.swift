@@ -228,6 +228,17 @@ import AppKit
   assert(library.pendingCount==0 && library.lastError?.contains("Relace")==true,"\(errorCode)")
   assert(conflicts.isEmpty && rejected.last==other)
  }
+ // Odložení se nezapíše (.conflicts jen pro čtení): změna zůstane ve frontě s odstupem a hláškou, nic se neztratí.
+ let conflictsDir=root.appendingPathComponent("outbox/.conflicts");try fm.createDirectory(at:conflictsDir,withIntermediateDirectories:true)
+ try fm.setAttributes([.posixPermissions:0o500],ofItemAtPath:conflictsDir.path)
+ status=400;code="invalid_label";let stuck=UUID(),sentBefore=tagPatches().count
+ try library.enqueueTags(Change(add:["špatný"],remove:[]),sessionID:stuck,folder:nil,base:fields)
+ clock=clock.addingTimeInterval(3600);await library.sync()
+ assert(library.queuedTags(stuck)==[Change(add:["špatný"],remove:[])] && library.lastError?.contains("Server odmítl štítky")==true && rejected.last != stuck,"unparked tag edit stays queued")
+ clock=clock.addingTimeInterval(5);await library.sync();assert(tagPatches().count==sentBefore+1,"backoff before the next attempt")
+ try fm.setAttributes([.posixPermissions:0o700],ofItemAtPath:conflictsDir.path)
+ clock=clock.addingTimeInterval(3600);await library.sync()
+ assert(library.queuedTags(stuck).isEmpty && rejected.last==stuck,"parks once .conflicts is writable")
  // Oprava odmítnutého štítku během odesílání: odebrání neexistujícího štítku se z požadavku vypustí.
  status=409;code="group_conflict";let fixed=UUID()
  try library.enqueueTags(Change(add:["stav:a","stav:b"],remove:[]),sessionID:fixed,folder:nil,base:fields)
@@ -237,7 +248,7 @@ import AppKit
  status=200;clock=clock.addingTimeInterval(3600);await library.sync()
  assert(library.pendingCount==0 && tagPatches().last?.1["add"] as? [String]==["stav:c"] && (tagPatches().last?.1["remove"] as? [String])?.isEmpty==true)
  func parked()->Int{((try? fm.contentsOfDirectory(atPath:root.appendingPathComponent("outbox/.conflicts").path)) ?? []).filter{$0.hasPrefix("edit-")}.count}
- assert(parked()==4)
+ assert(parked()==5)
  // Odmítnuté štítky nezablokují úpravu textu stejné relace.
  status=409;code="group_conflict";let mixed=UUID(),shotDir=root.appendingPathComponent("shotDir");try fm.createDirectory(at:shotDir,withIntermediateDirectories:true)
  let png=cloudFixturePNG(0.4);try png.write(to:shotDir.appendingPathComponent("s.png"))
@@ -245,13 +256,13 @@ import AppKit
  try library.enqueueEdit(Draft(images:["s.png"],comment:"Nový text",title:"Relace"),root:shotDir,sessionID:mixed,base:[sessionFingerprint(png)],original:fields,revision:"1")
  clock=clock.addingTimeInterval(3600);await library.sync()
  let text=ReviewStub.log.last{$0.0=="PATCH" && !$0.1.hasSuffix("/tags")}
- assert(text?.1=="/api/v1/sessions/\(mixed.uuidString.lowercased())" && json(text!.2)["comment"] as? String=="Nový text" && library.pendingCount==0 && parked()==5)
+ assert(text?.1=="/api/v1/sessions/\(mixed.uuidString.lowercased())" && json(text!.2)["comment"] as? String=="Nový text" && library.pendingCount==0 && parked()==6)
  // Ukončení synchronizace: čekající štítky jsou ve frontě složky a dají se odložit i se odesílanou částí.
  let stoppedID=UUID();try library.enqueueTags(Change(add:["stav:d"],remove:[]),sessionID:stoppedID,folder:nil,base:fields)
  let items=library.folderQueue(folder:UUID(),sessions:[stoppedID])
  assert(items.count==1 && library.editFields(items[0])==fields);try library.parkStopped(items[0])
- assert(library.pendingCount==0 && parked()==6)
- print("PASS: tag diff waits offline, nets out in the outbox, goes via PATCH /tags, keeps changes queued in flight; rejected tags are set aside without blocking text")
+ assert(library.pendingCount==0 && parked()==7)
+ print("PASS: tag diff waits offline, nets out in the outbox, goes via PATCH /tags, keeps changes queued in flight; rejected tags are set aside without blocking text, or stay queued with backoff when setting aside fails")
 
  // Ruční změna řádku štítků v cloudovém .md: rozdíl do fronty, soubor zůstane netknutý pro stahování.
  status=503;code="unavailable"

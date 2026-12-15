@@ -26,5 +26,11 @@ cherry-picked with `-x` from `main`; the weekly promotion then skips RCs that la
 hotfix mode of `release.yml` and `scripts/release.py`, so for tags older than it, cherry-pick
 that change too. Delete the branch after the next stable release from `main`.
 
+## Errors: when `try?` is enough
+
+- `try?` only for best-effort cleanup whose failure leaves no state behind: removing temporary files, reading an optional cache, listing a directory where "missing" means "empty".
+- Writes of state (outbox queue files, the session index, Markdown migrations, reasons of parked items) either `throw`, or go through `bestEffort("what") { … }`. New code follows this; older `try?` state writes are being moved over (architecture audit M11). It logs the error (Console.app, category `state`) and returns `false`, so the caller can skip the work that depends on the write.
+- A failure the user has to act on goes to the UI (`lastError`, `showError`, Parked items), not only to the log.
+
 Keep PRs focused. For larger changes, open an issue first.
 Security issues: see [SECURITY.md](SECURITY.md).

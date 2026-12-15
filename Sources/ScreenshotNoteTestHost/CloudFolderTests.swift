@@ -129,6 +129,7 @@ import AppKit
  try itemTemplateTests()
  try videoRecordingTests()
  quickCaptureTests()
+ try stateWriteTests()
  try videoAnnotationTests()
  try await staleDraftTests()
  try await markdownLinkTests()

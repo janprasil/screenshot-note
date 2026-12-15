@@ -51,7 +51,7 @@ PASS: member keeps deletion of another member's note local with one notice, own 
 PASS: missing or swapped root does nothing, mass deletion is held with one warning until confirmed
 PASS: native endpoint/token validation, RGB8 PNG normalization, persistent owner-scoped outbox, legacy preservation and Keychain failure atomicity
 PASS: object selection, properties, deletion, undo, crop dimensions and editable annotation persistence
-PASS: PATCH without a stored revision fetches it first, merged edits rebase on the server version, 400 parks the edit and Retry sends it
+PASS: PATCH without a stored revision fetches it first, merged edits rebase on the server version, 400 parks the edit and Retry sends it; an edit that cannot be set aside waits with backoff
 PASS: previous-session discovery, precise updates in shared MD, asset reuse, stale-write rejection, session selection, capture without collapse, dock return state and multiline-editor routing
 PASS: queued jobs of another account or after disconnect stay visible as stranded items and can be saved locally
 PASS: readable names and dedupe, Markdown without metadata comment, reopen and precise update via index, reopen via xattr after index loss
@@ -130,6 +130,10 @@ PASS: sync paused reasons follow /me upload_allowed and plan state; billing off,
 PASS: 402/413 notices are personal only, survive an older /me, clear on a newer allowed /me, a drained queue, expiry or account switch
 PASS: local-only offer rules, per-account snooze for every dialog outcome (no 5 s re-pop), copy for all reasons and the plan link
 PASS: Shortcuts capture request texts, heading only for untitled sessions and remembered recording choice
+PASS: bestEffort state writes report failure to the caller and log it instead of dropping it silently
+PASS: a legacy marker migration whose write failed is retried on the next pass instead of being marked done
+PASS: friendly cloud folder and subfolder messages keep Retry-After, reason, details and the team flag
+PASS: Draft.appendShot is the one place a capture enters a draft: rejects duplicates, slashes, directories, symlinks and missing files, adds context and Shortcuts texts
 PASS: stop syncing a personal folder: local copy keeps the directory, index and xattr; the cloud folder stays, is hidden on this Mac and is not offered for mapping or repair
 PASS: re-enabling returns the cloud folder as a repair candidate; also deleting from the cloud trashes only the cloud folder and keeps local files
 PASS: stop syncing a team folder keeps a detached copy named after the team; no cloud deletion; re-enabling targets the same team folder
@@ -143,7 +147,7 @@ PASS: cloud session body renders server tags, drops invalid labels, unchanged en
 PASS: local sessions keep tags from .md in separate and combined files, reopen and re-render keep hand-edited tags
 PASS: tag changes net out per label and merge with concurrent server tags
 PASS: tag lines revert to the written form for changed, added and deleted lines and shifted combined blocks
-PASS: tag diff waits offline, nets out in the outbox, goes via PATCH /tags, keeps changes queued in flight; rejected tags are set aside without blocking text
+PASS: tag diff waits offline, nets out in the outbox, goes via PATCH /tags, keeps changes queued in flight; rejected tags are set aside without blocking text, or stay queued with backoff when setting aside fails
 PASS: hand-edited or deleted tag line in a cloud .md is queued as a diff once, other edits and foreign team sessions are left alone
 PASS: iPhone pairing needs the shown code, stores the device and keeps the listener on its port
 PASS: paired iPhone authenticates with a proof; forged keys and unknown devices are refused; requests reach the handler

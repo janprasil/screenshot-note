@@ -569,11 +569,11 @@ final class Composer:NSObject,NSWindowDelegate,NSTextFieldDelegate {
   RemoteCaptureService.shared.batches.release([key])
  }
  @discardableResult func appendCapturedImage(_ filename:String,context:Bool=false,request:CaptureRequest?=nil)->Bool{
-  guard !draft.images.contains(filename),!filename.contains("/"),fm.fileExists(atPath:root.appendingPathComponent(filename).path) else{return false}
-  // Nadpis z akce Zkratek jen do prázdného pole; volající pak čte pole přes snapshotFields.
-  if let title=request?.title,titleField.stringValue.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{titleField.stringValue=title;draft.title=title}
-  if let note=request?.note{var notes=draft.imageNotes ?? [:];notes[filename]=note;draft.imageNotes=notes}
-  draft.images.append(filename);if context{draft.contexts=(draft.contexts ?? [:]).merging([filename:filename+".context.json"]){$1}};reloadThumbnails();thumbnails.scroll(NSPoint(x:max(0,thumbnails.bounds.width-thumbnailScroll.contentSize.width),y:0));return true
+  // Nadpis z akce Zkratek jen do prázdného pole: rozhoduje text v poli, ne poslední uložený koncept.
+  var next=draft;if request?.title != nil{next.title=titleField.stringValue}
+  guard (try? next.appendShot(filename,root:root,context:context,request:request)) != nil else{return false}
+  if request?.title != nil,next.title != titleField.stringValue{titleField.stringValue=next.title ?? ""}
+  draft=next;reloadThumbnails();thumbnails.scroll(NSPoint(x:max(0,thumbnails.bounds.width-thumbnailScroll.contentSize.width),y:0));return true
  }
  @objc func removeImage(_ sender:NSButton){guard draft.images.indices.contains(sender.tag) else{return};let name=draft.images.remove(at:sender.tag);releaseRemoteItem(name);draft.previous?.imported.removeValue(forKey:name);draft.origins?.removeValue(forKey:name);draft.imageNotes?.removeValue(forKey:name);draft.contexts?.removeValue(forKey:name);contextSummaries[name]=nil;removeAnnotatedImage(root.appendingPathComponent(name));reloadThumbnails()}
  /// Odznak kontextu z prohlížeče: jen „Kontext“, počty chyb v tooltipu, kliknutím nabídka s odebráním.

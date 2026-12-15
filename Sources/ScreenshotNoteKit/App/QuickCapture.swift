@@ -13,6 +13,22 @@ public struct CaptureRequest:Equatable {
  private static func text(_ value:String?)->String?{value.flatMap{let trimmed=$0.trimmingCharacters(in:.whitespacesAndNewlines);return trimmed.isEmpty ? nil:trimmed}}
 }
 
+/// Snímek, který do konceptu nepatří: duplicita, název s lomítkem nebo soubor mimo adresář konceptu.
+struct ShotRejected:LocalizedError{var errorDescription:String?{L("Snímek se nepodařilo přidat do relace.")}}
+extension Draft {
+ /// Jediné místo, kde místní snímek nebo záznam vstupuje do konceptu (okno poznámky i doručení bez okna).
+ /// Snímek z iPhonu (RemoteSessions.moveRemote) má vlastní cestu s návratem přesunu; sjednocení je ve fázi 4.
+ /// Kontext z prohlížeče se zapíše jako <název>.context.json, nadpis a poznámka přijdou z akce Zkratek.
+ mutating func appendShot(_ name:String,root:URL,context:Bool,request:CaptureRequest?)throws {
+  // Jen běžný soubor přímo v adresáři konceptu (attributesOfItem nenásleduje symlink).
+  guard !name.isEmpty,!images.contains(name),!name.contains("/"),name != ".",name != "..",
+        (try? fm.attributesOfItem(atPath:root.appendingPathComponent(name).path))?[.type] as? FileAttributeType == .typeRegular else{throw ShotRejected()}
+  images.append(name)
+  if context{contexts=(contexts ?? [:]).merging([name:name+".context.json"]){$1}}
+  applyCaptureTexts(request,image:name,to:&self)
+ }
+}
+
 /// Nadpis jen relaci bez nadpisu, poznámka patří k přidanému snímku.
 func applyCaptureTexts(_ request:CaptureRequest?,image:String,to draft:inout Draft){
  guard let request else{return}

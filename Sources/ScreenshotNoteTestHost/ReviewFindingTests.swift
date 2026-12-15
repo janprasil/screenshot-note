@@ -203,8 +203,19 @@ import AppKit
  try edits.enqueueEdit(Draft(images:["old.png"],comment:"C0",title:"T5"),root:shots,sessionID:edit,base:shas,original:Fields(title:"T4",comment:"C0",captions:[""]),revision:server["revision"] as? String)
  clock=clock.addingTimeInterval(4000);await edits.sync()
  assert(edits.pendingCount==0 && edits.parkedItems.count==1 && edits.parkedItems[0].kind == .edit && edits.retryAt<clock.addingTimeInterval(890))
+ try edits.discardParked(edits.parkedItems[0])
+ // Odložení se nezapíše (.conflicts jen pro čtení): úprava zůstane ve frontě s odstupem, ne při každé synchronizaci.
+ let editConflicts=root.appendingPathComponent("edits/.conflicts");try fm.createDirectory(at:editConflicts,withIntermediateDirectories:true)
+ try fm.setAttributes([.posixPermissions:0o500],ofItemAtPath:editConflicts.path)
+ try edits.enqueueEdit(Draft(images:["old.png"],comment:"C0",title:"T6"),root:shots,sessionID:edit,base:shas,original:Fields(title:"T4",comment:"C0",captions:[""]),revision:server["revision"] as? String)
+ clock=clock.addingTimeInterval(4000);await edits.sync()
+ assert(edits.pendingCount==1 && edits.parkedItems.isEmpty,"unparked edit stays queued")
+ patches=[];clock=clock.addingTimeInterval(5);await edits.sync();assert(patches.isEmpty && edits.pendingCount==1,"unparked edit waits for backoff")
+ try fm.setAttributes([.posixPermissions:0o700],ofItemAtPath:editConflicts.path)
+ clock=clock.addingTimeInterval(4000);await edits.sync()
+ assert(edits.pendingCount==0 && edits.parkedItems.count==1,"parks once .conflicts is writable")
  try edits.discardParked(edits.parkedItems[0]);patchStatus=nil;patchCode="invalid_parameters"
- print("PASS: PATCH without a stored revision fetches it first, merged edits rebase on the server version, 400 parks the edit and Retry sends it")
+ print("PASS: PATCH without a stored revision fetches it first, merged edits rebase on the server version, 400 parks the edit and Retry sends it; an edit that cannot be set aside waits with backoff")
 
  // 6: druhá offline úprava se položí na čekající, nic se neztratí.
  let offline=UUID(),downloadedText=Fields(title:"A0",comment:"C0",captions:[""])

@@ -1100,3 +1100,4 @@
 "Přílohy, které se neodebraly, zůstanou v cloudu." = "Attachments that were not removed will stay in the cloud.";
 "Odebrání kontextu z jiného účtu se neodeslalo. Přepni na ten účet a zkus to znovu, nebo ho zahoď." = "A context removal from another account was not sent. Switch to that account and try again, or discard it.";
 "Odebrání kontextu se nepodařilo uložit do fronty." = "The context removal could not be saved to the queue.";
+"Snímek se nepodařilo přidat do relace." = "The screenshot couldn’t be added to the session.";

@@ -692,11 +692,11 @@ final class CloudFolders {
  }
  static func friendly(_ failure:CloudFailure)->CloudFailure {
   switch failure.code {
-  case "folder_name_taken":return CloudFailure(L("Cloudová složka s tímto názvem už existuje. Zvol jiný název."),status:failure.status,code:failure.code)
-  case "folder_limit":return CloudFailure(L("Byl dosažen limit počtu cloudových složek."),status:failure.status,code:failure.code)
-  case "not_found":return CloudFailure(L("Cloudová složka už na serveru neexistuje."),status:failure.status,code:failure.code)
-  case "folder_trashed":return CloudFailure(L("Cloudová složka je v Koši na webu. Obnov ji na webu, pak ji půjde upravit."),status:failure.status,code:failure.code)
-  case "role_forbidden":return forbidden
+  case "folder_name_taken":return failure.withMessage(L("Cloudová složka s tímto názvem už existuje. Zvol jiný název."))
+  case "folder_limit":return failure.withMessage(L("Byl dosažen limit počtu cloudových složek."))
+  case "not_found":return failure.withMessage(L("Cloudová složka už na serveru neexistuje."))
+  case "folder_trashed":return failure.withMessage(L("Cloudová složka je v Koši na webu. Obnov ji na webu, pak ji půjde upravit."))
+  case "role_forbidden":return failure.withMessage(forbidden.message)
   default:return failure
   }
  }
@@ -738,10 +738,10 @@ final class CloudFolders {
   catch let failure as CloudFailure where failure.status==404 && failure.code != "not_found"{throw CloudFailure(L("Server zatím AI názvy relací nepodporuje."),status:404,code:failure.code)}
   catch let failure as CloudFailure {
    switch failure.code {
-   case "plan_required":throw CloudFailure(L("AI názvy relací potřebují aktivní cloudový tarif nebo zkušební období."),status:failure.status,code:failure.code)
-   case "ai_disabled":throw CloudFailure(L("AI názvy relací zatím nejsou dostupné."),status:failure.status,code:failure.code)
-   case "ai_notice_outdated":throw CloudFailure(L("Text o předání dat se změnil. Aktualizuj aplikaci, nebo AI názvy zapni v nastavení složky na webu."),status:failure.status,code:failure.code)
-   case "ai_title_unavailable":throw CloudFailure(L("AI názvy relací teď nejsou dostupné. Zkus to později."),status:failure.status,code:failure.code)
+   case "plan_required":throw failure.withMessage(L("AI názvy relací potřebují aktivní cloudový tarif nebo zkušební období."))
+   case "ai_disabled":throw failure.withMessage(L("AI názvy relací zatím nejsou dostupné."))
+   case "ai_notice_outdated":throw failure.withMessage(L("Text o předání dat se změnil. Aktualizuj aplikaci, nebo AI názvy zapni v nastavení složky na webu."))
+   case "ai_title_unavailable":throw failure.withMessage(L("AI názvy relací teď nejsou dostupné. Zkus to později."))
    default:throw Self.friendly(failure)
    }
   }
@@ -2274,13 +2274,13 @@ extension CloudFolders {
  static var subfolderForbidden:CloudFailure{CloudFailure(L("Podsložky týmové složky spravuje jen vlastník nebo správce týmu."),status:403,code:"role_forbidden")}
  static func friendlySubfolder(_ failure:CloudFailure)->CloudFailure {
   switch failure.code {
-  case "subfolder_name_taken":return CloudFailure(L("Podsložka s tímto názvem už existuje."),status:failure.status,code:failure.code)
-  case "subfolder_depth_limit":return CloudFailure(L("Podsložky mohou mít nejvýš dvě úrovně."),status:failure.status,code:failure.code)
-  case "subfolder_limit":return CloudFailure(L("Složka může mít nejvýš 500 podsložek."),status:failure.status,code:failure.code)
-  case "parent_not_found","subfolder_conflict":return CloudFailure(L("Podsložky se mezitím změnily. Načetl jsem aktuální stav, zkus to znovu."),status:failure.status,code:failure.code)
-  case "invalid_subfolder_name":return invalidSubfolderName
-  case "role_forbidden":return subfolderForbidden
-  case nil where failure.status==404:return CloudFailure(L("Server zatím podsložky nepodporuje."),status:404)
+  case "subfolder_name_taken":return failure.withMessage(L("Podsložka s tímto názvem už existuje."))
+  case "subfolder_depth_limit":return failure.withMessage(L("Podsložky mohou mít nejvýš dvě úrovně."))
+  case "subfolder_limit":return failure.withMessage(L("Složka může mít nejvýš 500 podsložek."))
+  case "parent_not_found","subfolder_conflict":return failure.withMessage(L("Podsložky se mezitím změnily. Načetl jsem aktuální stav, zkus to znovu."))
+  case "invalid_subfolder_name":return failure.withMessage(invalidSubfolderName.message)
+  case "role_forbidden":return failure.withMessage(subfolderForbidden.message)
+  case nil where failure.status==404:return failure.withMessage(L("Server zatím podsložky nepodporuje."))
   default:return friendly(failure)
   }
  }

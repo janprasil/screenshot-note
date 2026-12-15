@@ -18,6 +18,11 @@ struct CloudFailure: LocalizedError {
  var team = false
  init(_ message: String, status: Int = 0, retryAfter: TimeInterval = 0, code: String? = nil, reason: String? = nil, malformedReason: Bool = false, details: Data? = nil) { self.message = message; self.status = status; self.retryAfter = retryAfter; self.code = code; self.reason = reason; self.malformedReason = malformedReason; self.details = details }
  var errorDescription: String? { message }
+ /// Kopie chyby s jiným textem pro uživatele; status, kód, Retry-After, důvod, detaily i příznak týmu zůstávají.
+ func withMessage(_ message: String, retryAfter delay: TimeInterval? = nil) -> Self {
+  var copy = Self(message, status: status, retryAfter: delay ?? retryAfter, code: code, reason: reason, malformedReason: malformedReason, details: details)
+  copy.team = team; return copy
+ }
  // Kvóta účtu (tarif nebo plné úložiště); 413 resource_limit je jen příliš velký požadavek.
  var isQuota: Bool { status == 402 || (status == 413 && code == "billing_storage_limit") }
  static var keychain: Self { Self(L("Přístup do Keychain se nezdařil. Připojení nebylo změněno.")) }

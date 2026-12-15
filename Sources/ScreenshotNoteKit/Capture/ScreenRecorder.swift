@@ -1,3 +1,4 @@
+import BridgeWire
 import AppKit
 import VideoToolbox
 import AVFoundation
@@ -85,7 +86,7 @@ func recordingVideoSettings(width:Int,height:Int,bitrate:Int=RecordingLimits.bit
 
 /// Záznam obrazovky, okna nebo oblasti do MP4 (H.264, 20 fps, ~1,75 Mbit/s).
 final class ScreenRecorder:NSObject,SCStreamOutput,SCStreamDelegate,@unchecked Sendable {
- private let queue=DispatchQueue(label:"cz.janprasil.screenshotnote.recording")
+ private let queue=DispatchQueue(label:AppEnvironment.current.identifier("recording"))
  private let writer:AVAssetWriter;private let input:AVAssetWriterInput
  private var stream:SCStream?;private var start:CMTime?;private var selector=KeyFrameSelector<CGImage>()
  private var failure:Error?;private var stopped=false;private var startedAt:Date?

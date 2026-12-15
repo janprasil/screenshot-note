@@ -1,3 +1,4 @@
+import BridgeWire
 import Foundation
 @testable import ScreenshotNoteKit
 
@@ -14,7 +15,10 @@ func onboardingTests() throws {
  let resumed=store();resumed.set(Onboarding.Step.permissions.rawValue,forKey:Onboarding.stepKey);resumed.set("/tmp/x",forKey:"destination");assert(Onboarding.pending(resumed))
  let done=store();done.set(true,forKey:Onboarding.doneKey);done.set(1,forKey:Onboarding.stepKey);assert(!Onboarding.pending(done))
  // Nová výchozí složka; stará zůstane jen instalaci, která ji na disku má a jinou cestu nemá uloženou.
- assert(destination.path.hasSuffix("/Documents/ScreenshotNote/Default") || UserDefaults.standard.string(forKey:"destination") != nil)
+ // Staging a lokální build mají ve výchozích složkách název prostředí, produkce původní cestu.
+ let suffix=AppEnvironment.current.label.map{" (\($0))"} ?? ""
+ assert(destination.path.hasSuffix("/Documents/ScreenshotNote\(suffix)/Default") || UserDefaults.standard.string(forKey:"destination") != nil)
+ assert(legacyDestination.lastPathComponent=="Screenshot Note\(suffix)")
  let legacy=fm.temporaryDirectory.appendingPathComponent("sn-legacy-"+UUID().uuidString,isDirectory:true)
  let missing=store();pinLegacyDestination(missing,legacy:legacy);assert(missing.object(forKey:"destination") == nil)
  try fm.createDirectory(at:legacy,withIntermediateDirectories:true);defer{try? fm.removeItem(at:legacy)}

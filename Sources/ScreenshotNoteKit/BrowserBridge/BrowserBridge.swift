@@ -14,7 +14,7 @@ final class BrowserBridge:@unchecked Sendable {
  static let shared=BrowserBridge(socketPath:BridgeWire.defaultSocketPath)
  static let maxClients=16
  let socketPath:String
- private let lock=NSLock();private let queue=DispatchQueue(label:"cz.janprasil.screenshotnote.browser-bridge")
+ private let lock=NSLock();private let queue=DispatchQueue(label:AppEnvironment.current.identifier("browser-bridge"))
  private var listener:DispatchSourceRead?
  private var connections:[Int:Connection]=[:];private var nextID=1
  private var pending:[String:Pending]=[:];private var socketInode:ino_t?
@@ -212,7 +212,8 @@ final class BrowserBridge:@unchecked Sendable {
 
 // Registrace Native Messaging hostu v prohlížečích založených na Chromiu.
 enum NativeHostRegistration {
- static let name="cz.janprasil.screenshotnote.bridge"
+ /// Každé prostředí má vlastní host; rozšíření ze Store mluví jen s produkčním.
+ static let name=AppEnvironment.current.identifier("bridge")
  static let enabledKey="browserBridgeEnabled"
  static let allowedOrigins=["chrome-extension://ncpmdpnmhemklklkakeonmkhoclfngjk/"]
  static let browserDirectories=["Google/Chrome","Google/Chrome Beta","Google/Chrome Canary","Microsoft Edge","BraveSoftware/Brave-Browser","Arc/User Data","Chromium"]

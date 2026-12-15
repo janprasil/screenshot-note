@@ -206,7 +206,7 @@ jobs:
           NOTARY_TEAM_ID: 9NWSHFDN9T
         run: |
           mkdir staging
-          scripts/package-dmg.sh "$APP" staging/Screenshot-Note-staging.dmg "Screenshot Note (staging)"
+          scripts/package-dmg.sh "$APP" staging/Screenshot-Note-staging.dmg "Screenshot Note (Staging)"
           (cd staging && shasum -a 256 Screenshot-Note-staging.dmg > Screenshot-Note-staging.dmg.sha256)
       # Průběžné vydání staging drží stálou URL; soubory se při každém běhu přepíšou.
       - env:

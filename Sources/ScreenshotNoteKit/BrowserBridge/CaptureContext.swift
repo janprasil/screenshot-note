@@ -1,9 +1,10 @@
+import BridgeWire
 import AppKit
 import CoreGraphics
 import os
 
 // Diagnostika kontextu: jen geometrie a důvody, žádné adresy ani titulky (NSLog by obsah skryl jako <private>).
-let contextLog=Logger(subsystem:"cz.janprasil.screenshotnote",category:"context")
+let contextLog=Logger(subsystem:AppEnvironment.current.bundleID,category:"context")
 
 // Kontext z prohlížeče ke snímku: cíl okna, souběžná žádost, soubory vedle obrázku a souhrn do Markdownu.
 let chromiumBundleIDs:Set<String>=["com.google.Chrome","com.google.Chrome.beta","com.google.Chrome.canary","com.microsoft.edgemac","com.brave.Browser","company.thebrowser.Browser","org.chromium.Chromium"]

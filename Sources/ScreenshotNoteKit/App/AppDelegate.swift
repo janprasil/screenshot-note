@@ -1,3 +1,4 @@
+import BridgeWire
 import AppKit
 import Carbon
 import CoreGraphics
@@ -155,6 +156,11 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
     tray?.size=NSSize(width:18,height:18);tray?.isTemplate=true;unsaved.image=tray;unsaved.isHidden=true;unsavedEntry=unsaved;menu.addItem(unsaved)
    }
   }
+  // Staging a lokální build mají nahoře v menu řádek s prostředím, ať je poznat od produkce.
+  if let label=AppEnvironment.current.label{
+   let environment=NSMenuItem(title:label.uppercased(),action:nil,keyEquivalent:"");environment.isEnabled=false
+   menu.insertItem(.separator(),at:0);menu.insertItem(environment,at:0)
+  }
   updateFolderMenu();item.menu=menu;statusMenu=menu;hotkeys.callback={[weak self] id in
    switch id{case Hotkeys.escapeID:if self?.capturing == true,let cancel=self?.cancelPendingCapture{cancel()}else{self?.recording.stop()};case 3:self?.toggleRecording();default:self?.capture(full:id == 2)}
   }
@@ -162,7 +168,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
   recording.escapeAvailable={[weak self] in self?.hotkeys.escapeActive ?? false}
   recording.onFinish={[weak self] result in self?.recordingFinished(result)}
   let errors=CommandLine.arguments.contains("--preview-test") ? [] : hotkeys.register();if !errors.isEmpty{DispatchQueue.main.async{showError(errors.joined(separator:"\n"))}}
-  DistributedNotificationCenter.default().addObserver(self,selector:#selector(external(_:)),name:NSNotification.Name("cz.janprasil.screenshotnote.capture"),object:nil)
+  DistributedNotificationCenter.default().addObserver(self,selector:#selector(external(_:)),name:captureNotification,object:nil)
   settings.showGuide={[weak self] in self?.onboarding.show(at:.welcome)}
   // Průvodce prvním spuštěním (ne v testech a automatických bězích s přepínači); --onboarding ho vynutí.
   if showGuide{DispatchQueue.main.asyncAfter(deadline:.now()+0.6){[weak self] in self?.onboarding.show()}}

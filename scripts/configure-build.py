@@ -81,11 +81,33 @@ def link(environment, flag):
     return enabled
 
 
-def url_types(environment):
-    """Schéma odkazů z webu podle prostředí, ať odkaz ze stagingu neotevře produkční appku (stejné bundle ID)."""
-    scheme = {"production": "screenshotnote", "test": "screenshotnote-test", "local": "screenshotnote-local"}[environment]
-    return [{"CFBundleURLName": "cz.janprasil.screenshotnote.link", "CFBundleURLSchemes": [scheme]}]
+# Musí odpovídat AppEnvironment v Sources/BridgeWire/BridgeWire.swift.
+IDENTITIES = {
+    "production": ("cz.janprasil.screenshotnote", "Screenshot Note"),
+    "test": ("cz.janprasil.screenshotnote.staging", "Screenshot Note (Staging)"),
+    "local": ("cz.janprasil.screenshotnote.local", "Screenshot Note (Local)"),
+}
 
+
+def identity(environment):
+    """Vlastní bundle ID a název pro každé prostředí, ať staging a lokální build nesdílí data, Zkratky ani běžící instanci s produkcí."""
+    bundle_id, name = IDENTITIES[environment]
+    return {"CFBundleIdentifier": bundle_id, "CFBundleName": name, "CFBundleDisplayName": name}
+
+
+def url_types(environment):
+    """Schéma odkazů z webu podle prostředí, ať odkaz ze stagingu neotevře produkční appku."""
+    scheme = {"production": "screenshotnote", "test": "screenshotnote-test", "local": "screenshotnote-local"}[environment]
+    return [{"CFBundleURLName": IDENTITIES[environment][0] + ".link", "CFBundleURLSchemes": [scheme]}]
+
+
+if __name__ == "__main__" and sys.argv[1:2] == ["--app-name"]:
+    # Název .app pro build.sh ještě před sestavením.
+    environment = os.environ.get("SCREENSHOT_NOTE_ENV", "production")
+    if environment not in IDENTITIES:
+        sys.exit("SCREENSHOT_NOTE_ENV must be local, test or production")
+    print(IDENTITIES[environment][1])
+    sys.exit(0)
 
 if __name__ == "__main__":
     try:
@@ -102,8 +124,8 @@ if __name__ == "__main__":
         if not phone:
             for name in LINK_KEYS:
                 data.pop(name, None)
-        data.update(ScreenshotNoteEnvironment=environment, ScreenshotNoteWebOrigin=origin, ScreenshotNoteLinkEnabled=phone, CFBundleURLTypes=url_types(environment), **release, **feed)
+        data.update(ScreenshotNoteEnvironment=environment, ScreenshotNoteWebOrigin=origin, ScreenshotNoteLinkEnabled=phone, CFBundleURLTypes=url_types(environment), **identity(environment), **release, **feed)
         path.write_bytes(plistlib.dumps(data))
-        print(f"Build environment: {environment}; web origin: {origin}; version: {data['CFBundleShortVersionString']} ({data['CFBundleVersion']}); update feed: {feed.get('SUFeedURL', 'none')}; iPhone link: {'on' if phone else 'off'}; URL scheme: {data['CFBundleURLTypes'][0]['CFBundleURLSchemes'][0]}")
+        print(f"Build environment: {environment}; app: {data['CFBundleName']} ({data['CFBundleIdentifier']}); web origin: {origin}; version: {data['CFBundleShortVersionString']} ({data['CFBundleVersion']}); update feed: {feed.get('SUFeedURL', 'none')}; iPhone link: {'on' if phone else 'off'}; URL scheme: {data['CFBundleURLTypes'][0]['CFBundleURLSchemes'][0]}")
     except (ValueError, IndexError) as error:
         sys.exit(str(error))

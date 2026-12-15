@@ -212,7 +212,8 @@ final class BrowserBridge:@unchecked Sendable {
 
 // Registrace Native Messaging hostu v prohlížečích založených na Chromiu.
 enum NativeHostRegistration {
- static let name="cz.janprasil.screenshotnote.bridge"
+ /// Každé prostředí má vlastní host; rozšíření ze Store mluví jen s produkčním.
+ static let name=AppEnvironment.current.identifier("bridge")
  static let enabledKey="browserBridgeEnabled"
  static let allowedOrigins=["chrome-extension://ncpmdpnmhemklklkakeonmkhoclfngjk/"]
  static let browserDirectories=["Google/Chrome","Google/Chrome Beta","Google/Chrome Canary","Microsoft Edge","BraveSoftware/Brave-Browser","Arc/User Data","Chromium"]

@@ -1,11 +1,37 @@
 #!/bin/zsh
 set -eu
 cd -- "${0:A:h}"
+# ./build.sh [--env local|staging|production] [--install]; bez --env platí SCREENSHOT_NOTE_ENV (CI), jinak produkce.
+install=0
+while (( $# )); do
+ case "$1" in
+  --install) install=1;;
+  --env)
+   (( $# >= 2 )) || { print -u2 "--env needs local, staging or production"; exit 2 }
+   case "$2" in
+    local) export SCREENSHOT_NOTE_ENV=local;;
+    staging) export SCREENSHOT_NOTE_ENV=test SCREENSHOT_NOTE_WEB_ORIGIN="${SCREENSHOT_NOTE_WEB_ORIGIN:-https://sn-staging.cfy.performance4.cz}";;
+    production) export SCREENSHOT_NOTE_ENV=production;;
+    *) print -u2 "Unknown environment: $2 (local, staging, production)"; exit 2;;
+   esac
+   shift;;
+  *) print -u2 "Unknown argument: $1"; exit 2;;
+ esac
+ shift
+done
+environment="${SCREENSHOT_NOTE_ENV:-production}"
+# Každé prostředí má vlastní název, bundle ID i data; „Screenshot Note (Staging).app“ vedle produkční appky.
+app_name="$(python3 scripts/configure-build.py --app-name)"
 # Build outside synced Documents folders to avoid Finder/resource-fork metadata.
 build_root=$(mktemp -d "${TMPDIR%/}/screenshot-note-build.XXXXXX")
-app="$build_root/Screenshot Note.app"
+app="$build_root/$app_name.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp -X Assets/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
+# Staging a lokální build mají v ikoně odznak S / L, produkce původní ikonu.
+case "$environment" in
+ test) swift scripts/badge-icon.swift Assets/AppIcon.icns "$app/Contents/Resources/AppIcon.icns" S F08C00;;
+ local) swift scripts/badge-icon.swift Assets/AppIcon.icns "$app/Contents/Resources/AppIcon.icns" L 2E9E5B;;
+ *) cp -X Assets/AppIcon.icns "$app/Contents/Resources/AppIcon.icns";;
+esac
 python3 tests/localization-keys.py
 python3 tests/test-inventory.py
 cp -R -X Localizations/en.lproj Localizations/cs.lproj "$app/Contents/Resources/"
@@ -74,7 +100,7 @@ fi
 smoke=0;"$app/Contents/MacOS/ScreenshotNote" --self-test 2>/dev/null || smoke=$?
 [[ $smoke == 64 ]] || { print -u2 "App binary must reject test flags (exit $smoke)"; exit 1 }
 # Testy běží v kopii bundlu (stejný Info.plist, lproj, helper i podpis) s testovacím hostem místo appky.
-tests_app="$build_root/Screenshot Note Tests.app"
+tests_app="$build_root/$app_name Tests.app"
 ditto "$app" "$tests_app"
 # Testovací host odkazy z webu neobsluhuje; schéma nesmí registrovat.
 /usr/libexec/PlistBuddy -c 'Delete :CFBundleURLTypes' "$tests_app/Contents/Info.plist"
@@ -90,13 +116,13 @@ test_log="$build_root/tests.log"
 python3 tests/test-inventory.py --log "$test_log"
 print "Testy: $tests"
 print "Vytvořeno: $app"
-# --install nahradí ~/Applications kopii; předchozí verzi zálohuje.
-if [[ "${1:-}" == "--install" ]]; then
- installed="$HOME/Applications/Screenshot Note.app"
- backup="$HOME/Library/Application Support/Screenshot Note/App Updates/$(date +%Y%m%d-%H%M%S)"
+# --install nahradí ~/Applications kopii stejného prostředí; předchozí verzi zálohuje. Jiná prostředí nechá běžet.
+if (( install )); then
+ installed="$HOME/Applications/$app_name.app"
+ backup="$HOME/Library/Application Support/$app_name/App Updates/$(date +%Y%m%d-%H%M%S)"
  osascript -e 'tell application id "'"$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Contents/Info.plist")"'" to quit' 2>/dev/null || true
- for _ in {1..20}; do pgrep -xq ScreenshotNote || break; sleep 0.25; done
- pkill -x ScreenshotNote 2>/dev/null || true
+ for _ in {1..20}; do pgrep -fq "$installed/Contents/MacOS/ScreenshotNote" || break; sleep 0.25; done
+ pkill -f "$installed/Contents/MacOS/ScreenshotNote" 2>/dev/null || true
  mkdir -p "$backup" "$HOME/Applications"
  [[ -d "$installed" ]] && ditto "$installed" "$backup/previous-installed.app" && rm -rf "$installed"
  ditto "$app" "$installed"

@@ -29,6 +29,19 @@ class BuildConfiguration(unittest.TestCase):
         schemes = {environment: config.url_types(environment)[0]["CFBundleURLSchemes"] for environment in ("production", "test", "local")}
         self.assertEqual(schemes, {"production": ["screenshotnote"], "test": ["screenshotnote-test"], "local": ["screenshotnote-local"]})
 
+    def test_identity_per_environment(self):
+        self.assertEqual(config.identity("production"), {"CFBundleIdentifier": "cz.janprasil.screenshotnote", "CFBundleName": "Screenshot Note", "CFBundleDisplayName": "Screenshot Note"})
+        self.assertEqual(config.identity("test")["CFBundleIdentifier"], "cz.janprasil.screenshotnote.staging")
+        self.assertEqual(config.identity("local")["CFBundleName"], "Screenshot Note (Local)")
+        self.assertEqual(config.url_types("test")[0]["CFBundleURLName"], "cz.janprasil.screenshotnote.staging.link")
+        # The app derives paths and identifiers from the same table in BridgeWire.swift.
+        swift = (Path(__file__).resolve().parents[1] / "Sources/BridgeWire/BridgeWire.swift").read_text()
+        for bundle_id, name in config.IDENTITIES.values():
+            self.assertIn(f'"{bundle_id}"', swift)
+            label = name.removeprefix("Screenshot Note").strip(" ()")
+            if label:
+                self.assertIn(f'"{label}"', swift)
+
     def test_release_version(self):
         self.assertEqual(config.version(None, None), {})
         self.assertEqual(config.version("4.5.0", "123"), {"CFBundleShortVersionString": "4.5.0", "CFBundleVersion": "123"})

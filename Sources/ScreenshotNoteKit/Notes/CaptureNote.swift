@@ -1,3 +1,4 @@
+import BridgeWire
 import AppKit
 import CoreGraphics
 import Darwin
@@ -59,7 +60,8 @@ func serverTitle(_ title:String)->String {
  escapeServerMarkdown(title.replacingOccurrences(of:"\r\n",with:" ").replacingOccurrences(of:"\n",with:" ").replacingOccurrences(of:"\r",with:" "))
 }
 let fm = FileManager.default
-let draftRoot = fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Screenshot Note/Draft", isDirectory: true)
+// Data appky leží ve složce prostředí (Screenshot Note, … (Staging), … (Local)); ostatní cesty se odvozují od ní.
+let draftRoot = AppEnvironment.current.supportDirectory.appendingPathComponent("Draft", isDirectory: true)
 var destination: URL { URL(fileURLWithPath: UserDefaults.standard.string(forKey:"destination") ?? fm.homeDirectoryForCurrentUser.appendingPathComponent("Documents/ScreenshotNote/Default").path, isDirectory:true) }
 /// Dřívější výchozí složka; instalace, které ji už používají, si ji ponechají.
 let legacyDestination = fm.homeDirectoryForCurrentUser.appendingPathComponent("Pictures/Screenshot Note", isDirectory:true)

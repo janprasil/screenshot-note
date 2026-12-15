@@ -77,6 +77,23 @@ SCREENSHOT_NOTE_ENV=local SCREENSHOT_NOTE_WEB_ORIGIN=http://localhost:6000 ./bui
 SCREENSHOT_NOTE_ENV=test SCREENSHOT_NOTE_WEB_ORIGIN=https://YOUR_TEST_HOST ./build.sh
 ```
 
+Shortcuts for the two development environments; `--install` replaces the copy of the same environment in `~/Applications` and leaves the others running:
+
+```sh
+./build.sh --env local --install     # Screenshot Note (Local).app, http://localhost:5173
+./build.sh --env staging --install   # Screenshot Note (Staging).app, the project's staging origin unless SCREENSHOT_NOTE_WEB_ORIGIN is set
+```
+
+Each environment is a separate app that can run next to the others:
+
+| Environment | Bundle ID | Name | Icon | Data in `~/Library/Application Support/` | Browser extension host |
+| --- | --- | --- | --- | --- | --- |
+| production | `cz.janprasil.screenshotnote` | Screenshot Note | original | `Screenshot Note` | `cz.janprasil.screenshotnote.bridge` |
+| test (staging) | `cz.janprasil.screenshotnote.staging` | Screenshot Note (Staging) | orange **S** badge | `Screenshot Note (Staging)` | `cz.janprasil.screenshotnote.staging.bridge` |
+| local | `cz.janprasil.screenshotnote.local` | Screenshot Note (Local) | green **L** badge | `Screenshot Note (Local)` | `cz.janprasil.screenshotnote.local.bridge` |
+
+Settings (`UserDefaults`), Shortcuts actions, the running-instance check, the capture notification, paired iPhones and the bridge socket follow the bundle ID. The menu bar menu of staging and local builds starts with a STAGING / LOCAL row. The extension from the Chrome Web Store talks only to the production host; a development build of the extension picks its host at build time (`SCREENSHOT_NOTE_ENV=staging npm run build` in the extension repository).
+
 Test builds require an explicit HTTPS origin separate from production. Production
 rejects a custom origin. Runtime environment variables and old `cloudWebURL`
 preferences do not change the destination. Keychain credentials are separated by

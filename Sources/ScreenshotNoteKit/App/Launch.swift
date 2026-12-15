@@ -1,4 +1,8 @@
 import AppKit
+import BridgeWire
+
+/// Snímek z druhé spuštěné kopie stejného prostředí; jiná prostředí ho nedostanou.
+let captureNotification=NSNotification.Name(AppEnvironment.current.identifier("capture"))
 
 /// Start appky; volá ho tenký executable.
 public enum ScreenshotNoteApp {
@@ -17,7 +21,7 @@ public enum ScreenshotNoteApp {
   let path=CommandLine.arguments.count>index+1 ? CommandLine.arguments[index+1]:"/tmp/Screenshot-Note-Design"
   try exportDesignPreviews(to:URL(fileURLWithPath:path,isDirectory:true));exit(0)
  }
- let running=NSRunningApplication.runningApplications(withBundleIdentifier:"cz.janprasil.screenshotnote").filter{$0.processIdentifier != ProcessInfo.processInfo.processIdentifier}
+ let running=NSRunningApplication.runningApplications(withBundleIdentifier:AppEnvironment.current.bundleID).filter{$0.processIdentifier != ProcessInfo.processInfo.processIdentifier}
  // Jiný build (produkce × staging × lokální) se stejným bundle ID: sdílí data, souběžně běžet nesmí a snímek mu posílat nejde.
  let environment={(bundle:URL?) in bundle.flatMap{Bundle(url:$0)?.object(forInfoDictionaryKey:"ScreenshotNoteEnvironment") as? String}}
  if let other=running.first(where:{environment($0.bundleURL) != environment(Bundle.main.bundleURL)}),!CommandLine.arguments.contains("--preview-test") {
@@ -26,7 +30,7 @@ public enum ScreenshotNoteApp {
   alert.runModal();exit(0)
  }
  if !running.isEmpty && !CommandLine.arguments.contains("--preview-test") {
-  DistributedNotificationCenter.default().postNotificationName(NSNotification.Name("cz.janprasil.screenshotnote.capture"),object:CommandLine.arguments.contains("--fullscreen") ? "full":"area",userInfo:nil,deliverImmediately:true);exit(0)
+  DistributedNotificationCenter.default().postNotificationName(captureNotification,object:CommandLine.arguments.contains("--fullscreen") ? "full":"area",userInfo:nil,deliverImmediately:true);exit(0)
  }
  let app=NSApplication.shared;app.setActivationPolicy(.accessory)
  // NSApplication.delegate je slabý odkaz; delegát musí žít po celý běh.

@@ -1,3 +1,4 @@
+import BridgeWire
 import Foundation
 import Security
 
@@ -6,7 +7,7 @@ struct LinkStoreError:Error,Equatable{let status:OSStatus}
 
 /// Spárované iPhony v Klíčence jedné položkou, jen pro tento Mac. Poslední spojení nejsou tajná, leží v UserDefaults.
 final class KeychainLinkDeviceStore:LinkDeviceStore{
- static let standardService="cz.janprasil.screenshotnote.link.v1"
+ static let standardService=AppEnvironment.current.identifier("link.v1")
  let macID:UUID;let service:String
  private let defaults:UserDefaults
  /// Bez úspěšného načtení se nezapisuje; prázdný seznam by přepsal uložené klíče.

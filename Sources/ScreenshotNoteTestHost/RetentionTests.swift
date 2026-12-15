@@ -5,7 +5,7 @@ import AppKit
 @MainActor final class RetentionFixture {
  let c=cloudFixtureConnection(),folderID=UUID(),png=cloudFixturePNG(0.3)
  let notes:[UUID],titles:[String],created:[String],combined:Bool
- var states:[UUID:String]=[:],current:CloudConnection?,retentionHits=0,swapAt:Int?,restoreReason:String?
+ var states:[UUID:String]=[:],current:CloudConnection?,retentionHits=0,swapAt:Int?,restoreReason:String?,restoreBare=false
  var retained:[String]=[]
  private(set) var store:CloudFolders!
  init(root:URL,titles:[String],combined:Bool) {
@@ -14,6 +14,7 @@ import AppKit
   for id in notes{states[id]="active"};current=c
   store=CloudFolders(file:root.appendingPathComponent("folders.json"),connection:{[unowned self] in self.current},localTopics:{[]},request:{[unowned self] _,path,_,_ in try self.answer(path)},send:{[unowned self] _,path,_,_,_ in
    let id=self.notes.first{path.contains($0.uuidString.lowercased())}!
+   if path.hasSuffix("/restore"),self.restoreBare{throw CloudFailure("404",status:404)}
    if path.hasSuffix("/restore"),let reason=self.restoreReason{throw CloudFailure("404",status:404,code:"not_found",reason:reason)}
    self.states[id]="active";return try JSONSerialization.data(withJSONObject:["data":["id":id.uuidString,"updated_at":"t1"]])
   })
@@ -38,6 +39,9 @@ import AppKit
    }
    if states[id]=="blocked"{throw CloudFailure("404",status:404,code:"not_found",reason:"blocked")}
    if states[id]=="purged"{throw CloudFailure("404",status:404,code:"not_found")}
+   // Důvod, který tato verze nezná, a 404 bez obálky API (proxy, nasazení).
+   if states[id]=="unknown"{throw CloudFailure("404",status:404,code:"not_found",reason:"legal_hold")}
+   if states[id]=="bare"{throw CloudFailure("404",status:404)}
    data=["data":["id":id.uuidString,"title":titles[n],"comment":"Text","template":defaultMarkdownTemplate,"captions":["Popisek"],"updated_at":"t1","created_at":created[n],"trashed_at":states[id]=="trashed" ? "2026-03-06T00:00:00Z" as Any:NSNull(),"images":[["index":1,"path":"/api/v1/sessions/"+id.uuidString.lowercased()+"/images/1"]]]]
   }
   return try JSONSerialization.data(withJSONObject:data)
@@ -65,10 +69,21 @@ import AppKit
  try fm.moveItem(at:target.appendingPathComponent(names[2]+".md"),to:sub.appendingPathComponent(names[2]+".md"))
  await store.refresh(c)
  assert([1,3,4].allSatisfy{exists(".trash/"+names[$0]+".md")} && SessionIndex.shared.cloud(notes[2],base:base)?.file.hasSuffix("/Podsložka/"+names[2]+".md")==true)
- // Ručně smazaná relace (bez důvodu) se z .trash uklidí jako dřív.
+ // Ručně smazaná relace (404 not_found bez důvodu) se z .trash uklidí jako dřív.
  f.states[notes[3]]="purged";await store.refresh(c)
  assert(!exists(".trash/"+names[3]+".md") && !exists(".trash/assets/"+names[3]+"-1.png") && SessionIndex.shared.cloud(notes[3],base:base)==nil && f.retained.isEmpty && retentionNotices()==0)
- print("PASS: retention: plain 404 without reason still purges .trash as before, no retention notice")
+ print("PASS: retention: 404 not_found with omitted reason still purges .trash as before, no retention notice")
+ // Neznámý důvod ani 404 bez obálky API nic nesmaže ani nepřesune: aktivní relace i relace v .trash zůstanou.
+ let quietNotices=store.notices.count
+ f.states[notes[0]]="unknown";f.states[notes[1]]="bare";await store.refresh(c);await store.refresh(c)
+ assert(exists(names[0]+".md") && exists("assets/"+names[0]+"-1.png") && !exists(".trash/"+names[0]+".md") && SessionIndex.shared.cloud(notes[0],base:base) != nil)
+ assert(exists(".trash/"+names[1]+".md") && exists(".trash/assets/"+names[1]+"-1.png") && SessionIndex.shared.cloud(notes[1],base:base) != nil)
+ assert(f.retained.isEmpty && store.notices.count==quietNotices)
+ f.states[notes[1]]="unknown";f.states[notes[0]]="bare";await store.refresh(c)
+ assert(exists(names[0]+".md") && exists(".trash/"+names[1]+".md") && [0,1].allSatisfy{SessionIndex.shared.cloud(notes[$0],base:base) != nil} && store.notices.count==quietNotices)
+ f.states[notes[0]]="active";f.states[notes[1]]="trashed";await store.refresh(c);assert(store.lastError==nil)
+ assert(exists(names[0]+".md") && exists(".trash/"+names[1]+".md"))
+ print("PASS: retention: 404 with unknown reason or without API envelope keeps local files and index records")
  // A má video a kontext; v .trash už leží cizí soubory se stejnými názvy.
  let a=names[0]
  for suffix in [".context.json",".har",".mp4"]{try Data(suffix.utf8).write(to:assets.appendingPathComponent(a+"-1"+suffix))}
@@ -106,8 +121,16 @@ import AppKit
  assert(exists(".trash/"+names[5]+".md") && exists(".trash/assets/"+names[5]+"-1.png") && SessionIndex.shared.cloud(notes[5],base:base)==nil && blockedNotices()==1)
  AppLanguage.override="en";assert(L("Relace ve složce %@ není v cloudu dostupná, místní soubory jsou v koši složky (.trash).").hasPrefix("A session in"));AppLanguage.override="cs"
  print("PASS: content block: 404 reason blocked keeps files already in .trash, drops the index record, notifies once")
- // Obnova z .trash po retenci: soubory zůstanou, záznam zmizí a uživatel se to dozví.
+ // Obnova z .trash: 404 bez obálky API záznam nechá a obnova se zkusí znovu.
  try fm.moveItem(at:trash.appendingPathComponent(names[4]+".md"),to:target.appendingPathComponent(names[4]+".md"))
+ f.restoreBare=true;await store.refresh(c);f.restoreBare=false
+ assert(exists(names[4]+".md") && SessionIndex.shared.cloud(notes[4],base:base) != nil && !store.notices.contains{$0.contains("nelze obnovit")})
+ print("PASS: retention: restore answered by a 404 without API envelope keeps the index record for a retry")
+ // Obnova z .trash: důvod 404, který tato verze nezná, záznam taky nechá (jako 404 bez obálky).
+ f.restoreReason="legal_hold";await store.refresh(c);f.restoreReason=nil
+ assert(exists(names[4]+".md") && SessionIndex.shared.cloud(notes[4],base:base) != nil && !store.notices.contains{$0.contains("nelze obnovit")})
+ print("PASS: retention: restore answered by a 404 with an unknown reason keeps the index record for a retry")
+ // Obnova z .trash po retenci: soubory zůstanou, záznam zmizí a uživatel se to dozví.
  f.states[notes[4]]="retention";f.restoreReason="retention";await store.refresh(c)
  assert(exists(names[4]+".md") && SessionIndex.shared.cloud(notes[4],base:base)==nil && store.notices.contains{$0.contains("nelze obnovit") && $0.contains("předplatného")})
  print("PASS: retention: user restore from .trash after retention keeps files and explains why")
@@ -119,7 +142,16 @@ import AppKit
  ReviewStub.handler={_,_,_ in (404,["error":["code":"not_found"]])}
  do{_ = try await CloudTransport.shared.request(CloudEndpoint("https://fixture.invalid")!,"/api/v1/sessions/x",token:c.token,limit:CloudTransport.jsonLimit);assertionFailure("404 accepted")}
  catch let failure as CloudFailure{assert(failure.status==404 && failure.reason==nil)}
- print("PASS: retention: transport parses error.reason, absent reason stays nil")
+ ReviewStub.handler={_,_,_ in (404,["error":["code":"not_found","reason":NSNull()]])}
+ do{_ = try await CloudTransport.shared.request(CloudEndpoint("https://fixture.invalid")!,"/api/v1/sessions/x",token:c.token,limit:CloudTransport.jsonLimit);assertionFailure("404 accepted")}
+ catch let failure as CloudFailure{assert(failure.reason==nil && failure.malformedReason && failure.notFoundReason == .unknown(nil))}
+ ReviewStub.handler={_,_,_ in (404,Data("<!DOCTYPE html><title>404: This page could not be found.</title>".utf8))}
+ do{_ = try await CloudTransport.shared.request(CloudEndpoint("https://fixture.invalid")!,"/api/v1/sessions/x",token:c.token,limit:CloudTransport.jsonLimit);assertionFailure("404 accepted")}
+ catch let failure as CloudFailure{assert(failure.status==404 && failure.code==nil && failure.reason==nil && failure.notFoundReason==nil)}
+ assert(CloudFailure("404",status:404,code:"not_found").notFoundReason == .deleted && CloudFailure("404",status:404,code:"not_found",reason:"x").notFoundReason == .unknown("x"))
+ assert(CloudFailure("404",status:404,code:"not_found",reason:"invalid").notFoundReason == .unknown("invalid") && CloudFailure("404",status:404,code:"not_found",reason:"invalid").notFoundReason != .unknown(nil))
+ assert(CloudFailure("404",status:404,code:"folder_not_found").notFoundReason==nil && CloudFailure("410",status:410,code:"not_found").notFoundReason==nil)
+ print("PASS: retention: transport parses error.reason, absent reason stays nil, null reason is not a deletion, HTML 404 has no not-found reason")
  try await combinedRetentionTests(root.appendingPathComponent("combined"))
 }
 
@@ -144,4 +176,16 @@ import AppKit
   assert((try! String(contentsOf:target.appendingPathComponent(".trash/"+name+".md"),encoding:.utf8)).contains("](<assets/"+name+"-1.png>)"))
  }
  print("PASS: retention: combined folder blocks saved to .trash as notes with their images")
+ // Neznámý důvod a 404 bez obálky: blok ve společném souboru i obrázky zůstanou.
+ try fm.createDirectory(at:root.appendingPathComponent("keep"),withIntermediateDirectories:true)
+ let g=RetentionFixture(root:root.appendingPathComponent("keep"),titles:["Třetí","Čtvrtá"],combined:true),kept=g.store!,gc=g.c
+ await kept.refresh(gc);let keepTarget=root.appendingPathComponent("keep-cloud")
+ try kept.setFolder(kept.topics[0],path:keepTarget.path);await kept.refresh(gc);assert(kept.lastError==nil)
+ let keepBase=try Topics.checkedDestination(keepTarget.path),keepNames=g.notes.indices.map(g.name),all=keepTarget.appendingPathComponent("All.md")
+ let before=try String(contentsOf:all,encoding:.utf8);assert(g.titles.allSatisfy{before.contains($0)})
+ g.states[g.notes[0]]="unknown";g.states[g.notes[1]]="bare";await kept.refresh(gc);await kept.refresh(gc)
+ let after=try String(contentsOf:all,encoding:.utf8)
+ assert(g.titles.allSatisfy{after.contains($0)} && keepNames.allSatisfy{fm.fileExists(atPath:keepTarget.appendingPathComponent("assets/"+$0+"-1.png").path)})
+ assert(g.notes.allSatisfy{SessionIndex.shared.cloud($0,base:keepBase) != nil} && !fm.fileExists(atPath:keepTarget.appendingPathComponent(".trash").path+"/"+keepNames[0]+".md") && g.retained.isEmpty)
+ print("PASS: retention: combined folder keeps blocks and images of sessions with an unknown 404 reason or a 404 without API envelope")
 }

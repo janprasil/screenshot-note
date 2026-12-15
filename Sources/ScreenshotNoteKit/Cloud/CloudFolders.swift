@@ -286,7 +286,7 @@ final class CloudFolders {
   let sameName=current.precomposedStringWithCanonicalMapping.lowercased()==fresh.precomposedStringWithCanonicalMapping.lowercased()
   let target=parent.appendingPathComponent(sameName ? fresh:uniqueName(fresh){fm.fileExists(atPath:parent.appendingPathComponent($0).path)},isDirectory:true)
   let from=SessionIndex.key(old)
-  guard rename(old.path,target.path)==0 else{NSLog("Cloud folder directory not renamed: \(String(cString:strerror(errno)))");return}
+  guard rename(old.path,target.path)==0 else{NSLog("Cloud folder directory not renamed: %@",String(cString:strerror(errno)));return}
   let to=SessionIndex.key(target),index=SessionIndex.shared
   if from != to{index.movePaths(from:from,to:to)}
   guard let r=record() else{return}
@@ -302,7 +302,7 @@ final class CloudFolders {
   catch{
    // Nový adresář nejde použít (kolize s jinou složkou): vše zpět.
    if rename(target.path,old.path)==0,from != to{index.movePaths(from:to,to:from)}
-   NSLog("Cloud folder directory rename reverted: \(error.localizedDescription)")
+   NSLog("Cloud folder directory rename reverted: %@",error.localizedDescription)
   }
  }
  /// Přepíše záznamy indexu na nový kořen, pokud jde o tentýž přesunutý adresář.
@@ -967,9 +967,13 @@ final class CloudFolders {
    for record in index.cloudRecords(base:base,folder:folderID) where record.trashed==true {
     guard let id=UUID(uuidString:record.id),let found=userRestored(record,base:base) else{continue}
     do{_ = try await send(endpoint,"/api/v1/sessions/"+record.id+"/restore","POST",token,Data("{}".utf8))}
-    catch let failure as CloudFailure where failure.status==404 {
-     index.remove(record)
-     if failure.reason=="retention"{say(LF("Relaci „%@“ nelze obnovit: cloudová kopie byla smazána po konci předplatného. Místní soubory zůstávají.",record.title))}
+    // Záznam zahodí jen známý důvod 404; neznámý důvod i 404 bez obálky API (proxy, nasazení) se zkusí znovu příště.
+    catch let failure as CloudFailure where failure.notFoundReason != nil {
+     switch failure.notFoundReason {
+      case .unknown?,nil: continue
+      case .retention?: index.remove(record);say(LF("Relaci „%@“ nelze obnovit: cloudová kopie byla smazána po konci předplatného. Místní soubory zůstávají.",record.title))
+      case .deleted?,.blocked?: index.remove(record)
+     }
      continue
     }
     // Cizí relaci v týmu obnovit nelze; soubory zůstanou a znovu se to nezkouší.
@@ -991,19 +995,21 @@ final class CloudFolders {
    for record in index.cloudRecords(base:base,folder:folderID) where !known.contains(record.id) {
     guard checks<20 else{break};checks+=1
     do{_ = try await request(endpoint,"/api/v1/sessions/"+record.id,token,CloudTransport.jsonLimit);continue}
-    // Smazání po konci předplatného: soubory jdou do .trash a nic se nemaže.
-    catch let failure as CloudFailure where failure.status==404 && failure.reason=="retention" {
-     guard isCurrent(topic,token:token) else{throw CloudFailure.invalid};if retain(record,base:base){retained+=1}
-    }
-    // Blokace obsahu: soubory jen do .trash, nic se nemaže (ani to, co už v koši je).
-    catch let failure as CloudFailure where failure.status==404 && failure.reason=="blocked" {
-     guard isCurrent(topic,token:token) else{throw CloudFailure.invalid};if retain(record,base:base){blocked+=1}
-    }
     catch let failure as CloudFailure where failure.status==404 {
-     if member==nil{member=try await stillMember(topic,endpoint:endpoint,token:token)}
-     // Ztráta týmu není smazání: nic se nemaže ani nepřesouvá.
-     guard member==true else{return}
-     guard isCurrent(topic,token:token) else{throw CloudFailure.invalid};purge(record,base:base)
+     switch failure.notFoundReason {
+      // Smazání po konci předplatného: soubory jdou do .trash a nic se nemaže.
+      case .retention?: guard isCurrent(topic,token:token) else{throw CloudFailure.invalid};if retain(record,base:base){retained+=1}
+      // Blokace obsahu: soubory jen do .trash, nic se nemaže (ani to, co už v koši je).
+      case .blocked?: guard isCurrent(topic,token:token) else{throw CloudFailure.invalid};if retain(record,base:base){blocked+=1}
+      // Jen 404 not_found z API bez důvodu znamená smazání natrvalo.
+      case .deleted?:
+       if member==nil{member=try await stillMember(topic,endpoint:endpoint,token:token)}
+       // Ztráta týmu není smazání: nic se nemaže ani nepřesouvá.
+       guard member==true else{return}
+       guard isCurrent(topic,token:token) else{throw CloudFailure.invalid};purge(record,base:base)
+      // Neznámý důvod nebo 404 bez obálky API (proxy, nasazení): nic se nemaže ani nepřesouvá, příště se zkusí znovu.
+      case .unknown?,nil: continue
+     }
     }
     catch{continue}
    }
@@ -1765,6 +1771,11 @@ final class CloudFolders {
    let same=record.map{$0.note.map{old in old.title==note.title && old.comment==note.comment && old.captions==note.captions && effectiveSessionTemplate(old.template)==effectiveSessionTemplate(note.template) && (!note.template.contains("{author}") || old.author==note.author)
     && old.comments==note.comments && old.comment_template==note.comment_template && old.image_template==note.image_template && old.issues==note.issues && old.tags==note.tags} ?? false && $0.render==cloudRenderVersion && $0.shas==next.shas} ?? false
    next.fallback=record?.fallback;index.put(next);markFallback(&next);sections.append((next,order));if !same{refreshed.insert(next.id)}
+  }
+  // Relace mimo oba seznamy, kterou kontrola nesmazala ani nepřesunula (neznámý důvod 404, 404 bez obálky, limit kontrol): blok zůstává.
+  let listed=Set((items+trashed).map{$0.id.uuidString.lowercased()})
+  for record in index.cloudRecords(base:base,folder:folderID) where !listed.contains(record.id) && record.stem != nil && record.trashed != true && present(record) {
+   sections.append((record,items.count+sections.count))
   }
   for item in trashed {
    guard var record=index.cloud(item.id,base:base),record.stem != nil,record.trashed != true else{continue}

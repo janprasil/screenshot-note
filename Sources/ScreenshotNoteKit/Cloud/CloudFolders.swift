@@ -929,6 +929,9 @@ final class CloudFolders {
  private var failures=0
  var onUnauthorized:((String)->Void)?
  var onDeviceForbidden:((String)->Void)?
+ /// Kdy se naposledy kontroloval detail relace chybějící v seznamech (ID relace → čas).
+ /// Nerozhodnuté relace jdou na konec fronty, aby jich 20 neblokovalo kontrolu ostatních.
+ private var orphanChecks:[String:Date]=[:]
  @MainActor private func notes(_ topic:Topic,state:String?,endpoint:CloudEndpoint,token:String)async throws->[RemoteNoteList.Note] {
   var page=1;var notes:[RemoteNoteList.Note]=[]
   while page<=10000 {
@@ -992,8 +995,14 @@ final class CloudFolders {
     if retained>0{let text=LF("Cloudová kopie byla smazána po konci předplatného, místní soubory jsou v koši složky %@ (.trash).",topic.displayName);if !messages.contains(text){say(text)};onRetained?(topic)}
     if blocked>0{let text=LF("Relace ve složce %@ není v cloudu dostupná, místní soubory jsou v koši složky (.trash).",topic.displayName);if !messages.contains(text){say(text)}}
    }
-   for record in index.cloudRecords(base:base,folder:folderID) where !known.contains(record.id) {
+   // Nejdřív dosud nekontrolované, pak nejdéle nekontrolované; pořadí indexu rozhoduje při shodě.
+   // Relace, které z indexu zmizely, se z paměti kontrol zahodí.
+   if orphanChecks.count>1000{let present=Set(index.all.map(\.id));orphanChecks=orphanChecks.filter{present.contains($0.key)}}
+   let unlisted=index.cloudRecords(base:base,folder:folderID).enumerated().filter{!known.contains($0.element.id)}
+    .sorted{(orphanChecks[$0.element.id] ?? .distantPast,$0.offset)<(orphanChecks[$1.element.id] ?? .distantPast,$1.offset)}.map(\.element)
+   for record in unlisted {
     guard checks<20 else{break};checks+=1
+    orphanChecks[record.id]=now()
     do{_ = try await request(endpoint,"/api/v1/sessions/"+record.id,token,CloudTransport.jsonLimit);continue}
     catch let failure as CloudFailure where failure.status==404 {
      switch failure.notFoundReason {
@@ -1186,7 +1195,8 @@ final class CloudFolders {
   var removed=Set<String>()
   for (record,location) in gone {
    do{_ = try await send(endpoint,"/api/v1/sessions/"+record.id+"/trash","POST",token,Data("{}".utf8))}
-   catch let failure as CloudFailure where failure.status==404{index.remove(record);removed.insert(record.id);continue}
+   // Záznam zahodí jen ověřená 404 z API; holá 404 se zkusí v dalším průchodu.
+   catch let failure as CloudFailure where failure.isConfirmedNotFound{index.remove(record);removed.insert(record.id);continue}
    catch let failure as CloudFailure where failure.isRoleForbidden{keepLocal(record);continue}
    catch{continue}
    guard isCurrent(topic,token:token) else{throw CloudFailure.invalid}
@@ -1915,7 +1925,8 @@ final class CloudFolders {
     // Chybějící nebo poškozená příloha neblokuje stažení relace; dočasná chyba ho zopakuje později.
     let data:Data
     do{data=try await request(endpoint,item.path,token,CloudAttachment(index:1,kind:item.kind,bytes:0,sha256:"").sizeLimit+1)}
-    catch let failure as CloudFailure where failure.status==404{continue}
+    // Přílohu bez náhrady přeskočí jen ověřená 404 z API; holá 404 je přechodná a stažení relace se zopakuje.
+    catch let failure as CloudFailure where failure.isConfirmedNotFound{continue}
     guard data.count==item.bytes,sessionFingerprint(data)==item.sha256 else{continue}
     result[image.index,default:[:]][item.kind]=data
    }
@@ -2189,7 +2200,8 @@ extension CloudFolders {
    }
    catch let failure as CloudFailure where failure.status==409 && failure.code=="session_trashed"{continue}
    catch let failure as CloudFailure where failure.isRoleForbidden{back(record,LF("Relaci „%@“ v týmové složce smí přesunout jen autor nebo správce. Vrátil jsem ji na místo.",record.title))}
-   catch let failure as CloudFailure where [400,404,409].contains(failure.status){back(record,LF("Relaci „%@“ nešlo v cloudu přesunout. Vrátil jsem ji na místo.",record.title))}
+   // Holá 404 (proxy, nasazení) spadne do přechodné chyby níž.
+   catch let failure as CloudFailure where [400,409].contains(failure.status) || failure.isConfirmedNotFound{back(record,LF("Relaci „%@“ nešlo v cloudu přesunout. Vrátil jsem ji na místo.",record.title))}
    catch {
     guard isCurrent(topic,token:token) else{throw error}
     // Přechodná chyba: soubory zůstávají, přesun se zkusí v dalším průchodu.

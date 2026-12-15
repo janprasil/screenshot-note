@@ -77,11 +77,16 @@ response) or five timeouts the job is parked in `.conflicts/` with a
 comment and captions (base = downloaded text) and retries with the new
 revision, parking only on a same-field conflict. Text edits without a stored
 revision fetch it before PATCH; 400 and 413 `resource_limit` park the edit, a full account waits like uploads.
+Text and tag edits park on 404 only when the API envelope says `not_found`; 405 and a
+404 without the envelope (proxy, deploy) are retried with backoff.
 
 Parked items and queue entries of another account (or after Disconnect) are
 listed under Cloud Library → Set Aside… and in the menu bar. Each offers Try
 Again (own account only), Save Locally (writes Markdown + PNGs into a chosen
-folder) and Discard (macOS Trash).
+folder) and Discard (macOS Trash). A parked attachment removal (kind `removal`,
+`removal.json` + `reason.txt`) offers only Try Again, which merges its indices into
+the queue, and Discard, which deletes it permanently; the attachments then stay in
+the cloud.
 The drain rereads the queue after each completion, including notes added while
 an earlier request is in flight.
 

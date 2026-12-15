@@ -44,7 +44,7 @@ assets/
 - Upload: after the session commit, `PUT /api/v1/sessions/{id}/attachments/{index}/{kind}` (`x-bytes`, `x-sha256`). A retried job sends the attachments again; the server only confirms an identical hash.
 - Session detail lists `attachments: [{kind, bytes, sha256, path}]` per image. The Mac stores an empty list as nil, so fingerprints of older sessions do not change.
 - Folder sync writes attachments to `assets/<name>.context.json` and `.har` (0600) and their hashes into the session index. A removed attachment is deleted only when it came from the cloud.
-- "Remove context" on a reopened cloud session queues a `DELETE` of the attachments (`.attachment-removals` queue), sent after the session is complete.
+- "Remove context" on a reopened cloud session queues a `DELETE` of the attachments (`.attachment-removals` queue), sent after the session is complete. Only a 404 with the API `not_found` envelope ends a removal; a bare or HTML 404 and 409 (`session_trashed`, `job_conflict`) keep it queued with backoff; 400 and 403 park it under Set Aside…. Indices added while a removal is being sent stay queued.
 - Element lines in the cloud carry the selector and element text only for screenshots with context.
 - Web: the callout under the screenshot and the HAR and console downloads are visible only to members of the session's library. Share links do not show attachments. MCP: `browser_context.summary` in `get_session` and the `get_browser_context` tool.
 - Attachments are not encrypted yet.

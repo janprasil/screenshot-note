@@ -1098,3 +1098,4 @@
 "Odebrání kontextu stránky a HAR z cloudu." = "Removal of the page context and HAR from the cloud.";
 "Zahodit odebrání kontextu z relace „%@“?" = "Discard the context removal for the session “%@”?";
 "Přílohy, které se neodebraly, zůstanou v cloudu." = "Attachments that were not removed will stay in the cloud.";
+"Pro tuto relaci čeká odebrání kontextu z jiného účtu. Zkus to znovu po jeho odeslání." = "A context removal from another account is waiting for this session. Try again after it is sent.";

@@ -429,7 +429,8 @@ final class CloudLibrary {
  }
  /// Odeslané (nebo odložené) mazání se uzavře; indexy přidané do fronty během odesílání v ní zůstanou.
  private func settleRemoval(_ file:URL,sent:AttachmentRemoval) {
-  guard var current=readRemoval(file),current.endpoint==sent.endpoint,current.ownerID==sent.ownerID,current.sessionID==sent.sessionID else{try? fm.removeItem(at:file);return}
+  // Soubor mezitím zmizel nebo patří jinému účtu (přepnutí účtu během odesílání): zůstane, jak je.
+  guard var current=readRemoval(file),current.endpoint==sent.endpoint,current.ownerID==sent.ownerID,current.sessionID==sent.sessionID else{return}
   current.indices=current.indices.filter{!sent.indices.contains($0)}
   if current.indices.isEmpty || (try? JSONEncoder().encode(current).write(to:file,options:.atomic)) == nil{try? fm.removeItem(at:file)}
  }
@@ -1067,8 +1068,8 @@ final class CloudLibrary {
   }
   return result
  }
- /// Čekající mazání příloh relací složky; po ukončení synchronizace se už neposílají.
- func folderRemovals(sessions:Set<UUID>)->[URL]{removals().filter{sessions.contains($0.1.sessionID)}.map(\.0)}
+ /// Čekající i odložená mazání příloh relací složky; po ukončení synchronizace se už neposílají.
+ func folderRemovals(sessions:Set<UUID>)->[URL]{removals().filter{sessions.contains($0.1.sessionID)}.map(\.0)+parkedItems.filter{$0.kind == .removal && sessions.contains($0.sessionID)}.map(\.url)}
  func dropRemovals(_ files:[URL]){for file in files{try? fm.removeItem(at:file)};didChange?()}
  /// Text čekající úpravy (pro zápis do místního souboru).
  func editFields(_ item:ParkedItem)->CloudEdit.Fields?{item.kind == .edit ? readEdit(editFile(item))?.fields:nil}
@@ -1084,7 +1085,7 @@ final class CloudLibrary {
    let target=removalsDirectory.appendingPathComponent(lower+".json")
    if let pending=readRemoval(target) {
     // Fronta jiného účtu pro stejnou relaci se nepřepíše.
-    guard pending.endpoint==removal.endpoint,pending.ownerID==removal.ownerID else{throw CloudFailure(L("Pro tuto relaci už čeká jiná úprava. Zkus to znovu po jejím nahrání."))}
+    guard pending.endpoint==removal.endpoint,pending.ownerID==removal.ownerID else{throw CloudFailure(L("Pro tuto relaci čeká odebrání kontextu z jiného účtu. Zkus to znovu po jeho odeslání."))}
     removal.indices=Array(Set(pending.indices+removal.indices)).sorted()
    }
    try fm.createDirectory(at:removalsDirectory,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])

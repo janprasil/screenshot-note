@@ -45,8 +45,7 @@ enum OutboxPolicy {
   guard let failure = error as? CloudFailure, failure.status != 0 else { return .retry }
   let status = failure.status
   if case .attachment = operation {
-   // Zařízení bez práva zastaví frontu (ověření připojení); ostatní odmítnutí přílohy relaci neblokují.
-   if failure.isDeviceForbidden { return .retry }
+   // Odmítnutí přílohy (i 403 zařízení bez práva, jako dřív) relaci neblokuje: příloha se vynechá.
    return [400, 402, 403, 404, 413, 415].contains(status) || failure.has(.sessionTrashed) ? .skip : .retry
   }
   if failure.isQuota { return operation == .removal ? .retry : .cooldown }

@@ -28,7 +28,7 @@ func outboxDispositionTableTests() {
   (f(400,.invalidParameters),.removal,.park(.rejected),"removal 400"),(f(400,.folderRequired),upload,.park(.folderRequired),"upload folder_required"),(f(400),upload,.retry,"upload other 400"),
   // Role a zařízení: cizí relace všude odloží; zařízení bez práva zastaví frontu, mazání odloží (rozhodnutí 15. 12.).
   (f(403,.roleForbidden),.edit,.park(.roleForbidden),"edit role"),(f(403,.roleForbidden),.tags,.park(.roleForbidden),"tags role"),(f(403,.roleForbidden),.removal,.park(.roleForbidden),"removal role"),(f(403,.roleForbidden),team,.park(.roleForbidden),"upload role"),
-  (f(403,.deviceForbidden),.edit,.retry,"edit device"),(f(403,.deviceForbidden),.removal,.park(.rejected),"removal device"),(f(403,.deviceForbidden),.attachment,.retry,"attachment device stops"),
+  (f(403,.deviceForbidden),.edit,.retry,"edit device"),(f(403,.deviceForbidden),.removal,.park(.rejected),"removal device"),(f(403,.deviceForbidden),.attachment,.skip,"attachment device skipped"),
   // Kvóta: odstup knihovny; mazání kvótu nemá (classify zastaví frontu).
   (f(402),upload,.cooldown,"upload 402"),(f(413,.billingStorageLimit),.edit,.cooldown,"edit storage"),(f(402),.tags,.cooldown,"tags 402"),(f(402),.removal,.retry,"removal 402"),
   // Příloha nahrávané relace: odmítnutí ji vynechá, přechodná chyba se opakuje s celou úlohou.

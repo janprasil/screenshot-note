@@ -215,3 +215,4 @@ PASS: a removal queued for a different attachment at the same position while ano
 PASS: the attachment removal backoff belongs to the account: a 409 in one account does not defer the same team session in another
 PASS: undoing a text edit while its PATCH is in flight is sent afterwards, so the server does not keep the undone text
 PASS: a newer save during the merge read is sent on its own; the stale merge neither parks it nor writes older text to the local file
+PASS: an unreadable legacy Markdown file (iCloud placeholder) keeps its folder unmigrated however many passes run, a directory named .md is skipped, and a permanently unwritable one stops retrying after a fixed number of passes

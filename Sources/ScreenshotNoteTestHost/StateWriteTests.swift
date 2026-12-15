@@ -26,6 +26,33 @@ import CryptoKit
  let migrated=try String(contentsOf:markedFile,encoding:.utf8)
  assert(SessionIndex.shared.isMigrated(legacy) && !migrated.contains("<!-- screenshot-note:") && SessionIndex.shared.records(file:markedFile).count==1,"retry migrates")
  print("PASS: a legacy marker migration whose write failed is retried on the next pass instead of being marked done")
+ // Nečitelný soubor (iCloud placeholder) není soubor bez značek: složka zůstane nedokončená a po přečtení se dokončí.
+ let cloudy=root.appendingPathComponent("cloudy");try fm.createDirectory(at:cloudy.appendingPathComponent("assets"),withIntermediateDirectories:true)
+ try Data([6]).write(to:cloudy.appendingPathComponent("assets/c1.png"))
+ let (placeholder,_)=legacyMarkdown("CLOUDY-ID","Placeholder","Text",["c1.png"]),placeholderFile=cloudy.appendingPathComponent("Cloudy.md")
+ try placeholder.write(to:placeholderFile,atomically:true,encoding:.utf8)
+ try fm.setAttributes([.posixPermissions:0o000],ofItemAtPath:placeholderFile.path)
+ // Nečitelnost se nepočítá do pokusů: soubor stažený později z iCloudu se zmigruje i po mnoha průchodech.
+ for _ in 0...markerMigrationAttempts{migrateLegacyMarkers(in:cloudy)}
+ try fm.setAttributes([.posixPermissions:0o644],ofItemAtPath:placeholderFile.path)
+ assert(!SessionIndex.shared.isMigrated(cloudy),"unreadable file leaves the folder unmigrated")
+ migrateLegacyMarkers(in:cloudy)
+ assert(SessionIndex.shared.isMigrated(cloudy) && SessionIndex.shared.records(file:placeholderFile).count==1,"readable file migrates")
+ // Adresář s příponou .md není nečitelný soubor: migrace ho přeskočí a složka se dokončí.
+ let odd=root.appendingPathComponent("odd");try fm.createDirectory(at:odd.appendingPathComponent("Notes.md"),withIntermediateDirectories:true)
+ try fm.createDirectory(at:odd.appendingPathComponent("assets"),withIntermediateDirectories:true);try Data([8]).write(to:odd.appendingPathComponent("assets/o1.png"))
+ let (oddText,_)=legacyMarkdown("ODD-ID","Vedle adresáře","Text",["o1.png"]);try oddText.write(to:odd.appendingPathComponent("Odd.md"),atomically:true,encoding:.utf8)
+ migrateLegacyMarkers(in:odd)
+ assert(SessionIndex.shared.isMigrated(odd) && SessionIndex.shared.records(file:odd.appendingPathComponent("Odd.md")).count==1,"directory named .md does not block the migration")
+ // Trvale nezapsatelný soubor: migrace se po markerMigrationAttempts průchodech vzdá, nespouští se při každé synchronizaci.
+ let stuck=root.appendingPathComponent("stuck");try fm.createDirectory(at:stuck.appendingPathComponent("assets"),withIntermediateDirectories:true)
+ try Data([7]).write(to:stuck.appendingPathComponent("assets/s1.png"))
+ let (stuckText,_)=legacyMarkdown("STUCK-ID","Zaseklá","Text",["s1.png"]);try stuckText.write(to:stuck.appendingPathComponent("Stuck.md"),atomically:true,encoding:.utf8)
+ try fm.setAttributes([.posixPermissions:0o555],ofItemAtPath:stuck.path);defer{try? fm.setAttributes([.posixPermissions:0o755],ofItemAtPath:stuck.path)}
+ for pass in 1..<markerMigrationAttempts{migrateLegacyMarkers(in:stuck);assert(!SessionIndex.shared.isMigrated(stuck),"still retrying after \(pass)")}
+ migrateLegacyMarkers(in:stuck)
+ assert(SessionIndex.shared.isMigrated(stuck),"gives up after the last attempt")
+ print("PASS: an unreadable legacy Markdown file (iCloud placeholder) keeps its folder unmigrated however many passes run, a directory named .md is skipped, and a permanently unwritable one stops retrying after a fixed number of passes")
 
  // Přeložená hláška nese Retry-After, důvod, detaily i příznak týmu původní chyby.
  var original=CloudFailure("raw",status:429,retryAfter:42,code:.folderLimit,reason:"why",malformedReason:true,details:Data("{\"a\":1}".utf8));original.team=true

@@ -276,6 +276,10 @@ func directoryUnmodified(_ directory:URL,_ files:[String:String])->Bool {
  return found==Set(files.keys) && files.allSatisfy{fileHash(directory.appendingPathComponent($0.key))==$0.value}
 }
 
+/// Neúspěšné průchody migrace značek podle složky (jen v paměti).
+private var markerMigrationFailures:[String:Int]=[:]
+/// Po tolika neúspěšných průchodech se migrace složky vzdá; staré značky zůstanou a čtou se dál.
+let markerMigrationAttempts=10
 /// Odstraní staré značky z bloků, které nikdo neupravil, a zapíše je do indexu.
 func migrateLegacyMarkers(in folder:URL,skip:Set<String> = []) {
  let index=SessionIndex.shared
@@ -285,10 +289,18 @@ func migrateLegacyMarkers(in folder:URL,skip:Set<String> = []) {
  let files=listed.filter{$0.pathExtension.lowercased()=="md" && !skip.contains($0.lastPathComponent)}
  let pattern=try! NSRegularExpression(pattern:"<!-- screenshot-note:v1 ([A-Za-z0-9+/=]+) -->\\n?")
  // Složka je hotová, až když se zapsaly všechny soubory; nepovedený zápis se zopakuje při další synchronizaci.
- var failed=false
+ var failed=false,unreadable=false
+ // Po vyčerpání pokusů se nezapsatelné soubory už nepřepisují (značky čte starší čtečka); migrace čeká jen na nečitelné.
+ let key=SessionIndex.key(folder),exhausted=markerMigrationFailures[key,default:0]>=markerMigrationAttempts
  index.batch {
   for file in files {
-   guard let data=try? boundedData(file,max:markdownReadLimit),let text=String(data:data,encoding:.utf8),text.contains("<!-- screenshot-note:") else{continue}
+   // Příliš velký soubor a položka, která není běžný soubor (adresář, symlink), se přeskočí jako dřív.
+   let attributes=try? fm.attributesOfItem(atPath:file.path)
+   if let attributes,attributes[.type] as? FileAttributeType != .typeRegular || (attributes[.size] as? Int ?? 0)>markdownReadLimit{continue}
+   // Nečitelný soubor (iCloud placeholder, práva) není soubor bez značek: složka se dokončí až po jeho přečtení.
+   // Do pokusů se nepočítá: soubor se může stáhnout kdykoli později a čtení je levné.
+   guard let data=try? boundedData(file,max:markdownReadLimit) else{unreadable=true;continue}
+   guard let text=String(data:data,encoding:.utf8),text.contains("<!-- screenshot-note:") else{continue}
    let ns=text as NSString
    var strips:[(NSRange,NSRange,SessionMetadata)]=[]
    for match in pattern.matches(in:text,range:NSRange(location:0,length:ns.length)) {
@@ -306,6 +318,7 @@ func migrateLegacyMarkers(in folder:URL,skip:Set<String> = []) {
     placed.append(((output as NSString).length,(body as NSString).length,metadata,body));output+=body;cursor=NSMaxRange(suffix)
    }
    output+=ns.substring(from:cursor)
+   if exhausted{continue}
    guard bestEffort("session marker migration write",{try Data(output.utf8).write(to:file,options:.atomic)}) else{failed=true;continue}
    let total=(output as NSString).length,assets=folder.appendingPathComponent("assets")
    for (start,length,metadata,body) in placed {
@@ -314,7 +327,13 @@ func migrateLegacyMarkers(in folder:URL,skip:Set<String> = []) {
    }
    if placed.count==1 && placed[0].0==0 && placed[0].1==total{writeSessionTag(file,placed[0].2.sessionID)}else{tagCombinedFile(file)}
   }
-  if !failed{index.markMigrated(folder)}
+  // Trvale nezapsatelný soubor nesmí spouštět zápis migrace při každé synchronizaci.
+  if failed {
+   markerMigrationFailures[key,default:0]+=1
+   if markerMigrationFailures[key,default:0]==markerMigrationAttempts{stateLog.error("legacy marker migration gave up writing after \(markerMigrationAttempts, privacy: .public) passes")}
+  }
+  if unreadable || (failed && markerMigrationFailures[key,default:0]<markerMigrationAttempts){return}
+  markerMigrationFailures[key]=nil;index.markMigrated(folder)
  }
 }
 /// Svazek a inode položky; pro rozpoznání přejmenování a výměny kořene.

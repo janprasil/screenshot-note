@@ -16,8 +16,8 @@ public struct CaptureRequest:Equatable {
 /// Snímek, který do konceptu nepatří: duplicita, název s lomítkem nebo soubor mimo adresář konceptu.
 struct ShotRejected:LocalizedError{var errorDescription:String?{L("Snímek se nepodařilo přidat do relace.")}}
 extension Draft {
- /// Jediné místo, kde místní snímek nebo záznam vstupuje do konceptu (okno poznámky i doručení bez okna).
- /// Snímek z iPhonu (RemoteSessions.moveRemote) má vlastní cestu s návratem přesunu; sjednocení je ve fázi 4.
+ /// Jediné místo, kde snímek nebo záznam vstupuje do konceptu: okno poznámky, doručení bez okna i snímek z iPhonu
+ /// do odloženého konceptu (RemoteSessions.moveRemote).
  /// Kontext z prohlížeče se zapíše jako <název>.context.json, nadpis a poznámka přijdou z akce Zkratek.
  mutating func appendShot(_ name:String,root:URL,context:Bool,request:CaptureRequest?)throws {
   // Jen běžný soubor přímo v adresáři konceptu (attributesOfItem nenásleduje symlink).
@@ -48,9 +48,12 @@ extension AppDelegate {
   request?.folderID.flatMap{id in Topics.all.first{$0.id==id && !Topics.hasNoLocalDirectory($0)}}
  }
  /// Složka samostatné relace: zvolená, jinak výchozí; zmizelá zvolená složka je chyba, ne tichá záměna.
+ /// Chybějící adresář se odmítne hned, stejně jako při uložení (snímek i záznam se pak vůbec nespustí).
  func quickTopic(_ request:CaptureRequest?)throws->Topic{
-  guard request?.folderID != nil else{return Topics.initialTopic}
-  guard let topic=requestedTopic(request) else{throw CloudFailure(L("Složka už neexistuje nebo nemá místní adresář."))}
+  let topic:Topic
+  if request?.folderID == nil{topic=Topics.initialTopic}
+  else{guard let requested=requestedTopic(request) else{throw CloudFailure(L("Složka už neexistuje nebo nemá místní adresář."))};topic=requested}
+  if FolderDialogs.isMissing(topic){throw CloudFailure(LF("Místní adresář složky %@ chybí.",topic.displayName))}
   return topic
  }
  /// Neuložená samostatná relace se neztratí a nepřimíchá se do konceptu.

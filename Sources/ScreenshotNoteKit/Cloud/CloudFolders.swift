@@ -545,7 +545,7 @@ final class CloudFolders {
    for i in changed where !foreign.contains(i) {
     let old=Set(ordered[i].tags ?? []),new=Set(result.tags[i])
     guard let id=UUID(uuidString:ordered[i].id),let (fields,_)=editBase(id,topic:topic),
-          (try? library.enqueueTags(.init(add:new.subtracting(old).sorted(),remove:old.subtracting(new).sorted()),sessionID:id,folder:folder,base:fields)) != nil else{continue}
+          bestEffort("tag edit enqueue",{try library.enqueueTags(.init(add:new.subtracting(old).sorted(),remove:old.subtracting(new).sorted()),sessionID:id,folder:folder,base:fields)}) else{continue}
     queued.insert(i)
    }
    guard !queued.isEmpty else{continue}
@@ -1343,7 +1343,7 @@ final class CloudFolders {
    let target=trash.appendingPathComponent(image);try? fm.createDirectory(at:target.deletingLastPathComponent(),withIntermediateDirectories:true)
    if own.contains(image){if (try? fm.moveItem(at:assets.appendingPathComponent(image),to:target)) != nil{moved.append(image)
     // Video jde s posterem, aby se po obnovení dalo přejmenovat spolu s ním.
-    for (source,side) in zip(assetVideoFiles(assets,image),assetVideoFiles(trash,image)) where fm.fileExists(atPath:source.path) && !fm.fileExists(atPath:side.path){bestEffort("restored video move"){try fm.moveItem(at:source,to:side)}}}}
+    for (source,side) in zip(assetVideoFiles(assets,image),assetVideoFiles(trash,image)) where fm.fileExists(atPath:source.path) && !fm.fileExists(atPath:side.path){bestEffort("trashed video move"){try fm.moveItem(at:source,to:side)}}}}
    else if (try? fm.copyItem(at:assets.appendingPathComponent(image),to:target)) != nil{copied.append(image)}
   }
   return (moved,copied)
@@ -1402,7 +1402,7 @@ final class CloudFolders {
    let markdown=URL(fileURLWithPath:next.file),key=markdown.lastPathComponent
    if let text=(try? boundedData(markdown,max:markdownReadLimit)).flatMap({String(data:$0,encoding:.utf8)}) {
     let pristine=fileHash(markdown)==next.files[key],output=rewriteImageLinks(text,order:record.images,rename:renamed)
-    if output != text,bestEffort("image links write",{try Data(output.utf8).write(to:markdown,options:.atomic)}) {
+    if output != text,bestEffort("restored image links write",{try Data(output.utf8).write(to:markdown,options:.atomic)}) {
      writeSessionTag(markdown,record.id)
      if pristine{next.files[key]=sessionFingerprint(Data(output.utf8));next.length=(output as NSString).length;next.hash=sessionFingerprint(Data(output.utf8));next.heading=firstLine(output)}
     }
@@ -1449,8 +1449,8 @@ final class CloudFolders {
   for name in record.images {
    let from=trashURL(base).appendingPathComponent("assets/"+name),to=home.appendingPathComponent("assets/"+name)
    guard fm.fileExists(atPath:from.path),!fm.fileExists(atPath:to.path) else{continue}
-   try? fm.createDirectory(at:to.deletingLastPathComponent(),withIntermediateDirectories:true);try? fm.moveItem(at:from,to:to)
-   for (source,side) in zip(assetVideoFiles(trashURL(base).appendingPathComponent("assets"),name),assetVideoFiles(home.appendingPathComponent("assets"),name)) where fm.fileExists(atPath:source.path) && !fm.fileExists(atPath:side.path){try? fm.moveItem(at:source,to:side)}
+   guard bestEffort("restored image move",{try fm.createDirectory(at:to.deletingLastPathComponent(),withIntermediateDirectories:true);try fm.moveItem(at:from,to:to)}) else{continue}
+   for (source,side) in zip(assetVideoFiles(trashURL(base).appendingPathComponent("assets"),name),assetVideoFiles(home.appendingPathComponent("assets"),name)) where fm.fileExists(atPath:source.path) && !fm.fileExists(atPath:side.path){bestEffort("restored video move"){try fm.moveItem(at:source,to:side)}}
   }
  }
  /// Video posteru v .trash: MP4 jen netknuté (hash z indexu), složka snímků s ním.
@@ -2185,7 +2185,8 @@ extension CloudFolders {
     var placed=false
     for (n,(source,destination)) in zip(sources,targets).enumerated() where fm.fileExists(atPath:source.path) {
      let ok=bestEffort("relocate image move",{if own.contains(image){try fm.moveItem(at:source,to:destination)}else{try fm.copyItem(at:source,to:destination)}})
-     if n==0{placed=ok}
+     // Nepřesunutý obrázek: soubory vedle něj zůstanou u něj (pod novým názvem by zůstaly bez vazby).
+     if n==0{placed=ok;if !ok{break}}
     }
     if placed && name != image{renamed[image]=name}
    }
@@ -2201,7 +2202,7 @@ extension CloudFolders {
    }
    if let text=(try? boundedData(markdown,max:markdownReadLimit)).flatMap({String(data:$0,encoding:.utf8)}) {
     let key=markdown.lastPathComponent,pristine=fileHash(markdown)==next.files[key],output=rewriteImageLinks(text,order:record.images,rename:renamed)
-    if output != text,bestEffort("image links write",{try Data(output.utf8).write(to:markdown,options:.atomic)}) {
+    if output != text,bestEffort("relocated image links write",{try Data(output.utf8).write(to:markdown,options:.atomic)}) {
      if pristine{next.files[key]=sessionFingerprint(Data(output.utf8));next.length=(output as NSString).length;next.hash=sessionFingerprint(Data(output.utf8));next.heading=firstLine(output)}
     }
    }

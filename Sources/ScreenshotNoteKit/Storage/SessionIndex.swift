@@ -290,10 +290,13 @@ func migrateLegacyMarkers(in folder:URL,skip:Set<String> = []) {
  let pattern=try! NSRegularExpression(pattern:"<!-- screenshot-note:v1 ([A-Za-z0-9+/=]+) -->\\n?")
  // Složka je hotová, až když se zapsaly všechny soubory; nepovedený zápis se zopakuje při další synchronizaci.
  var failed=false,unreadable=false
+ // Po vyčerpání pokusů se nezapsatelné soubory už nepřepisují (značky čte starší čtečka); migrace čeká jen na nečitelné.
+ let key=SessionIndex.key(folder),exhausted=markerMigrationFailures[key,default:0]>=markerMigrationAttempts
  index.batch {
   for file in files {
-   // Příliš velký soubor se přeskočí jako dřív (značky v něm nehledáme).
-   if let size=(try? fm.attributesOfItem(atPath:file.path))?[.size] as? Int,size>markdownReadLimit{continue}
+   // Příliš velký soubor a položka, která není běžný soubor (adresář, symlink), se přeskočí jako dřív.
+   let attributes=try? fm.attributesOfItem(atPath:file.path)
+   if let attributes,attributes[.type] as? FileAttributeType != .typeRegular || (attributes[.size] as? Int ?? 0)>markdownReadLimit{continue}
    // Nečitelný soubor (iCloud placeholder, práva) není soubor bez značek: složka se dokončí až po jeho přečtení.
    // Do pokusů se nepočítá: soubor se může stáhnout kdykoli později a čtení je levné.
    guard let data=try? boundedData(file,max:markdownReadLimit) else{unreadable=true;continue}
@@ -315,6 +318,7 @@ func migrateLegacyMarkers(in folder:URL,skip:Set<String> = []) {
     placed.append(((output as NSString).length,(body as NSString).length,metadata,body));output+=body;cursor=NSMaxRange(suffix)
    }
    output+=ns.substring(from:cursor)
+   if exhausted{continue}
    guard bestEffort("session marker migration write",{try Data(output.utf8).write(to:file,options:.atomic)}) else{failed=true;continue}
    let total=(output as NSString).length,assets=folder.appendingPathComponent("assets")
    for (start,length,metadata,body) in placed {
@@ -324,13 +328,11 @@ func migrateLegacyMarkers(in folder:URL,skip:Set<String> = []) {
    if placed.count==1 && placed[0].0==0 && placed[0].1==total{writeSessionTag(file,placed[0].2.sessionID)}else{tagCombinedFile(file)}
   }
   // Trvale nezapsatelný soubor nesmí spouštět zápis migrace při každé synchronizaci.
-  let key=SessionIndex.key(folder)
   if failed {
    markerMigrationFailures[key,default:0]+=1
-   guard markerMigrationFailures[key,default:0]>=markerMigrationAttempts else{return}
-   stateLog.error("legacy marker migration gave up after \(markerMigrationAttempts, privacy: .public) passes")
+   if markerMigrationFailures[key,default:0]==markerMigrationAttempts{stateLog.error("legacy marker migration gave up writing after \(markerMigrationAttempts, privacy: .public) passes")}
   }
-  if unreadable{return}
+  if unreadable || (failed && markerMigrationFailures[key,default:0]<markerMigrationAttempts){return}
   markerMigrationFailures[key]=nil;index.markMigrated(folder)
  }
 }

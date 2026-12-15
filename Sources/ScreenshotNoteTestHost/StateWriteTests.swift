@@ -38,6 +38,12 @@ import CryptoKit
  assert(!SessionIndex.shared.isMigrated(cloudy),"unreadable file leaves the folder unmigrated")
  migrateLegacyMarkers(in:cloudy)
  assert(SessionIndex.shared.isMigrated(cloudy) && SessionIndex.shared.records(file:placeholderFile).count==1,"readable file migrates")
+ // Adresář s příponou .md není nečitelný soubor: migrace ho přeskočí a složka se dokončí.
+ let odd=root.appendingPathComponent("odd");try fm.createDirectory(at:odd.appendingPathComponent("Notes.md"),withIntermediateDirectories:true)
+ try fm.createDirectory(at:odd.appendingPathComponent("assets"),withIntermediateDirectories:true);try Data([8]).write(to:odd.appendingPathComponent("assets/o1.png"))
+ let (oddText,_)=legacyMarkdown("ODD-ID","Vedle adresáře","Text",["o1.png"]);try oddText.write(to:odd.appendingPathComponent("Odd.md"),atomically:true,encoding:.utf8)
+ migrateLegacyMarkers(in:odd)
+ assert(SessionIndex.shared.isMigrated(odd) && SessionIndex.shared.records(file:odd.appendingPathComponent("Odd.md")).count==1,"directory named .md does not block the migration")
  // Trvale nezapsatelný soubor: migrace se po markerMigrationAttempts průchodech vzdá, nespouští se při každé synchronizaci.
  let stuck=root.appendingPathComponent("stuck");try fm.createDirectory(at:stuck.appendingPathComponent("assets"),withIntermediateDirectories:true)
  try Data([7]).write(to:stuck.appendingPathComponent("assets/s1.png"))
@@ -46,7 +52,7 @@ import CryptoKit
  for pass in 1..<markerMigrationAttempts{migrateLegacyMarkers(in:stuck);assert(!SessionIndex.shared.isMigrated(stuck),"still retrying after \(pass)")}
  migrateLegacyMarkers(in:stuck)
  assert(SessionIndex.shared.isMigrated(stuck),"gives up after the last attempt")
- print("PASS: an unreadable legacy Markdown file (iCloud placeholder) keeps its folder unmigrated however many passes run, and a permanently unwritable one stops retrying after a fixed number of passes")
+ print("PASS: an unreadable legacy Markdown file (iCloud placeholder) keeps its folder unmigrated however many passes run, a directory named .md is skipped, and a permanently unwritable one stops retrying after a fixed number of passes")
 
  // Přeložená hláška nese Retry-After, důvod, detaily i příznak týmu původní chyby.
  var original=CloudFailure("raw",status:429,retryAfter:42,code:.folderLimit,reason:"why",malformedReason:true,details:Data("{\"a\":1}".utf8));original.team=true

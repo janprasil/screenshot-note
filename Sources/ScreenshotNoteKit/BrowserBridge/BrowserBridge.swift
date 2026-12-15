@@ -14,7 +14,7 @@ final class BrowserBridge:@unchecked Sendable {
  static let shared=BrowserBridge(socketPath:BridgeWire.defaultSocketPath)
  static let maxClients=16
  let socketPath:String
- private let lock=NSLock();private let queue=DispatchQueue(label:"cz.janprasil.screenshotnote.browser-bridge")
+ private let lock=NSLock();private let queue=DispatchQueue(label:AppEnvironment.current.identifier("browser-bridge"))
  private var listener:DispatchSourceRead?
  private var connections:[Int:Connection]=[:];private var nextID=1
  private var pending:[String:Pending]=[:];private var socketInode:ino_t?

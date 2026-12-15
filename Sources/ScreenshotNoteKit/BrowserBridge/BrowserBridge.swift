@@ -137,7 +137,7 @@ final class BrowserBridge:@unchecked Sendable {
    if let reply=try? JSONSerialization.data(withJSONObject:["type":"hello","protocol":BridgeWire.protocolVersion,"app":["version":version,"running":true],"features":["session"]] as [String:Any]){connection.send(reply)}
    // Hello v rozšíření ukončí všechny relace, otevřené se proto pošlou znovu hned po něm.
    lock.lock();let open=openSessions;lock.unlock()
-   for id in open.sorted(){if let message=Self.sessionMessage(id,open:true){connection.send(message)}}
+   for id in open.sorted(){if let message=BridgeWire.sessionMessage(id,open:true){connection.send(message)}}
   case "pong":if let id{resolve(id,Data())}
   case "capture.result":
    guard let id else{return}
@@ -186,13 +186,11 @@ final class BrowserBridge:@unchecked Sendable {
   let changed=open ? openSessions.insert(id).inserted:openSessions.remove(id) != nil
   let targets=changed ? connections.values.filter{$0.info.helloAt != nil}:[]
   lock.unlock()
-  guard changed,!targets.isEmpty,let message=Self.sessionMessage(id,open:open) else{return}
+  guard changed,!targets.isEmpty,let message=BridgeWire.sessionMessage(id,open:open) else{return}
   for target in targets{target.send(message)}
  }
+ /// Jen pro self-test.
  var openSessionIDs:Set<String>{lock.lock();defer{lock.unlock()};return openSessions}
- static func sessionMessage(_ id:String,open:Bool)->Data?{
-  try? JSONSerialization.data(withJSONObject:["type":open ? "session.start":"session.end","session":id])
- }
 
  /// True, když aspoň jeden prohlížeč odpoví na ping.
  func ping(timeout:TimeInterval=1)async->Bool{await ask(["type":"ping"],timeout:timeout) != nil}

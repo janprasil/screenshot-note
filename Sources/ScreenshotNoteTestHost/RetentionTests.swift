@@ -38,6 +38,9 @@ import AppKit
    }
    if states[id]=="blocked"{throw CloudFailure("404",status:404,code:"not_found",reason:"blocked")}
    if states[id]=="purged"{throw CloudFailure("404",status:404,code:"not_found")}
+   // Důvod, který tato verze nezná, a 404 bez obálky API (proxy, nasazení).
+   if states[id]=="unknown"{throw CloudFailure("404",status:404,code:"not_found",reason:"legal_hold")}
+   if states[id]=="bare"{throw CloudFailure("404",status:404)}
    data=["data":["id":id.uuidString,"title":titles[n],"comment":"Text","template":defaultMarkdownTemplate,"captions":["Popisek"],"updated_at":"t1","created_at":created[n],"trashed_at":states[id]=="trashed" ? "2026-03-06T00:00:00Z" as Any:NSNull(),"images":[["index":1,"path":"/api/v1/sessions/"+id.uuidString.lowercased()+"/images/1"]]]]
   }
   return try JSONSerialization.data(withJSONObject:data)
@@ -69,6 +72,17 @@ import AppKit
  f.states[notes[3]]="purged";await store.refresh(c)
  assert(!exists(".trash/"+names[3]+".md") && !exists(".trash/assets/"+names[3]+"-1.png") && SessionIndex.shared.cloud(notes[3],base:base)==nil && f.retained.isEmpty && retentionNotices()==0)
  print("PASS: retention: plain 404 without reason still purges .trash as before, no retention notice")
+ // Neznámý důvod ani 404 bez obálky API nic nesmaže ani nepřesune: aktivní relace i relace v .trash zůstanou.
+ let quietNotices=store.notices.count
+ f.states[notes[0]]="unknown";f.states[notes[1]]="bare";await store.refresh(c);await store.refresh(c)
+ assert(exists(names[0]+".md") && exists("assets/"+names[0]+"-1.png") && !exists(".trash/"+names[0]+".md") && SessionIndex.shared.cloud(notes[0],base:base) != nil)
+ assert(exists(".trash/"+names[1]+".md") && exists(".trash/assets/"+names[1]+"-1.png") && SessionIndex.shared.cloud(notes[1],base:base) != nil)
+ assert(f.retained.isEmpty && store.notices.count==quietNotices)
+ f.states[notes[1]]="unknown";f.states[notes[0]]="bare";await store.refresh(c)
+ assert(exists(names[0]+".md") && exists(".trash/"+names[1]+".md") && [0,1].allSatisfy{SessionIndex.shared.cloud(notes[$0],base:base) != nil} && store.notices.count==quietNotices)
+ f.states[notes[0]]="active";f.states[notes[1]]="trashed";await store.refresh(c);assert(store.lastError==nil)
+ assert(exists(names[0]+".md") && exists(".trash/"+names[1]+".md"))
+ print("PASS: retention: 404 with unknown reason or without API envelope keeps local files and index records")
  // A má video a kontext; v .trash už leží cizí soubory se stejnými názvy.
  let a=names[0]
  for suffix in [".context.json",".har",".mp4"]{try Data(suffix.utf8).write(to:assets.appendingPathComponent(a+"-1"+suffix))}
@@ -119,7 +133,12 @@ import AppKit
  ReviewStub.handler={_,_,_ in (404,["error":["code":"not_found"]])}
  do{_ = try await CloudTransport.shared.request(CloudEndpoint("https://fixture.invalid")!,"/api/v1/sessions/x",token:c.token,limit:CloudTransport.jsonLimit);assertionFailure("404 accepted")}
  catch let failure as CloudFailure{assert(failure.status==404 && failure.reason==nil)}
- print("PASS: retention: transport parses error.reason, absent reason stays nil")
+ ReviewStub.handler={_,_,_ in (404,Data("<!DOCTYPE html><title>404: This page could not be found.</title>".utf8))}
+ do{_ = try await CloudTransport.shared.request(CloudEndpoint("https://fixture.invalid")!,"/api/v1/sessions/x",token:c.token,limit:CloudTransport.jsonLimit);assertionFailure("404 accepted")}
+ catch let failure as CloudFailure{assert(failure.status==404 && failure.code==nil && failure.reason==nil && failure.notFoundReason==nil)}
+ assert(CloudFailure("404",status:404,code:"not_found").notFoundReason == .deleted && CloudFailure("404",status:404,code:"not_found",reason:"x").notFoundReason == .unknown("x"))
+ assert(CloudFailure("404",status:404,code:"folder_not_found").notFoundReason==nil && CloudFailure("410",status:410,code:"not_found").notFoundReason==nil)
+ print("PASS: retention: transport parses error.reason, absent reason stays nil, HTML 404 has no not-found reason")
  try await combinedRetentionTests(root.appendingPathComponent("combined"))
 }
 

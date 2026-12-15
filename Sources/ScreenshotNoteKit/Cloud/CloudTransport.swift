@@ -24,6 +24,28 @@ struct CloudFailure: LocalizedError {
  var isRoleForbidden: Bool { status == 403 && code == "role_forbidden" }
  /// Zařízení bez přístupu (odebrané na webu, nebo bez práva); jistotu dá párovací endpoint.
  var isDeviceForbidden: Bool { status == 403 && code == "device_forbidden" }
+ /// Důvod 404 z obálky API (`not_found`); 404 bez obálky (proxy, výchozí stránka Next) nebo s jiným kódem je nil.
+ var notFoundReason: NotFoundReason? {
+  guard status == 404, code == "not_found" else { return nil }
+  switch reason {
+   case nil: return .deleted
+   case "retention": return .retention
+   case "blocked": return .blocked
+   case let other?: return .unknown(other)
+  }
+ }
+}
+
+/// Důvod 404 u relace podle `error.reason` z API; smazat místní kopii smí jen `.deleted`.
+enum NotFoundReason: Equatable {
+ /// Smazání po konci předplatného.
+ case retention
+ /// Blokace obsahu.
+ case blocked
+ /// Bez důvodu: relace je smazaná natrvalo (nebo cizí).
+ case deleted
+ /// Důvod, který tato verze nezná; nic se nemaže ani nepřesouvá.
+ case unknown(String)
 }
 
 final class CloudTransport: NSObject, URLSessionTaskDelegate {

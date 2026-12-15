@@ -286,7 +286,7 @@ final class CloudFolders {
   let sameName=current.precomposedStringWithCanonicalMapping.lowercased()==fresh.precomposedStringWithCanonicalMapping.lowercased()
   let target=parent.appendingPathComponent(sameName ? fresh:uniqueName(fresh){fm.fileExists(atPath:parent.appendingPathComponent($0).path)},isDirectory:true)
   let from=SessionIndex.key(old)
-  guard rename(old.path,target.path)==0 else{NSLog("Cloud folder directory not renamed: \(String(cString:strerror(errno)))");return}
+  guard rename(old.path,target.path)==0 else{NSLog("Cloud folder directory not renamed: %@",String(cString:strerror(errno)));return}
   let to=SessionIndex.key(target),index=SessionIndex.shared
   if from != to{index.movePaths(from:from,to:to)}
   guard let r=record() else{return}
@@ -302,7 +302,7 @@ final class CloudFolders {
   catch{
    // Nový adresář nejde použít (kolize s jinou složkou): vše zpět.
    if rename(target.path,old.path)==0,from != to{index.movePaths(from:to,to:from)}
-   NSLog("Cloud folder directory rename reverted: \(error.localizedDescription)")
+   NSLog("Cloud folder directory rename reverted: %@",error.localizedDescription)
   }
  }
  /// Přepíše záznamy indexu na nový kořen, pokud jde o tentýž přesunutý adresář.
@@ -969,7 +969,7 @@ final class CloudFolders {
     do{_ = try await send(endpoint,"/api/v1/sessions/"+record.id+"/restore","POST",token,Data("{}".utf8))}
     catch let failure as CloudFailure where failure.status==404 {
      index.remove(record)
-     if failure.reason=="retention"{say(LF("Relaci „%@“ nelze obnovit: cloudová kopie byla smazána po konci předplatného. Místní soubory zůstávají.",record.title))}
+     if failure.notFoundReason == .retention{say(LF("Relaci „%@“ nelze obnovit: cloudová kopie byla smazána po konci předplatného. Místní soubory zůstávají.",record.title))}
      continue
     }
     // Cizí relaci v týmu obnovit nelze; soubory zůstanou a znovu se to nezkouší.
@@ -991,19 +991,21 @@ final class CloudFolders {
    for record in index.cloudRecords(base:base,folder:folderID) where !known.contains(record.id) {
     guard checks<20 else{break};checks+=1
     do{_ = try await request(endpoint,"/api/v1/sessions/"+record.id,token,CloudTransport.jsonLimit);continue}
-    // Smazání po konci předplatného: soubory jdou do .trash a nic se nemaže.
-    catch let failure as CloudFailure where failure.status==404 && failure.reason=="retention" {
-     guard isCurrent(topic,token:token) else{throw CloudFailure.invalid};if retain(record,base:base){retained+=1}
-    }
-    // Blokace obsahu: soubory jen do .trash, nic se nemaže (ani to, co už v koši je).
-    catch let failure as CloudFailure where failure.status==404 && failure.reason=="blocked" {
-     guard isCurrent(topic,token:token) else{throw CloudFailure.invalid};if retain(record,base:base){blocked+=1}
-    }
     catch let failure as CloudFailure where failure.status==404 {
-     if member==nil{member=try await stillMember(topic,endpoint:endpoint,token:token)}
-     // Ztráta týmu není smazání: nic se nemaže ani nepřesouvá.
-     guard member==true else{return}
-     guard isCurrent(topic,token:token) else{throw CloudFailure.invalid};purge(record,base:base)
+     switch failure.notFoundReason {
+      // Smazání po konci předplatného: soubory jdou do .trash a nic se nemaže.
+      case .retention?: guard isCurrent(topic,token:token) else{throw CloudFailure.invalid};if retain(record,base:base){retained+=1}
+      // Blokace obsahu: soubory jen do .trash, nic se nemaže (ani to, co už v koši je).
+      case .blocked?: guard isCurrent(topic,token:token) else{throw CloudFailure.invalid};if retain(record,base:base){blocked+=1}
+      // Jen 404 not_found z API bez důvodu znamená smazání natrvalo.
+      case .deleted?:
+       if member==nil{member=try await stillMember(topic,endpoint:endpoint,token:token)}
+       // Ztráta týmu není smazání: nic se nemaže ani nepřesouvá.
+       guard member==true else{return}
+       guard isCurrent(topic,token:token) else{throw CloudFailure.invalid};purge(record,base:base)
+      // Neznámý důvod nebo 404 bez obálky API (proxy, nasazení): nic se nemaže ani nepřesouvá, příště se zkusí znovu.
+      case .unknown?,nil: continue
+     }
     }
     catch{continue}
    }

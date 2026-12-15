@@ -94,11 +94,12 @@ PASS: area capture maps elements of the selected region only and stores its geom
 PASS: AI title folder setting round-trip: legacy server hidden, off by default, PUT {enabled,notice} persisted, kept on folder save, plan error, member cannot change
 PASS: AI title library limit decoding: old payload, personal and team quota text, reset date, zero limit unavailable, toggle rule
 PASS: retention: plain 404 without reason still purges .trash as before, no retention notice
+PASS: retention: 404 with unknown reason or without API envelope keeps local files and index records
 PASS: retention: failed move keeps the index record and files, no notice
 PASS: retention: 404 reason retention moves active, edited and subfolder sessions with video and context to .trash, renames on name clash and rewrites links, keeps web-trashed files, notifies once
 PASS: retention: later syncs and trash cleanup skip retained .trash files
 PASS: retention: user restore from .trash after retention keeps files and explains why
-PASS: retention: transport parses error.reason, absent reason stays nil
+PASS: retention: transport parses error.reason, absent reason stays nil, HTML 404 has no not-found reason
 PASS: retention: error in the middle of the check loop still notifies about sessions already moved
 PASS: retention: combined folder blocks saved to .trash as notes with their images
 PASS: updater starts only in production builds with an HTTPS feed and public key, never in tests; release candidates are opt-in

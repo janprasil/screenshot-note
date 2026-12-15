@@ -165,7 +165,7 @@ enum Topics {
  /// Adresář, který zmizel po uložení relací, se nezakládá znovu: appka se zeptá, kam se složka přesunula (missingLocal).
  static func prepareLocalDirectories(){
   for topic in local where topic.savesLocally && !topic.folder.isEmpty && !fm.fileExists(atPath:topic.folder) && !volumeMissing(topic.folder) && !missingLocal(topic){
-   do{try fm.createDirectory(at:topic.destination,withIntermediateDirectories:true)}catch{NSLog("Local folder directory not created: \(error.localizedDescription)")}
+   do{try fm.createDirectory(at:topic.destination,withIntermediateDirectories:true)}catch{NSLog("Local folder directory not created: %@",error.localizedDescription)}
   }
  }
  static func save(_ list:[Topic],defaultID:String)throws{

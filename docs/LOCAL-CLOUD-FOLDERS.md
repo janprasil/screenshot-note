@@ -48,8 +48,10 @@ Local deletion propagates to the web Trash (`POST /trash`): moving a session int
 fingerprint). When `POST /trash` fails temporarily (network, 5xx, bare 404, rate limit), a
 session moved into `.trash/` stays there (`trashPending` in the index), is not downloaded
 back, and the trash is sent again next pass; a trash confirmed by the trash list after a
-lost response adopts the copy in `.trash/`. A rejected request (400, 413) or lost access
-(401, 403) downloads the session back as before. Renames and moves inside the folder only update the index. In combined
+lost response adopts the copy in `.trash/`. A rejected request (400, 413), 401 or a device
+without write access (403 `device_forbidden`) downloads the session back as before; a team session of
+another member (403 `role_forbidden`) stays only on this Mac. When the trash list cannot be loaded,
+the pending trash waits for the next pass. Renames and moves inside the folder only update the index. In combined
 mode a removed block is trashed; a deleted combined file is just regenerated.
 Nothing propagates when the root is missing, unreadable or replaced, or while the
 session has unsent uploads. More than 5 sessions or over half of the folder at once

@@ -1098,4 +1098,5 @@
 "Odebrání kontextu stránky a HAR z cloudu." = "Removal of the page context and HAR from the cloud.";
 "Zahodit odebrání kontextu z relace „%@“?" = "Discard the context removal for the session “%@”?";
 "Přílohy, které se neodebraly, zůstanou v cloudu." = "Attachments that were not removed will stay in the cloud.";
-"Pro tuto relaci čeká odebrání kontextu z jiného účtu. Zkus to znovu po jeho odeslání." = "A context removal from another account is waiting for this session. Try again after it is sent.";
+"Odebrání kontextu z jiného účtu se neodeslalo. Přepni na ten účet a zkus to znovu, nebo ho zahoď." = "A context removal from another account was not sent. Switch to that account and try again, or discard it.";
+"Odebrání kontextu se nepodařilo uložit do fronty." = "The context removal could not be saved to the queue.";

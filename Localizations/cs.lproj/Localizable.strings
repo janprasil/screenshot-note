@@ -1098,4 +1098,5 @@
 "Odebrání kontextu stránky a HAR z cloudu." = "Odebrání kontextu stránky a HAR z cloudu.";
 "Zahodit odebrání kontextu z relace „%@“?" = "Zahodit odebrání kontextu z relace „%@“?";
 "Přílohy, které se neodebraly, zůstanou v cloudu." = "Přílohy, které se neodebraly, zůstanou v cloudu.";
-"Pro tuto relaci čeká odebrání kontextu z jiného účtu. Zkus to znovu po jeho odeslání." = "Pro tuto relaci čeká odebrání kontextu z jiného účtu. Zkus to znovu po jeho odeslání.";
+"Odebrání kontextu z jiného účtu se neodeslalo. Přepni na ten účet a zkus to znovu, nebo ho zahoď." = "Odebrání kontextu z jiného účtu se neodeslalo. Přepni na ten účet a zkus to znovu, nebo ho zahoď.";
+"Odebrání kontextu se nepodařilo uložit do fronty." = "Odebrání kontextu se nepodařilo uložit do fronty.";

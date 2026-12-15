@@ -970,7 +970,8 @@ final class CloudFolders {
   let activeIDs=Set(active.map{$0.id.uuidString.lowercased()}),trashedIDs=Set((trashed ?? []).map{$0.id.uuidString.lowercased()})
   index.batch{for var record in index.cloudRecords(base:base,folder:folderID) where record.trashPending != nil && !activeIDs.contains(record.id) {
    if trashedIDs.contains(record.id),!topic.combined,let pending=record.trashPending,fm.fileExists(atPath:pending){index.put(adoptLocalTrash(record,location:URL(fileURLWithPath:pending),topic:topic,base:base))}
-   else{record.trashPending=nil;index.put(record)}
+   // Seznam koše se nenačetl (trashed == nil): čekání zůstane a rozhodne se v dalším průchodu.
+   else if trashed != nil{record.trashPending=nil;index.put(record)}
   }}
   if trashed != nil {
    // Relace vrácená uživatelem z .trash se obnoví i na serveru.

@@ -372,11 +372,21 @@ final class CloudLibrary {
  }
  func enqueueAttachmentRemoval(_ draft:Draft,sessionID:UUID)throws {
   let indices=Self.removedAttachmentIndices(draft);guard !indices.isEmpty,let c=connection,let owner=c.ownerID else{return}
-  let file=removalsDirectory.appendingPathComponent(sessionID.uuidString.lowercased()+".json")
-  let pending=(try? Data(contentsOf:file)).flatMap{try? JSONDecoder().decode(AttachmentRemoval.self,from:$0)}.flatMap{$0.endpoint==c.endpoint && $0.ownerID==owner ? $0:nil}
-  let all=Array(Set((pending?.indices ?? [])+indices)).sorted()
+  try storeRemoval(AttachmentRemoval(endpoint:c.endpoint,ownerID:owner,sessionID:sessionID,indices:indices));didChange?()
+ }
+ /// Zapíše mazání do fronty a sloučí ho s čekajícím mazáním stejného účtu. Čekající mazání jiného účtu
+ /// (fronta je po relacích) se nepřepíše: přesune se do Odložených, kde ho jde zahodit nebo poslat po přepnutí účtu.
+ private func storeRemoval(_ removal:AttachmentRemoval)throws {
+  let file=removalsDirectory.appendingPathComponent(removal.sessionID.uuidString.lowercased()+".json");var merged=removal
+  if let pending=readRemoval(file) {
+   if pending.endpoint==removal.endpoint && pending.ownerID==removal.ownerID{merged.indices=Array(Set(pending.indices+removal.indices)).sorted()}
+   else {
+    parkRemoval(file,pending,reason:L("Odebrání kontextu z jiného účtu se neodeslalo. Přepni na ten účet a zkus to znovu, nebo ho zahoď."))
+    if let still=readRemoval(file),still.endpoint != removal.endpoint || still.ownerID != removal.ownerID{throw CloudFailure(L("Odebrání kontextu se nepodařilo uložit do fronty."))}
+   }
+  }
   try fm.createDirectory(at:removalsDirectory,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
-  try JSONEncoder().encode(AttachmentRemoval(endpoint:c.endpoint,ownerID:owner,sessionID:sessionID,indices:all)).write(to:file,options:.atomic);didChange?()
+  try JSONEncoder().encode(merged).write(to:file,options:.atomic)
  }
  private func removals()->[(URL,AttachmentRemoval)] {
   guard let c=connection else{return []}
@@ -1079,17 +1089,10 @@ final class CloudLibrary {
   let lower=item.sessionID.uuidString.lowercased()
   if item.kind == .removal {
    // Čekající mazání stejné relace se sloučí; indexy se nezdvojí.
-   guard var removal=readRemoval(item.url.appendingPathComponent("removal.json")) else{throw CloudFailure.invalid}
+   guard let removal=readRemoval(item.url.appendingPathComponent("removal.json")) else{throw CloudFailure.invalid}
    // Ukončená synchronizace by mazání z fronty zahodila; zůstane odložené.
    if stopped(nil,item.sessionID){throw Self.stoppedFailure}
-   let target=removalsDirectory.appendingPathComponent(lower+".json")
-   if let pending=readRemoval(target) {
-    // Fronta jiného účtu pro stejnou relaci se nepřepíše.
-    guard pending.endpoint==removal.endpoint,pending.ownerID==removal.ownerID else{throw CloudFailure(L("Pro tuto relaci čeká odebrání kontextu z jiného účtu. Zkus to znovu po jeho odeslání."))}
-    removal.indices=Array(Set(pending.indices+removal.indices)).sorted()
-   }
-   try fm.createDirectory(at:removalsDirectory,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
-   try JSONEncoder().encode(removal).write(to:target,options:.atomic);try fm.removeItem(at:item.url)
+   try storeRemoval(removal);try fm.removeItem(at:item.url)
    clearFailure("removal:"+lower);retryAt = .distantPast;didChange?();return
   }
   if item.kind == .edit {

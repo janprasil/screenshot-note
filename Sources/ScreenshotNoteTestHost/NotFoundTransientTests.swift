@@ -8,7 +8,7 @@ import AppKit
  let c=cloudFixtureConnection(),folderID=UUID(),archive=UUID(),root:URL,png=cloudFixturePNG(0.6)
  let ids:[UUID],bundle=Data(#"{"format":"screenshot-note-context","version":1}"#.utf8)
  var failing:[String:Reply]=[:],states:[UUID:String]=[:],subfolders:[UUID:UUID]=[:],locations:[UUID:Int]=[:]
- var moves=0,trashes=0,lostTrash=false,trashFailure:CloudFailure?=nil,detailHits:[UUID]=[],clock=Date(timeIntervalSince1970:1_800_000_000)
+ var moves=0,trashes=0,lostTrash=false,trashListFails=false,trashFailure:CloudFailure?=nil,detailHits:[UUID]=[],clock=Date(timeIntervalSince1970:1_800_000_000)
  var store:CloudFolders!
  init(_ root:URL,count:Int=3)throws {
   self.root=root;ids=(0..<count).map{_ in UUID()};for id in ids{states[id]="active"}
@@ -20,6 +20,7 @@ import AppKit
    if path=="/api/v1/folders"{data=["data":[["id":self.folderID.uuidString,"name":"Chyby","revision":"1","combined":false,"combined_file":"All.md","subfolders_revision":"1",
     "subfolders":[["id":self.archive.uuidString,"folder_id":self.folderID.uuidString,"parent_id":NSNull(),"name":"Archiv","revision":"1"]]]]]}
    else if path.contains("?") {
+    if path.contains("state=trashed"),self.trashListFails{throw CloudFailure("503",status:503)}
     let wanted=path.contains("state=trashed") ? "trashed":"active"
     data=["data":self.ids.filter{self.states[$0]==wanted}.map{self.item($0,trashed:wanted=="trashed")},"pagination":["has_more":false]]
    } else {
@@ -117,7 +118,10 @@ import AppKit
  let lostTrash=l.target.appendingPathComponent(".trash");try fm.createDirectory(at:lostTrash,withIntermediateDirectories:true)
  l.lostTrash=true;try fm.moveItem(at:lostFile,to:lostTrash.appendingPathComponent(lostFile.lastPathComponent));await l.scan(after:5)
  assert(l.trashes==1 && l.states[lost]=="trashed" && l.record(lost)?.trashPending?.hasSuffix("/.trash/"+lostFile.lastPathComponent)==true && !fm.fileExists(atPath:lostFile.path),"lost trash response")
- l.lostTrash=false;await l.scan()
+ // Seznam koše se nenačte: čekání se nezruší, převzetí počká na další průchod.
+ l.lostTrash=false;l.trashListFails=true;await l.scan()
+ assert(l.record(lost)?.trashPending != nil,"failed trash list keeps the pending trash")
+ l.trashListFails=false;await l.scan()
  assert(l.trashes==1 && l.record(lost)?.trashed==true && l.record(lost)?.trashPending==nil && l.record(lost)?.file.hasSuffix("/.trash/"+lostFile.lastPathComponent)==true && !fm.fileExists(atPath:lostFile.path),"lost trash adopted")
  assert(((try? fm.contentsOfDirectory(atPath:lostTrash.path)) ?? []).filter{$0.hasSuffix(".md")}.count==1,"no second copy in .trash")
  // Zařízení bez práva zápisu (403 device_forbidden): opakování nepomůže, relace se stáhne zpět jako dřív a nečeká v .trash.
@@ -224,7 +228,7 @@ import AppKit
  // Cizí relace v týmu: mazání se odloží s důvodem, Zkusit znovu ho vrátí do fronty.
  let team=UUID(),teamFile=try enqueue(team);deleteReply=failure(403,"role_forbidden");deletes=0;await pass()
  assert(deletes==1 && !fm.fileExists(atPath:teamFile.path) && lib.parkedItems.count==1,"role_forbidden parks")
- let parked=lib.parkedItems[0]
+ var parked=lib.parkedItems[0]
  assert(parked.kind == .removal && parked.sessionID==team && parked.retryable && parked.reason?.contains("autor nebo správce")==true && lib.lastError==parked.reason,"parked removal")
  do{_ = try lib.saveParkedLocally(parked,to:root);assertionFailure("removal saved locally")}catch{}
  // Přestat synchronizovat zahodí i odložené mazání složky.
@@ -233,6 +237,13 @@ import AppKit
  lib.isStopped={_,id in id==team}
  do{try lib.retryParked(parked);assertionFailure("retry of a stopped folder")}catch{}
  assert(lib.parkedItems.count==1 && !fm.fileExists(atPath:teamFile.path),"stopped retry keeps the parked removal");lib.isStopped=nil
+ // Čekající mazání jiného účtu se nepřepíše ani nezablokuje Zkusit znovu: přesune se do Odložených jako cizí.
+ let foreignOwner=UUID()
+ try JSONSerialization.data(withJSONObject:["endpoint":c.endpoint,"ownerID":foreignOwner.uuidString,"sessionID":team.uuidString,"indices":[2]]).write(to:teamFile)
+ try lib.retryParked(parked)
+ assert(indices(teamFile)==[1] && lib.parkedItems.count==1 && !lib.parkedItems[0].retryable && lib.parkedItems[0].kind == .removal,"foreign removal set aside, own one queued")
+ try lib.discardParked(lib.parkedItems[0],permanently:true)
+ await pass();assert(lib.parkedItems.count==1 && !fm.fileExists(atPath:teamFile.path),"own removal parks again");parked=lib.parkedItems[0]
  // Zkusit znovu sloučí indexy s čekajícím mazáním stejné relace.
  _ = try enqueue(team,[3])
  try lib.retryParked(parked);assert(indices(teamFile)==[1,3] && lib.parkedItems.isEmpty,"retry merges the removal")

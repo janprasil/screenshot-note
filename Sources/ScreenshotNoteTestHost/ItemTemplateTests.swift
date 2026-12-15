@@ -13,16 +13,32 @@ import Foundation
  note.comments=[RemoteNote.Comment(author_name:"Jan `x`",body:"Celá relace",created_at:"2026-11-22T13:05:00Z"),
   RemoteNote.Comment(author_name:"Eva",body:"K obrázku ![p](q)",created_at:"2026-03-05T08:07:00Z",image_index:2)]
  note.author=CloudAuthor(id:nil,name:"Autor")
- let parityCs="# Relace !\\[x](https://e.test/x.png) Druhý\n\n# Screenshots\n\n![Screenshot 1](<assets/S-1.png>)\n\nPopis 1\n\n![Screenshot 2](<assets/S-2.png>)\n\nPopis 2\n\n- **[1] Element** `#btn`: klik\n\nK obrázku !\\[p](q)\n\n`Eva` - `5. 3. 2026 08:07`\n\n# Description\n\nText\n\\---\n!\\[a](b)\n\nCelá relace\n\n`Jan 'x'` - `22. 11. 2026 13:05`\n"
+ let parityCs="# Relace !\\[x\\](https://e.test/x.png) Druhý\n\n# Screenshots\n\n![Screenshot 1](<assets/S-1.png>)\n\nPopis 1\n\n![Screenshot 2](<assets/S-2.png>)\n\nPopis 2\n\n- **[1] Element** `#btn`: klik\n\nK obrázku !\\[p](q)\n\n`Eva` - `5. 3. 2026 08:07`\n\n# Description\n\nText\n\\---\n!\\[a](b)\n\nCelá relace\n\n`Jan 'x'` - `22. 11. 2026 13:05`\n"
  let body=cloudSessionBody(note,images:["S-1.png","S-2.png"],language:"cs",timeZone:utc)
  assert(body==parityCs,body)
  assert(cloudSessionBody(note,images:["S-1.png","S-2.png"],language:"en",timeZone:utc).contains("`Eva` - `Mar 5, 2026, 08:07`"))
  var custom=RemoteNote(id:note.id,title:note.title,comment:note.comment,template:"# {title}\n\n{issues}\n\n{screenshots}\n",captions:note.captions,images:note.images);custom.comments=note.comments
  custom.image_template="### {number}\n\n{image}\n\n{description}\n\n{elements}\n\n{comments}";custom.comment_template="> {text} ({name}, {date})"
  custom.issues=[.init(url:"https://github.com/o/r/issues/1",label:"o/r#1",title:"Bug ![t](u)"),.init(url:"https://x.test/a",label:"x.test",title:nil)]
- let parityCustom="# Relace !\\[x](https://e.test/x.png) Druhý\n\n- [o/r#1](<https://github.com/o/r/issues/1>) — Bug !\\[t](u)\n- [x.test](<https://x.test/a>)\n\n### 1\n\n![Screenshot 1](<assets/S-1.png>)\n\nPopis 1\n\n### 2\n\n![Screenshot 2](<assets/S-2.png>)\n\nPopis 2\n\n- **[1] Element** `#btn`: klik\n\n> K obrázku !\\[p](q) (Eva, 5. 3. 2026 08:07)\n"
+ let parityCustom="# Relace !\\[x\\](https://e.test/x.png) Druhý\n\n- [o/r#1](<https://github.com/o/r/issues/1>) — Bug !\\[t\\](u)\n- [x.test](<https://x.test/a>)\n\n### 1\n\n![Screenshot 1](<assets/S-1.png>)\n\nPopis 1\n\n### 2\n\n![Screenshot 2](<assets/S-2.png>)\n\nPopis 2\n\n- **[1] Element** `#btn`: klik\n\n> K obrázku !\\[p](q) (Eva, 5. 3. 2026 08:07)\n"
  let customBody=cloudSessionBody(custom,images:["S-1.png","S-2.png"],language:"cs",timeZone:utc)
  assert(customBody==parityCustom,customBody)
+ // Hranaté závorky v názvu (IN-2): odkaz ani obrázek nevznikne, stejně jako na webu.
+ func titled(_ title:String)->String{cloudSessionBody(RemoteNote(id:note.id,title:title,comment:"",template:"{title}",captions:[],images:[]),images:[])}
+ assert(titled("[x](https://e.test) a ![y](z)")=="\\[x\\](https://e.test) a !\\[y\\](z)\n",titled("[x](https://e.test) a ![y](z)"))
+ var issue=RemoteNote(id:note.id,title:"T",comment:"",template:"{issues}",captions:[],images:[]);issue.issues=[.init(url:"https://x.test/1",label:"X-1",title:"T [u](https://evil.example)")]
+ assert(cloudSessionBody(issue,images:[])=="- [X-1](<https://x.test/1>) — T \\[u\\](https://evil.example)\n")
+ // Zpětné čtení vrátí původní název i se zpětnými lomítky (jako marked.parseInline na webu).
+ for title in ["![x](u) [v](w)","RegEx \\[draft]","a \\\\[b]\\","---","\\---","!\\[literal]"] {
+  let line=titled(title).trimmingCharacters(in:.newlines)
+  assert(unescapeTitle(line)==title && imageLinkNames(line).isEmpty && !line.hasPrefix("---"),line)
+ }
+ // Starší Note.md (escapované jen ![ a ---) se přečte stejně jako dřív.
+ for (old,title) in [("Relace !\\[x](https://e.test/x.png) Druhý","Relace ![x](https://e.test/x.png) Druhý"),("\\---","---"),("Plain title","Plain title"),("a\\b","a\\b"),("!\\\\[literal]","!\\[literal]")] {
+  assert(unescapeTitle(old)==title,old)
+ }
+ try reopenedTitleTests()
+ print("PASS: session and issue titles escape \\ [ ] like the web (no links or images), and both new and older Note.md titles read back unchanged")
  // Bez nových polí (starší server) se nic nekóduje navíc a vykreslí se vestavěné šablony.
  let plain=RemoteNote(id:note.id,title:"T",comment:"",template:defaultMarkdownTemplate,captions:["A",""],images:[.init(index:1,path:"/1"),.init(index:2,path:"/2")])
  let encoded=String(data:try JSONEncoder().encode(plain),encoding:.utf8)!
@@ -103,3 +119,46 @@ import Foundation
  assert(inlineRead?.3["a.png"]=="Jedna" && inlineRead?.3["b.png"]=="Dvě",String(describing:inlineRead))
  print("PASS: image template paragraphs, {elements} split, template checks and caption parsing with a custom image template")
 }
+
+/// Znovuotevřená cloudová relace má v konceptu stejný název jako na serveru, ať se blok najde přes index, nebo rozparsuje z Markdownu.
+/// Jinak by uložení beze změny poslalo přejmenování.
+@MainActor private func reopenedTitleTests() throws {
+ let root=fm.temporaryDirectory.appendingPathComponent("sn-title-tests-"+UUID().uuidString)
+ try fm.createDirectory(at:root,withIntermediateDirectories:true);defer{try? fm.removeItem(at:root)}
+ let previousIndex=SessionIndex.shared;defer{SessionIndex.shared=previousIndex}
+ var topic=Topic(id:"titles",name:"Titles",detail:"",folder:root.appendingPathComponent("cloud").path,combined:false,combinedFile:"N.md");topic.cloudFolderID=UUID()
+ try fm.createDirectory(at:root.appendingPathComponent("cloud/assets"),withIntermediateDirectories:true)
+ try Data([1]).write(to:root.appendingPathComponent("cloud/assets/s.png"))
+ for title in ["a\\[b]","[draft] \\x","Plain"] { for render in [titleWithoutLinks,serverTitle] {
+  SessionIndex.shared=SessionIndex(file:root.appendingPathComponent(UUID().uuidString+".json"))
+  let id=UUID().uuidString.lowercased(),file=root.appendingPathComponent("cloud/"+id+".md")
+  let body=renderSessionTemplate(defaultMarkdownTemplate,title:render(title),screenshots:renderImageBlocks([ImageBlock(name:"s.png",caption:"")],template:nil),text:"")
+  try Data(body.utf8).write(to:file);writeSessionTag(file,id)
+  SessionIndex.shared.put(SessionRecord(id:id,file:SessionIndex.key(file),start:0,length:(body as NSString).length,hash:sessionFingerprint(Data(body.utf8)),heading:firstLine(body),title:title,comment:"",template:defaultMarkdownTemplate,images:["s.png"],notes:[:],combined:false,footer:"",files:[file.lastPathComponent:fileHash(file) ?? ""],seen:0,base:SessionIndex.key(URL(fileURLWithPath:topic.folder))))
+  let indexed=try previousSessions(for:topic).first{$0.target.session==id}!
+  let indexedDraft=try workingDraft(from:indexed,topic:topic,root:try temp(root))
+  assert(indexed.titleFromIndex && indexedDraft.title==title,"index title "+title)
+  // Místně upravený blok (otisk nesedí, blok se rozparsuje): název se dál vezme ze záznamu, v novém i starším tvaru.
+  try Data((body+"\nPoznámka\n").utf8).write(to:file)
+  let edited=try previousSessions(for:topic).first{$0.target.session==id}!
+  let editedDraft=try workingDraft(from:edited,topic:topic,root:try temp(root))
+  assert(edited.titleFromIndex && editedDraft.title==title,"edited block title "+title)
+  // Bez indexu (jen xattr) se název rozparsuje z Markdownu.
+  SessionIndex.shared=SessionIndex(file:root.appendingPathComponent(UUID().uuidString+".json"))
+  let parsed=try previousSessions(for:topic).first{$0.target.session==id}!
+  let parsedDraft=try workingDraft(from:parsed,topic:topic,root:try temp(root))
+  // Bez indexu jen nový tvar čte názvy přesně (starší doslovné \[ ztratí lomítko, viz popis PR).
+  assert(!parsed.titleFromIndex && (parsedDraft.title==title || render(title)==serverTitle(title) && title.contains("\\")),"parsed title "+title)
+  try fm.removeItem(at:file)
+ }}
+ // Verze vykreslení 6: znovu se vykreslí jen záznamy s názvem nebo issue, které mají [ ] nebo \.
+ assert(renderUpToDate(5,title:"Plain *x* ---",combined:false) && !renderUpToDate(5,title:"[x](https://e.test)",combined:false) && !renderUpToDate(5,title:"a\\b",combined:false) && renderUpToDate(6,title:"[x]",combined:false) && !renderUpToDate(4,title:"Plain",combined:false))
+ var old=SessionRecord(id:"x",file:"",start:0,length:0,hash:"",heading:"",title:"Plain",comment:"",template:"",images:[],notes:[:],combined:false,footer:"",files:[:],seen:0);old.render=5
+ var withIssue=RemoteNote(id:UUID(),title:"Plain",comment:"",template:"",captions:[],images:[]);withIssue.issues=[.init(url:"https://x.test/1",label:"X-1",title:"T [u](https://evil.example)")]
+ assert(CloudFolders.renderCurrent(old,RemoteNote(id:UUID(),title:"Plain",comment:"",template:"",captions:[],images:[]),combined:false) && !CloudFolders.renderCurrent(old,withIssue,combined:false) && CloudFolders.renderCurrent(old,withIssue,combined:true) && renderUpToDate(5,title:"[x](https://e.test)",combined:true))
+ // Štítek issue s [ ] verze 5 už escapovala: kvůli němu se nic znovu nevykresluje.
+ var bracketLabel=RemoteNote(id:UUID(),title:"Plain",comment:"",template:"",captions:[],images:[]);bracketLabel.issues=[.init(url:"https://x.test/1",label:"X[1]",title:nil)]
+ assert(CloudFolders.renderCurrent(old,bracketLabel,combined:false),"label escaped in v5")
+ print("PASS: a reopened cloud session keeps its server title via the index, after a local edit and in the older format; only notes whose titles need escaping render again")
+}
+private func temp(_ root:URL)throws->URL{let url=root.appendingPathComponent(UUID().uuidString);try fm.createDirectory(at:url,withIntermediateDirectories:true);return url}

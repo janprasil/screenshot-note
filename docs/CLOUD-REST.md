@@ -148,7 +148,9 @@ new fields are additive and behind server flags `TEAMS_ENABLED` / `SHARING_ENABL
   (`ItemTemplates.swift` mirrors `lib/item-templates.ts`, parity fixture in both test suites).
   Folders and `/account/templates` send `comment_template`/`image_template` only when the
   server listed both keys; older servers reject unknown keys. `cloudRenderVersion` bumps
-  re-render downloaded sessions once (new `{date}` and image comments).
+  re-render downloaded sessions once (new `{date}` and image comments). Version 6 (escaping
+  `\ [ ]` in titles) is selective: only separate notes whose title renders differently are
+  re-rendered (issues once the detail is fetched again); combined files and other notes pick it up on the next change of the session.
 
 ### Copy link
 

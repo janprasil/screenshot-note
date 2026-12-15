@@ -6,8 +6,16 @@ let defaultImageTemplate="{image}\n\n{description}\n\n{context}\n\n{comments}"
 let commentPlaceholders=["date","name","text"]
 let imagePlaceholders=["image","description","comments","number","context","elements"]
 let itemTemplateMaxLength=5000
-/// Verze vykreslení cloudových relací; zvýšení je jednou přerenderuje (4: video, 5: štítky).
-let cloudRenderVersion=5
+/// Verze vykreslení cloudových relací; zvýšení je jednou přerenderuje (4: video, 5: štítky, 6: escapování názvů, jen výběrově).
+let cloudRenderVersion=6
+/// Název se ve verzi 6 vykreslí stejně jako ve verzi 5 (nic z `\ [ ]` k escapování).
+func titleSameAsV5(_ text:String)->Bool{titleWithoutLinks(text)==serverTitle(text)}
+/// Štítek issue: verze 5 escapovala `[ ]` už dřív.
+func issueLabelSameAsV5(_ label:String)->Bool{titleWithoutLinks(label)==serverTitle(label).replacingOccurrences(of:"[",with:"\\[").replacingOccurrences(of:"]",with:"\\]")}
+/// Verze 6 escapuje `\ [ ]` v názvech (titleWithoutLinks); starší vykreslení s názvem, kterého se to netýká, je pořád aktuální.
+/// combined: společný soubor zůstane ve verzi 5 (i 4 bez štítků), aby nové vykreslení bez změny na serveru nevytvořilo
+/// kopii _cloud.md u souboru s ruční úpravou jinde; escapování se projeví při další změně relace.
+func renderUpToDate(_ render:Int?,title:String,combined:Bool)->Bool{render==cloudRenderVersion || (render==5 && (combined || titleSameAsV5(title)))}
 
 private let monthNames=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"]
 /// {date}: cs `22. 11. 2026 14:05`, jinak `Nov 22, 2026, 14:05`.
@@ -68,8 +76,7 @@ func renderImageBlocks(_ images:[ImageBlock],template:String?)->String {
 /// {issues}: odrážka s klíčem a odkazem, případně s názvem.
 func renderIssueList(_ issues:[RemoteNote.Issue])->String {
  issues.map{issue in
-  let label=serverTitle(issue.label).replacingOccurrences(of:"[",with:"\\[").replacingOccurrences(of:"]",with:"\\]")
-  return "- [\(label)](<\(issue.url)>)"+(issue.title.map{$0.isEmpty ? "":" — "+serverTitle($0)} ?? "")
+  return "- [\(titleWithoutLinks(issue.label))](<\(issue.url)>)"+(issue.title.map{$0.isEmpty ? "":" — "+titleWithoutLinks($0)} ?? "")
  }.joined(separator:"\n")
 }
 

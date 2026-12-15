@@ -138,14 +138,16 @@ new fields are additive and behind server flags `TEAMS_ENABLED` / `SHARING_ENABL
   dropped, retried in a loop or sent to another folder silently. The user can retry
   after rejoining or discard the job explicitly. `403 role_forbidden` (for example
   appending to another member's note) is shown and not retried.
-  Implementation (unified with the parked items from #12): in a team folder a `404`
-  (lost membership, also for additions) or any `403 role_forbidden` parks the job in
+  Implementation (unified with the parked items from #12): in a team folder an API
+  `404 not_found` (lost membership, also for additions) or any `403 role_forbidden` parks the job in
   `.conflicts/` with a `reason.txt` naming the folder (`<Team> · <Folder>`). It is
   checked before the generic classification, so this `403` never stops the whole
   drain. The job shows up under Set Aside… (Try Again after rejoining, Save Locally,
   Discard to the macOS Trash) and is never retried automatically. There is no
   separate blocked state. A 404 in a personal folder keeps the #12 behaviour (new
-  upload: per-job backoff; addition: parked).
+  upload: per-job backoff; addition: parked only on an API `not_found`). A bare or
+  HTML 404 (proxy, deploy) is transient everywhere and retried with backoff. All
+  outbox decisions come from one table, `OutboxPolicy.disposition(for:operation:)`.
 - Text edits (`PATCH`) of another member's note are not sent for a member: the edit
   stays in the local file with one notice, and adding screenshots to such a note is
   refused before queueing (author from `author.id`, unknown author = foreign). A

@@ -186,7 +186,7 @@ PASS: the receive HUD gets progress and the result with its notices; each delive
 PASS: capture link accepts only the build scheme, capture host and one session UUID
 PASS: bare and HTML 404 on context attachment download, session move and trash are transient; only the API not_found is final
 PASS: orphan detail checks rotate: 20 undecided sessions do not block the rest, a deleted one is handled on the next pass
-PASS: a session moved to .trash stays there when the web trash fails transiently, the next pass sends it again, and a lost response is adopted from the trash list
+PASS: a session moved to .trash stays there when the web trash fails transiently, a later pass sends it again after a backoff, and a lost response is adopted from the trash list
 PASS: attachment removals finish only on the API not_found; bare and HTML 404 and 409 retry after backoff, 400 and 403 park with Retry and Discard, indices queued in flight stay
 PASS: text and tag edits retry 405 and bare or HTML 404; only the API not_found parks them
 PASS: a key waiting for the phone's confirmation is never saved by other changes
@@ -204,3 +204,14 @@ PASS: recording setup defaults, region requirement, countdown choice and saved p
 PASS: renamed cloud folders rename their app-named directory with content
 PASS: web link to an unsynced bucket finds the folder and opens a temporary copy with the server base
 PASS: bridge golden fixtures from the extension: protocol, window tolerance edge, list limits and dedup, hello/pong/capture.result/capture.error shapes
+PASS: one outbox disposition table for uploads, additions, edits, tags, attachment removals and uploaded attachments
+PASS: a text edit saved again while its PATCH is in flight stays queued with the server revision and is sent next; nothing is deleted
+PASS: attachment removals keep the attachment identity: a shifted image is found by sha256, a missing attachment or session needs no DELETE
+PASS: the attachment removal queue is keyed by session and account; another account's pending removal stays queued for that account
+PASS: 403 device_forbidden on an attachment removal parks it and asks the app to verify the device
+PASS: an edit whose parked copy cannot be written stays queued with a backoff and a message that does not claim it was parked
+PASS: an attachment removal picks the image matching the most attachment hashes, not the first image sharing a HAR hash
+PASS: a removal queued for a different attachment at the same position while another is being sent stays queued and is sent next
+PASS: the attachment removal backoff belongs to the account: a 409 in one account does not defer the same team session in another
+PASS: undoing a text edit while its PATCH is in flight is sent afterwards, so the server does not keep the undone text
+PASS: a newer save during the merge read is sent on its own; the stale merge neither parks it nor writes older text to the local file

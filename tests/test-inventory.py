@@ -2,7 +2,7 @@
 """Fails when tests disappear from the test host or test code reaches the app sources."""
 import glob, re, sys
 
-# Stav po auditu 15. 12.: 61 testovacích funkcí, 1657 kontrol, 28 PASS řádků hlavního self-testu.
+# Stav po auditu 15. 12.: 61 testovacích funkcí, 1657 kontrol, 28 PASS printů v main.swift.
 FLOOR = {'functions': 61, 'checks': 1657, 'passes': 28}
 
 def read(pattern):

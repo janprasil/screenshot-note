@@ -112,7 +112,7 @@ test_log="$build_root/tests.log"
  setopt pipefail
  { "$tests" --self-test && "$tests" --folder-transfer-self-test && "$tests" --bridge-self-test && "$tests" --link-self-test && "$tests" --context-self-test && "$tests" --folder-sync-self-test && "$tests" --folder-safety-self-test } | tee "$test_log"
 )
-# Každý dříve hlášený PASS musí v běhu zaznít znovu.
+# Každý PASS z tests/expected-passes.txt musí v běhu zaznít znovu a každý nový PASS v něm musí být uvedený.
 python3 tests/test-inventory.py --log "$test_log"
 print "Testy: $tests"
 print "Vytvořeno: $app"

@@ -98,6 +98,8 @@ import AppKit
   let trash=f.target.appendingPathComponent(".trash");try fm.createDirectory(at:trash,withIntermediateDirectories:true)
   f.failing["trash"]=kind;try fm.moveItem(at:f.file(s2),to:trash.appendingPathComponent(f.file(s2).lastPathComponent));await f.scan(after:5)
   assert(f.trashes==1 && f.states[s2]=="active" && (f.record(s2)==nil)==final && (final || f.record(s2)?.trashed != true),kind.rawValue)
+  // Dosavadní chování: relace aktivní v cloudu se stejným průchodem stáhne zpět do kořene (kopie v .trash zůstává).
+  if !final{assert(f.file(s2).deletingLastPathComponent().lastPathComponent=="cloud" && fm.fileExists(atPath:f.file(s2).path),kind.rawValue)}
  }
  print("PASS: bare and HTML 404 on context attachment download, session move and trash are transient; only the API not_found is final")
  // Limit 20 kontrol na průchod: nerozhodnuté relace jdou na konec, smazaná mimo prvních 20 se vyřídí hned v dalším průchodu.
@@ -106,13 +108,17 @@ import AppKit
  let r=try NotFoundFixture(dir,count:26);try await r.start();assert(r.store.lastError==nil && r.ids.allSatisfy{r.record($0) != nil})
  for id in r.ids{r.states[id]="bare"}
  r.detailHits=[];await r.scan()
- let first=Set(r.detailHits),waiting=r.ids.filter{!first.contains($0)}
+ let pass1=r.detailHits,first=Set(pass1),waiting=r.ids.filter{!first.contains($0)}
  assert(r.detailHits.count==20 && first.count==20 && waiting.count==6 && r.ids.allSatisfy{r.record($0) != nil})
  r.states[waiting.last!]="purged"
  r.detailHits=[];await r.scan()
- assert(Set(r.detailHits.prefix(6))==Set(waiting),"rotation")
+ // Nejdřív 6 dosud nekontrolovaných, pak nejdéle nekontrolované v pořadí z minulého průchodu.
+ assert(Set(r.detailHits.prefix(6))==Set(waiting) && Array(r.detailHits[6..<20])==Array(pass1.prefix(14)),"rotation")
  // Smazaná relace z kořene jde do .trash; nerozhodnuté zůstávají na místě.
  assert(r.record(waiting.last!)?.trashed==true && r.record(waiting.last!)?.file.contains("/.trash/")==true,"deleted session not handled")
  assert(r.ids.filter{$0 != waiting.last!}.allSatisfy{r.record($0) != nil && r.record($0)?.trashed != true},"undecided session changed")
+ // Třetí průchod začne zbylými 6 z prvního.
+ r.detailHits=[];await r.scan()
+ assert(Array(r.detailHits.prefix(6))==Array(pass1.suffix(6)),"oldest first")
  print("PASS: orphan detail checks rotate: 20 undecided sessions do not block the rest, a deleted one is handled on the next pass")
 }

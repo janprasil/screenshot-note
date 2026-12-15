@@ -996,11 +996,13 @@ final class CloudFolders {
     if blocked>0{let text=LF("Relace ve složce %@ není v cloudu dostupná, místní soubory jsou v koši složky (.trash).",topic.displayName);if !messages.contains(text){say(text)}}
    }
    // Nejdřív dosud nekontrolované, pak nejdéle nekontrolované; pořadí indexu rozhoduje při shodě.
-   let orphans=index.cloudRecords(base:base,folder:folderID).enumerated().filter{!known.contains($0.element.id)}
+   // Relace, které z indexu zmizely, se z paměti kontrol zahodí.
+   if orphanChecks.count>1000{let present=Set(index.all.map(\.id));orphanChecks=orphanChecks.filter{present.contains($0.key)}}
+   let unlisted=index.cloudRecords(base:base,folder:folderID).enumerated().filter{!known.contains($0.element.id)}
     .sorted{(orphanChecks[$0.element.id] ?? .distantPast,$0.offset)<(orphanChecks[$1.element.id] ?? .distantPast,$1.offset)}.map(\.element)
-   for record in orphans {
+   for record in unlisted {
     guard checks<20 else{break};checks+=1
-    orphanChecks[record.id]=Date()
+    orphanChecks[record.id]=now()
     do{_ = try await request(endpoint,"/api/v1/sessions/"+record.id,token,CloudTransport.jsonLimit);continue}
     catch let failure as CloudFailure where failure.status==404 {
      switch failure.notFoundReason {

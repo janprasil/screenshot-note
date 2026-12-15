@@ -2,8 +2,8 @@
 """Fails when tests disappear from the test host or test code reaches the app sources."""
 import glob, re, sys
 
-# Stav po ukončení synchronizace složky: 44 testovacích funkcí, 1218 kontrol, 26 PASS řádků hlavního self-testu.
-FLOOR = {'functions': 44, 'checks': 1220, 'passes': 26}
+# Stav po auditu 15. 12.: 61 testovacích funkcí, 1657 kontrol, 28 PASS řádků hlavního self-testu.
+FLOOR = {'functions': 61, 'checks': 1657, 'passes': 28}
 
 def read(pattern):
     return {p: open(p, encoding='utf-8').read() for p in sorted(glob.glob(pattern, recursive=True))}
@@ -23,9 +23,14 @@ for path, source in read('Sources/ScreenshotNote*/**/*.swift').items():
             errors.append(f'{path}: test code ({marker})')
 if '--log' in sys.argv:
     log = open(sys.argv[sys.argv.index('--log') + 1], encoding='utf-8').read().splitlines()
-    expected = open('tests/expected-passes.txt', encoding='utf-8').read().splitlines()
+    expected = [line for line in open('tests/expected-passes.txt', encoding='utf-8').read().splitlines() if line]
     ran = set(log)
-    errors += [f'not reported: {line}' for line in expected if line and line not in ran]
+    errors += [f'not reported: {line}' for line in expected if line not in ran]
+    # Nový PASS musí přibýt i do expected-passes.txt, jinak by jeho pozdější zmizení nikdo nepoznal.
+    listed = set(expected)
+    errors += [f'not in tests/expected-passes.txt: {line}' for line in dict.fromkeys(log)
+               if (line.startswith('PASS:') or line.endswith('self-test passed')) and line not in listed]
+    errors += [f'duplicate in tests/expected-passes.txt: {line}' for line in sorted(listed) if expected.count(line) > 1]
     found['reported'] = sum(1 for line in log if line.startswith('PASS:') or line.endswith('self-test passed'))
 print('Test inventory:', ', '.join(f'{k}={v}' for k, v in found.items()))
 if errors:

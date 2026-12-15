@@ -504,7 +504,7 @@ final class CloudLibrary {
   current.targets=current.targets?.filter{!sentTargets.contains($0)};if current.targets?.isEmpty == true{current.targets=nil}
   let identified=Set((current.targets ?? []).map(\.index))
   current.indices=current.indices.filter{!sent.indices.contains($0) || identified.contains($0)}
-  if current.indices.isEmpty{try? fm.removeItem(at:file);return}
+  if current.indices.isEmpty{bestEffort("removal queue removal"){try fm.removeItem(at:file)};return}
   // Nezapsaný zbytek nesmí zmizet: soubor zůstane celý a odeslané se příště dohledá znovu (identita bez shody nic nesmaže).
   bestEffort("removal queue write"){try JSONEncoder().encode(current).write(to:file,options:.atomic)}
  }
@@ -697,7 +697,9 @@ final class CloudLibrary {
  private var editsInFlight=Set<UUID>()
  /// Úpravy textu se pošlou PATCHem; při změně jinde se sloučí, nebo zůstanou místní s _cloud.md.
  @MainActor private func sendEdits(endpoint:CloudEndpoint,token:String)async throws {
-  for (file,original) in edits() {
+  for (file,listed) in edits() {
+   // Průchod čeká na síť u jiných relací; soubor se čte znovu, aby rozhodoval aktuální stav (novější uložení).
+   guard let original=readEdit(file),original.sessionID==listed.sessionID,original.endpoint==listed.endpoint,original.ownerID==listed.ownerID else{continue}
    if stopped(nil,original.sessionID){if !parkEdit(file,original,reason:Self.stoppedFailure.message){holdUnparked(Self.stoppedFailure,key:"edit:"+original.sessionID.uuidString.lowercased())};continue}
    // Commit doplnění by souběžný PATCH přepsal; úprava počká, až se doplnění nahraje.
    if jobs().contains(where:{$0.1.sessionID==original.sessionID}){continue}
@@ -713,8 +715,8 @@ final class CloudLibrary {
     // Nezapsaný stav neublíží: PATCH soubor smaže, jinak se štítky příště zařadí znovu (sloučení je idempotentní).
     bestEffort("edit queue write"){try JSONEncoder().encode(edit).write(to:file,options:.atomic)}
    }
-   // Návrat na základ uložený během dřívějšího odesílání, které nedoběhlo: na serveru nic nezměnil, není co posílat.
-   if edit.fields==edit.base{try? fm.removeItem(at:file);continue}
+   // Návrat na základ uložený během dřívějšího odesílání se pošle i tak: odesílání mohlo na serveru proběhnout
+   // (ztracená odpověď). PATCH se stejným textem nic nezmění, při jiné revizi sloučení soubor uzavře.
    editsInFlight.insert(edit.sessionID);defer{editsInFlight.remove(edit.sessionID)}
    do {
     // Bez revize se nejdřív načte stav serveru; PATCH s revizí null by server odmítl.
@@ -762,7 +764,7 @@ final class CloudLibrary {
  }
  /// Odeslaná úprava je hotová. Novější uložení během PATCH zůstane ve frontě se základem a revizí podle serveru.
  private func settleEdit(_ file:URL,sent:CloudEdit,response:Data) {
-  guard var current=readEdit(file),current.generation != sent.generation,current.endpoint==sent.endpoint,current.ownerID==sent.ownerID else{try? fm.removeItem(at:file);return}
+  guard var current=readEdit(file),current.generation != sent.generation,current.endpoint==sent.endpoint,current.ownerID==sent.ownerID else{bestEffort("edit queue removal"){if fm.fileExists(atPath:file.path){try fm.removeItem(at:file)}};return}
   let revision=(try? JSONDecoder().decode(Envelope<EditedSession>.self,from:response))?.data.revision?.value
   // Bez revize z odpovědi se před dalším PATCH načte stav serveru (rebase).
   current.base=sent.fields;current.revision=revision.flatMap{CloudManifest.validRevision($0) ? $0:nil}
@@ -944,7 +946,11 @@ final class CloudLibrary {
     if original.manifest.folder_id == nil && original.manifest.base_images == nil {
      parkJobOrHold(directory,original,reason:L("Relace bez cloudové složky už nejde nahrát. Zůstala odložená ve frontě."));continue
     }
-    do { if let title=try await upload(directory,original,endpoint:endpoint,connection:c,owner:owner){titles.append(title)};clearFailure(key);if library(original) == .personal{personalUploaded=true} }
+    do {
+     if let title=try await upload(directory,original,endpoint:endpoint,connection:c,owner:owner){titles.append(title)}
+     // Úloha, kterou se nepodařilo odložit (odmítnuté video), zůstala ve frontě se svým odstupem.
+     if !fm.fileExists(atPath:directory.path){clearFailure(key);if library(original) == .personal{personalUploaded=true}}
+    }
     catch {
      let addition=original.manifest.base_images != nil
      switch OutboxPolicy.disposition(for:error,operation:.upload(addition:addition,team:teamFolder(original) != nil)) {

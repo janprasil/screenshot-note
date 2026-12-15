@@ -90,6 +90,7 @@ enum OutboxPolicy {
    case 400, 403: return .park(.rejected)
    default: return .retry
    }
+  // Přílohy rozhoduje začátek funkce.
   case .attachment: return .retry
   }
  }

@@ -18,6 +18,8 @@ final class BrowserBridge:@unchecked Sendable {
  private var listener:DispatchSourceRead?
  private var connections:[Int:Connection]=[:];private var nextID=1
  private var pending:[String:Pending]=[:];private var socketInode:ino_t?
+ // Otevřené relace pro režim rozšíření „jen během relace“; nové spojení je dostane po hello.
+ private var openSessions:Set<String>=[]
  init(socketPath:String){self.socketPath=socketPath}
 
  private final class Connection:@unchecked Sendable {
@@ -132,7 +134,10 @@ final class BrowserBridge:@unchecked Sendable {
    lock.unlock()
    NSLog("Browser bridge hello: extension %@, protocol %ld, %@",info.extensionVersion ?? "?",info.protocolVersion ?? 0,info.browser ?? "?")
    let version=Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "dev"
-   if let reply=try? JSONSerialization.data(withJSONObject:["type":"hello","protocol":BridgeWire.protocolVersion,"app":["version":version,"running":true]] as [String:Any]){connection.send(reply)}
+   if let reply=try? JSONSerialization.data(withJSONObject:["type":"hello","protocol":BridgeWire.protocolVersion,"app":["version":version,"running":true],"features":["session"]] as [String:Any]){connection.send(reply)}
+   // Hello v rozšíření ukončí všechny relace, otevřené se proto pošlou znovu hned po něm.
+   lock.lock();let open=openSessions;lock.unlock()
+   for id in open.sorted(){if let message=Self.sessionMessage(id,open:true){connection.send(message)}}
   case "pong":if let id{resolve(id,Data())}
   case "capture.result":
    guard let id else{return}
@@ -173,6 +178,20 @@ final class BrowserBridge:@unchecked Sendable {
    queue.asyncAfter(deadline:.now()+timeout){[weak self] in self?.resolve(id,nil)}
    for target in targets{DispatchQueue.global(qos:.userInitiated).async{target.send(payload)}}
   }
+ }
+
+ /// Začátek nebo konec relace pro rozšíření. Posílá se jen změna, synchronně, aby předešla následující capture.request.
+ func setSession(_ id:String,open:Bool){
+  lock.lock()
+  let changed=open ? openSessions.insert(id).inserted:openSessions.remove(id) != nil
+  let targets=changed ? connections.values.filter{$0.info.helloAt != nil}:[]
+  lock.unlock()
+  guard changed,!targets.isEmpty,let message=Self.sessionMessage(id,open:open) else{return}
+  for target in targets{target.send(message)}
+ }
+ var openSessionIDs:Set<String>{lock.lock();defer{lock.unlock()};return openSessions}
+ static func sessionMessage(_ id:String,open:Bool)->Data?{
+  try? JSONSerialization.data(withJSONObject:["type":open ? "session.start":"session.end","session":id])
  }
 
  /// True, když aspoň jeden prohlížeč odpoví na ping.

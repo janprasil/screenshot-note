@@ -58,6 +58,7 @@ func browserBridgeTests()async throws{
  try check(stat(socketPath,&info)==0 && info.st_mode & 0o777==0o600,"socket is not 0600")
  reply=output.next(5)
  try check(reply?["type"] as? String=="hello" && (reply?["app"] as? [String:Any])?["running"] as? Bool==true,"online hello missing: \(String(describing:reply))")
+ try check((reply?["features"] as? [String])?.contains("session")==true,"hello does not announce sessions: \(String(describing:reply))")
  try check(server.clients.first?.extensionVersion=="9.9.9" && server.clients.first?.browser=="SelfTest/1.0","hello was not recorded")
 
  // Ping a capture.request oběma směry.
@@ -72,6 +73,22 @@ func browserBridgeTests()async throws{
  _=BridgeWire.writeAll(input,BridgeWire.frame(json(["type":"capture.result","id":reply?["id"] as? String ?? "","bundle":["format":"screenshot-note-context","version":1]])))
  let bundle=await request.value.flatMap{(try? JSONSerialization.jsonObject(with:$0)) as? [String:Any]}
  try check(bundle?["format"] as? String=="screenshot-note-context","bundle not returned")
+ // Relace: jen změny, po novém hello se otevřené pošlou znovu.
+ server.setSession("draft",open:true)
+ reply=await blocking{output.next()}
+ try check(reply?["type"] as? String=="session.start" && reply?["session"] as? String=="draft","session.start not sent: \(String(describing:reply))")
+ server.setSession("draft",open:true)
+ reply=await blocking{output.next(0.5)}
+ try check(reply==nil,"repeated session.start sent: \(String(describing:reply))")
+ _=BridgeWire.writeAll(input,BridgeWire.frame(json(["type":"hello","protocol":1,"extensionVersion":"9.9.9","browser":"SelfTest/1.0"])))
+ reply=await blocking{output.next()}
+ try check(reply?["type"] as? String=="hello","hello not answered")
+ reply=await blocking{output.next()}
+ try check(reply?["type"] as? String=="session.start","open session not re-sent after hello: \(String(describing:reply))")
+ server.setSession("draft",open:false)
+ reply=await blocking{output.next()}
+ try check(reply?["type"] as? String=="session.end" && reply?["session"] as? String=="draft","session.end not sent: \(String(describing:reply))")
+ try check(server.openSessionIDs.isEmpty,"session still open")
  // Politika složky jde v capture.request; složka s vypnutým kontextem nepošle nic.
  var folder=Topic(id:"bridge",name:"B",detail:"",folder:directory.path,combined:false,combinedFile:"N.md");folder.contextPolicy=ContextPolicy();folder.contextPolicy?.enabled=false
  try check(PendingCaptureContext.start(topic:folder,bridge:server,target:{["windowTitle":"Test"]})==nil,"disabled context started a request")

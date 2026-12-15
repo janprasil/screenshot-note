@@ -24,7 +24,7 @@ import AppKit
   }
   else {
    let id=path.contains(noteA.uuidString.lowercased()) ? noteA:noteB
-   if states[id]=="purged"{throw CloudFailure("404",status:404,code:"not_found")}
+   if states[id]=="purged"{throw CloudFailure("404",status:404,code:.notFound)}
    details+=1;data=["data":id==noteA ? note(noteA,imageCount,title):note(noteB,1,"Druhá")]
   }
   return try JSONSerialization.data(withJSONObject:data)
@@ -34,7 +34,7 @@ import AppKit
    return try JSONSerialization.data(withJSONObject:["data":["id":id.uuidString,"updated_at":updated]])
   }
   sent.append((path,method,try JSONSerialization.jsonObject(with:body) as! [String:Any]))
-  if conflict{conflict=false;revision="2";folderName="Jinde";throw CloudFailure("409",status:409,code:"folder_conflict")}
+  if conflict{conflict=false;revision="2";folderName="Jinde";throw CloudFailure("409",status:409,code:.folderConflict)}
   let request=try JSONSerialization.jsonObject(with:body) as! [String:Any];revision="3"
   return try JSONSerialization.data(withJSONObject:["data":["id":folderID.uuidString,"name":request["name"]!,"revision":"3","description":request["description"]!,"combined":request["combined"]!,"combined_file":request["combined_file"]!,"markdown_template":request["markdown_template"]!,"combined_template":request["combined_template"]!]])
  })
@@ -86,7 +86,7 @@ import AppKit
  states[noteA]="active"
  // Úprava nastavení: konflikt načte novou verzi, další pokus projde s revizí.
  var changed=topic;changed.name="Nový název";changed.combined=true
- do{_ = try await store.update(changed);assertionFailure("Conflict ignored")}catch let failure as CloudFailure{assert(failure.code=="folder_conflict")}
+ do{_ = try await store.update(changed);assertionFailure("Conflict ignored")}catch let failure as CloudFailure{assert(failure.code == .folderConflict)}
  assert(store.topics[0].name=="Jinde" && sent[0].1=="PUT" && sent[0].0=="/api/v1/folders/"+folderID.uuidString.lowercased() && sent[0].2["revision"] as? String=="1" && sent[0].2["markdown_template"] is NSNull)
  changed=store.topics[0];changed.name="Nový název"
  let saved=try await store.update(changed);assert(saved.name=="Nový název" && store.records[0].revision=="3" && sent[1].2["revision"] as? String=="2" && store.topics[0].folder==target.path)

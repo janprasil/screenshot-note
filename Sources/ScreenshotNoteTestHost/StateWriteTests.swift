@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 @testable import ScreenshotNoteKit
 
 /// Zápisy stavu přes bestEffort, hlášky chyb se zachovanými metadaty a jediné přidání snímku do konceptu.
@@ -27,18 +28,32 @@ import AppKit
  print("PASS: a legacy marker migration whose write failed is retried on the next pass instead of being marked done")
 
  // Přeložená hláška nese Retry-After, důvod, detaily i příznak týmu původní chyby.
- var original=CloudFailure("raw",status:429,retryAfter:42,code:"folder_limit",reason:"why",malformedReason:true,details:Data("{\"a\":1}".utf8));original.team=true
+ var original=CloudFailure("raw",status:429,retryAfter:42,code:.folderLimit,reason:"why",malformedReason:true,details:Data("{\"a\":1}".utf8));original.team=true
  for (failure,message) in [(CloudFolders.friendly(original),L("Byl dosažen limit počtu cloudových složek.")),(original.withMessage("jiný text"),"jiný text")] {
-  assert(failure.message==message && failure.status==429 && failure.retryAfter==42 && failure.code=="folder_limit" && failure.reason=="why" && failure.malformedReason && failure.details==original.details && failure.team,message)
+  assert(failure.message==message && failure.status==429 && failure.retryAfter==42 && failure.code == .folderLimit && failure.reason=="why" && failure.malformedReason && failure.details==original.details && failure.team,message)
  }
- var forbidden=CloudFailure("raw",status:403,retryAfter:5,code:"role_forbidden",details:Data("{}".utf8));forbidden.team=true
+ var forbidden=CloudFailure("raw",status:403,retryAfter:5,code:.roleForbidden,details:Data("{}".utf8));forbidden.team=true
  for failure in [CloudFolders.friendly(forbidden),CloudFolders.friendlySubfolder(forbidden)] {
-  assert(failure.status==403 && failure.code=="role_forbidden" && failure.retryAfter==5 && failure.details != nil && failure.team && failure.message != "raw")
+  assert(failure.status==403 && failure.code == .roleForbidden && failure.retryAfter==5 && failure.details != nil && failure.team && failure.message != "raw")
  }
- let subfolder=CloudFolders.friendlySubfolder(CloudFailure("raw",status:409,retryAfter:7,code:"subfolder_conflict",details:Data("{}".utf8)))
- assert(subfolder.retryAfter==7 && subfolder.details != nil && subfolder.code=="subfolder_conflict" && subfolder.message != "raw")
- let delayed=original.withMessage("později",retryAfter:30);assert(delayed.retryAfter==30 && delayed.code=="folder_limit" && delayed.team && delayed.malformedReason)
+ let subfolder=CloudFolders.friendlySubfolder(CloudFailure("raw",status:409,retryAfter:7,code:.subfolderConflict,details:Data("{}".utf8)))
+ assert(subfolder.retryAfter==7 && subfolder.details != nil && subfolder.code == .subfolderConflict && subfolder.message != "raw")
+ let delayed=original.withMessage("později",retryAfter:30);assert(delayed.retryAfter==30 && delayed.code == .folderLimit && delayed.team && delayed.malformedReason)
  print("PASS: friendly cloud folder and subfolder messages keep Retry-After, reason, details and the team flag")
+ // Kódy z katalogu webu: každý se vrátí sám na sebe, má status a srozumitelný text; neznámý kód zůstane .unknown.
+ for code in CloudErrorCode.known {
+  assert(CloudErrorCode(code.rawValue)==code && code.status != nil,"catalog \(code.rawValue)")
+  let text=CloudTransport.message(code,status:code.status!);assert(!text.isEmpty && !text.contains("_"),"message \(code.rawValue)")
+ }
+ assert(Set(CloudErrorCode.known.map(\.rawValue)).count==CloudErrorCode.known.count && CloudErrorCode.catalogDigest.count==16)
+ // Otisk se počítá stejně jako ve web/scripts/gen-error-codes.mjs: ruční úprava enumu bez generátoru tu selže.
+ // Shodu s katalogem webu hlídá web test (SN_MAC_ERROR_ENUM) a gen-endpoints.py.
+ let pairs=CloudErrorCode.known.map{($0.rawValue,$0.status!)}.sorted{$0.0<$1.0}.map{"[\"\($0.0)\",\($0.1)]"}.joined(separator:",")
+ let digest=SHA256.hash(data:Data(("["+pairs+"]").utf8)).map{String(format:"%02x",$0)}.joined().prefix(16)
+ assert(String(digest)==CloudErrorCode.catalogDigest,"CloudErrorCode is not the generator output: \(digest)")
+ let future=CloudErrorCode("new_code_2027");assert(future == .unknown("new_code_2027") && future.rawValue=="new_code_2027" && future.status==nil)
+ assert(CloudFailure("x",status:409,code:.tagLimit).has(.groupConflict,.tagLimit) && !CloudFailure("x",status:409).has(.tagLimit))
+ print("PASS: every catalog error code round-trips, has a status and a user message; an unknown code stays .unknown")
 
  // Přidání snímku: duplicita, lomítko a chybějící soubor se odmítnou; kontext a texty z akce Zkratek jen u přijatého.
  try Data([1]).write(to:root.appendingPathComponent("a.png"));try Data([1]).write(to:root.appendingPathComponent("b.png"))

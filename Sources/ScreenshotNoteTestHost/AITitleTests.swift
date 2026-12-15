@@ -22,7 +22,7 @@ import AppKit
   if path=="/api/v1/me"{return try cloudFixtureMe(owner,teams:[["id":team.uuidString,"kind":"team","name":"Tým","role":"member"]])}
   if path=="/api/v1/folders"{return try JSONSerialization.data(withJSONObject:["data":[folder(personal,"Osobní"),folder(teamFolder,"Týmová",owner:team)]])}
   if path.hasSuffix("/ai-title"){if legacy{throw CloudFailure("404",status:404)};return setting()}
-  throw CloudFailure("404",status:404,code:"not_found")
+  throw CloudFailure("404",status:404,code:.notFound)
  },send:{_,path,method,_,body in
   sent.append((path,method,body))
   if path.hasSuffix("/ai-title"){
@@ -53,10 +53,10 @@ import AppKit
  topic=store.topics.first{$0.cloudFolderID==personal}!;topic.name="Přejmenovaná"
  let saved=try await store.update(topic);assert(saved.aiTitle==true)
  // Chyby serveru: bez tarifu srozumitelná hláška a stav se nezmění.
- putStatus=CloudFailure("402",status:402,code:"plan_required")
- do{_ = try await store.aiTitle(saved,enable:false);assertionFailure("Plan error ignored")}catch let failure as CloudFailure{assert(failure.code=="plan_required" && failure.message==L("AI názvy relací potřebují aktivní cloudový tarif nebo zkušební období."))}
+ putStatus=CloudFailure("402",status:402,code:.planRequired)
+ do{_ = try await store.aiTitle(saved,enable:false);assertionFailure("Plan error ignored")}catch let failure as CloudFailure{assert(failure.code == .planRequired && failure.message==L("AI názvy relací potřebují aktivní cloudový tarif nebo zkušební období."))}
  assert(store.topics.first{$0.cloudFolderID==personal}!.aiTitle==true)
- for code in ["ai_disabled","ai_notice_outdated"] {
+ for code in [CloudErrorCode.aiDisabled,.aiNoticeOutdated] {
   putStatus=CloudFailure("409",status:409,code:code)
   do{_ = try await store.aiTitle(saved,enable:true);assertionFailure("\(code) ignored")}catch let failure as CloudFailure{assert(failure.code==code && failure.message != "409")}
  }
@@ -67,7 +67,7 @@ import AppKit
  putStatus=nil;let count=sent.count
  let member=store.topics.first{$0.cloudFolderID==teamFolder}!
  assert(member.aiTitle==false && !member.canManageCloudFolder)
- do{_ = try await store.aiTitle(member,enable:true);assertionFailure("Member changed AI title")}catch let failure as CloudFailure{assert(failure.code=="role_forbidden")}
+ do{_ = try await store.aiTitle(member,enable:true);assertionFailure("Member changed AI title")}catch let failure as CloudFailure{assert(failure.code == .roleForbidden)}
  assert(sent.count==count)
  // Knihovna bez AI v tarifu: server hlásí limit 1 a used 1, Mac odpověď přijme a ukáže hlášku o tarifu.
  limits=["plan":true,"used":1,"limit":1,"library_limit":0,"remaining":0,"scope":"team","resets_at":"2027-01-01T00:00:00Z"]

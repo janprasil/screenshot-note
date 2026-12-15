@@ -129,20 +129,26 @@ import Foundation
  var topic=Topic(id:"titles",name:"Titles",detail:"",folder:root.appendingPathComponent("cloud").path,combined:false,combinedFile:"N.md");topic.cloudFolderID=UUID()
  try fm.createDirectory(at:root.appendingPathComponent("cloud/assets"),withIntermediateDirectories:true)
  try Data([1]).write(to:root.appendingPathComponent("cloud/assets/s.png"))
- for title in ["a\\[b]","[draft] \\x","Plain"] { for render in [titleWithoutLinks,serverTitle] {
+ for title in ["a\\[b]","[draft] \\x","Plain","x !\\[y"] { for render in [titleWithoutLinks,serverTitle] {
+  // Text ze serveru je surový; v Markdownu escapovaný, v indexu ne.
+  let comment="c !\\[d",caption="e !\\[f"
   SessionIndex.shared=SessionIndex(file:root.appendingPathComponent(UUID().uuidString+".json"))
   let id=UUID().uuidString.lowercased(),file=root.appendingPathComponent("cloud/"+id+".md")
-  let body=renderSessionTemplate(defaultMarkdownTemplate,title:render(title),screenshots:renderImageBlocks([ImageBlock(name:"s.png",caption:"")],template:nil),text:"")
+  let body=renderSessionTemplate(defaultMarkdownTemplate,title:render(title),screenshots:renderImageBlocks([ImageBlock(name:"s.png",caption:escapeServerMarkdown(caption))],template:nil),text:escapeServerMarkdown(comment))
   try Data(body.utf8).write(to:file);writeSessionTag(file,id)
-  SessionIndex.shared.put(SessionRecord(id:id,file:SessionIndex.key(file),start:0,length:(body as NSString).length,hash:sessionFingerprint(Data(body.utf8)),heading:firstLine(body),title:title,comment:"",template:defaultMarkdownTemplate,images:["s.png"],notes:[:],combined:false,footer:"",files:[file.lastPathComponent:fileHash(file) ?? ""],seen:0,base:SessionIndex.key(URL(fileURLWithPath:topic.folder))))
+  SessionIndex.shared.put(SessionRecord(id:id,file:SessionIndex.key(file),start:0,length:(body as NSString).length,hash:sessionFingerprint(Data(body.utf8)),heading:firstLine(body),title:title,comment:comment,template:defaultMarkdownTemplate,images:["s.png"],notes:["s.png":caption],combined:false,footer:"",files:[file.lastPathComponent:fileHash(file) ?? ""],seen:0,base:SessionIndex.key(URL(fileURLWithPath:topic.folder))))
   let indexed=try previousSessions(for:topic).first{$0.target.session==id}!
   let indexedDraft=try workingDraft(from:indexed,topic:topic,root:try temp(root))
   assert(indexed.titleFromIndex && indexedDraft.title==title,"index title "+title)
+  assert(indexedDraft.comment==comment && indexedDraft.imageNotes?[indexedDraft.images[0]]==caption,"index text "+indexedDraft.comment)
   // Místně upravený blok (otisk nesedí, blok se rozparsuje): název se dál vezme ze záznamu, v novém i starším tvaru.
-  try Data((body+"\nPoznámka\n").utf8).write(to:file)
+  let escapedComment=escapeServerMarkdown(comment);assert(body.contains(escapedComment),"comment in body")
+  try Data(body.replacingOccurrences(of:escapedComment,with:escapedComment+" upraveno").utf8).write(to:file)
   let edited=try previousSessions(for:topic).first{$0.target.session==id}!
   let editedDraft=try workingDraft(from:edited,topic:topic,root:try temp(root))
   assert(edited.titleFromIndex && editedDraft.title==title,"edited block title "+title)
+  // Rozparsovaný blok: text z Markdownu se vrátí z escapované podoby.
+  assert(!edited.textFromIndex && editedDraft.comment==comment+" upraveno" && editedDraft.imageNotes?[editedDraft.images[0]]==caption,"edited text "+editedDraft.comment)
   // Bez indexu (jen xattr) se název rozparsuje z Markdownu.
   SessionIndex.shared=SessionIndex(file:root.appendingPathComponent(UUID().uuidString+".json"))
   let parsed=try previousSessions(for:topic).first{$0.target.session==id}!

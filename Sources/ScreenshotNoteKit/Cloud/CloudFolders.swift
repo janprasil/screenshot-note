@@ -372,7 +372,7 @@ final class CloudFolders {
   let record=records[i]
   guard !record.isTeam else{throw Self.forbidden}
   do{_ = try await send(endpoint,"/api/v1/folders/"+record.id.uuidString.lowercased()+"/trash","POST",c.token,Data("{}".utf8))}
-  catch let failure as CloudFailure where failure.status==404 && failure.code=="not_found"{}
+  catch let failure as CloudFailure where failure.status==404 && failure.code == .notFound{}
   catch let failure as CloudFailure{throw Self.friendly(failure)}
   guard currentConnection()?.token==c.token else{throw CloudFailure.invalid}
   try unlink(record)
@@ -480,7 +480,7 @@ final class CloudFolders {
         let record=records.first(where:{matches($0,topic) && $0.unavailable != true}) else{throw CloudFailure.invalid}
   guard record.topic.canManageCloudFolder else{throw Self.forbidden}
   do{_ = try await send(endpoint,"/api/v1/folders/"+id.uuidString.lowercased()+"/trash","POST",c.token,Data("{}".utf8))}
-  catch let failure as CloudFailure where failure.status==404 && failure.code != "not_found"{throw CloudFailure(L("Server zatím mazání cloudových složek nepodporuje. Nic se nesmazalo."),status:404)}
+  catch let failure as CloudFailure where failure.status==404 && failure.code != .notFound{throw CloudFailure(L("Server zatím mazání cloudových složek nepodporuje. Nic se nesmazalo."),status:404)}
   catch let failure as CloudFailure where failure.status==404{}
   catch let failure as CloudFailure{throw Self.friendly(failure)}
   guard currentConnection()?.token==c.token else{throw CloudFailure.invalid}
@@ -672,9 +672,9 @@ final class CloudFolders {
   let body=try JSONEncoder().encode(settings)
   let data:Data
   do{data=try await send(endpoint,"/api/v1/folders/"+id.uuidString.lowercased(),"PUT",c.token,body)}
-  catch let failure as CloudFailure where failure.status==409 && (failure.code=="folder_conflict" || failure.code==nil) {
+  catch let failure as CloudFailure where failure.status==409 && (failure.code == .folderConflict || failure.code==nil) {
    await refresh(c)
-   throw CloudFailure(L("Změněno na jiném Macu. Načetl jsem novou verzi."),status:409,code:"folder_conflict")
+   throw CloudFailure(L("Změněno na jiném Macu. Načetl jsem novou verzi."),status:409,code:.folderConflict)
   }
   catch let failure as CloudFailure{throw Self.friendly(failure)}
   let result=try JSONDecoder().decode(FolderEnvelope<RemoteFolder>.self,from:data).data
@@ -694,11 +694,11 @@ final class CloudFolders {
  }
  static func friendly(_ failure:CloudFailure)->CloudFailure {
   switch failure.code {
-  case "folder_name_taken":return failure.withMessage(L("Cloudová složka s tímto názvem už existuje. Zvol jiný název."))
-  case "folder_limit":return failure.withMessage(L("Byl dosažen limit počtu cloudových složek."))
-  case "not_found":return failure.withMessage(L("Cloudová složka už na serveru neexistuje."))
-  case "folder_trashed":return failure.withMessage(L("Cloudová složka je v Koši na webu. Obnov ji na webu, pak ji půjde upravit."))
-  case "role_forbidden":return failure.withMessage(forbidden.message)
+  case .folderNameTaken?:return failure.withMessage(L("Cloudová složka s tímto názvem už existuje. Zvol jiný název."))
+  case .folderLimit?:return failure.withMessage(L("Byl dosažen limit počtu cloudových složek."))
+  case .notFound?:return failure.withMessage(L("Cloudová složka už na serveru neexistuje."))
+  case .folderTrashed?:return failure.withMessage(L("Cloudová složka je v Koši na webu. Obnov ji na webu, pak ji půjde upravit."))
+  case .roleForbidden?:return failure.withMessage(forbidden.message)
   default:return failure
   }
  }
@@ -737,13 +737,13 @@ final class CloudFolders {
     data=try await send(endpoint,path,"PUT",c.token,try JSONEncoder().encode(AITitleChange(enabled:enable,notice:enable ? Self.aiTitleNotice:nil)))
    } else {data=try await request(endpoint,path,c.token,4096)}
   }
-  catch let failure as CloudFailure where failure.status==404 && failure.code != "not_found"{throw CloudFailure(L("Server zatím AI názvy relací nepodporuje."),status:404,code:failure.code)}
+  catch let failure as CloudFailure where failure.status==404 && failure.code != .notFound{throw CloudFailure(L("Server zatím AI názvy relací nepodporuje."),status:404,code:failure.code)}
   catch let failure as CloudFailure {
    switch failure.code {
-   case "plan_required":throw failure.withMessage(L("AI názvy relací potřebují aktivní cloudový tarif nebo zkušební období."))
-   case "ai_disabled":throw failure.withMessage(L("AI názvy relací zatím nejsou dostupné."))
-   case "ai_notice_outdated":throw failure.withMessage(L("Text o předání dat se změnil. Aktualizuj aplikaci, nebo AI názvy zapni v nastavení složky na webu."))
-   case "ai_title_unavailable":throw failure.withMessage(L("AI názvy relací teď nejsou dostupné. Zkus to později."))
+   case .planRequired?:throw failure.withMessage(L("AI názvy relací potřebují aktivní cloudový tarif nebo zkušební období."))
+   case .aiDisabled?:throw failure.withMessage(L("AI názvy relací zatím nejsou dostupné."))
+   case .aiNoticeOutdated?:throw failure.withMessage(L("Text o předání dat se změnil. Aktualizuj aplikaci, nebo AI názvy zapni v nastavení složky na webu."))
+   case .aiTitleUnavailable?:throw failure.withMessage(L("AI názvy relací teď nejsou dostupné. Zkus to později."))
    default:throw Self.friendly(failure)
    }
   }
@@ -761,7 +761,7 @@ final class CloudFolders {
   guard record.topic.canManageCloudFolder else{throw Self.forbidden}
   let data:Data
   do {data=try await send(endpoint,"/api/v1/folders/"+id.uuidString.lowercased()+"/default-title","PUT",c.token,try JSONEncoder().encode(["default_title":value]))}
-  catch let failure as CloudFailure where failure.status==404 && failure.code != "not_found"{throw CloudFailure(L("Server zatím výchozí název nepodporuje."),status:404,code:failure.code)}
+  catch let failure as CloudFailure where failure.status==404 && failure.code != .notFound{throw CloudFailure(L("Server zatím výchozí název nepodporuje."),status:404,code:failure.code)}
   catch let failure as CloudFailure {throw Self.friendly(failure)}
   let saved=try JSONDecoder().decode(FolderEnvelope<DefaultTitleSetting>.self,from:data).data.default_title
   guard currentConnection()?.token==c.token,let index=records.firstIndex(where:{matches($0,topic)}) else{throw CloudFailure.invalid}
@@ -798,7 +798,7 @@ final class CloudFolders {
   let value=remote.default_title.flatMap{validDefaultTitle($0) ? $0:nil}
   if value != DefaultTitle.global{DefaultTitle.global=value}
  }
- static var forbidden:CloudFailure{CloudFailure(L("Týmovou složku může přejmenovat, nastavit nebo smazat jen vlastník nebo správce týmu."),status:403,code:"role_forbidden")}
+ static var forbidden:CloudFailure{CloudFailure(L("Týmovou složku může přejmenovat, nastavit nebo smazat jen vlastník nebo správce týmu."),status:403,code:.roleForbidden)}
  // Požadavek během běžícího průchodu se nezahodí; další průchod (všech nebo vybraných složek) proběhne hned po něm.
  private var againAll=false,againFolders=Set<UUID>()
  // Složky, jejichž poslední průchod selhal; chybu a odstup smaže až jejich úspěch.
@@ -2224,7 +2224,7 @@ extension CloudFolders {
     next.subfolder=result.subfolder_id?.uuidString.lowercased();next.location=result.location_revision.value;index.put(next)
     patch(record.id,result.subfolder_id,result.location_revision.value)
    }
-   catch let failure as CloudFailure where failure.status==409 && failure.code=="location_conflict" {
+   catch let failure as CloudFailure where failure.status==409 && failure.code == .locationConflict {
     guard isCurrent(topic,token:token) else{throw CloudFailure.invalid}
     // Server vyhrává: relace jde tam, kde ji má cloud.
     guard let current=failure.details.flatMap({try? JSONDecoder().decode(LocationConflict.self,from:$0)})?.current else{back(record,nil);continue}
@@ -2233,7 +2233,7 @@ extension CloudFolders {
     patch(record.id,current.subfolder_id,current.location_revision.value)
     let text=LF("Relaci „%@“ mezitím přesunul někdo jiný. Je tam, kde ji má cloud.",record.title);if !messages.contains(text){say(text)}
    }
-   catch let failure as CloudFailure where failure.status==409 && failure.code=="session_trashed"{continue}
+   catch let failure as CloudFailure where failure.status==409 && failure.code == .sessionTrashed{continue}
    catch let failure as CloudFailure where failure.isRoleForbidden{back(record,LF("Relaci „%@“ v týmové složce smí přesunout jen autor nebo správce. Vrátil jsem ji na místo.",record.title))}
    // Holá 404 (proxy, nasazení) spadne do přechodné chyby níž.
    catch let failure as CloudFailure where [400,409].contains(failure.status) || failure.isConfirmedNotFound{back(record,LF("Relaci „%@“ nešlo v cloudu přesunout. Vrátil jsem ji na místo.",record.title))}
@@ -2256,7 +2256,7 @@ extension CloudFolders {
   let data:Data
   do{data=try await send(endpoint,"/api/v1/folders/"+folder.uuidString.lowercased()+"/subfolders","POST",c.token,try JSONSerialization.data(withJSONObject:body))}
   catch let failure as CloudFailure {
-   if ["parent_not_found","subfolder_conflict"].contains(failure.code ?? ""){await refresh(c)}
+   if failure.has(.parentNotFound,.subfolderConflict){await refresh(c)}
    throw Self.friendlySubfolder(failure)
   }
   let created=try JSONDecoder().decode(SubfolderEnvelope.self,from:data).data
@@ -2277,16 +2277,16 @@ extension CloudFolders {
   if let url=resolvedSubfolders[SessionIndex.key(base)]?[id],fm.fileExists(atPath:url.path){return url}
   return SessionIndex.shared.subfolderLinks(base:base)[id].flatMap{fm.fileExists(atPath:$0.path) ? URL(fileURLWithPath:$0.path,isDirectory:true):nil}
  }
- static var invalidSubfolderName:CloudFailure{CloudFailure(L("Název podsložky může mít 1–100 znaků bez / \\ : * ? \" < > |, nesmí začínat tečkou a „assets“ je vyhrazený pro složku obrázků."),status:400,code:"invalid_subfolder_name")}
- static var subfolderForbidden:CloudFailure{CloudFailure(L("Podsložky týmové složky spravuje jen vlastník nebo správce týmu."),status:403,code:"role_forbidden")}
+ static var invalidSubfolderName:CloudFailure{CloudFailure(L("Název podsložky může mít 1–100 znaků bez / \\ : * ? \" < > |, nesmí začínat tečkou a „assets“ je vyhrazený pro složku obrázků."),status:400,code:.invalidSubfolderName)}
+ static var subfolderForbidden:CloudFailure{CloudFailure(L("Podsložky týmové složky spravuje jen vlastník nebo správce týmu."),status:403,code:.roleForbidden)}
  static func friendlySubfolder(_ failure:CloudFailure)->CloudFailure {
   switch failure.code {
-  case "subfolder_name_taken":return failure.withMessage(L("Podsložka s tímto názvem už existuje."))
-  case "subfolder_depth_limit":return failure.withMessage(L("Podsložky mohou mít nejvýš dvě úrovně."))
-  case "subfolder_limit":return failure.withMessage(L("Složka může mít nejvýš 500 podsložek."))
-  case "parent_not_found","subfolder_conflict":return failure.withMessage(L("Podsložky se mezitím změnily. Načetl jsem aktuální stav, zkus to znovu."))
-  case "invalid_subfolder_name":return failure.withMessage(invalidSubfolderName.message)
-  case "role_forbidden":return failure.withMessage(subfolderForbidden.message)
+  case .subfolderNameTaken?:return failure.withMessage(L("Podsložka s tímto názvem už existuje."))
+  case .subfolderDepthLimit?:return failure.withMessage(L("Podsložky mohou mít nejvýš dvě úrovně."))
+  case .subfolderLimit?:return failure.withMessage(L("Složka může mít nejvýš 500 podsložek."))
+  case .parentNotFound?,.subfolderConflict?:return failure.withMessage(L("Podsložky se mezitím změnily. Načetl jsem aktuální stav, zkus to znovu."))
+  case .invalidSubfolderName?:return failure.withMessage(invalidSubfolderName.message)
+  case .roleForbidden?:return failure.withMessage(subfolderForbidden.message)
   case nil where failure.status==404:return failure.withMessage(L("Server zatím podsložky nepodporuje."))
   default:return friendly(failure)
   }
@@ -2306,7 +2306,8 @@ extension CloudFolders {
   let note=try JSONDecoder().decode(FolderEnvelope<LinkedNote>.self,from:data).data
   guard note.id==id,note.deleting != true,note.trashed_at==nil,let folder=note.folder_id,
         let record=records.first(where:{mine($0) && $0.id==folder && $0.remoteDeleted != true && $0.unavailable != true}) else{return .unknown}
-  let title=unescapeServerMarkdown(note.title).trimmingCharacters(in:.whitespacesAndNewlines)
+  // API vrací surový text, server nic neescapuje (CLOUD-REST.md).
+  let title=note.title.trimmingCharacters(in:.whitespacesAndNewlines)
   if record.stopped==true {
    guard let local=Topics.local.first(where:{$0.formerCloudFolderID==folder && $0.formerCloudOwnerID==record.owner && $0.formerCloudOrigin==record.origin}) else{return .unknown}
    return .stopped(record.topic,local:local,title:title)
@@ -2324,16 +2325,16 @@ extension CloudFolders {
    for (index,bytes) in data.enumerated() {
     let name=UUID().uuidString+".png"
     try bytes.write(to:root.appendingPathComponent(name),options:.atomic);names.append(name)
-    let caption=unescapeServerMarkdown(note.captions[index]);if !caption.isEmpty{notes[name]=caption}
+    let caption=note.captions[index];if !caption.isEmpty{notes[name]=caption}
    }
   } catch {for name in names{try? fm.removeItem(at:root.appendingPathComponent(name))};throw error}
   // Týmová relace: doplnit smí autor nebo správce, jako u stažené relace.
   let mayChange=topic.canManageCloudFolder || note.author?.id==account.0
   let original=CloudLibrary.CloudEdit.Fields(title:note.title,comment:note.comment,captions:note.captions)
-  let title=unescapeServerMarkdown(note.title)
+  let title=note.title
   // Cíl bez souboru: okno ho bere jako uloženou relaci (jen přidávat snímky a měnit text), uložení použije remote.
   let target=PreviousSessionTarget(path:root.appendingPathComponent("cloud-session.md").path,start:0,length:0,original:"",fingerprint:"remote:"+id.uuidString.lowercased(),session:id.uuidString.lowercased())
-  var draft=Draft(images:names,comment:unescapeServerMarkdown(note.comment),title:title,topic:topic,previous:target,imageNotes:notes)
+  var draft=Draft(images:names,comment:note.comment,title:title,topic:topic,previous:target,imageNotes:notes)
   draft.remote=RemoteBase(title:title.isEmpty ? DefaultTitle.resolve(topic):title,shas:data.map(sessionFingerprint),original:original,revision:stamp?.revision?.value,mayChange:mayChange)
   // Čekající úprava textu z fronty se zobrazí místo serverové verze, aby se druhou úpravou neztratila.
   if let queued=queuedEdit(id),queued.captions.count==names.count {

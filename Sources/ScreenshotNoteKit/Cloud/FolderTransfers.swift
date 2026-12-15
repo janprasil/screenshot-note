@@ -147,7 +147,7 @@ enum FolderDialogs {
     guard response == .alertSecondButtonReturn,let renamed=name(title) else{return nil};title=renamed;continue
    }
    do{return try await CloudFolders.shared.create(title,team:choice)}
-   catch let error as CloudFailure where error.code=="folder_name_taken" {await CloudFolders.shared.refresh(CloudLibrary.shared.connection)}
+   catch let error as CloudFailure where error.code == .folderNameTaken {await CloudFolders.shared.refresh(CloudLibrary.shared.connection)}
   }
   throw CloudFailure.invalid
  }

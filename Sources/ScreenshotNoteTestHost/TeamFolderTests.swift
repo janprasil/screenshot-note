@@ -31,7 +31,7 @@ import AppKit
    let items=path.contains("state=trashed") || !member[user]! || !path.contains(folderID.uuidString.lowercased()) ? []:notes.enumerated().filter{!trashed.contains($0.element)}.map{["id":$0.element.uuidString,"updated_at":"t1","trashed_at":NSNull(),"author":["id":authors[$0.offset].uuidString,"name":names[authors[$0.offset]]!]] as [String:Any]}
    return try JSONSerialization.data(withJSONObject:["data":items,"pagination":["has_more":false]])
   }
-  guard member[user]!,let i=notes.firstIndex(where:{path.contains($0.uuidString.lowercased())}) else{throw CloudFailure("404",status:404,code:"not_found")}
+  guard member[user]!,let i=notes.firstIndex(where:{path.contains($0.uuidString.lowercased())}) else{throw CloudFailure("404",status:404,code:.notFound)}
   details+=1
   return try JSONSerialization.data(withJSONObject:["data":["id":notes[i].uuidString,"title":"Bug \(i)","comment":"Text","template":"# {title}\n\nAutor: {author}\n\n{screenshots}\n\n{text}\n","captions":[""],"updated_at":"t1","created_at":"2026-04-0\(i+1)T10:00:00Z","author":["id":authors[i].uuidString,"name":names[authors[i]]!],"images":[["index":1,"path":"/api/v1/sessions/"+notes[i].uuidString.lowercased()+"/images/1"]]]])
  },send:{_,path,_,_,_ in
@@ -75,8 +75,8 @@ import AppKit
  assert(posts==["/api/v1/sessions/"+notes[0].uuidString.lowercased()+"/trash"])
  print("PASS: member keeps deletion of another member's note local with one notice, own note goes to web Trash")
  // Člen nemění nastavení týmové složky; server se nevolá.
- do{_ = try await store.update(store.topics[1]);assertionFailure("Member updated team folder")}catch let failure as CloudFailure{assert(failure.code=="role_forbidden")}
- do{try await store.trashFolder(store.topics[1]);assertionFailure("Member trashed team folder")}catch let failure as CloudFailure{assert(failure.code=="role_forbidden")}
+ do{_ = try await store.update(store.topics[1]);assertionFailure("Member updated team folder")}catch let failure as CloudFailure{assert(failure.code == .roleForbidden)}
+ do{try await store.trashFolder(store.topics[1]);assertionFailure("Member trashed team folder")}catch let failure as CloudFailure{assert(failure.code == .roleForbidden)}
  assert(posts.count==1)
  // Ztráta členství: skryto, soubory i mapování zůstávají, nic se nestahuje ani nemaže.
  let before=snapshot(dirA),listed=lists.count,fetched=details;member[userA]=false

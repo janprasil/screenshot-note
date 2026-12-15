@@ -37,7 +37,7 @@ import AppKit
  let c=cloudFixtureConnection();var connection:CloudConnection?=nil,remote:[String:Any]=["session_template":NSNull(),"file_template":NSNull(),"revision":"1"],puts=0
  let defaults=TemplateDefaults(store:store,connection:{connection},request:{_,_,_ in try JSONSerialization.data(withJSONObject:["data":remote])},send:{_,_,_,body in
   puts+=1;let sent=try JSONSerialization.jsonObject(with:body) as! [String:Any]
-  guard sent["revision"] as? String==remote["revision"] as? String else{throw CloudFailure("409",status:409,code:"templates_conflict")}
+  guard sent["revision"] as? String==remote["revision"] as? String else{throw CloudFailure("409",status:409,code:.templatesConflict)}
   remote=["session_template":sent["session_template"]!,"file_template":sent["file_template"]!,"revision":String(Int(remote["revision"] as! String)!+1)]
   return try JSONSerialization.data(withJSONObject:["data":remote])
  })

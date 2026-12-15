@@ -46,7 +46,7 @@ import AppKit
   if path=="/api/v1/me"{return try cloudFixtureMe(owner,teams:[["id":team.uuidString,"kind":"team","name":"Tým","role":"member"]])}
   if path=="/api/v1/folders"{return try JSONSerialization.data(withJSONObject:["data":[folder(personal,"Osobní"),folder(teamFolder,"Týmová",owner:team)]])}
   if path=="/api/v1/account/default-title"{return try JSONSerialization.data(withJSONObject:["data":["folder_id":NSNull(),"default_title":account]])}
-  throw CloudFailure("404",status:404,code:"not_found")
+  throw CloudFailure("404",status:404,code:.notFound)
  },send:{_,path,method,_,body in
   let value=try JSONSerialization.jsonObject(with:body) as! [String:Any];sent.append((path,method,value))
   if path=="/api/v1/account/default-title"{account=value["default_title"] ?? NSNull();return try JSONSerialization.data(withJSONObject:["data":["folder_id":NSNull(),"default_title":account]])}
@@ -65,7 +65,7 @@ import AppKit
  try await store.setDefaultTitle(topic,nil);assert(sent[1].2["default_title"] is NSNull && store.topics.first{$0.cloudFolderID==personal}!.defaultTitle==nil)
  // Člen týmu výchozí název složky nezmění; nic se neodešle.
  let member=store.topics.first{$0.cloudFolderID==teamFolder}!
- do{try await store.setDefaultTitle(member,"X");assertionFailure("Member changed default title")}catch let failure as CloudFailure{assert(failure.code=="role_forbidden")}
+ do{try await store.setDefaultTitle(member,"X");assertionFailure("Member changed default title")}catch let failure as CloudFailure{assert(failure.code == .roleForbidden)}
  assert(sent.count==2)
  // Místní změna globálního názvu se při synchronizaci pošle na server.
  // Změna pro jiný účet se sem neposílá a hodnotu serveru nepřepíše.

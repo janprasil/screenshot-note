@@ -101,7 +101,8 @@ final class CloudTransport: NSObject, URLSessionTaskDelegate {
     case 409, 410: message = L("Přenos zatím nelze dokončit. Zkus jej později znovu; lokální data zůstávají zachovaná.")
     default: message = LF("Cloud vrátil chybu HTTP %ld.", http.statusCode)
    }
-   throw CloudFailure(message, status: http.statusCode, retryAfter: max(retry, code == "upload_incomplete" ? 90 : 0), code: code, reason: error?["reason"] as? String, details: error.flatMap { try? JSONSerialization.data(withJSONObject: $0) })
+   // Přítomný důvod jiného typu (null, číslo) není „bez důvodu“; z 404 pak nevznikne smazání.
+   throw CloudFailure(message, status: http.statusCode, retryAfter: max(retry, code == "upload_incomplete" ? 90 : 0), code: code, reason: error?["reason"].map { ($0 as? String) ?? "invalid" }, details: error.flatMap { try? JSONSerialization.data(withJSONObject: $0) })
   }
   return data
  }

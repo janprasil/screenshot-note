@@ -967,7 +967,8 @@ final class CloudFolders {
    for record in index.cloudRecords(base:base,folder:folderID) where record.trashed==true {
     guard let id=UUID(uuidString:record.id),let found=userRestored(record,base:base) else{continue}
     do{_ = try await send(endpoint,"/api/v1/sessions/"+record.id+"/restore","POST",token,Data("{}".utf8))}
-    catch let failure as CloudFailure where failure.status==404 {
+    // 404 bez obálky API (proxy, nasazení) se zkusí znovu příště.
+    catch let failure as CloudFailure where failure.status==404 && failure.code=="not_found" {
      index.remove(record)
      if failure.notFoundReason == .retention{say(LF("Relaci „%@“ nelze obnovit: cloudová kopie byla smazána po konci předplatného. Místní soubory zůstávají.",record.title))}
      continue
@@ -1767,6 +1768,11 @@ final class CloudFolders {
    let same=record.map{$0.note.map{old in old.title==note.title && old.comment==note.comment && old.captions==note.captions && effectiveSessionTemplate(old.template)==effectiveSessionTemplate(note.template) && (!note.template.contains("{author}") || old.author==note.author)
     && old.comments==note.comments && old.comment_template==note.comment_template && old.image_template==note.image_template && old.issues==note.issues && old.tags==note.tags} ?? false && $0.render==cloudRenderVersion && $0.shas==next.shas} ?? false
    next.fallback=record?.fallback;index.put(next);markFallback(&next);sections.append((next,order));if !same{refreshed.insert(next.id)}
+  }
+  // Relace mimo oba seznamy, kterou kontrola nesmazala ani nepřesunula (neznámý důvod 404, 404 bez obálky, limit kontrol): blok zůstává.
+  let listed=Set((items+trashed).map{$0.id.uuidString.lowercased()})
+  for record in index.cloudRecords(base:base,folder:folderID) where !listed.contains(record.id) && record.stem != nil && record.trashed != true && present(record) {
+   sections.append((record,items.count+sections.count))
   }
   for item in trashed {
    guard var record=index.cloud(item.id,base:base),record.stem != nil,record.trashed != true else{continue}

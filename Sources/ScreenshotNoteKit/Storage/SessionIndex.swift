@@ -289,11 +289,14 @@ func migrateLegacyMarkers(in folder:URL,skip:Set<String> = []) {
  let files=listed.filter{$0.pathExtension.lowercased()=="md" && !skip.contains($0.lastPathComponent)}
  let pattern=try! NSRegularExpression(pattern:"<!-- screenshot-note:v1 ([A-Za-z0-9+/=]+) -->\\n?")
  // Složka je hotová, až když se zapsaly všechny soubory; nepovedený zápis se zopakuje při další synchronizaci.
- var failed=false
+ var failed=false,unreadable=false
  index.batch {
   for file in files {
+   // Příliš velký soubor se přeskočí jako dřív (značky v něm nehledáme).
+   if let size=(try? fm.attributesOfItem(atPath:file.path))?[.size] as? Int,size>markdownReadLimit{continue}
    // Nečitelný soubor (iCloud placeholder, práva) není soubor bez značek: složka se dokončí až po jeho přečtení.
-   guard let data=try? boundedData(file,max:markdownReadLimit) else{failed=true;continue}
+   // Do pokusů se nepočítá: soubor se může stáhnout kdykoli později a čtení je levné.
+   guard let data=try? boundedData(file,max:markdownReadLimit) else{unreadable=true;continue}
    guard let text=String(data:data,encoding:.utf8),text.contains("<!-- screenshot-note:") else{continue}
    let ns=text as NSString
    var strips:[(NSRange,NSRange,SessionMetadata)]=[]
@@ -320,13 +323,14 @@ func migrateLegacyMarkers(in folder:URL,skip:Set<String> = []) {
    }
    if placed.count==1 && placed[0].0==0 && placed[0].1==total{writeSessionTag(file,placed[0].2.sessionID)}else{tagCombinedFile(file)}
   }
-  // Trvale nečitelný nebo nezapsatelný soubor nesmí spouštět migraci při každé synchronizaci.
+  // Trvale nezapsatelný soubor nesmí spouštět zápis migrace při každé synchronizaci.
   let key=SessionIndex.key(folder)
   if failed {
    markerMigrationFailures[key,default:0]+=1
    guard markerMigrationFailures[key,default:0]>=markerMigrationAttempts else{return}
    stateLog.error("legacy marker migration gave up after \(markerMigrationAttempts, privacy: .public) passes")
   }
+  if unreadable{return}
   markerMigrationFailures[key]=nil;index.markMigrated(folder)
  }
 }

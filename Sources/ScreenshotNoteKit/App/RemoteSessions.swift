@@ -224,7 +224,12 @@ extension AppDelegate {
    let name=UUID().uuidString+".png"
    guard moveRemoteItem(root.appendingPathComponent(image),to:folder.appendingPathComponent(name)) else{continue}
    // Stejná kontrola jako u snímku z Macu; odmítnutý snímek se vrátí a počká zvlášť.
-   do{try draft.appendShot(name,root:folder,context:false,request:nil)}catch{_ = moveRemoteItem(folder.appendingPathComponent(name),to:root.appendingPathComponent(image));continue}
+   do{try draft.appendShot(name,root:folder,context:false,request:nil)}
+   catch{
+    if moveRemoteItem(folder.appendingPathComponent(name),to:root.appendingPathComponent(image)){continue}
+    // Vrácení selhalo: snímek zůstane v konceptu jako dřív, aby nezůstal v cílové složce bez záznamu.
+    NSLog("Screenshot Note: rejected remote shot could not be moved back, kept in the draft");draft.images.append(name)
+   }
    renamed[name]=image
    notes.apply(image,as:name,to:&draft)
   }

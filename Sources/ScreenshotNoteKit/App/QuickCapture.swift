@@ -48,9 +48,12 @@ extension AppDelegate {
   request?.folderID.flatMap{id in Topics.all.first{$0.id==id && !Topics.hasNoLocalDirectory($0)}}
  }
  /// Složka samostatné relace: zvolená, jinak výchozí; zmizelá zvolená složka je chyba, ne tichá záměna.
+ /// Chybějící adresář se odmítne hned, stejně jako při uložení (snímek i záznam se pak vůbec nespustí).
  func quickTopic(_ request:CaptureRequest?)throws->Topic{
-  guard request?.folderID != nil else{return Topics.initialTopic}
-  guard let topic=requestedTopic(request) else{throw CloudFailure(L("Složka už neexistuje nebo nemá místní adresář."))}
+  let topic:Topic
+  if request?.folderID == nil{topic=Topics.initialTopic}
+  else{guard let requested=requestedTopic(request) else{throw CloudFailure(L("Složka už neexistuje nebo nemá místní adresář."))};topic=requested}
+  if FolderDialogs.isMissing(topic){throw CloudFailure(LF("Místní adresář složky %@ chybí.",topic.displayName))}
   return topic
  }
  /// Neuložená samostatná relace se neztratí a nepřimíchá se do konceptu.

@@ -1343,14 +1343,14 @@ final class CloudFolders {
    let target=trash.appendingPathComponent(image);try? fm.createDirectory(at:target.deletingLastPathComponent(),withIntermediateDirectories:true)
    if own.contains(image){if (try? fm.moveItem(at:assets.appendingPathComponent(image),to:target)) != nil{moved.append(image)
     // Video jde s posterem, aby se po obnovení dalo přejmenovat spolu s ním.
-    for (source,side) in zip(assetVideoFiles(assets,image),assetVideoFiles(trash,image)) where fm.fileExists(atPath:source.path) && !fm.fileExists(atPath:side.path){try? fm.moveItem(at:source,to:side)}}}
+    for (source,side) in zip(assetVideoFiles(assets,image),assetVideoFiles(trash,image)) where fm.fileExists(atPath:source.path) && !fm.fileExists(atPath:side.path){bestEffort("restored video move"){try fm.moveItem(at:source,to:side)}}}}
    else if (try? fm.copyItem(at:assets.appendingPathComponent(image),to:target)) != nil{copied.append(image)}
   }
   return (moved,copied)
  }
  /// Kopie sdílených obrázků z .trash zmizí, jen pokud jsou netknuté.
  private func removeTrashCopies(_ record:SessionRecord,base:URL) {
-  for image in record.trashCopies ?? []{let url=trashURL(base).appendingPathComponent("assets/"+image);if fileHash(url)==record.files["assets/"+image]{try? fm.removeItem(at:url)}}
+  for image in record.trashCopies ?? []{let url=trashURL(base).appendingPathComponent("assets/"+image);if fileHash(url)==record.files["assets/"+image]{bestEffort("trash copy removal"){try fm.removeItem(at:url)}}}
  }
  /// Web přesunul do koše relaci z kořene: do .trash jde jen její Markdown a vlastní obrázky.
  private func trashRoot(_ record:SessionRecord,base:URL) {
@@ -1507,7 +1507,8 @@ final class CloudFolders {
      guard bestEffort("retained session move",{try fm.moveItem(at:markdown,to:target)}) else{return false}
      if !renamed.isEmpty,let text=(try? boundedData(target,max:markdownReadLimit)).flatMap({String(data:$0,encoding:.utf8)}) {
       let output=rewriteImageLinks(text,order:record.images,rename:renamed)
-      if output != text,bestEffort("retained image links write",{try Data(output.utf8).write(to:target,options:.atomic)}){writeSessionTag(target,record.id)}
+      // Štítek relace se zapíše i po nepovedeném přepisu odkazů (jako dřív), aby soubor nepřišel o ID.
+      if output != text{bestEffort("retained image links write"){try Data(output.utf8).write(to:target,options:.atomic)};writeSessionTag(target,record.id)}
      }
     }
    } else {
@@ -1534,10 +1535,10 @@ final class CloudFolders {
    let name=uniqueName(stem){candidate in [ext,"context.json","har","mp4","frames"].contains{fm.fileExists(atPath:trash.appendingPathComponent(candidate+"."+$0).path)}}+"."+ext
    let sources=[assets.appendingPathComponent(image)]+assetContextFiles(assets,image)+assetVideoFiles(assets,image)
    let targets=[trash.appendingPathComponent(name)]+assetContextFiles(trash,name)+assetVideoFiles(trash,name)
-   do {
+   guard bestEffort("retained image move",{
     try fm.createDirectory(at:trash,withIntermediateDirectories:true)
     for (source,target) in zip(sources,targets) where fm.fileExists(atPath:source.path){if own.contains(image){try fm.moveItem(at:source,to:target)}else{try fm.copyItem(at:source,to:target)}}
-   } catch{return nil}
+   }) else{return nil}
    if name != image{renamed[image]=name}
   }
   return renamed
@@ -2151,14 +2152,14 @@ extension CloudFolders {
  private func relocate(_ record:SessionRecord,from:URL,to target:URL,base:URL)->SessionRecord? {
   guard record.trashed != true,record.stem==nil else{return nil}
   let index=SessionIndex.shared
-  guard (try? fm.createDirectory(at:target,withIntermediateDirectories:true)) != nil else{return nil}
+  guard bestEffort("relocate directory",{try fm.createDirectory(at:target,withIntermediateDirectories:true)}) else{return nil}
   if !isRoot(record,base) {
    // Starší adresář relace se přesune celý.
    let directory=record.directory,markdown=URL(fileURLWithPath:record.file).lastPathComponent
    guard fm.fileExists(atPath:directory.path) else{return nil}
    if SessionIndex.key(directory.deletingLastPathComponent())==SessionIndex.key(target){return record}
    let destination=target.appendingPathComponent(mergedName(directory.lastPathComponent){fm.fileExists(atPath:target.appendingPathComponent($0).path)},isDirectory:true)
-   guard (try? fm.moveItem(at:directory,to:destination)) != nil else{return nil}
+   guard bestEffort("relocate session directory move",{try fm.moveItem(at:directory,to:destination)}) else{return nil}
    var next=record;next.file=SessionIndex.key(destination.appendingPathComponent(markdown));next.inode=itemIdentity(destination);index.put(next);return next
   }
   var next=record,markdown=URL(fileURLWithPath:record.file)
@@ -2166,7 +2167,7 @@ extension CloudFolders {
   if SessionIndex.key(markdown.deletingLastPathComponent()) != SessionIndex.key(target) {
    let stem=markdown.deletingPathExtension().lastPathComponent
    let destination=target.appendingPathComponent(mergedName(stem){fm.fileExists(atPath:target.appendingPathComponent($0+".md").path)}+".md")
-   guard (try? fm.moveItem(at:markdown,to:destination)) != nil else{return nil}
+   guard bestEffort("relocate session move",{try fm.moveItem(at:markdown,to:destination)}) else{return nil}
    if let hash=next.files.removeValue(forKey:markdown.lastPathComponent){next.files[destination.lastPathComponent]=hash}
    markdown=destination;next.file=SessionIndex.key(destination)
   }
@@ -2178,9 +2179,15 @@ extension CloudFolders {
     let name=mergedName(stem){candidate in [ext,"context.json","har","mp4","frames"].contains{fm.fileExists(atPath:targetAssets.appendingPathComponent(candidate+"."+$0).path)}}+"."+ext
     let sources=[sourceAssets.appendingPathComponent(image)]+assetContextFiles(sourceAssets,image)+assetVideoFiles(sourceAssets,image)
     let targets=[targetAssets.appendingPathComponent(name)]+assetContextFiles(targetAssets,name)+assetVideoFiles(targetAssets,name)
-    try? fm.createDirectory(at:targetAssets,withIntermediateDirectories:true)
-    for (source,destination) in zip(sources,targets) where fm.fileExists(atPath:source.path){if own.contains(image){try? fm.moveItem(at:source,to:destination)}else{try? fm.copyItem(at:source,to:destination)}}
-    if name != image{renamed[image]=name}
+    // Nepřesunutý obrázek zůstane pod svým názvem; nový název dostane jen ten, který na cíl opravdu došel.
+    bestEffort("relocate assets directory"){try fm.createDirectory(at:targetAssets,withIntermediateDirectories:true)}
+    // Každý soubor zvlášť jako dřív; o názvu rozhoduje obrázek (první zdroj).
+    var placed=false
+    for (n,(source,destination)) in zip(sources,targets).enumerated() where fm.fileExists(atPath:source.path) {
+     let ok=bestEffort("relocate image move",{if own.contains(image){try fm.moveItem(at:source,to:destination)}else{try fm.copyItem(at:source,to:destination)}})
+     if n==0{placed=ok}
+    }
+    if placed && name != image{renamed[image]=name}
    }
   }
   if !renamed.isEmpty {

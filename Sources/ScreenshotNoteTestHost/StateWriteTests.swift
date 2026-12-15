@@ -32,7 +32,8 @@ import CryptoKit
  let (placeholder,_)=legacyMarkdown("CLOUDY-ID","Placeholder","Text",["c1.png"]),placeholderFile=cloudy.appendingPathComponent("Cloudy.md")
  try placeholder.write(to:placeholderFile,atomically:true,encoding:.utf8)
  try fm.setAttributes([.posixPermissions:0o000],ofItemAtPath:placeholderFile.path)
- migrateLegacyMarkers(in:cloudy)
+ // Nečitelnost se nepočítá do pokusů: soubor stažený později z iCloudu se zmigruje i po mnoha průchodech.
+ for _ in 0...markerMigrationAttempts{migrateLegacyMarkers(in:cloudy)}
  try fm.setAttributes([.posixPermissions:0o644],ofItemAtPath:placeholderFile.path)
  assert(!SessionIndex.shared.isMigrated(cloudy),"unreadable file leaves the folder unmigrated")
  migrateLegacyMarkers(in:cloudy)
@@ -45,7 +46,7 @@ import CryptoKit
  for pass in 1..<markerMigrationAttempts{migrateLegacyMarkers(in:stuck);assert(!SessionIndex.shared.isMigrated(stuck),"still retrying after \(pass)")}
  migrateLegacyMarkers(in:stuck)
  assert(SessionIndex.shared.isMigrated(stuck),"gives up after the last attempt")
- print("PASS: an unreadable legacy Markdown file (iCloud placeholder) keeps its folder unmigrated, and a permanently unwritable one stops retrying after a fixed number of passes")
+ print("PASS: an unreadable legacy Markdown file (iCloud placeholder) keeps its folder unmigrated however many passes run, and a permanently unwritable one stops retrying after a fixed number of passes")
 
  // Přeložená hláška nese Retry-After, důvod, detaily i příznak týmu původní chyby.
  var original=CloudFailure("raw",status:429,retryAfter:42,code:.folderLimit,reason:"why",malformedReason:true,details:Data("{\"a\":1}".utf8));original.team=true

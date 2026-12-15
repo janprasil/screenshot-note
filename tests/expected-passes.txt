@@ -99,6 +99,7 @@ PASS: retention: failed move keeps the index record and files, no notice
 PASS: retention: 404 reason retention moves active, edited and subfolder sessions with video and context to .trash, renames on name clash and rewrites links, keeps web-trashed files, notifies once
 PASS: retention: later syncs and trash cleanup skip retained .trash files
 PASS: retention: restore answered by a 404 without API envelope keeps the index record for a retry
+PASS: retention: restore answered by a 404 with an unknown reason keeps the index record for a retry
 PASS: retention: user restore from .trash after retention keeps files and explains why
 PASS: retention: transport parses error.reason, absent reason stays nil, null reason is not a deletion, HTML 404 has no not-found reason
 PASS: retention: error in the middle of the check loop still notifies about sessions already moved

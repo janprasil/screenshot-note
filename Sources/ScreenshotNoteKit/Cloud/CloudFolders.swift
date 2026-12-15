@@ -967,10 +967,13 @@ final class CloudFolders {
    for record in index.cloudRecords(base:base,folder:folderID) where record.trashed==true {
     guard let id=UUID(uuidString:record.id),let found=userRestored(record,base:base) else{continue}
     do{_ = try await send(endpoint,"/api/v1/sessions/"+record.id+"/restore","POST",token,Data("{}".utf8))}
-    // 404 bez obálky API (proxy, nasazení) se zkusí znovu příště.
-    catch let failure as CloudFailure where failure.status==404 && failure.code=="not_found" {
-     index.remove(record)
-     if failure.notFoundReason == .retention{say(LF("Relaci „%@“ nelze obnovit: cloudová kopie byla smazána po konci předplatného. Místní soubory zůstávají.",record.title))}
+    // Záznam zahodí jen známý důvod 404; neznámý důvod i 404 bez obálky API (proxy, nasazení) se zkusí znovu příště.
+    catch let failure as CloudFailure where failure.notFoundReason != nil {
+     switch failure.notFoundReason {
+      case .unknown?,nil: continue
+      case .retention?: index.remove(record);say(LF("Relaci „%@“ nelze obnovit: cloudová kopie byla smazána po konci předplatného. Místní soubory zůstávají.",record.title))
+      case .deleted?,.blocked?: index.remove(record)
+     }
      continue
     }
     // Cizí relaci v týmu obnovit nelze; soubory zůstanou a znovu se to nezkouší.

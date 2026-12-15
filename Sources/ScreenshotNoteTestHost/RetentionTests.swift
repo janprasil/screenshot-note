@@ -126,6 +126,10 @@ import AppKit
  f.restoreBare=true;await store.refresh(c);f.restoreBare=false
  assert(exists(names[4]+".md") && SessionIndex.shared.cloud(notes[4],base:base) != nil && !store.notices.contains{$0.contains("nelze obnovit")})
  print("PASS: retention: restore answered by a 404 without API envelope keeps the index record for a retry")
+ // Obnova z .trash: důvod 404, který tato verze nezná, záznam taky nechá (jako 404 bez obálky).
+ f.restoreReason="legal_hold";await store.refresh(c);f.restoreReason=nil
+ assert(exists(names[4]+".md") && SessionIndex.shared.cloud(notes[4],base:base) != nil && !store.notices.contains{$0.contains("nelze obnovit")})
+ print("PASS: retention: restore answered by a 404 with an unknown reason keeps the index record for a retry")
  // Obnova z .trash po retenci: soubory zůstanou, záznam zmizí a uživatel se to dozví.
  f.states[notes[4]]="retention";f.restoreReason="retention";await store.refresh(c)
  assert(exists(names[4]+".md") && SessionIndex.shared.cloud(notes[4],base:base)==nil && store.notices.contains{$0.contains("nelze obnovit") && $0.contains("předplatného")})
@@ -140,11 +144,12 @@ import AppKit
  catch let failure as CloudFailure{assert(failure.status==404 && failure.reason==nil)}
  ReviewStub.handler={_,_,_ in (404,["error":["code":"not_found","reason":NSNull()]])}
  do{_ = try await CloudTransport.shared.request(CloudEndpoint("https://fixture.invalid")!,"/api/v1/sessions/x",token:c.token,limit:CloudTransport.jsonLimit);assertionFailure("404 accepted")}
- catch let failure as CloudFailure{assert(failure.notFoundReason == .unknown("invalid"))}
+ catch let failure as CloudFailure{assert(failure.reason==nil && failure.malformedReason && failure.notFoundReason == .unknown(nil))}
  ReviewStub.handler={_,_,_ in (404,Data("<!DOCTYPE html><title>404: This page could not be found.</title>".utf8))}
  do{_ = try await CloudTransport.shared.request(CloudEndpoint("https://fixture.invalid")!,"/api/v1/sessions/x",token:c.token,limit:CloudTransport.jsonLimit);assertionFailure("404 accepted")}
  catch let failure as CloudFailure{assert(failure.status==404 && failure.code==nil && failure.reason==nil && failure.notFoundReason==nil)}
  assert(CloudFailure("404",status:404,code:"not_found").notFoundReason == .deleted && CloudFailure("404",status:404,code:"not_found",reason:"x").notFoundReason == .unknown("x"))
+ assert(CloudFailure("404",status:404,code:"not_found",reason:"invalid").notFoundReason == .unknown("invalid") && CloudFailure("404",status:404,code:"not_found",reason:"invalid").notFoundReason != .unknown(nil))
  assert(CloudFailure("404",status:404,code:"folder_not_found").notFoundReason==nil && CloudFailure("410",status:410,code:"not_found").notFoundReason==nil)
  print("PASS: retention: transport parses error.reason, absent reason stays nil, null reason is not a deletion, HTML 404 has no not-found reason")
  try await combinedRetentionTests(root.appendingPathComponent("combined"))

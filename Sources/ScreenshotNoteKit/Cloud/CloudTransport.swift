@@ -10,11 +10,13 @@ struct CloudFailure: LocalizedError {
  var code: String? = nil
  // Strojový důvod chyby, např. "retention" u smazání po konci předplatného.
  var reason: String? = nil
+ // Odpověď nesla `reason` jiného typu než řetězec (null, číslo); `reason` je pak nil.
+ var malformedReason = false
  // Objekt `error` z odpovědi (např. aktuální stav u konfliktu).
  var details: Data? = nil
  // Chyba tarifu týmové složky; řeší ji tým, ne osobní tarif.
  var team = false
- init(_ message: String, status: Int = 0, retryAfter: TimeInterval = 0, code: String? = nil, reason: String? = nil, details: Data? = nil) { self.message = message; self.status = status; self.retryAfter = retryAfter; self.code = code; self.reason = reason; self.details = details }
+ init(_ message: String, status: Int = 0, retryAfter: TimeInterval = 0, code: String? = nil, reason: String? = nil, malformedReason: Bool = false, details: Data? = nil) { self.message = message; self.status = status; self.retryAfter = retryAfter; self.code = code; self.reason = reason; self.malformedReason = malformedReason; self.details = details }
  var errorDescription: String? { message }
  // Kvóta účtu (tarif nebo plné úložiště); 413 resource_limit je jen příliš velký požadavek.
  var isQuota: Bool { status == 402 || (status == 413 && code == "billing_storage_limit") }
@@ -24,11 +26,11 @@ struct CloudFailure: LocalizedError {
  var isRoleForbidden: Bool { status == 403 && code == "role_forbidden" }
  /// Zařízení bez přístupu (odebrané na webu, nebo bez práva); jistotu dá párovací endpoint.
  var isDeviceForbidden: Bool { status == 403 && code == "device_forbidden" }
- /// Důvod 404 z obálky API (`not_found`); 404 bez obálky (proxy, výchozí stránka Next) nebo s jiným kódem je nil.
+ /// Důvod 404 z obálky API (`not_found`) u kteréhokoli endpointu; 404 bez obálky (proxy, výchozí stránka Next) nebo s jiným kódem je nil.
  var notFoundReason: NotFoundReason? {
   guard status == 404, code == "not_found" else { return nil }
   switch reason {
-   case nil: return .deleted
+   case nil: return malformedReason ? .unknown(nil) : .deleted
    case "retention": return .retention
    case "blocked": return .blocked
    case let other?: return .unknown(other)
@@ -36,16 +38,17 @@ struct CloudFailure: LocalizedError {
  }
 }
 
-/// Důvod 404 u relace podle `error.reason` z API; smazat místní kopii smí jen `.deleted`.
+/// Důvod 404 podle `error.reason` z API. Počítá se pro každou 404 s kódem `not_found`, ale `.deleted`
+/// (smazání místní kopie) má význam jen u `GET /api/v1/sessions/{id}`; jinde 404 bez důvodu nic o relaci neříká.
 enum NotFoundReason: Equatable {
  /// Smazání po konci předplatného.
  case retention
  /// Blokace obsahu.
  case blocked
- /// Bez důvodu: relace je smazaná natrvalo (nebo cizí).
+ /// Bez důvodu: u detailu relace je relace smazaná natrvalo (nebo cizí).
  case deleted
- /// Důvod, který tato verze nezná; nic se nemaže ani nepřesouvá.
- case unknown(String)
+ /// Důvod, který tato verze nezná (nil = důvod nebyl řetězec); nic se nemaže ani nepřesouvá.
+ case unknown(String?)
 }
 
 final class CloudTransport: NSObject, URLSessionTaskDelegate {
@@ -102,7 +105,8 @@ final class CloudTransport: NSObject, URLSessionTaskDelegate {
     default: message = LF("Cloud vrátil chybu HTTP %ld.", http.statusCode)
    }
    // Přítomný důvod jiného typu (null, číslo) není „bez důvodu“; z 404 pak nevznikne smazání.
-   throw CloudFailure(message, status: http.statusCode, retryAfter: max(retry, code == "upload_incomplete" ? 90 : 0), code: code, reason: error?["reason"].map { ($0 as? String) ?? "invalid" }, details: error.flatMap { try? JSONSerialization.data(withJSONObject: $0) })
+   let reason = error?["reason"]
+   throw CloudFailure(message, status: http.statusCode, retryAfter: max(retry, code == "upload_incomplete" ? 90 : 0), code: code, reason: reason as? String, malformedReason: reason != nil && !(reason is String), details: error.flatMap { try? JSONSerialization.data(withJSONObject: $0) })
   }
   return data
  }

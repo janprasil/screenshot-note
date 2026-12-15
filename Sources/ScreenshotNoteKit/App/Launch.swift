@@ -9,7 +9,7 @@ public enum ScreenshotNoteApp {
  public static func main() throws {
  if CommandLine.arguments.contains("--language-check"){print(AppLanguage.current);exit(0)}
  // Testy jsou v testovacím hostu; starý přepínač nesmí spustit appku ani snímání.
- if CommandLine.arguments.contains(where:{$0.hasSuffix("-self-test") || $0=="--interactive-ui-tests"}){fputs("Tests run from Screenshot Note Tests.app built by build.sh.\n",stderr);exit(64)}
+ if CommandLine.arguments.contains(where:{$0.hasSuffix("-self-test") || $0=="--interactive-ui-tests"}){fputs("Tests run from \(AppEnvironment.current.appName) Tests.app built by build.sh.\n",stderr);exit(64)}
 
  // Testy a náhledy pracují s vlastním dočasným indexem.
  if CommandLine.arguments.contains(where:{($0.hasSuffix("-test") && $0 != "--preview-test") || $0=="--design-export"}){
@@ -22,7 +22,7 @@ public enum ScreenshotNoteApp {
   try exportDesignPreviews(to:URL(fileURLWithPath:path,isDirectory:true));exit(0)
  }
  let running=NSRunningApplication.runningApplications(withBundleIdentifier:AppEnvironment.current.bundleID).filter{$0.processIdentifier != ProcessInfo.processInfo.processIdentifier}
- // Jiný build (produkce × staging × lokální) se stejným bundle ID: sdílí data, souběžně běžet nesmí a snímek mu posílat nejde.
+ // Starší staging a lokální kopie (před #94) mají produkční bundle ID a data; souběžně s nimi běžet nejde.
  let environment={(bundle:URL?) in bundle.flatMap{Bundle(url:$0)?.object(forInfoDictionaryKey:"ScreenshotNoteEnvironment") as? String}}
  if let other=running.first(where:{environment($0.bundleURL) != environment(Bundle.main.bundleURL)}),!CommandLine.arguments.contains("--preview-test") {
   _ = NSApplication.shared;NSApp.setActivationPolicy(.accessory);NSApp.activate(ignoringOtherApps:true)

@@ -36,7 +36,7 @@ class BuildConfiguration(unittest.TestCase):
         self.assertEqual(config.url_types("test")[0]["CFBundleURLName"], "cz.janprasil.screenshotnote.staging.link")
         # The app derives paths and identifiers from the same table in BridgeWire.swift.
         swift = (Path(__file__).resolve().parents[1] / "Sources/BridgeWire/BridgeWire.swift").read_text()
-        for bundle_id, name in config.IDENTITIES.values():
+        for bundle_id, name, _ in config.IDENTITIES.values():
             self.assertIn(f'"{bundle_id}"', swift)
             label = name.removeprefix("Screenshot Note").strip(" ()")
             if label:

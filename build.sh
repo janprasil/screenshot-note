@@ -120,9 +120,11 @@ print "Vytvořeno: $app"
 if (( install )); then
  installed="$HOME/Applications/$app_name.app"
  backup="$HOME/Library/Application Support/$app_name/App Updates/$(date +%Y%m%d-%H%M%S)"
+ # Jen procesy z instalované kopie tohoto prostředí; cesta se porovnává přesně (pgrep -f by závorky v názvu bral jako regex).
+ installed_pids() { for pid in $(pgrep -x ScreenshotNote); do [[ "$(ps -o comm= -p "$pid")" == "$installed/Contents/MacOS/ScreenshotNote" ]] && print -r -- "$pid"; done; true }
  osascript -e 'tell application id "'"$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Contents/Info.plist")"'" to quit' 2>/dev/null || true
- for _ in {1..20}; do pgrep -fq "$installed/Contents/MacOS/ScreenshotNote" || break; sleep 0.25; done
- pkill -f "$installed/Contents/MacOS/ScreenshotNote" 2>/dev/null || true
+ for _ in {1..20}; do [[ -n "$(installed_pids)" ]] || break; sleep 0.25; done
+ for pid in $(installed_pids); do kill "$pid" 2>/dev/null || true; done
  mkdir -p "$backup" "$HOME/Applications"
  [[ -d "$installed" ]] && ditto "$installed" "$backup/previous-installed.app" && rm -rf "$installed"
  ditto "$app" "$installed"

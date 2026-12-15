@@ -171,7 +171,7 @@ func mapElements(contextFile:URL,imageSize:CGSize?=nil)->[MappedElement]{
  return mapElements(object,capture:capture)
 }
 
-/// Ladicí kopie snímku s obdélníky elementů: `defaults write cz.janprasil.screenshotnote BrowserContextDebugElements -bool true`.
+/// Ladicí kopie snímku s obdélníky elementů: `defaults write cz.janprasil.screenshotnote BrowserContextDebugElements -bool true` (staging a lokální build: bundle ID s `.staging` / `.local`).
 enum ElementDebug {
  static var enabled:Bool{UserDefaults.standard.bool(forKey:"BrowserContextDebugElements")}
  static var folder:URL{fm.temporaryDirectory.appendingPathComponent("ScreenshotNote-elements",isDirectory:true)}

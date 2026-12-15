@@ -62,9 +62,11 @@ func serverTitle(_ title:String)->String {
 let fm = FileManager.default
 // Data appky leží ve složce prostředí (Screenshot Note, … (Staging), … (Local)); ostatní cesty se odvozují od ní.
 let draftRoot = AppEnvironment.current.supportDirectory.appendingPathComponent("Draft", isDirectory: true)
-var destination: URL { URL(fileURLWithPath: UserDefaults.standard.string(forKey:"destination") ?? fm.homeDirectoryForCurrentUser.appendingPathComponent("Documents/ScreenshotNote/Default").path, isDirectory:true) }
+// Výchozí složky mají v názvu prostředí, ať staging a lokální build nepíšou do produkční (a nesynchronizují ji jinam).
+private let environmentSuffix = AppEnvironment.current.label.map{" (\($0))"} ?? ""
+var destination: URL { URL(fileURLWithPath: UserDefaults.standard.string(forKey:"destination") ?? fm.homeDirectoryForCurrentUser.appendingPathComponent("Documents/ScreenshotNote\(environmentSuffix)/Default").path, isDirectory:true) }
 /// Dřívější výchozí složka; instalace, které ji už používají, si ji ponechají.
-let legacyDestination = fm.homeDirectoryForCurrentUser.appendingPathComponent("Pictures/Screenshot Note", isDirectory:true)
+let legacyDestination = fm.homeDirectoryForCurrentUser.appendingPathComponent("Pictures/Screenshot Note\(environmentSuffix)", isDirectory:true)
 /// Stávající instalace bez uložené cesty a složek zůstane u staré výchozí složky, pokud na disku existuje.
 func pinLegacyDestination(_ defaults:UserDefaults = .standard, legacy:URL = legacyDestination) {
  // Prázdný seznam složek (vše přesunuté do cloudu) je jako žádný; výchozí složka pak dál vychází z destination.

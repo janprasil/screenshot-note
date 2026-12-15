@@ -38,4 +38,6 @@ for points in [16,32,128,256,512] {
 let process=Process();process.executableURL=URL(fileURLWithPath:"/usr/bin/iconutil")
 process.arguments=["-c","icns",iconset.path,"-o",output.path]
 try process.run();process.waitUntilExit()
+// exit() přeskočí defer výše.
+try? FileManager.default.removeItem(at:iconset)
 exit(process.terminationStatus)

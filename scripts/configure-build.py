@@ -82,23 +82,24 @@ def link(environment, flag):
 
 
 # Musí odpovídat AppEnvironment v Sources/BridgeWire/BridgeWire.swift.
+# The build calls the staging environment "test" (SCREENSHOT_NOTE_ENV); build.sh --env staging maps to it.
 IDENTITIES = {
-    "production": ("cz.janprasil.screenshotnote", "Screenshot Note"),
-    "test": ("cz.janprasil.screenshotnote.staging", "Screenshot Note (Staging)"),
-    "local": ("cz.janprasil.screenshotnote.local", "Screenshot Note (Local)"),
+    "production": ("cz.janprasil.screenshotnote", "Screenshot Note", "screenshotnote"),
+    "test": ("cz.janprasil.screenshotnote.staging", "Screenshot Note (Staging)", "screenshotnote-test"),
+    "local": ("cz.janprasil.screenshotnote.local", "Screenshot Note (Local)", "screenshotnote-local"),
 }
 
 
 def identity(environment):
     """Vlastní bundle ID a název pro každé prostředí, ať staging a lokální build nesdílí data, Zkratky ani běžící instanci s produkcí."""
-    bundle_id, name = IDENTITIES[environment]
+    bundle_id, name, _ = IDENTITIES[environment]
     return {"CFBundleIdentifier": bundle_id, "CFBundleName": name, "CFBundleDisplayName": name}
 
 
 def url_types(environment):
     """Schéma odkazů z webu podle prostředí, ať odkaz ze stagingu neotevře produkční appku."""
-    scheme = {"production": "screenshotnote", "test": "screenshotnote-test", "local": "screenshotnote-local"}[environment]
-    return [{"CFBundleURLName": IDENTITIES[environment][0] + ".link", "CFBundleURLSchemes": [scheme]}]
+    bundle_id, _, scheme = IDENTITIES[environment]
+    return [{"CFBundleURLName": bundle_id + ".link", "CFBundleURLSchemes": [scheme]}]
 
 
 if __name__ == "__main__" and sys.argv[1:2] == ["--app-name"]:

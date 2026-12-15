@@ -5,8 +5,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/janprasil/screenshot-note-ios",
       "state" : {
-        "revision" : "ee2fa2f624972074f4987af7af22bcfed5f21b49",
-        "version" : "0.2.1"
+        "revision" : "26e646e2ed157ba15157fcd326144b0d3372e5b4",
+        "version" : "0.3.0"
       }
     },
     {

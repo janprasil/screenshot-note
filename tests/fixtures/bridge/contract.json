@@ -1,0 +1,12 @@
+{
+  "protocol": 1,
+  "windowTolerancePoints": 8,
+  "maxListNames": 200,
+  "maxNameChars": 200,
+  "captureErrorCodes": [
+    "disabled",
+    "no-tab",
+    "too-large",
+    "internal"
+  ]
+}

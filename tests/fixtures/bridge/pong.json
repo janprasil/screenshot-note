@@ -1,0 +1,7 @@
+{
+  "type": "pong",
+  "id": "ping-1",
+  "protocol": 1,
+  "enabled": true,
+  "recording": true
+}

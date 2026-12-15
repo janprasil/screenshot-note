@@ -65,7 +65,9 @@ func captureTarget(windows:[[String:Any]],pid:pid_t,screens:[CGRect]=displayBoun
  return nil
 }
 
-/// Bundle pochází z okna s danými bounds (tolerance 8 bodů, zoom stránky přepočte měřítko geometrie).
+/// Tolerance shody okna v bodech, stejná jako v rozšíření (docs/fixtures/contract.json rozšíření).
+let bridgeWindowTolerance:CGFloat=8
+/// Bundle pochází z okna s danými bounds (tolerance `bridgeWindowTolerance`, zoom stránky přepočte měřítko geometrie).
 func bundleMatches(_ data:Data,bounds:[String:CGFloat]?)->Bool {
  guard let bounds else{return true}
  guard let x=bounds["x"],let y=bounds["y"],let width=bounds["width"],let height=bounds["height"],width>0,
@@ -74,7 +76,7 @@ func bundleMatches(_ data:Data,bounds:[String:CGFloat]?)->Bool {
  guard let left=value("screenX"),let top=value("screenY"),let outerWidth=value("outerWidth"),let outerHeight=value("outerHeight"),outerWidth>0 else{return false}
  let scale=width/outerWidth
  guard (0.2...5).contains(scale) else{return false}
- let ok=abs(left*scale-x)<=8 && abs(top*scale-y)<=8 && abs(outerHeight*scale-height)<=8
+ let ok=abs(left*scale-x)<=bridgeWindowTolerance && abs(top*scale-y)<=bridgeWindowTolerance && abs(outerHeight*scale-height)<=bridgeWindowTolerance
  if !ok{contextLog.notice("bundle geometry \(Int(left), privacy: .public),\(Int(top), privacy: .public) \(Int(outerWidth), privacy: .public)x\(Int(outerHeight), privacy: .public) does not match window \(Int(x), privacy: .public),\(Int(y), privacy: .public) \(Int(width), privacy: .public)x\(Int(height), privacy: .public)")}
  return ok
 }
@@ -136,13 +138,15 @@ struct ContextPolicy:Codable,Equatable {
   includeElements=flag(.includeElements,d.includeElements);includeElementText=flag(.includeElementText,d.includeElementText);includeBodies=flag(.includeBodies,d.includeBodies)
   redactHeaders=list(.redactHeaders);redactQueryParams=list(.redactQueryParams)
  }
- /// Jména ze seznamu oddělená čárkou nebo řádkem; bez prázdných a duplicit, limity jako v rozšíření.
+ /// Limity seznamů jako v rozšíření (docs/fixtures/contract.json): nejvýš tolik jmen, každé nejvýš tolik znaků.
+ static let maxNames=200,maxNameChars=200
+ /// Jména ze seznamu oddělená čárkou nebo řádkem; bez prázdných, řídicích znaků a duplicit bez ohledu na velikost písmen.
  static func names(_ values:[String])->[String]{
   var result:[String]=[]
   for value in values.flatMap({$0.components(separatedBy:CharacterSet(charactersIn:",;").union(.newlines))}) {
    let name=value.trimmingCharacters(in:.whitespaces)
-   if !name.isEmpty,name.count<=200,!name.unicodeScalars.contains(where:{CharacterSet.controlCharacters.contains($0)}),!result.contains(where:{$0.caseInsensitiveCompare(name) == .orderedSame}){result.append(name)}
-   if result.count==200{break}
+   if !name.isEmpty,name.count<=maxNameChars,!name.unicodeScalars.contains(where:{CharacterSet.controlCharacters.contains($0)}),!result.contains(where:{$0.caseInsensitiveCompare(name) == .orderedSame}){result.append(name)}
+   if result.count==maxNames{break}
   }
   return result
  }

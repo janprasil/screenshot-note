@@ -100,19 +100,20 @@ final class RemoteCaptureService{
  var now:()->Date={Date(timeIntervalSinceReferenceDate:RemoteCaptureService.uptime())}
  /// Monotónní čas včetně spánku Macu; iPhone mezitím čeká dál.
  static func uptime()->TimeInterval{ScreenCapture.uptime()}
- /// Na seznam displejů iPhone čeká 15 s; odpověď musí odejít dřív, i když požadavek čekal ve frontě.
- static let listBudget:TimeInterval=12
+ /// Na seznam displejů iPhone čeká `LinkTiming.requestTimeout`; odpověď musí odejít dřív, i když požadavek čekal ve frontě.
+ static let listBudget:TimeInterval=LinkTiming.requestTimeout-3
  /// Zámek, kterým tahle instance drží svou složku; úklid jiných instancí ji tak nesmaže.
  private var ownerLock:Int32 = -1
  /// Připojená instance snímá jen do složky, kterou drží zamčenou.
  private var ownsStaging:Bool{!attached || ownerLock >= 0}
- /// Na výsledek snímku iPhone čeká 20 s; rezerva na ukončení procesu a odpověď.
- static let captureBudget:TimeInterval=17
+ /// Na výsledek snímku iPhone čeká `LinkTiming.captureTimeout`; rezerva na ukončení procesu a odpověď.
+ static let captureBudget:TimeInterval=LinkTiming.captureTimeout-3
  /// Nejdelší možná práce na požadavku včetně odeslání; pak se spojení zavře a fronta jde dál.
  static let requestLimit:TimeInterval=30
- static let batchEndLimit:TimeInterval=115
- /// iPhone na seznam čeká 15 s; po této době už odpověď nepřijde včas.
- static let uncorrelatedExpiry:TimeInterval=13
+ /// iPhone na výsledek dávky čeká `LinkTiming.batchEndTimeout`; Mac skončí o 5 s dřív.
+ static let batchEndLimit:TimeInterval=LinkTiming.batchEndTimeout-5
+ /// iPhone na seznam čeká `LinkTiming.requestTimeout`; po této době už odpověď nepřijde včas.
+ static let uncorrelatedExpiry:TimeInterval=LinkTiming.requestTimeout-2
  static func isUncorrelated(_ message:LinkMessage)->Bool{
   switch message{case .listDisplays,.listLibrary:return true;default:return false}
  }
@@ -123,8 +124,8 @@ final class RemoteCaptureService{
  var thumbnailReuse:TimeInterval=30
  /// Nejvýš tolik bajtů snímků čeká v dočasné složce.
  var stagingBudget:Int64=2<<30
- /// Série bez nového snímku se po této době zahodí i se soubory.
- var seriesLifetime:TimeInterval=1800
+ /// Série bez nového snímku se po této době uloží a zahodí; iPhone ji zapomene dřív (`LinkTiming.phoneSeriesLifetime`).
+ var seriesLifetime:TimeInterval=LinkTiming.remoteSeriesLifetime
  /// Nejvýš tolik rozpracovaných sérií; nejstarší ustoupí.
  var maxSeries=20
  /// Nejvýš tolik snímků v jedné sérii.

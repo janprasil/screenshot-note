@@ -224,9 +224,10 @@ func remoteCaptureTests()async throws{
  }
  let part=await shootRegion(CaptureRegion(x:0.25,y:0.5,width:0.5,height:0.25))
  try check(part.failure == nil && system.lastBounds == CGRect(x:-480,y:-180,width:320,height:90),"region bounds: \(String(describing:system.lastBounds)) \(part)")
+ try check(part.region == CaptureRegion(x:0.25,y:0.5,width:0.5,height:0.25),"applied region not reported: \(part)")
  if let size=pixelSize(part.thumbnail){try check(size.0>size.1*3,"region thumbnail keeps the region's shape: \(size)")}
  let malformed=await shootRegion(CaptureRegion(x:0.9,y:0,width:0.5,height:0.5))
- try check(malformed.failure == nil && system.lastBounds == external.bounds,"malformed region takes the whole display: \(String(describing:system.lastBounds))")
+ try check(malformed.failure == nil && system.lastBounds == external.bounds && malformed.region == nil,"malformed region takes the whole display: \(String(describing:system.lastBounds)) \(malformed)")
  print("PASS: a region from the iPhone captures only that rectangle of the display; a malformed region captures the whole display")
 
  // Typované chyby místo tichého selhání.

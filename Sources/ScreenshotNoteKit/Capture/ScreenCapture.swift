@@ -28,7 +28,7 @@ enum ScreenCapture {
   ["-R",[bounds.minX,bounds.minY,bounds.width,bounds.height].map{String(Int($0.rounded()))}.joined(separator:",")]
  }
 
- /// Snímek celého displeje do souboru; `completion` běží jednou na hlavní frontě a hlásí, zda soubor vznikl.
+ /// Snímek oblasti displeje (bounds) do souboru; `completion` běží jednou na hlavní frontě a hlásí, zda soubor vznikl.
  /// Zaseknutý proces se po `timeout` ukončí a snímek selže.
  static func captureDisplay(bounds:CGRect,to file:URL,timeout:TimeInterval=10,completion:@escaping (Bool)->Void){
   let process=process(arguments:regionArguments(bounds),file:file)

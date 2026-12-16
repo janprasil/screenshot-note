@@ -215,7 +215,16 @@ enum NativeHostRegistration {
  /// Každé prostředí má vlastní host; rozšíření ze Store mluví jen s produkčním.
  static let name=AppEnvironment.current.identifier("bridge")
  static let enabledKey="browserBridgeEnabled"
- static let allowedOrigins=["chrome-extension://ncpmdpnmhemklklkakeonmkhoclfngjk/"]
+ static let allowedOrigins=allowedOrigins(for:AppEnvironment.current)
+ /// Každé prostředí pustí jen svůj build rozšíření (dist/, dist-staging/, dist-local/), aby šly mít v Chromu všechny tři.
+ /// ID musí sedět se `scripts/environments.mjs` v repu rozšíření.
+ static func allowedOrigins(for environment:AppEnvironment)->[String]{
+  switch environment{
+  case .production:return ["chrome-extension://ncpmdpnmhemklklkakeonmkhoclfngjk/"]
+  case .test:return ["chrome-extension://ilnmfmmadipjopokdokijlfmopeghman/"]
+  case .local:return ["chrome-extension://bihagocnkaofmhdkjhmdjflddhkkholb/"]
+  }
+ }
  static let browserDirectories=["Google/Chrome","Google/Chrome Beta","Google/Chrome Canary","Microsoft Edge","BraveSoftware/Brave-Browser","Arc/User Data","Chromium"]
  static let helperName="screenshot-note-bridge"
  static var bundledHelper:URL{Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/"+helperName)}

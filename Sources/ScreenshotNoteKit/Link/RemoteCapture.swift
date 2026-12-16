@@ -590,7 +590,7 @@ final class RemoteCaptureService{
   let file=current.directory.appendingPathComponent(UUID().uuidString+".png")
   capturing=true;inFlight=key;onCapturing(true)
   let locks=system.lockCount,layout=system.layoutCount
-  system.capture(display,to:file){[self] ok in
+  system.capture(Self.region(request.region,of:display),to:file){[self] ok in
    capturing=false;inFlight=nil;onCapturing(false)
    // Displej se mohl během snímku odpojit nebo přeskládat; snímek by pak ukazoval něco jiného.
    let size=Int64((try? file.resourceValues(forKeys:[.fileSizeKey]).fileSize) ?? 0)
@@ -635,6 +635,13 @@ final class RemoteCaptureService{
    decoding+=1
    Self.makeThumbnail(file){[self] thumbnail in decoding-=1;answer(thumbnail)}
   }
+ }
+
+ /// Výřez z iPhonu jako displej s menšími bounds; nevalidní nebo chybějící výřez = celý displej.
+ static func region(_ region:CaptureRegion?,of display:RemoteDisplay)->RemoteDisplay{
+  guard let region,let rect=region.rect(in:display.bounds) else{return display}
+  let scale=Double(display.pixelWidth)/max(display.bounds.width,1)
+  return RemoteDisplay(id:display.id,name:display.name,bounds:rect,pixelWidth:max(1,Int((rect.width*scale).rounded())),pixelHeight:max(1,Int((rect.height*scale).rounded())),asleep:display.asleep)
  }
 
  var stagedBytes:Int64{series.values.reduce(0){$0+$1.bytes}+orphans.values.reduce(0,+)}

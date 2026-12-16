@@ -169,6 +169,7 @@ PASS: a version mismatch sends the Mac's protocol version and the list says whic
 PASS: Mac link budgets derive from LinkTiming and answer before the iPhone stops waiting; the Mac keeps a series for the package lifetime
 PASS: iPhone display list: name, pixel size and a small JPEG thumbnail; none when asleep, locked or without permission
 PASS: remote shot captures the whole display into the series, returns its index and a thumbnail, and holds local capture meanwhile
+PASS: a region from the iPhone captures only that rectangle of the display; a malformed region captures the whole display
 PASS: remote shot errors are typed: locked or asleep Mac, missing permission, unplugged or moved display, failed capture, busy Mac, shots under 0.25 s apart, full series, bad target; idle series expire with their files
 PASS: paired iPhone lists displays and takes remote shots through the listener; errors arrive typed
 PASS: a session saved from iPhone shots keeps the ID the iPhone chose

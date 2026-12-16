@@ -24,9 +24,10 @@ func linkPairingSessionTests()async throws{
  func onMain<T>(_ work:()->T)->T{DispatchQueue.main.sync(execute:work)}
  @Sendable func endpoint(_ port:NWEndpoint.Port)->NWEndpoint{.hostPort(host:"127.0.0.1",port:port)}
 
- // Flag: zapnutý jen mimo produkci a jen výslovně.
+ // Flag rozhoduje build (SCREENSHOT_NOTE_LINK), prostředí ne.
  try check(LinkFeature.isEnabled(info:["ScreenshotNoteLinkEnabled":true,"ScreenshotNoteEnvironment":"local"]),"flag off in local build")
- try check(!LinkFeature.isEnabled(info:["ScreenshotNoteLinkEnabled":true,"ScreenshotNoteEnvironment":"production"]),"flag on in production")
+ try check(LinkFeature.isEnabled(info:["ScreenshotNoteLinkEnabled":true,"ScreenshotNoteEnvironment":"production"]),"flag off in production build")
+ try check(!LinkFeature.isEnabled(info:["ScreenshotNoteLinkEnabled":false,"ScreenshotNoteEnvironment":"production"]),"flag on when the build turned it off")
  try check(!LinkFeature.isEnabled(info:["ScreenshotNoteEnvironment":"local"]) && !LinkFeature.isEnabled(info:nil),"flag on without the key")
 
  let host=LinkHost(store:MemoryLinkDeviceStore(macID:UUID()),macName:"Test Mac",advertise:false)

@@ -75,6 +75,9 @@ SCREENSHOT_NOTE_ENV=local ./build.sh
 SCREENSHOT_NOTE_ENV=local SCREENSHOT_NOTE_WEB_ORIGIN=http://localhost:6000 ./build.sh
 # A test build needs an explicit origin; build.sh --env staging below supplies the project's staging origin.
 SCREENSHOT_NOTE_ENV=test SCREENSHOT_NOTE_WEB_ORIGIN=https://YOUR_TEST_HOST ./build.sh
+# The iPhone link is on in every environment; SCREENSHOT_NOTE_LINK=0 builds without it
+# (no NSLocalNetworkUsageDescription and NSBonjourServices, no iPhone settings).
+SCREENSHOT_NOTE_LINK=0 SCREENSHOT_NOTE_ENV=local ./build.sh
 ```
 
 Shortcuts for the two development environments; `--install` replaces the copy of the same environment in `~/Applications` and leaves the others running:

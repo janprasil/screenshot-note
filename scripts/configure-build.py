@@ -72,13 +72,12 @@ def updates(environment, feed, key):
 
 
 def link(environment, flag):
-    """Spojení s iPhonem: zapnuté v lokálním buildu, jinde jen přes SCREENSHOT_NOTE_LINK=1, v produkci nikdy."""
+    """Spojení s iPhonem: zapnuté ve všech prostředích, vypnout jde přes SCREENSHOT_NOTE_LINK=0.
+
+    Prostředí se nepoužívá; parametr zůstává kvůli souměrnosti s updates() a testům po prostředích."""
     if flag not in (None, "0", "1"):
         raise ValueError("SCREENSHOT_NOTE_LINK must be 0 or 1")
-    enabled = environment == "local" if flag is None else flag == "1"
-    if enabled and environment == "production":
-        raise ValueError("iPhone link is not allowed in production builds")
-    return enabled
+    return flag != "0"
 
 
 # Musí odpovídat AppEnvironment v Sources/BridgeWire/BridgeWire.swift.

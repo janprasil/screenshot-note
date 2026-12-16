@@ -1,10 +1,10 @@
 import Foundation
 import ScreenshotNoteLink
 
-/// Spojení s iPhonem je jen v buildech s flagem; produkce ho nemá.
+/// Spojení s iPhonem je jen v buildech s flagem `ScreenshotNoteLinkEnabled` (výchozí zapnutý, `SCREENSHOT_NOTE_LINK=0` ho vypne).
 enum LinkFeature {
  static func isEnabled(info:[String:Any]?)->Bool{
-  info?["ScreenshotNoteLinkEnabled"] as? Bool == true && info?["ScreenshotNoteEnvironment"] as? String != "production"
+  info?["ScreenshotNoteLinkEnabled"] as? Bool == true
  }
  static let enabled=isEnabled(info:Bundle.main.infoDictionary)
 }

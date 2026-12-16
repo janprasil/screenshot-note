@@ -28,6 +28,9 @@ import Foundation
  assert(titled("[x](https://e.test) a ![y](z)")=="\\[x\\](https://e.test) a !\\[y\\](z)\n",titled("[x](https://e.test) a ![y](z)"))
  var issue=RemoteNote(id:note.id,title:"T",comment:"",template:"{issues}",captions:[],images:[]);issue.issues=[.init(url:"https://x.test/1",label:"X-1",title:"T [u](https://evil.example)")]
  assert(cloudSessionBody(issue,images:[])=="- [X-1](<https://x.test/1>) — T \\[u\\](https://evil.example)\n")
+ // Jméno autora taky nevloží odkaz ani obrázek (IN-2), výstup stejný jako web exportMarkdown.
+ var authored=RemoteNote(id:note.id,title:"T",comment:"",template:"{author}",captions:[],images:[]);authored.author=CloudAuthor(id:nil,name:"Eva [win](https://evil.example) ![p](q)")
+ assert(cloudSessionBody(authored,images:[])=="Eva \\[win\\](https://evil.example) !\\[p\\](q)\n",cloudSessionBody(authored,images:[]))
  // Zpětné čtení vrátí původní název i se zpětnými lomítky (jako marked.parseInline na webu).
  for title in ["![x](u) [v](w)","RegEx \\[draft]","a \\\\[b]\\","---","\\---","!\\[literal]"] {
   let line=titled(title).trimmingCharacters(in:.newlines)

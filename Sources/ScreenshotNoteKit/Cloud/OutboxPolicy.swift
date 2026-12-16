@@ -94,3 +94,9 @@ enum OutboxPolicy {
   }
  }
 }
+
+extension CloudFailure {
+ /// Chyba z větví `.park` a `.cooldown`: `OutboxPolicy.disposition` je vrací jen pro `CloudFailure` se statusem.
+ /// Kdyby se to změnilo, fronta nespadne: jiná chyba se zabalí s textem a statusem 0 (místo `as!`).
+ static func of(_ error: Error) -> CloudFailure { error as? CloudFailure ?? CloudFailure(error.localizedDescription) }
+}

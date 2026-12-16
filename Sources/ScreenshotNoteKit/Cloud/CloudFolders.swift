@@ -389,7 +389,8 @@ final class CloudFolders {
  /// Vrátí ukončení synchronizace po nepovedeném znovupropojení.
  func restopStopped(_ local:Topic) {
   guard let i=records.firstIndex(where:{mine($0) && $0.id==local.formerCloudFolderID && $0.owner==local.formerCloudOwnerID && $0.origin==local.formerCloudOrigin && $0.folder.isEmpty}) else{return}
-  var updated=records;updated[i].stopped=true;try? persist(updated)
+  // Selhání se zapíše do logu; složka pak zůstane zapnutá jako po úspěšném znovupropojení.
+  var updated=records;updated[i].stopped=true;bestEffort("stopped folder restore"){try persist(updated)}
  }
  /// Úloha fronty patří složce, jejíž synchronizaci tento Mac ukončil (podle složky, jinak podle relace v indexu).
  func isStopped(folder:UUID?,session:UUID)->Bool {
@@ -617,7 +618,7 @@ final class CloudFolders {
    // Beze změny textu soubor zůstane, jak je (i ve starším tvaru), aby přepis nevypadal jako místní úprava.
    if fields.title==r.title && fields.comment==r.comment && fields.captions==r.images.map({r.notes[$0] ?? ""}){written=true;continue}
    let screenshots=renderImageBlocks(zip(r.images,fields.captions.map(escapeServerMarkdown)).map{ImageBlock(name:$0.0,caption:$0.1)},template:r.imageTemplate)
-   let text=renderSessionTemplate(r.template,title:titleWithoutLinks(fields.title.isEmpty ? (r.fallback.flatMap{$0.isEmpty ? nil:$0} ?? DefaultTitle.global ?? builtInSessionTitle):fields.title),screenshots:screenshots,text:escapeServerMarkdown(fields.comment),author:serverTitle(r.author ?? ""),tags:r.tags ?? [])
+   let text=renderSessionTemplate(r.template,title:titleWithoutLinks(fields.title.isEmpty ? (r.fallback.flatMap{$0.isEmpty ? nil:$0} ?? DefaultTitle.global ?? builtInSessionTitle):fields.title),screenshots:screenshots,text:escapeServerMarkdown(fields.comment),author:titleWithoutLinks(r.author ?? ""),tags:r.tags ?? [])
    guard bestEffort("kept local edit write",{try Data(text.utf8).write(to:file,options:.atomic)}) else{continue}
    writeSessionTag(file,r.id);written=true
   }
@@ -1317,8 +1318,20 @@ final class CloudFolders {
    let target=base.appendingPathComponent(stem+".md")
    try? fm.createDirectory(at:assets,withIntermediateDirectories:true)
    guard (try? Data(output.utf8).write(to:target,options:.withoutOverwriting)) != nil else{continue}
-   for (old,name) in names{try? fm.moveItem(at:directory.appendingPathComponent("assets/"+old),to:assets.appendingPathComponent(name))}
-   try? fm.removeItem(at:source)
+   // Index se přepíše jen po přesunu všech obrázků; jinak se přesuny vrátí a relace zůstane v podsložce (M11).
+   var moved:[(URL,URL)]=[],complete=true
+   for (old,name) in names {
+    let from=directory.appendingPathComponent("assets/"+old),to=assets.appendingPathComponent(name)
+    guard fm.fileExists(atPath:from.path) else{continue}
+    guard bestEffort("flatten image move",{try fm.moveItem(at:from,to:to)}) else{complete=false;break}
+    moved.append((from,to))
+   }
+   guard complete else {
+    for (from,to) in moved{bestEffort("flatten image move back"){try fm.moveItem(at:to,to:from)}}
+    bestEffort("flatten markdown rollback"){try fm.removeItem(at:target)}
+    continue
+   }
+   bestEffort("flatten source removal"){try fm.removeItem(at:source)}
    // Prázdná podsložka (jen skryté soubory) se odstraní.
    if ((fm.enumerator(at:directory,includingPropertiesForKeys:[.isRegularFileKey],options:[.skipsHiddenFiles])?.allObjects as? [URL]) ?? []).allSatisfy({(try? $0.resourceValues(forKeys:[.isRegularFileKey]))?.isRegularFile != true}){try? fm.removeItem(at:directory)}
    var files=[target.lastPathComponent:sessionFingerprint(Data(output.utf8))];for name in names.values{files["assets/"+name]=fileHash(assets.appendingPathComponent(name))}
@@ -1893,7 +1906,9 @@ final class CloudFolders {
   for image in record.images where !image.contains("/") && fm.fileExists(atPath:source.appendingPathComponent(image).path) {
    let stem=(image as NSString).deletingPathExtension,ext=(image as NSString).pathExtension
    let name=mergedName(stem){candidate in [ext,"context.json","har","mp4","frames"].contains{fm.fileExists(atPath:assets.appendingPathComponent(candidate+"."+$0).path)}}+"."+ext
-   for (from,to) in zip([source.appendingPathComponent(image)]+assetContextFiles(source,image)+assetVideoFiles(source,image),[assets.appendingPathComponent(name)]+assetContextFiles(assets,name)+assetVideoFiles(assets,name)) where fm.fileExists(atPath:from.path){try? fm.moveItem(at:from,to:to)}
+   // Nový název dostane obrázek jen po úspěšném přesunu; jinak index dál ukazuje na původní soubor (M11).
+   guard bestEffort("combined image move",{try fm.moveItem(at:source.appendingPathComponent(image),to:assets.appendingPathComponent(name))}) else{continue}
+   for (from,to) in zip(assetContextFiles(source,image)+assetVideoFiles(source,image),assetContextFiles(assets,name)+assetVideoFiles(assets,name)) where fm.fileExists(atPath:from.path){bestEffort("combined image companion move"){try fm.moveItem(at:from,to:to)}}
    if name != image{renamed[image]=name}
   }
   next.images=next.images.map{renamed[$0] ?? $0}

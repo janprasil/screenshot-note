@@ -461,7 +461,7 @@ final class CloudLibrary {
     case .done:settleRemoval(file,sent:item);clearFailure(key)
     // Odmítnutí (neplatný požadavek, cizí relace, zařízení bez práva) opakování nespraví; přílohy zůstávají na serveru.
     case .park:
-     let failure=error as! CloudFailure
+     let failure=CloudFailure.of(error)
      let reason=failure.isRoleForbidden ? LF("Kontext stránky z relace „%@“ v týmové složce smí odebrat jen autor nebo správce. V cloudu zůstal.",sessionTitle(item.sessionID))
       :LF("Server odmítl odebrat kontext stránky z relace „%@“: %@",sessionTitle(item.sessionID),failure.message)
      if !parkRemoval(file,item,reason:reason){holdUnparked(failure,key:key)}
@@ -584,7 +584,7 @@ final class CloudLibrary {
    catch {
     switch OutboxPolicy.disposition(for:error,operation:.tags) {
     case .park(let cause):
-     let rejected=error as! CloudFailure
+     let rejected=CloudFailure.of(error)
      // Starší web: limit štítků přijde jako 409 resource_limit s obecným textem.
      let failure = rejected.status==409 && rejected.has(.resourceLimit) ? rejected.withMessage(CloudTransport.message(.tagLimit,status:409)) : rejected
      let reason:String
@@ -607,7 +607,7 @@ final class CloudLibrary {
       if current.tags==nil && current.sending==nil{try? fm.removeItem(at:file)}else{bestEffort("tag queue write"){try JSONEncoder().encode(current).write(to:file,options:.atomic)}}
      }
     case .cooldown:
-     let failure=error as! CloudFailure
+     let failure=CloudFailure.of(error)
      cooldowns[.edit(id)]=now().addingTimeInterval(max(900,failure.retryAfter)+Double.random(in:0...2));if passQuota==nil{passQuota=failure.message}
     default:
      let (stop,parkIt)=noteFailure(error,key:key)
@@ -732,7 +732,7 @@ final class CloudLibrary {
    catch {
     switch OutboxPolicy.disposition(for:error,operation:.edit) {
     case .park(let cause):
-     let failure=error as! CloudFailure,reason:String
+     let failure=CloudFailure.of(error),reason:String
      switch cause {
      case .sessionTrashed:reason=L("Relace je na webu v koši. Úprava zůstala odložená ve frontě.")
      // Cizí týmová relace: úprava zůstane v místním souboru a znovu se neposílá.
@@ -744,7 +744,7 @@ final class CloudLibrary {
      if parkEditOrHold(file,edit,reason:reason,error:failure),cause == .roleForbidden{onEditConflict?(edit.sessionID,edit.fields)}
     // Úprava nezná složku; tarif nebo úložiště odloží jen ji, ne celou frontu.
     case .cooldown:
-     let failure=error as! CloudFailure
+     let failure=CloudFailure.of(error)
      cooldowns[.edit(edit.sessionID)]=now().addingTimeInterval(max(900,failure.retryAfter)+Double.random(in:0...2));if passQuota==nil{passQuota=failure.message}
     default:
      // Holá 404 a 405 (proxy, nasazení; PATCH server má) jsou přechodné a zkusí se znovu.
@@ -977,7 +977,7 @@ final class CloudLibrary {
       parkJobOrHold(directory,original,reason:uploadParkReason(cause,original))
      case .cooldown:
       // Tarif nebo kapacita zastaví jen knihovnu úlohy; ostatní knihovny pokračují ve stejném průchodu.
-      let failure=error as! CloudFailure,owner=library(original)
+      let failure=CloudFailure.of(error),owner=library(original)
       cooldowns[owner]=now().addingTimeInterval(max(900,failure.retryAfter)+Double.random(in:0...2))
       var reported=failure
       switch owner {

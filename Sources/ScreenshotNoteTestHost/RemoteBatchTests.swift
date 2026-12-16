@@ -253,6 +253,23 @@ func remoteTargetTests()throws{
  try check(RemoteTargets.resolve(.existing(id:lostID),in:library,replacements:&replacements,records:records,lostFolders:[]) == .reject(.unknownSession),"folder still loading is not noAccess")
  try check(RemoteTargets.resolve(.existing(id:"unknown"),in:library,replacements:&replacements,records:records,lostFolders:[]) == .reject(.unknownSession),"unknown session")
  print("PASS: a batch for a session in the Trash goes to one stable replacement with the same name, saved or not; a session from a lost team asks the iPhone for another")
+ // Okno na Macu: neuložené dostane ID jednou, uložené a doplňované si nechá svoje.
+ var unsaved=Draft(images:[],comment:"")
+ let key=RemoteTargets.openKey(&unsaved)
+ try check(UUID(uuidString:key) != nil && unsaved.sessionID == key && RemoteTargets.openKey(&unsaved) == key,"unsaved window key is stable: \(key)")
+ var reopened=Draft(images:[],comment:"");reopened.appendTo="ABC"
+ try check(RemoteTargets.openKey(&reopened) == "abc" && reopened.sessionID == nil,"saved session keeps its id")
+ // Otevřená relace je označená jen jednou; neuložená jde na začátek, uložená zůstane na svém místě.
+ let a=SessionInfo(id:"a",title:"A",updatedAt:Date(),isOpenOnMac:true),b=SessionInfo(id:"b",title:"B",updatedAt:Date())
+ let marked=RemoteTargets.markOpen([a,b],open:SessionInfo(id:"b",title:"Okno",updatedAt:Date()))
+ try check(marked.map(\.id) == ["a","b"] && marked.map(\.isOpenOnMac) == [false,true] && marked[1].title == "B","saved open session: \(marked)")
+ let added=RemoteTargets.markOpen([a,b],open:SessionInfo(id:key,title:"Bez názvu",updatedAt:Date()))
+ try check(added.map(\.id) == [key,"a","b"] && added.map(\.isOpenOnMac) == [true,false,false],"unsaved open session first: \(added)")
+ try check(RemoteTargets.markOpen([a,b],open:nil).allSatisfy{!$0.isOpenOnMac},"no window, nothing open")
+ // Neuložené okno přijímá snímky pod svým ID.
+ let open=DeliveryLibrary(sessions:[DeliveryLibrary.Session(id:key,title:"Bez názvu")],liveFolders:[],liveSubfolders:[:])
+ try check(RemoteTargets.resolve(.existing(id:key),in:open,replacements:&replacements,records:[],lostFolders:[]) == .append(sessionID:key,notices:[]),"open window accepts shots")
+ print("PASS: the session open on the Mac, saved or not, is the only open one in the iPhone library and accepts shots by its id")
 }
 
 /// Záznam na výšku: buffer 256×128 s otočením o 90°, jako iPhone ukládá video z kamery.

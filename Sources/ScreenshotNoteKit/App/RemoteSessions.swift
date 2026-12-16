@@ -22,6 +22,11 @@ extension AppDelegate {
  }
 
  func remoteLibrary()->LibrarySnapshot{
+  // Otevřená relace se počítá vždy čerstvě; uložené relace a složky platí chvíli, nebo do zavření či výměny okna.
+  let current=composer.map(ObjectIdentifier.init)
+  if let cache=remoteLibraryCache,cache.composer==current,Date().timeIntervalSince(cache.at)<Self.remoteLibraryCacheLifetime{
+   return LibrarySnapshot(sessions:RemoteTargets.markOpen(cache.snapshot.sessions,open:openRemoteSession()),folders:cache.snapshot.folders)
+  }
   var folders:[FolderInfo]=[]
   for topic in remoteTopics{
    let kind:FolderKind=topic.cloudFolderID == nil ? .local:(topic.cloudTeam == true ? .team:.cloud)
@@ -29,11 +34,21 @@ extension AppDelegate {
    // Vnořená podsložka nese celou cestu, rodičem je vždy složka.
    for choice in subfolderChoices(topic){folders.append(FolderInfo(id:Self.subfolderID(topic,choice.key),name:subfolderPath(choice.key,in:topic) ?? choice.name,parentFolderID:topic.id,kind:kind))}
   }
-  let open=composer?.draft.previous?.session?.lowercased()
-  let sessions=remoteSessions().prefix(Self.remoteSessionLimit).map{SessionInfo(id:$0.id,title:$0.session.title,folderID:$0.topic.id,updatedAt:$0.session.modified,isOpenOnMac:$0.id == open)}
-  return LibrarySnapshot(sessions:Array(sessions),folders:folders)
+  let saved=Array(remoteSessions().prefix(Self.remoteSessionLimit).map{SessionInfo(id:$0.id,title:$0.session.title,folderID:$0.topic.id,updatedAt:$0.session.modified)})
+  remoteLibraryCache=(LibrarySnapshot(sessions:saved,folders:folders),Date(),current)
+  return LibrarySnapshot(sessions:RemoteTargets.markOpen(saved,open:openRemoteSession()),folders:folders)
  }
  static let remoteSessionLimit=200
+ static let remoteLibraryCacheLifetime:TimeInterval=20
+
+ /// Relace v okně: iPhone do ní fotí, dokud je okno otevřené. Neuložená dostane ID hned, aby na ni šlo mířit.
+ private func openRemoteSession()->SessionInfo?{
+  guard let composer,!terminatingRemote else{return nil}
+  let id=RemoteTargets.openKey(&composer.draft)
+  let title=composer.draft.title.flatMap{$0.isEmpty ? nil:$0} ?? L("Bez názvu")
+  if remoteOpenSince?.id != id{remoteOpenSince=(id,Date())}
+  return SessionInfo(id:id,title:title,folderID:composer.draft.topic?.id,updatedAt:remoteOpenSince?.date ?? Date(),isOpenOnMac:true)
+ }
 
  /// Název cíle série pro indikátor; zjišťuje se jednou za sérii.
  func remoteSessionTitle(_ target:SessionRef,series:UUID)->String?{
@@ -41,7 +56,7 @@ extension AppDelegate {
   let title:String?
   switch target{
   case .new(_,let value,_,_):title=value
-  case .existing(let id):title=remoteSessions().first{$0.id==id.lowercased()}?.session.title
+  case .existing(let id):title=remoteSessions().first{$0.id==id.lowercased()}?.session.title ?? openRemoteSession().flatMap{$0.id==id.lowercased() ? $0.title:nil}
   }
   if remoteTitles.count>=50{remoteTitles.removeAll()}
   if let title{remoteTitles[series]=title}
@@ -57,6 +72,8 @@ extension AppDelegate {
   // Stejná relace může být ve dvou složkách (kopie); platí novější.
   var unique:[LibraryID:DeliveryLibrary.Session]=[:];for s in sessions where unique[s.id]==nil{unique[s.id]=s}
   for session in RemoteTargets.trashed(SessionIndex.shared.all,topics:topics) where unique[session.id]==nil{unique[session.id]=session}
+  // Neuložená relace v okně: snímky z iPhonu přidá okno samo (appendToPending).
+  if let open=openRemoteSession(),unique[open.id]==nil{unique[open.id]=DeliveryLibrary.Session(id:open.id,title:open.title,folderID:open.folderID)}
   return DeliveryLibrary(sessions:Array(unique.values),liveFolders:Set(topics.map(\.id)),liveSubfolders:subfolders,replacements:remoteReplacements)
  }
 
@@ -316,6 +333,19 @@ private var restoringRemoteRoots=Set<String>()
 
 /// Cíl snímků z iPhonu: relace v Koši a ztracený přístup k týmu nad společným `DeliveryResolver`.
 enum RemoteTargets {
+ /// Klíč relace v okně; neuložené okno bez něj dostane ID nové relace předem.
+ static func openKey(_ draft:inout Draft)->String{
+  if let key=(draft.previous?.session ?? draft.appendTo ?? draft.sessionID)?.lowercased(){return key}
+  let id=UUID().uuidString.lowercased();draft.sessionID=id;return id
+ }
+
+ /// Otevřená relace je v seznamu vždy a jako jediná označená; neuložená jde první.
+ static func markOpen(_ sessions:[SessionInfo],open:SessionInfo?)->[SessionInfo]{
+  var list=sessions.map{session in var s=session;s.isOpenOnMac=open?.id == s.id;return s}
+  if let open,!list.contains(where:{$0.id==open.id}){var first=open;first.isOpenOnMac=true;list.insert(first,at:0)}
+  return list
+ }
+
  /// Cloudové relace v Koši na webu; položky dostane náhrada se stejným názvem ve stejné složce.
  static func trashed(_ records:[SessionRecord],topics:[Topic])->[DeliveryLibrary.Session]{
   records.compactMap{record in

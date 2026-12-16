@@ -19,6 +19,10 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate {
  var terminatingRemote=false
  /// Název cílové relace po sériích pro indikátor.
  var remoteTitles:[UUID:String]=[:]
+ /// Knihovna pro iPhone bez otevřené relace; iPhone se ptá po pár sekundách a čtení všech relací je drahé.
+ var remoteLibraryCache:(snapshot:LibrarySnapshot,at:Date,composer:ObjectIdentifier?)?
+ /// Od kdy je relace v okně otevřená; stálé datum, aby se knihovna bez změny neměnila.
+ var remoteOpenSince:(id:String,date:Date)?
  private var folderTimer:Timer?;private var nextFolderRefresh=Date.distantPast
  let recording=RecordingController();var stopEntry:NSMenuItem?;var recordEntry:NSMenuItem?
  /// Okno prohlížeče v popředí při startu záznamu; kontext se po stopu žádá od něj.

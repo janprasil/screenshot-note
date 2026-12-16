@@ -12,13 +12,13 @@ tests = read('Sources/ScreenshotNoteTestHost/**/*.swift')
 found = {
     'functions': sum(len(re.findall(r'^(?:@MainActor )?func \w+Tests?\(\)', s, re.M)) for s in tests.values()),
     'checks': sum(len(re.findall(r'\bassert\(|\bcheck\(', s)) for s in tests.values()),
-    'passes': len(re.findall(r'print\("PASS:', tests.get('Sources/ScreenshotNoteTestHost/main.swift', ''))),
+    'passes': len(re.findall(r'print\(\s*"PASS:', tests.get('Sources/ScreenshotNoteTestHost/main.swift', ''))),
 }
 errors = [f'{k}: {found[k]} < {v}' for k, v in FLOOR.items() if found[k] < v]
 for path, source in read('Sources/ScreenshotNote*/**/*.swift').items():
     if path.startswith('Sources/ScreenshotNoteTestHost/'):
         continue
-    for marker in (r'^(?:@MainActor )?func \w+Tests?\(\)', r'"--[\w-]*self-test"', r'print\("PASS:'):
+    for marker in (r'^(?:@MainActor )?func \w+Tests?\(\)', r'"--[\w-]*self-test"', r'print\(\s*"PASS:'):
         if re.search(marker, source, re.M):
             errors.append(f'{path}: test code ({marker})')
 if '--log' in sys.argv:

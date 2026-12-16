@@ -104,7 +104,7 @@ struct FlexibleString:Decodable {
 /// Vykreslení je stejné jako webový export (lib/markdown.ts), navíc s kontextem z prohlížeče.
 /// assets: s ním se video, které se teď nestáhlo (video.keep), vykreslí jen při existujícím místním MP4.
 func cloudSessionBody(_ note:RemoteNote,images names:[String],contexts:[Int:[String:Data]]=[:],assets:URL?=nil,language:String=AppLanguage.current,timeZone:TimeZone = .current,fallbackTitle:String?=nil)->String {
- let comments=(note.comments ?? []).map{RemoteNote.Comment(author_name:$0.author_name.map(serverTitle),body:escapeServerMarkdown($0.body),created_at:$0.created_at,image_index:$0.image_index)}
+ let comments=(note.comments ?? []).map{RemoteNote.Comment(author_name:$0.author_name,body:escapeServerMarkdown($0.body),created_at:$0.created_at,image_index:$0.image_index)}
  func list(_ items:[RemoteNote.Comment])->String{renderCommentList(items,template:note.comment_template,language:language,timeZone:timeZone)}
  // Stažený kontext dostane stejný callout s odkazy do assets/ jako lokální export.
  var items:[(number:Int,summary:ContextSummary,base:String,har:Bool)]=[]

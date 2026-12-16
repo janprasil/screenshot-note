@@ -87,6 +87,8 @@ import AppKit
   try fm.createDirectory(at:folder.appendingPathComponent("assets"),withIntermediateDirectories:true);try png.write(to:folder.appendingPathComponent("assets/1.png"))
   let body=renderSessionTemplate(defaultMarkdownTemplate,title:"Stejná",screenshots:"![[assets/1.png]]",text:"Text");try body.write(to:markdown,atomically:true,encoding:.utf8)
   var record=SessionRecord(id:id.uuidString.lowercased(),file:SessionIndex.key(markdown),start:0,length:(body as NSString).length,hash:sessionFingerprint(Data(body.utf8)),heading:firstLine(body),title:"Stejná",comment:"Text",template:defaultMarkdownTemplate,images:["1.png"],notes:["1.png":""],combined:false,footer:"",files:[markdown.lastPathComponent:sessionFingerprint(Data(body.utf8)),"assets/1.png":sessionFingerprint(png)],seen:0,base:SessionIndex.key(base),folder:folderID.uuidString.lowercased(),owner:c.ownerID!.uuidString.lowercased(),origin:c.endpoint)
+  // Netknutá podsložka má i kontext stránky: zploští se s obrázkem, podsložka nezůstane.
+  if i==0{let context=folder.appendingPathComponent("assets/1.context.json");try Data("{}".utf8).write(to:context);record.files["assets/1.context.json"]=fileHash(context)}
   record.updated="t1";record.digest=digest(id);record.shas=[sessionFingerprint(png)];record.created=created;SessionIndex.shared.put(record)
   if i==1{try Data("cizí".utf8).write(to:folder.appendingPathComponent("Moje.txt"))}
  }
@@ -95,6 +97,7 @@ import AppKit
  // Netknutá podsložka se zploštila, upravená zůstala; nové relace mají deduplikované názvy.
  assert(items==["Starší 0.md","Starší 1","assets",name+".md",name+" 2.md"].sorted())
  let assets=Set((try fm.contentsOfDirectory(atPath:target.appendingPathComponent("assets").path)))
+ // Kontext odešel s obrázkem (jinak by podsložka Starší 0 zůstala); server ho nemá, takže ho další synchronizace smaže.
  assert(assets==["Starší 0-1.png",name+"-1.png",name+" 2-1.png"] && (try! String(contentsOf:target.appendingPathComponent("Starší 0.md"),encoding:.utf8)).contains("](<assets/Starší 0-1.png>)"))
  assert(fm.fileExists(atPath:target.appendingPathComponent("Starší 1/assets/1.png").path) && (try! String(contentsOf:target.appendingPathComponent(name+" 2.md"),encoding:.utf8)).contains("](<assets/"+name+" 2-1.png>)"))
  let found=try previousSessions(for:store.topics[0]);assert(found.count==4 && found.allSatisfy{$0.target.session != nil})

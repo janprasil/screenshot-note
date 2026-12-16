@@ -1311,20 +1311,27 @@ final class CloudFolders {
    let stem=flatStem(guid ? readableSessionName(record.title,created:parseServerDate(record.created) ?? Date()):directory.lastPathComponent,base:base)
    var output=text,names:[String:String]=[:]
    for (i,image) in record.images.enumerated() {
-    let name=uniqueName(stem+"-\(i+1)"){assetStemTaken(assets,$0) || names.values.contains($0+".png")}+".png"
+    // Volné jméno i pro kontext a video obrázku, které jdou s ním.
+    let name=uniqueName(stem+"-\(i+1)"){candidate in assetStemTaken(assets,candidate) || ["context.json","har"].contains{fm.fileExists(atPath:assets.appendingPathComponent(candidate+"."+$0).path)} || names.values.contains(candidate+".png")}+".png"
     names[image]=name
    }
    output=rewriteImageLinks(output,order:record.images,rename:names)
    let target=base.appendingPathComponent(stem+".md")
    try? fm.createDirectory(at:assets,withIntermediateDirectories:true)
-   // Nejdřív obrázky (vše, nebo nic), Markdown až nakonec: při chybě se vrátí jen přesuny a v kořeni nezůstane soubor bez tagu (M11).
-   let pairs=names.map{(directory.appendingPathComponent("assets/"+$0.key),assets.appendingPathComponent($0.value))}
+   // Nejdřív obrázky s kontextem a videem (vše, nebo nic), Markdown až nakonec: při chybě se vrátí jen přesuny a v kořeni nezůstane soubor bez tagu (M11).
+   let local=directory.appendingPathComponent("assets")
+   let pairs=names.flatMap{old,new in zip([local.appendingPathComponent(old)]+assetContextFiles(local,old)+assetVideoFiles(local,old),[assets.appendingPathComponent(new)]+assetContextFiles(assets,new)+assetVideoFiles(assets,new))}
    guard !fm.fileExists(atPath:target.path),moveAll(pairs,"flatten image move") else{continue}
    guard bestEffort("flatten markdown write",{try Data(output.utf8).write(to:target,options:.withoutOverwriting)}) else{moveBack(pairs.filter{fm.fileExists(atPath:$0.1.path)});continue}
    bestEffort("flatten source removal"){try fm.removeItem(at:source)}
    // Prázdná podsložka (jen skryté soubory) se odstraní.
    if ((fm.enumerator(at:directory,includingPropertiesForKeys:[.isRegularFileKey],options:[.skipsHiddenFiles])?.allObjects as? [URL]) ?? []).allSatisfy({(try? $0.resourceValues(forKeys:[.isRegularFileKey]))?.isRegularFile != true}){try? fm.removeItem(at:directory)}
    var files=[target.lastPathComponent:sessionFingerprint(Data(output.utf8))];for name in names.values{files["assets/"+name]=fileHash(assets.appendingPathComponent(name))}
+   // Otisky kontextu a videa se přenesou pod nový název (soubory se přesunuly beze změny).
+   for (old,new) in names {
+    let o=(old as NSString).deletingPathExtension,n=(new as NSString).deletingPathExtension
+    for suffix in [".context.json",".har",".mp4"]{if let hash=record.files["assets/"+o+suffix]{files["assets/"+n+suffix]=hash}}
+   }
    var notes:[String:String]=[:];for (old,name) in names{notes[name]=record.notes[old]}
    record.file=SessionIndex.key(target);record.images=record.images.map{names[$0] ?? $0};record.notes=notes;record.imageComments=record.imageComments.map{Dictionary($0.map{(names[$0.key] ?? $0.key,$0.value)},uniquingKeysWith:{a,_ in a})};record.files=files;record.flat=true;record.inode=nil
    record.length=(output as NSString).length;record.hash=sessionFingerprint(Data(output.utf8));record.heading=firstLine(output)

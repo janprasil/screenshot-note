@@ -55,11 +55,27 @@ func splitElements(_ caption:String)->(description:String,elements:String) {
 }
 
 /// Komentáře šablonou komentáře, oddělené prázdným řádkem; text je už escapovaný.
+/// `author_name` je surové jméno ze serveru. {name} mimo inline kód se escapuje jako název (IN-2: ze jména nevznikne odkaz),
+/// v `…` jen jako serverový text, aby se neukázala zpětná lomítka; backtick ve jménu je vždy `'` (kód neukončí). Stejně jako web.
 func renderCommentList(_ comments:[RemoteNote.Comment],template:String?,language:String=AppLanguage.current,timeZone:TimeZone = .current)->String {
- comments.map{comment in
+ let source=commentTemplateCodeNames(template ?? defaultCommentTemplate)
+ return comments.map{comment in
   let date=parseServerDate(comment.created_at).map{formatTemplateDate($0,language:language,timeZone:timeZone)} ?? comment.created_at ?? ""
-  return renderParagraphs(template ?? defaultCommentTemplate,["date":date,"name":(comment.author_name ?? "").replacingOccurrences(of:"`",with:"'"),"text":comment.body])
+  let name=comment.author_name ?? ""
+  // .literal: porovnání po znacích, ne po grafémech; jinak backtick s kombinujícím znakem projde (jako web replace).
+  func quoted(_ text:String)->String{text.replacingOccurrences(of:"`",with:"'",options:.literal)}
+  return renderParagraphs(source,["date":date,"name":quoted(titleWithoutLinks(name)),"name-code":quoted(serverTitle(name)),"text":comment.body])
  }.joined(separator:"\n\n")
+}
+/// {name} uvnitř inline kódu šablony (`…` na jednom řádku) se vykreslí jako {name-code}.
+/// Šablona s escapovaným backtickem nebo během backticků kód nerozliší spolehlivě: jméno se pak escapuje všude jako název.
+/// Ručně napsané {name-code} je obyčejné {name}.
+func commentTemplateCodeNames(_ template:String)->String {
+ let template=template.replacingOccurrences(of:"{name-code}",with:"{name}",options:.literal)
+ if ["\\`","``"].contains(where:{template.range(of:$0,options:.literal) != nil}){return template}
+ let expression=try! NSRegularExpression(pattern:"`[^`\n]*`"),ns=template as NSString;var output=template
+ for match in expression.matches(in:template,range:NSRange(location:0,length:ns.length)).reversed(){output=(output as NSString).replacingCharacters(in:match.range,with:ns.substring(with:match.range).replacingOccurrences(of:"{name}",with:"{name-code}",options:.literal))}
+ return output
 }
 
 /// Jeden obrázek pro {screenshots}; popisek a komentáře jsou připravené pro Markdown.
@@ -92,7 +108,7 @@ func checkItemTemplate(_ kind:String,_ value:String)->(valid:Bool,unknown:[Strin
 
 /// Vykreslené komentáře obrázků cloudové relace podle názvu obrázku; čtení popisků je přesně vynechá.
 func cloudImageComments(_ note:RemoteNote,images names:[String],language:String=AppLanguage.current,timeZone:TimeZone = .current)->[String:String]? {
- let comments=(note.comments ?? []).map{RemoteNote.Comment(author_name:$0.author_name.map(serverTitle),body:escapeServerMarkdown($0.body),created_at:$0.created_at,image_index:$0.image_index)}
+ let comments=(note.comments ?? []).map{RemoteNote.Comment(author_name:$0.author_name,body:escapeServerMarkdown($0.body),created_at:$0.created_at,image_index:$0.image_index)}
  var result:[String:String]=[:]
  for (offset,name) in names.enumerated() {
   let text=renderCommentList(comments.filter{$0.image_index==offset+1},template:note.comment_template,language:language,timeZone:timeZone)

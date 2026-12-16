@@ -72,7 +72,9 @@ def updates(environment, feed, key):
 
 
 def link(environment, flag):
-    """Spojení s iPhonem: zapnuté ve všech prostředích, vypnout jde přes SCREENSHOT_NOTE_LINK=0."""
+    """Spojení s iPhonem: zapnuté ve všech prostředích, vypnout jde přes SCREENSHOT_NOTE_LINK=0.
+
+    Prostředí se nepoužívá; parametr zůstává kvůli souměrnosti s updates() a testům po prostředích."""
     if flag not in (None, "0", "1"):
         raise ValueError("SCREENSHOT_NOTE_LINK must be 0 or 1")
     return flag != "0"

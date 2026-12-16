@@ -22,7 +22,7 @@ protocol RemoteCaptureSystem:AnyObject{
  /// Roste s každou změnou rozložení displejů; výřez podle bounds pak nemusí sedět.
  var layoutCount:Int{get}
  var hasScreenAccess:Bool{get}
- /// Celý displej do souboru; `completion` na hlavní frontě.
+ /// Displej nebo jeho výřez (bounds) do souboru; `completion` na hlavní frontě.
  func capture(_ display:RemoteDisplay,to file:URL,completion:@escaping (Bool)->Void)
 }
 
@@ -75,7 +75,7 @@ final class LiveRemoteCaptureSystem:RemoteCaptureSystem{
  }
 }
 
-/// Vzdálená spoušť z iPhonu: seznam displejů s náhledy a snímek celého displeje.
+/// Vzdálená spoušť z iPhonu: seznam displejů s náhledy a snímek displeje nebo jeho výřezu.
 /// Běží na hlavní frontě.
 final class RemoteCaptureService{
  /// Každý proces appky má vlastní složku; pojmenovanou podle PID, aby šly poznat složky ukončených instancí.
@@ -590,7 +590,7 @@ final class RemoteCaptureService{
   let file=current.directory.appendingPathComponent(UUID().uuidString+".png")
   capturing=true;inFlight=key;onCapturing(true)
   let locks=system.lockCount,layout=system.layoutCount
-  system.capture(display,to:file){[self] ok in
+  system.capture(Self.region(request.region,of:display),to:file){[self] ok in
    capturing=false;inFlight=nil;onCapturing(false)
    // Displej se mohl během snímku odpojit nebo přeskládat; snímek by pak ukazoval něco jiného.
    let size=Int64((try? file.resourceValues(forKeys:[.fileSizeKey]).fileSize) ?? 0)
@@ -626,7 +626,8 @@ final class RemoteCaptureService{
     // Snímek vznikl na odemčeném Macu; náhled po zamčení už nejde ven.
     let allowed=system.hasScreenAccess && !system.isLocked && system.lockCount == locks
     shotTaken(device,request.seriesID,index,updated.target)
-    completion(CaptureResult(requestID:request.requestID,indexInSeries:index,thumbnail:allowed ? thumbnail:nil))
+    // Použitý výřez; iPhone bez něj ví, že vznikl snímek celého displeje.
+    completion(CaptureResult(requestID:request.requestID,indexInSeries:index,thumbnail:allowed ? thumbnail:nil,region:Self.appliedRegion(request.region,of:display)))
    }
    // Pomalé dekódování náhledu nezdrží potvrzení přes limit iPhonu.
    ScreenCapture.after(max(0,min(Self.thumbnailWait,deadline-Self.uptime()-1)),since:Self.uptime()){answer(nil)}
@@ -635,6 +636,19 @@ final class RemoteCaptureService{
    decoding+=1
    Self.makeThumbnail(file){[self] thumbnail in decoding-=1;answer(thumbnail)}
   }
+ }
+
+ /// Výřez z iPhonu jako displej s menšími bounds; nevalidní nebo chybějící výřez = celý displej.
+ /// Výřez, který se opravdu použije; nil = celý displej.
+ static func appliedRegion(_ region:CaptureRegion?,of display:RemoteDisplay)->CaptureRegion?{
+  guard let region,region.rect(in:display.bounds) != nil else{return nil}
+  return region
+ }
+
+ static func region(_ region:CaptureRegion?,of display:RemoteDisplay)->RemoteDisplay{
+  guard let region,let rect=region.rect(in:display.bounds) else{return display}
+  let scale=Double(display.pixelWidth)/max(display.bounds.width,1)
+  return RemoteDisplay(id:display.id,name:display.name,bounds:rect,pixelWidth:max(1,Int((rect.width*scale).rounded())),pixelHeight:max(1,Int((rect.height*scale).rounded())),asleep:display.asleep)
  }
 
  var stagedBytes:Int64{series.values.reduce(0){$0+$1.bytes}+orphans.values.reduce(0,+)}

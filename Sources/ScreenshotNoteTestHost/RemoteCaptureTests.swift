@@ -28,8 +28,10 @@ private final class FakeRemoteSystem:RemoteCaptureSystem{
  /// Dokončí zaseknutý snímek.
  var hung:(()->Void)?
  func displays()->[RemoteDisplay]{list}
+ /// Bounds posledního snímku; výřez je menší než displej.
+ var lastBounds:CGRect?
  func capture(_ display:RemoteDisplay,to file:URL,completion:@escaping (Bool)->Void){
-  captures+=1
+  captures+=1;lastBounds=display.bounds
   if display.id == hangs{hung={DispatchQueue.main.async{completion(false)}};return}
   let ok = !captureFails && Self.writePNG(width:display.pixelWidth,height:display.pixelHeight,to:file)
   DispatchQueue.main.async{[self] in duringCapture?();completion(ok)}
@@ -213,6 +215,20 @@ func remoteCaptureTests()async throws{
  let other=await onMain{service.capture(ScreenshotNoteLink.CaptureRequest(seriesID:seriesID,displayID:1,target:target),device:UUID(),completion:$0)}
  try check(other.indexInSeries == 1,"series shared across iPhones: \(other)")
  print("PASS: remote shot captures the whole display into the series, returns its index and a thumbnail, and holds local capture meanwhile")
+ // Výřez: jen obdélník displeje v jeho globálních bodech; nevalidní výřez vyfotí celý displej.
+ let regionSeries=UUID(),regionPhone=UUID()
+ func shootRegion(_ region:CaptureRegion)async->CaptureResult{
+  clock=clock.addingTimeInterval(1)
+  // Vlastní série a iPhone; série výše se dál počítají.
+  return await onMain{service.capture(ScreenshotNoteLink.CaptureRequest(seriesID:regionSeries,displayID:7,target:target,region:region),device:regionPhone,completion:$0)}
+ }
+ let part=await shootRegion(CaptureRegion(x:0.25,y:0.5,width:0.5,height:0.25))
+ try check(part.failure == nil && system.lastBounds == CGRect(x:-480,y:-180,width:320,height:90),"region bounds: \(String(describing:system.lastBounds)) \(part)")
+ try check(part.region == CaptureRegion(x:0.25,y:0.5,width:0.5,height:0.25),"applied region not reported: \(part)")
+ if let size=pixelSize(part.thumbnail){try check(size.0>size.1*3,"region thumbnail keeps the region's shape: \(size)")}
+ let malformed=await shootRegion(CaptureRegion(x:0.9,y:0,width:0.5,height:0.5))
+ try check(malformed.failure == nil && system.lastBounds == external.bounds && malformed.region == nil,"malformed region takes the whole display: \(String(describing:system.lastBounds)) \(malformed)")
+ print("PASS: a region from the iPhone captures only that rectangle of the display; a malformed region captures the whole display")
 
  // Typované chyby místo tichého selhání.
  system.isLocked=true

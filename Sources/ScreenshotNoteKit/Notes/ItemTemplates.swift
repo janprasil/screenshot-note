@@ -62,13 +62,19 @@ func renderCommentList(_ comments:[RemoteNote.Comment],template:String?,language
  return comments.map{comment in
   let date=parseServerDate(comment.created_at).map{formatTemplateDate($0,language:language,timeZone:timeZone)} ?? comment.created_at ?? ""
   let name=comment.author_name ?? ""
-  return renderParagraphs(source,["date":date,"name":titleWithoutLinks(name).replacingOccurrences(of:"`",with:"'"),"name-code":serverTitle(name).replacingOccurrences(of:"`",with:"'"),"text":comment.body])
+  // .literal: porovnání po znacích, ne po grafémech; jinak backtick s kombinujícím znakem projde (jako web replace).
+  func quoted(_ text:String)->String{text.replacingOccurrences(of:"`",with:"'",options:.literal)}
+  return renderParagraphs(source,["date":date,"name":quoted(titleWithoutLinks(name)),"name-code":quoted(serverTitle(name)),"text":comment.body])
  }.joined(separator:"\n\n")
 }
 /// {name} uvnitř inline kódu šablony (`…` na jednom řádku) se vykreslí jako {name-code}.
+/// Šablona s escapovaným backtickem nebo během backticků kód nerozliší spolehlivě: jméno se pak escapuje všude jako název.
+/// Ručně napsané {name-code} je obyčejné {name}.
 func commentTemplateCodeNames(_ template:String)->String {
+ let template=template.replacingOccurrences(of:"{name-code}",with:"{name}",options:.literal)
+ if ["\\`","``"].contains(where:{template.range(of:$0,options:.literal) != nil}){return template}
  let expression=try! NSRegularExpression(pattern:"`[^`\n]*`"),ns=template as NSString;var output=template
- for match in expression.matches(in:template,range:NSRange(location:0,length:ns.length)).reversed(){output=(output as NSString).replacingCharacters(in:match.range,with:ns.substring(with:match.range).replacingOccurrences(of:"{name}",with:"{name-code}"))}
+ for match in expression.matches(in:template,range:NSRange(location:0,length:ns.length)).reversed(){output=(output as NSString).replacingCharacters(in:match.range,with:ns.substring(with:match.range).replacingOccurrences(of:"{name}",with:"{name-code}",options:.literal))}
  return output
 }
 

@@ -19,5 +19,9 @@ func serverMarkdownTests() throws {
  let link=RemoteNote.Comment(author_name:"Eva [win](https://evil.example)",body:"Ahoj",created_at:nil)
  assert(renderCommentList([link],template:"{name}: {text}")=="Eva \\[win\\](https://evil.example): Ahoj")
  assert(renderCommentList([link],template:"`{name}` {name}")=="`Eva [win](https://evil.example)` Eva \\[win\\](https://evil.example)")
+ // Backtick s kombinujícím znakem kód neukončí; okrajové šablony a ručně psané {name-code} jméno escapují jako název (stejně jako web).
+ let accent=renderCommentList([RemoteNote.Comment(author_name:"Eve`\u{301} [x](https://evil) `",body:"Ahoj",created_at:nil)],template:nil)
+ assert(!accent.contains("`\u{301}") && accent.hasPrefix("Ahoj\n\n`Eve'\u{301} [x](https://evil) '`"),accent)
+ for template in ["\\`{name}`","`{name}``","{name-code}"]{assert(renderCommentList([link],template:template).contains("Eva \\[win\\](https://evil.example)"),template)}
  print("PASS: cloud folder names and descriptions are escaped and author names cannot leave their code span")
 }

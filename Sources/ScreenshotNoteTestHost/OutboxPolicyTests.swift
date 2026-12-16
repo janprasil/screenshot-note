@@ -37,6 +37,8 @@ func outboxDispositionTableTests() {
  ]
  for (failure,operation,expected,name) in rows{assert(OutboxPolicy.disposition(for:failure,operation:operation)==expected,name)}
  assert(OutboxPolicy.disposition(for:URLError(.timedOut),operation:.edit) == .retry && OutboxPolicy.disposition(for:CloudFailure.invalid,operation:.removal) == .retry,"local errors retry")
+ // Větve park/cooldown čtou chybu přes CloudFailure.of: API chyba zůstane, jiná se zabalí místo pádu (as!).
+ let quota=f(402);assert(CloudFailure.of(quota).status==402 && CloudFailure.of(URLError(.timedOut)).status==0 && !CloudFailure.of(URLError(.timedOut)).message.isEmpty,"failure unwrap")
  print("PASS: one outbox disposition table for uploads, additions, edits, tags, attachment removals and uploaded attachments")
 }
 

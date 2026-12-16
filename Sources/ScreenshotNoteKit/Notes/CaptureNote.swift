@@ -56,7 +56,7 @@ func unescapeServerMarkdown(_ text:String)->String {
   .replacingOccurrences(of:"(?m)^(\\\\*)\\\\(---[ \\t]*)$",with:"$1$2",options:.regularExpression)
 }
 private func oneLine(_ text:String)->String{text.replacingOccurrences(of:"\r\n",with:" ").replacingOccurrences(of:"\n",with:" ").replacingOccurrences(of:"\r",with:" ")}
-/// Jméno ze serveru (autor, komentující) je vždy jeden řádek a nevloží obrázek.
+/// Jméno komentujícího ze serveru je vždy jeden řádek a nevloží obrázek (autor relace jde přes `titleWithoutLinks`).
 func serverTitle(_ title:String)->String{escapeServerMarkdown(oneLine(title))}
 /// Název relace a issue bez odkazů a obrázků (IN-2, stejně jako web `titleWithoutLinks`): `\ [ ]` se escapují přímo ze vstupu,
 /// takže vykreslený název je původní text i se zpětnými lomítky. Ostatní Markdown (zvýraznění, autolinky) zůstává.

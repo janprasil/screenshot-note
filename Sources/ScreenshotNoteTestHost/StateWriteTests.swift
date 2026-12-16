@@ -9,6 +9,14 @@ import CryptoKit
  // bestEffort: úspěch i selhání vrátí výsledek, chyba nepropadne.
  assert(bestEffort("ok"){try Data("x".utf8).write(to:root.appendingPathComponent("ok.txt"))})
  assert(!bestEffort("missing directory"){try Data("x".utf8).write(to:root.appendingPathComponent("missing/x.txt"),options:.atomic)})
+ // moveAll: všechno, nebo nic. Obsazený cíl druhého souboru vrátí první přesun zpět (M11, přesun obrázků mezi adresáři).
+ let src=root.appendingPathComponent("move-src"),dst=root.appendingPathComponent("move-dst")
+ try fm.createDirectory(at:src,withIntermediateDirectories:true);try fm.createDirectory(at:dst.appendingPathComponent("b.png"),withIntermediateDirectories:true)
+ for name in ["a.png","b.png"]{try Data(name.utf8).write(to:src.appendingPathComponent(name))}
+ let movePairs=["a.png","b.png"].map{(src.appendingPathComponent($0),dst.appendingPathComponent($0))}
+ assert(!moveAll(movePairs,"test move") && fm.fileExists(atPath:src.appendingPathComponent("a.png").path) && !fm.fileExists(atPath:dst.appendingPathComponent("a.png").path),"moveAll rolls back")
+ try fm.removeItem(at:dst.appendingPathComponent("b.png"))
+ assert(moveAll(movePairs+[(src.appendingPathComponent("missing.png"),dst.appendingPathComponent("missing.png"))],"test move") && fm.fileExists(atPath:dst.appendingPathComponent("b.png").path),"moveAll moves all, skips missing")
  print("PASS: bestEffort state writes report failure to the caller and log it instead of dropping it silently")
 
  // Migrace starých značek: nezapsaný soubor nechá složku nedokončenou a další průchod ji dodělá.

@@ -122,7 +122,7 @@ func cloudSessionBody(_ note:RemoteNote,images names:[String],contexts:[Int:[Str
  // Komentář obrázku mimo rozsah obrázků (starší data) zůstane u relace.
  let sessionComments=list(comments.filter{($0.image_index ?? 0)<1 || ($0.image_index ?? 0)>names.count})
  return renderSessionTemplate(note.template,title:titleWithoutLinks(note.title.isEmpty ? (fallbackTitle ?? DefaultTitle.global ?? builtInSessionTitle):note.title),screenshots:renderImageBlocks(blocks,template:note.image_template),text:escapeServerMarkdown(note.comment),
-  comments:sessionComments,author:serverTitle(note.author?.name ?? ""),context:sessionContextMarkdown(items),issues:renderIssueList(note.issues ?? []),tags:note.markdownTags)
+  comments:sessionComments,author:titleWithoutLinks(note.author?.name ?? ""),context:sessionContextMarkdown(items),issues:renderIssueList(note.issues ?? []),tags:note.markdownTags)
 }
 
 /// Kontext uložený v assets/ podle čísla snímku (pro společný soubor, kde se skládá z disku).

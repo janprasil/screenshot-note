@@ -319,8 +319,8 @@ try:
     # Relace z dialogu: 3 kopírování, odmítnuté týmové, výměna na týmový a zpět; nakonec zrušené.
     assert len(shares) == 0 and max(share_calls.count(ident) for ident in set(share_calls)) == 6
     assert share_calls.count('00000000-0000-4000-8000-000000000429') == 1
-    # 12 volání: druhý pokus během Retry-After se na server nedostane.
-    assert len(share_calls) == 17 and share_statuses == [201, 200, 200, 201, 201]
+    # 18 volání (11 chybových relací, 6× sdílená, 1 další); druhý pokus během Retry-After se na server nedostane.
+    assert len(share_calls) == 18 and share_statuses == [201, 200, 200, 201, 201]
     assert all('/auth/' not in path and '/storage/' not in path and '/rest/' not in path for _, path in requests)
     print(result.stdout.strip())
     print('PASS: team folder wire contract (/me libraries, owner fields, library_id, author, membership loss → hidden folder and parked upload without retry loop)')

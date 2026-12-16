@@ -14,6 +14,10 @@ func serverMarkdownTests() throws {
  // Zpětný apostrof ve jménu autora neukončí code span, obrázek zůstane uvnitř.
  let comments=renderCommentList([RemoteNote.Comment(author_name:"Eve` ![p](https://evil.test/p.png) `",body:"Ahoj",created_at:nil)],template:nil)
  let author=comments.components(separatedBy:"\n").last!
- assert(author.hasPrefix("`Eve' ![p](https://evil.test/p.png) '`"),author)
+ assert(author.hasPrefix("`Eve' !\\[p](https://evil.test/p.png) '`"),author)
+ // Mimo kód se jméno escapuje jako název (IN-2): vlastní šablona bez backticků z něj odkaz neudělá; stejný výstup jako web.
+ let link=RemoteNote.Comment(author_name:"Eva [win](https://evil.example)",body:"Ahoj",created_at:nil)
+ assert(renderCommentList([link],template:"{name}: {text}")=="Eva \\[win\\](https://evil.example): Ahoj")
+ assert(renderCommentList([link],template:"`{name}` {name}")=="`Eva [win](https://evil.example)` Eva \\[win\\](https://evil.example)")
  print("PASS: cloud folder names and descriptions are escaped and author names cannot leave their code span")
 }

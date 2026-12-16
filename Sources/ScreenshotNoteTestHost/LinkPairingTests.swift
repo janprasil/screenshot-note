@@ -26,7 +26,8 @@ func linkPairingSessionTests()async throws{
 
  // Flag: zapnutý jen mimo produkci a jen výslovně.
  try check(LinkFeature.isEnabled(info:["ScreenshotNoteLinkEnabled":true,"ScreenshotNoteEnvironment":"local"]),"flag off in local build")
- try check(!LinkFeature.isEnabled(info:["ScreenshotNoteLinkEnabled":true,"ScreenshotNoteEnvironment":"production"]),"flag on in production")
+ try check(LinkFeature.isEnabled(info:["ScreenshotNoteLinkEnabled":true,"ScreenshotNoteEnvironment":"production"]),"flag off in production build")
+ try check(!LinkFeature.isEnabled(info:["ScreenshotNoteLinkEnabled":false,"ScreenshotNoteEnvironment":"production"]),"flag on when the build turned it off")
  try check(!LinkFeature.isEnabled(info:["ScreenshotNoteEnvironment":"local"]) && !LinkFeature.isEnabled(info:nil),"flag on without the key")
 
  let host=LinkHost(store:MemoryLinkDeviceStore(macID:UUID()),macName:"Test Mac",advertise:false)

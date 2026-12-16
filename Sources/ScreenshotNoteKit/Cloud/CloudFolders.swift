@@ -1317,20 +1317,10 @@ final class CloudFolders {
    output=rewriteImageLinks(output,order:record.images,rename:names)
    let target=base.appendingPathComponent(stem+".md")
    try? fm.createDirectory(at:assets,withIntermediateDirectories:true)
-   guard (try? Data(output.utf8).write(to:target,options:.withoutOverwriting)) != nil else{continue}
-   // Index se přepíše jen po přesunu všech obrázků; jinak se přesuny vrátí a relace zůstane v podsložce (M11).
-   var moved:[(URL,URL)]=[],complete=true
-   for (old,name) in names {
-    let from=directory.appendingPathComponent("assets/"+old),to=assets.appendingPathComponent(name)
-    guard fm.fileExists(atPath:from.path) else{continue}
-    guard bestEffort("flatten image move",{try fm.moveItem(at:from,to:to)}) else{complete=false;break}
-    moved.append((from,to))
-   }
-   guard complete else {
-    for (from,to) in moved{bestEffort("flatten image move back"){try fm.moveItem(at:to,to:from)}}
-    bestEffort("flatten markdown rollback"){try fm.removeItem(at:target)}
-    continue
-   }
+   // Nejdřív obrázky (vše, nebo nic), Markdown až nakonec: při chybě se vrátí jen přesuny a v kořeni nezůstane soubor bez tagu (M11).
+   let pairs=names.map{(directory.appendingPathComponent("assets/"+$0.key),assets.appendingPathComponent($0.value))}
+   guard !fm.fileExists(atPath:target.path),moveAll(pairs,"flatten image move") else{continue}
+   guard bestEffort("flatten markdown write",{try Data(output.utf8).write(to:target,options:.withoutOverwriting)}) else{moveBack(pairs.filter{fm.fileExists(atPath:$0.1.path)});continue}
    bestEffort("flatten source removal"){try fm.removeItem(at:source)}
    // Prázdná podsložka (jen skryté soubory) se odstraní.
    if ((fm.enumerator(at:directory,includingPropertiesForKeys:[.isRegularFileKey],options:[.skipsHiddenFiles])?.allObjects as? [URL]) ?? []).allSatisfy({(try? $0.resourceValues(forKeys:[.isRegularFileKey]))?.isRegularFile != true}){try? fm.removeItem(at:directory)}
@@ -1781,7 +1771,7 @@ final class CloudFolders {
    let want=container(item.subfolder,base:base)
    if var saved=record {
     saved.subfolder=item.subfolder;saved.location=item.location_revision?.value ?? saved.location
-    if topic.subfolders != nil,resolved(item.subfolder,base:base),!saved.file.isEmpty,SessionIndex.key(home(saved,base:base)) != SessionIndex.key(want){saved=moveCombinedImages(saved,to:want,file:want.appendingPathComponent(name),base:base);relocated.insert(saved.id)}
+    if topic.subfolders != nil,resolved(item.subfolder,base:base),!saved.file.isEmpty,SessionIndex.key(home(saved,base:base)) != SessionIndex.key(want){if let moved=moveCombinedImages(saved,to:want,file:want.appendingPathComponent(name),base:base){saved=moved;relocated.insert(saved.id)}}
     if saved != record{index.put(saved);record=saved}
    }
    if var saved=record,let updated=item.updated_at,saved.updated==updated,item.revision==nil || item.revision?.value==saved.revision,renderUpToDate(saved.render,title:saved.title,combined:true),present(saved){markFallback(&saved);sections.append((saved,order));continue}
@@ -1899,16 +1889,18 @@ final class CloudFolders {
   if let failure{throw failure}
  }
  /// Obrázky relace společného souboru se přesunou do assets/ jiného adresáře; obsazené názvy dostanou příponu.
- private func moveCombinedImages(_ record:SessionRecord,to target:URL,file:URL,base:URL)->SessionRecord {
+ /// nil = některý přesun selhal: vše se vrátilo a blok zůstává ve svém adresáři (zkusí se při dalším průchodu).
+ private func moveCombinedImages(_ record:SessionRecord,to target:URL,file:URL,base:URL)->SessionRecord? {
   let source=home(record,base:base).appendingPathComponent("assets"),assets=target.appendingPathComponent("assets")
-  var next=record,renamed:[String:String]=[:]
+  var next=record,renamed:[String:String]=[:],moved:[(URL,URL)]=[]
   try? fm.createDirectory(at:assets,withIntermediateDirectories:true)
   for image in record.images where !image.contains("/") && fm.fileExists(atPath:source.appendingPathComponent(image).path) {
    let stem=(image as NSString).deletingPathExtension,ext=(image as NSString).pathExtension
    let name=mergedName(stem){candidate in [ext,"context.json","har","mp4","frames"].contains{fm.fileExists(atPath:assets.appendingPathComponent(candidate+"."+$0).path)}}+"."+ext
-   // Nový název dostane obrázek jen po úspěšném přesunu; jinak index dál ukazuje na původní soubor (M11).
-   guard bestEffort("combined image move",{try fm.moveItem(at:source.appendingPathComponent(image),to:assets.appendingPathComponent(name))}) else{continue}
-   for (from,to) in zip(assetContextFiles(source,image)+assetVideoFiles(source,image),assetContextFiles(assets,name)+assetVideoFiles(assets,name)) where fm.fileExists(atPath:from.path){bestEffort("combined image companion move"){try fm.moveItem(at:from,to:to)}}
+   // Obrázek s kontextem a videem jde jako celek; selhání vrátí všechny přesuny relace a relace zůstane, kde byla (M11).
+   let pairs=Array(zip([source.appendingPathComponent(image)]+assetContextFiles(source,image)+assetVideoFiles(source,image),[assets.appendingPathComponent(name)]+assetContextFiles(assets,name)+assetVideoFiles(assets,name)))
+   guard moveAll(pairs,"combined image move") else{moveBack(moved);return nil}
+   moved+=pairs.filter{fm.fileExists(atPath:$0.1.path)}
    if name != image{renamed[image]=name}
   }
   next.images=next.images.map{renamed[$0] ?? $0}

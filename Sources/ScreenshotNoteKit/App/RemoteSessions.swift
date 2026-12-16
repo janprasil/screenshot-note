@@ -22,6 +22,11 @@ extension AppDelegate {
  }
 
  func remoteLibrary()->LibrarySnapshot{
+  // Otevřená relace se počítá vždy čerstvě; uložené relace a složky platí chvíli, nebo do zavření či výměny okna.
+  let current=composer.map(ObjectIdentifier.init)
+  if let cache=remoteLibraryCache,cache.composer==current,Date().timeIntervalSince(cache.at)<Self.remoteLibraryCacheLifetime{
+   return LibrarySnapshot(sessions:RemoteTargets.markOpen(cache.snapshot.sessions,open:openRemoteSession()),folders:cache.snapshot.folders)
+  }
   var folders:[FolderInfo]=[]
   for topic in remoteTopics{
    let kind:FolderKind=topic.cloudFolderID == nil ? .local:(topic.cloudTeam == true ? .team:.cloud)
@@ -29,17 +34,20 @@ extension AppDelegate {
    // Vnořená podsložka nese celou cestu, rodičem je vždy složka.
    for choice in subfolderChoices(topic){folders.append(FolderInfo(id:Self.subfolderID(topic,choice.key),name:subfolderPath(choice.key,in:topic) ?? choice.name,parentFolderID:topic.id,kind:kind))}
   }
-  let saved=remoteSessions().prefix(Self.remoteSessionLimit).map{SessionInfo(id:$0.id,title:$0.session.title,folderID:$0.topic.id,updatedAt:$0.session.modified)}
-  return LibrarySnapshot(sessions:RemoteTargets.markOpen(Array(saved),open:openRemoteSession()),folders:folders)
+  let saved=Array(remoteSessions().prefix(Self.remoteSessionLimit).map{SessionInfo(id:$0.id,title:$0.session.title,folderID:$0.topic.id,updatedAt:$0.session.modified)})
+  remoteLibraryCache=(LibrarySnapshot(sessions:saved,folders:folders),Date(),current)
+  return LibrarySnapshot(sessions:RemoteTargets.markOpen(saved,open:openRemoteSession()),folders:folders)
  }
  static let remoteSessionLimit=200
+ static let remoteLibraryCacheLifetime:TimeInterval=20
 
  /// Relace v okně: iPhone do ní fotí, dokud je okno otevřené. Neuložená dostane ID hned, aby na ni šlo mířit.
  private func openRemoteSession()->SessionInfo?{
   guard let composer,!terminatingRemote else{return nil}
   let id=RemoteTargets.openKey(&composer.draft)
   let title=composer.draft.title.flatMap{$0.isEmpty ? nil:$0} ?? L("Bez názvu")
-  return SessionInfo(id:id,title:title,folderID:composer.draft.topic?.id,updatedAt:Date(),isOpenOnMac:true)
+  if remoteOpenSince?.id != id{remoteOpenSince=(id,Date())}
+  return SessionInfo(id:id,title:title,folderID:composer.draft.topic?.id,updatedAt:remoteOpenSince?.date ?? Date(),isOpenOnMac:true)
  }
 
  /// Název cíle série pro indikátor; zjišťuje se jednou za sérii.

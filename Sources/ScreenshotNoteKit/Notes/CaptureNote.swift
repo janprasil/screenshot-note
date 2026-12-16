@@ -137,15 +137,6 @@ func filenameFromTitle(_ title: String?) -> String? {
   while safe.utf8.count > 180 { safe.removeLast() }
   return safe.isEmpty ? nil : safe
 }
-func availableFile(base: String, extension ext: String, in directory: URL) -> URL {
-  var n = 1
-  while true {
-    let suffix = n == 1 ? "" : "_\(n)"
-    let candidate = directory.appendingPathComponent(base + suffix + "." + ext)
-    if !fm.fileExists(atPath: candidate.path) { return candidate }
-    n += 1
-  }
-}
 func finish(_ draft: Draft, root: URL, dest: URL, combinedFile: String? = nil, previous: PreviousSessionTarget? = nil)
   throws
 {

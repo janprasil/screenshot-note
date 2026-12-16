@@ -499,22 +499,3 @@ extension Result where Failure == Error {
     do { self = .success(try await body()) } catch { self = .failure(error) }
   }
 }
-
-/// Nejvyšší normální okno jiné aplikace (pořadí CGWindowList je odpředu).
-func frontWindowID() -> CGWindowID? {
-  let own = Int(ProcessInfo.processInfo.processIdentifier)
-  let windows =
-    (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]])
-    ?? []
-  for window in windows {
-    guard (window[kCGWindowLayer as String] as? NSNumber)?.intValue == 0,
-      (window[kCGWindowOwnerPID as String] as? NSNumber)?.intValue != own,
-      let bounds = (window[kCGWindowBounds as String] as? NSDictionary).flatMap({
-        CGRect(dictionaryRepresentation: $0 as CFDictionary)
-      }), bounds.width >= 100, bounds.height >= 100,
-      let number = (window[kCGWindowNumber as String] as? NSNumber)?.uint32Value
-    else { continue }
-    return number
-  }
-  return nil
-}

@@ -391,7 +391,6 @@ func writeSessionTag(_ url: URL, _ value: String) {
   guard bytes.count <= 65536 else { return }
   _ = setxattr(url.path, sessionTagName, bytes, bytes.count, 0, XATTR_NOFOLLOW)
 }
-func removeSessionTag(_ url: URL) { _ = removexattr(url.path, sessionTagName, XATTR_NOFOLLOW) }
 func sessionTagIDs(_ url: URL) -> [String] {
   guard let value = readSessionTag(url) else { return [] }
   if value.hasPrefix("[") { return (try? JSONDecoder().decode([String].self, from: Data(value.utf8))) ?? [] }

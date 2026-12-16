@@ -32,6 +32,8 @@ case "$environment" in
  local) swift scripts/badge-icon.swift Assets/AppIcon.icns "$app/Contents/Resources/AppIcon.icns" L 2E9E5B;;
  *) cp -X Assets/AppIcon.icns "$app/Contents/Resources/AppIcon.icns";;
 esac
+# Code style: fix with `swift format -i -r --parallel Package.swift Sources scripts Assets`.
+swift format lint --strict -r --parallel Package.swift Sources scripts Assets
 python3 tests/localization-keys.py
 python3 tests/test-inventory.py
 cp -R -X Localizations/en.lproj Localizations/cs.lproj "$app/Contents/Resources/"

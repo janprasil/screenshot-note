@@ -8,7 +8,13 @@ let unoptimized: [SwiftSetting] = [.unsafeFlags(["-Onone", "-gnone"], .when(conf
 let testable: [SwiftSetting] = [.unsafeFlags(["-Onone", "-gnone", "-enable-testing"], .when(configuration: .release))]
 
 // App Intents: překladač vypíše konstanty akcí (.swiftconstvalues), build.sh z nich udělá Metadata.appintents.
-let intents: [SwiftSetting] = unoptimized + [.unsafeFlags(["-emit-const-values", "-Xfrontend", "-const-gather-protocols-file", "-Xfrontend", "\(Context.packageDirectory)/scripts/appintents-protocols.json"])]
+let intents: [SwiftSetting] =
+  unoptimized + [
+    .unsafeFlags([
+      "-emit-const-values", "-Xfrontend", "-const-gather-protocols-file", "-Xfrontend",
+      "\(Context.packageDirectory)/scripts/appintents-protocols.json",
+    ])
+  ]
 
 // Sparkle.framework leží v Contents/Frameworks, kam ho kopíruje build.sh.
 let frameworks: [LinkerSetting] = [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]
@@ -30,10 +36,20 @@ let package = Package(
   targets: [
     .target(name: "BridgeWire", swiftSettings: unoptimized),
     .executableTarget(name: "ScreenshotNoteBridge", dependencies: ["BridgeWire"], swiftSettings: unoptimized),
-    .target(name: "ScreenshotNoteKit", dependencies: ["BridgeWire", .product(name: "Sparkle", package: "Sparkle"), .product(name: "ScreenshotNoteLink", package: "screenshot-note-ios")], swiftSettings: testable),
-    .executableTarget(name: "ScreenshotNote", dependencies: ["ScreenshotNoteKit"], swiftSettings: intents, linkerSettings: frameworks),
+    .target(
+      name: "ScreenshotNoteKit",
+      dependencies: [
+        "BridgeWire", .product(name: "Sparkle", package: "Sparkle"),
+        .product(name: "ScreenshotNoteLink", package: "screenshot-note-ios"),
+      ], swiftSettings: testable),
+    .executableTarget(
+      name: "ScreenshotNote", dependencies: ["ScreenshotNoteKit"], swiftSettings: intents, linkerSettings: frameworks),
     // Testy mimo produkční binárku; do .app se nebalí.
-    .executableTarget(name: "ScreenshotNoteTestHost", dependencies: ["ScreenshotNoteKit", "BridgeWire", .product(name: "ScreenshotNoteLink", package: "screenshot-note-ios")], swiftSettings: unoptimized, linkerSettings: frameworks),
+    .executableTarget(
+      name: "ScreenshotNoteTestHost",
+      dependencies: [
+        "ScreenshotNoteKit", "BridgeWire", .product(name: "ScreenshotNoteLink", package: "screenshot-note-ios"),
+      ], swiftSettings: unoptimized, linkerSettings: frameworks),
   ],
   swiftLanguageVersions: [.v5]
 )

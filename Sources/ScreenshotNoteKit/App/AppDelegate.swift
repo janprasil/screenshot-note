@@ -1,7 +1,4 @@
 import AppKit
-import BridgeWire
-import Carbon
-import CoreGraphics
 import ScreenshotNoteLink
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {

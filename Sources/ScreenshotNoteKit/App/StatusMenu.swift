@@ -1,6 +1,15 @@
 import AppKit
 import BridgeWire
 
+/// Template SF Symbol at the status menu's icon size; nil when the symbol does not exist.
+func menuIcon(_ symbol: String) -> NSImage? {
+  let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(
+    NSImage.SymbolConfiguration(pointSize: 16, weight: .regular))
+  image?.size = NSSize(width: 18, height: 18)
+  image?.isTemplate = true
+  return image
+}
+
 extension AppDelegate {
   func installStatusMenu() {
     item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -11,7 +20,7 @@ extension AppDelegate {
       (L("Vyfotit oblast"), "viewfinder", #selector(area)),
       (L("Vyfotit celou obrazovku"), "display", #selector(full)),
       (L("Otevřít relaci"), "square.and.pencil", #selector(resume)),
-      (L("Otevřít složku screenshotů"), "folder", #selector(openFolder)),
+      (L("Otevřít složku screenshotů"), "folder", #selector(openFolder(_:))),
       (L("Cloudová knihovna…"), "icloud", #selector(openCloudSettings)),
       (L("Nastavení…"), "gearshape", #selector(preferences)),
       (L("O aplikaci Screenshot Note…"), "info.circle", #selector(aboutApp)),
@@ -20,11 +29,7 @@ extension AppDelegate {
       if symbol == "gearshape" { menu.addItem(.separator()) }
       let entry = NSMenuItem(title: title, action: action, keyEquivalent: "")
       entry.target = self
-      let icon = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(
-        NSImage.SymbolConfiguration(pointSize: 16, weight: .regular))
-      icon?.size = NSSize(width: 18, height: 18)
-      icon?.isTemplate = true
-      entry.image = icon
+      entry.image = menuIcon(symbol)
       if symbol == "folder" { folderEntry = entry }
       if symbol == "square.and.pencil" { addRecordingItems(to: menu) }
       menu.addItem(entry)
@@ -32,11 +37,7 @@ extension AppDelegate {
         let update = NSMenuItem(
           title: L("Zkontrolovat aktualizace…"), action: #selector(Updates.checkForUpdates(_:)), keyEquivalent: "")
         update.target = Updates.shared
-        let mark = NSImage(systemSymbolName: "arrow.triangle.2.circlepath", accessibilityDescription: nil)?
-          .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 16, weight: .regular))
-        mark?.size = NSSize(width: 18, height: 18)
-        mark?.isTemplate = true
-        update.image = mark
+        update.image = menuIcon("arrow.triangle.2.circlepath")
         updateEntry = update
         menu.addItem(update)
       }
@@ -45,11 +46,7 @@ extension AppDelegate {
         let parked = NSMenuItem(
           title: L("Odložené cloudové položky…"), action: #selector(openParked), keyEquivalent: "")
         parked.target = self
-        let mark = NSImage(systemSymbolName: "exclamationmark.icloud", accessibilityDescription: nil)?
-          .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 16, weight: .regular))
-        mark?.size = NSSize(width: 18, height: 18)
-        mark?.isTemplate = true
-        parked.image = mark
+        parked.image = menuIcon("exclamationmark.icloud")
         parkedEntry = parked
         menu.addItem(parked)
         // Pozastavená synchronizace s důvodem; klik ukáže dialog s řešením.
@@ -66,21 +63,13 @@ extension AppDelegate {
         menu.addItem(paused)
         let missing = NSMenuItem(title: L("Chybí adresář složky…"), action: #selector(openMissing), keyEquivalent: "")
         missing.target = self
-        let warning = NSImage(systemSymbolName: "folder.badge.questionmark", accessibilityDescription: nil)?
-          .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 16, weight: .regular))
-        warning?.size = NSSize(width: 18, height: 18)
-        warning?.isTemplate = true
-        missing.image = warning
+        missing.image = menuIcon("folder.badge.questionmark")
         missing.isHidden = true
         missingEntry = missing
         menu.addItem(missing)
         let unsaved = NSMenuItem(title: L("Neuložené relace…"), action: #selector(openUnsaved), keyEquivalent: "")
         unsaved.target = self
-        let tray = NSImage(systemSymbolName: "tray.and.arrow.down", accessibilityDescription: nil)?
-          .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 16, weight: .regular))
-        tray?.size = NSSize(width: 18, height: 18)
-        tray?.isTemplate = true
-        unsaved.image = tray
+        unsaved.image = menuIcon("tray.and.arrow.down")
         unsaved.isHidden = true
         unsavedEntry = unsaved
         menu.addItem(unsaved)
@@ -101,22 +90,15 @@ extension AppDelegate {
   @objc func full() { capture(full: true) }
   /// Menu bar: Zastavit záznam (jen během záznamu) a Nahrát video, které otevře nastavení záznamu.
   func addRecordingItems(to menu: NSMenu) {
-    func icon(_ symbol: String) -> NSImage? {
-      let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(
-        NSImage.SymbolConfiguration(pointSize: 16, weight: .regular))
-      image?.size = NSSize(width: 18, height: 18)
-      image?.isTemplate = true
-      return image
-    }
     let stop = NSMenuItem(title: L("Zastavit záznam"), action: #selector(stopRecording), keyEquivalent: "")
     stop.target = self
-    stop.image = icon("stop.circle")
+    stop.image = menuIcon("stop.circle")
     stop.isHidden = true
     menu.insertItem(stop, at: 0)
     stopEntry = stop
     let entry = NSMenuItem(title: L("Nahrát video…"), action: #selector(recordFromMenu), keyEquivalent: "")
     entry.target = self
-    entry.image = icon("record.circle")
+    entry.image = menuIcon("record.circle")
     menu.addItem(entry)
     recordEntry = entry
   }
@@ -155,7 +137,7 @@ extension AppDelegate {
         return
       }
       entry.submenu = nil
-      entry.action = #selector(openFolder)
+      entry.action = #selector(openFolder(_:))
       entry.target = self
       entry.representedObject = configuration.folder
     } else {
@@ -165,7 +147,7 @@ extension AppDelegate {
         // Týmová složka má tým v názvu; podtitul říká, kde se ukládá.
         let child = NSMenuItem(
           title: configuration.cloudTeam == true ? configuration.name : configuration.displayName,
-          action: #selector(openConfigurationFolder(_:)), keyEquivalent: "")
+          action: #selector(openFolder(_:)), keyEquivalent: "")
         child.target = self
         child.representedObject = configuration.folder
         child.toolTip = configuration.storageKind + "\n" + configuration.folder
@@ -180,12 +162,9 @@ extension AppDelegate {
       entry.submenu = submenu
     }
   }
-  @objc func openFolder() { if let path = folderEntry?.representedObject as? String { openFolderShowingError(path) } }
-  @objc func openConfigurationFolder(_ sender: NSMenuItem) {
+  /// The single folder entry and each submenu item carry the folder path.
+  @objc func openFolder(_ sender: NSMenuItem) {
     guard let path = sender.representedObject as? String else { return }
-    openFolderShowingError(path)
-  }
-  func openFolderShowingError(_ path: String) {
     do { try openFolderPath(path) } catch { showError(error.localizedDescription) }
   }
   func openFolderPath(_ path: String) throws {

@@ -134,11 +134,10 @@ extension AppDelegate {
     deliveringRecording = true
     let deliver = { (files: CaptureContextFiles?) in
       self.deliveringRecording = false
-      let saveNow = quick
       // „Hned uložit“ pracuje přímo v holding (video tam už leží); úspěch nebo odložení ji odklidí samo.
-      defer { if !saveNow { try? fm.removeItem(at: holding) } }
+      defer { if !quick { try? fm.removeItem(at: holding) } }
       do {
-        let active = saveNow ? nil : self.composer
+        let active = quick ? nil : self.composer
         var draft: Draft
         let root: URL
         if let active {
@@ -148,7 +147,7 @@ extension AppDelegate {
           root = active.root
         }
         // Zmizelá zvolená složka nezmění cíl potichu: relace skončí mezi neuloženými.
-        else if saveNow {
+        else if quick {
           root = holding
           draft = Draft(images: [], comment: "", topic: try? self.quickTopic(request))
         } else {
@@ -182,11 +181,11 @@ extension AppDelegate {
           active.window.makeKeyAndOrderFront(nil)
         } else {
           self.deliverCapture(
-            target.lastPathComponent, draft: draft, root: root, attached: attached, request: request, quick: saveNow)
+            target.lastPathComponent, draft: draft, root: root, attached: attached, request: request, quick: quick)
         }
       } catch {
-        if !saveNow { self.composer?.expandCompact() }
-        showError((saveNow ? L("Uložení se nepodařilo: ") : "") + error.localizedDescription)
+        if !quick { self.composer?.expandCompact() }
+        showError((quick ? L("Uložení se nepodařilo: ") : "") + error.localizedDescription)
       }
     }
     if let context { context.wait(upTo: 1, deliver) } else { deliver(nil) }
@@ -745,6 +744,16 @@ extension AppDelegate {
   }
   /// Doplní uloženou relaci cloudové složky (snímky nebo jen text); okno i vzdálené snímky stejnou cestou.
   func appendToCloudSession(_ stored: Draft, previous: PreviousSessionTarget, topic: Topic, root: URL) throws {
+    // Doplnění posílá aktuální šablonu složky, server ji zapíše z manifestu.
+    func withFolderTemplates() -> Draft {
+      var current = stored
+      if let folder = CloudFolders.shared.topics.first(where: { $0.cloudFolderID == topic.cloudFolderID }) {
+        current.topic?.markdownTemplate = folder.markdownTemplate
+        current.topic?.commentTemplate = folder.commentTemplate
+        current.topic?.imageTemplate = folder.imageTemplate
+      }
+      return current
+    }
     // Relace z dočasné složky: základ ze serveru z doby stažení, ne z indexu (složka na Macu není).
     if let remote = stored.remote, let id = previous.session.flatMap({ UUID(uuidString: $0) }) {
       // Koncept z jiného účtu nebo serveru (odložený, obnovený po pádu) se do aktivního účtu nepošle.
@@ -763,14 +772,9 @@ extension AppDelegate {
           stored, root: root, sessionID: id, base: remote.shas, original: remote.original, revision: remote.revision,
           draftBase: stored.cloudBase)
       } else {
-        var current = stored
-        if let folder = CloudFolders.shared.topics.first(where: { $0.cloudFolderID == topic.cloudFolderID }) {
-          current.topic?.markdownTemplate = folder.markdownTemplate
-          current.topic?.commentTemplate = folder.commentTemplate
-          current.topic?.imageTemplate = folder.imageTemplate
-        }
         try CloudLibrary.shared.enqueue(
-          current, root: root, sessionID: id, base: remote.shas, revision: remote.revision, original: remote.original)
+          withFolderTemplates(), root: root, sessionID: id, base: remote.shas, revision: remote.revision,
+          original: remote.original)
       }
       return
     }
@@ -796,17 +800,10 @@ extension AppDelegate {
         stored, root: root, sessionID: id, base: shas, original: original, revision: revision,
         draftBase: stored.cloudBase)
     } else {
-      // Doplnění posílá aktuální šablonu složky, server ji zapíše z manifestu.
-      var current = stored
-      if let folder = CloudFolders.shared.topics.first(where: { $0.cloudFolderID == topic.cloudFolderID }) {
-        current.topic?.markdownTemplate = folder.markdownTemplate
-        current.topic?.commentTemplate = folder.commentTemplate
-        current.topic?.imageTemplate = folder.imageTemplate
-      }
       // Revize a texty stažené verze chrání úpravy z webu před přepsáním.
       let downloaded = CloudFolders.shared.editBase(id, topic: topic)
       try CloudLibrary.shared.enqueue(
-        current, root: root, sessionID: id, base: shas, revision: downloaded?.1, original: downloaded?.0)
+        withFolderTemplates(), root: root, sessionID: id, base: shas, revision: downloaded?.1, original: downloaded?.0)
     }
   }
   func discardParkedDraft(at storage: URL = draftRoot) {

@@ -26,6 +26,7 @@ PASS: Czech/English system-language resolution, complete translation catalogs, b
 PASS: default regression checks opened no visible windows
 PASS: default templates stored locally when signed out and copied into new local and cloud folders
 PASS: directory picker, plain alert setup and confetti that Reduce Motion skips
+PASS: status menu icons are 18 pt templates
 PASS: drawing/crop mouse interaction, tool cursors, transparent inline text alignment, formatting actions (modal UI tests run only with --interactive-ui-tests)
 PASS: extension manifests carry the downloaded revision, session_changed re-fetches and 3-way merges text, same-field conflicts park instead of overwriting web edits
 PASS: flat layout: YYYY-MM-DD Title.md with ' 2' dedupe, shared assets/Title-N.png, unmodified session folders flattened, modified ones untouched

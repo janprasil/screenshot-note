@@ -177,7 +177,7 @@ final class RemoteCaptureService {
   var deliver: ((Handover) -> Void)?
   /// Screenshot confirmation on the Mac; answer within `within` seconds, otherwise it counts as declined. Nil = no confirmation.
   var confirm: ((_ device: UUID, _ within: TimeInterval, _ answer: @escaping (Bool) -> Void) -> Void)?
-  /// Whether this iPhone has to ask now; without a question the confirmation is skipped.
+  /// Whether screenshots from this iPhone need confirmation now; if not, confirmation is skipped.
   var needsConfirmation: (UUID) -> Bool = { _ in true }
   /// A screenshot permission question is open on the Mac.
   var isAsking: () -> Bool = { false }
@@ -358,7 +358,7 @@ final class RemoteCaptureService {
               }
               peer.send(Frame(reply)) { delivered in
                 guard !finished else { return }
-                // An undelivered screenshot is taken back out of the series; otherwise the iPhone would lose the order.
+                // An undelivered screenshot is taken back out of the series; otherwise the iPhone would have a gap in the sequence.
                 if let shot { self.acknowledge(shot, device: peer.deviceID, delivered: delivered) }
                 pendingShot = nil
                 done()
@@ -405,7 +405,7 @@ final class RemoteCaptureService {
     }
   }
 
-  /// Counts the iPhone's requests in progress; nil = flooding. Returns the release of the count.
+  /// Counts the iPhone's requests in progress; nil = flooding. Returns a closure that releases the count.
   private func admit(device: UUID, release: @escaping () -> Void) -> (() -> Void)? {
     pendingLock.lock()
     defer { pendingLock.unlock() }
@@ -854,7 +854,7 @@ final class RemoteCaptureService {
       func answer(_ thumbnail: Data?) {
         guard !answered else { return }
         answered = true
-        // The iPhone no longer waits (Mac sleep): the screenshot is taken back out of the series, otherwise the iPhone would miss the order.
+        // The iPhone no longer waits (Mac sleep): the screenshot is taken back out of the series, otherwise the iPhone would have a gap in the sequence.
         if Self.uptime() > deadline {
           if unacknowledged[key]?.file == file { unacknowledged[key] = nil }
           rollBack(key, file: file, size: size, previous: previous)

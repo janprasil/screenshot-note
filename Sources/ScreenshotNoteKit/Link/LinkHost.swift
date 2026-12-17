@@ -96,7 +96,7 @@ struct LinkPairingRequest: Equatable {
 /// State lives on the serial queue `queue`; callbacks run on it.
 final class LinkHost: @unchecked Sendable {
   static let shared = LinkHost(store: KeychainLinkDeviceStore.standard(), macName: LinkHost.computerName())
-  /// Frames in progress of one connection; above the limit, reading stops.
+  /// Bytes of in-progress frames per connection; above it, reading stops.
   static let receiveBudget = 8 << 20
   static let maxConnections = 8
   /// An unverified connection is closed; a pending pairing is not, it has its own invite lifetime.
@@ -113,7 +113,7 @@ final class LinkHost: @unchecked Sendable {
   /// Request from a verified iPhone, in arrival order. `done` is called once, when the frame is no longer needed.
   var onRequest: ((Frame, LinkPeer, _ done: @escaping () -> Void) -> Void)?
   var onPairingRequest: ((LinkPairingRequest) -> Void)?
-  /// Pairing ended without a pairing (disconnect, new invite, decline).
+  /// Pairing ended without the devices being paired (disconnect, new invite, decline).
   /// Carries the iPhone and the invite of the ended request.
   var onPairingEnded: ((LinkPairingEnded) -> Void)?
   var onPaired: ((LinkDevice) -> Void)?
@@ -354,7 +354,7 @@ final class LinkHost: @unchecked Sendable {
       // When the invite expires, its key disappears from the listener.
       queue.asyncAfter(deadline: .now() + PairingInvite.lifetime + 1) { [weak self] in
         guard let self, self.invite?.inviteID == fresh.inviteID else { return }
-        // A used invite no longer has a key in the listener; a restart would needlessly drop connections.
+        // A used invite no longer has a key in the listener; a restart would needlessly reject connections.
         let used = self.inviteUsed
         self.invite = nil
         self.endPendingPair(.inviteExpired)
@@ -485,7 +485,7 @@ final class LinkHost: @unchecked Sendable {
 
   private func isCurrent(_ device: LinkDevice) -> Bool { devices.first { $0.id == device.id } == device }
 
-  /// Pairing ended without a pairing; the connection is no longer exempt from the verification timeout.
+  /// Pairing ended without the devices being paired; the connection is no longer exempt from the verification timeout.
   private func endPairing(_ token: Int, _ ended: LinkPairingEnded) {
     finishPairing(token)
     notifyPairingEnded(ended)
@@ -703,7 +703,7 @@ final class LinkHost: @unchecked Sendable {
         guard let self else { return }
         let peer = self.connections[id]?.peer
         self.connections[id] = nil
-        // The last connection is the end of a verified connection, not its start.
+        // lastSeen is updated when a verified connection ends too, not only when it starts.
         if let peer {
           if self.isValid(peer) { self.store.lastSeen[peer.deviceID] = Date() }
           self.notifyDevicesChanged()

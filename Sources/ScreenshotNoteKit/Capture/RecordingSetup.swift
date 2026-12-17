@@ -158,7 +158,7 @@ final class RecordingSetup {
       dim.orderOut(nil)
       dim.setup = nil
     }
-    // The bar owns mouse tracking; without removing it, a released window gets no event.
+    // Tracking areas point at the bar; remove them so no mouse event reaches a released window.
     if let back = bar.contentView { for area in back.trackingAreas { back.removeTrackingArea(area) } }
     // The windows are released on the next run loop pass: closing also happens from their own button or key action.
     let windows: [NSWindow] = dims + [bar]
@@ -355,7 +355,7 @@ final class RecordingDimView: NSView {
     cursor(for: drag?.mode ?? mode(at: point)).set()
   }
   override func cursorUpdate(with event: NSEvent) { updateCursor(convert(event.locationInWindow, from: nil)) }
-  // Moving to another display takes the key window, so the cursor keeps responding.
+  // The window on the other display becomes key, so the cursor keeps responding.
   override func mouseEntered(with event: NSEvent) {
     if window?.isKeyWindow == false { window?.makeKey() }
     updateCursor(convert(event.locationInWindow, from: nil))

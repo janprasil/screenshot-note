@@ -14,7 +14,7 @@ extension Notification.Name {
   static let linkDevicesChanged = Notification.Name("ScreenshotNoteLinkDevicesChanged")
 }
 
-/// Why pairing ended without a pairing.
+/// Why pairing ended without the devices being paired.
 /// `saveFailed`: the Keychain did not save the key, the iPhone is not paired.
 enum LinkPairingEnd: Equatable { case expired, declined, interrupted, unavailable, saveFailed }
 

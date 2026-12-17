@@ -152,9 +152,9 @@ final class RegionSelector: NSPanel {
   }
 }
 
-/// An inactive app may change the cursor; without this the system returns the arrow on the first selection.
 // Called only from the main thread (region selection).
 nonisolated(unsafe) private var backgroundCursorAllowed = false
+/// An inactive app may change the cursor; without this the system returns the arrow on the first selection.
 func allowBackgroundCursor() {
   guard !backgroundCursorAllowed, let handle = dlopen(nil, RTLD_NOW),
     let connection = dlsym(handle, "_CGSDefaultConnection"), let setter = dlsym(handle, "CGSSetConnectionProperty")
@@ -193,7 +193,7 @@ final class CrosshairView: NSView {
         owner: self))
   }
   override func cursorUpdate(with event: NSEvent) { NSCursor.crosshair.set() }
-  // Moving to another display takes the key window (only the key window gets mouse moves).
+  // The window on the other display becomes key (only the key window gets mouse moves).
   override func mouseEntered(with event: NSEvent) {
     if window?.isKeyWindow == false { window?.makeKey() }
     NSCursor.crosshair.set()

@@ -335,7 +335,7 @@ func remoteVideoInfo(_ attachments: [RemoteNote.Image.Attachment], downloaded: S
   }.sorted { $0.ms < $1.ms }
   return VideoInfo(durationMs: duration, width: width, height: height, frames: frames, startedAtMs: video.started_at_ms)
 }
-/// A name in assets/ is also taken by someone else's video (`.mp4`, `.frames`), not only by an image.
+/// A name in assets/ is also taken by another item's video (`.mp4`, `.frames`), not only by an image.
 func assetStemTaken(_ assets: URL, _ stem: String) -> Bool {
   ["png", "mp4", "frames"].contains { fm.fileExists(atPath: assets.appendingPathComponent(stem + "." + $0).path) }
 }

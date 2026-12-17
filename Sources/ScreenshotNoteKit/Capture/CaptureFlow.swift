@@ -75,7 +75,7 @@ extension AppDelegate {
       item.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Screenshot Note")
     }
     item.button?.contentTintColor = nil
-    // During setup, countdown and recording a click on the icon stops right away (no menu, which could take screenshots).
+    // During setup, countdown and recording a click on the icon stops right away (no menu, from which a screenshot could be started).
     if let statusMenu {
       item.menu = active ? nil : statusMenu
       item.button?.target = active ? self : nil
@@ -121,7 +121,7 @@ extension AppDelegate {
       applyRequestedTopic(request?.folderID, to: &draft)
       stored = draft
     }
-    // Without a stored draft (also with "save now") a new session is created; the action's folder picks it too.
+    // Without a stored draft (also with "save now") a new session is created, and its folder also comes from the Shortcuts action.
     let topic =
       quick
       ? try? quickTopic(request)
@@ -156,7 +156,7 @@ extension AppDelegate {
           root = copy.1
           self.applyRequestedTopic(request?.folderID, to: &draft)
         }
-        // The context was collected under folder "folder"'s rules; another target (discarded draft, changed folder) does not get it.
+        // The context was collected under the rules of `folder`; another target (discarded draft, changed folder) does not get it.
         let attached =
           draft.topic?.id == folder?.id ? files.map { (try? $0.write(besides: poster)) != nil } ?? false : false
         let target = root.appendingPathComponent(poster.lastPathComponent)

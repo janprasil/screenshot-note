@@ -215,7 +215,7 @@ final class Hotkeys {
       var ref: EventHotKeyRef?
       let status = RegisterEventHotKey(
         s.key, s.modifiers, EventHotKeyID(signature: 0x5343_4E54, id: UInt32(id)), GetApplicationEventTarget(), 0, &ref)
-      // The unset default video shortcut reports no error (otherwise it would block screenshot changes too).
+      // If registering the default video shortcut fails, no error is reported (otherwise it would block screenshot shortcut changes too).
       if status == noErr, let ref = ref {
         refs.append(ref)
         registered.insert(id)

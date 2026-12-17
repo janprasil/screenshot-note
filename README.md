@@ -181,7 +181,7 @@ The checks cover filenames and collisions, export modes, persistent drafts, prev
 | `Sources/ScreenshotNoteKit/Capture/CaptureFlow.swift` | Capture and recording flow, draft persistence and the note window |
 | `Sources/ScreenshotNoteKit/Link/RemoteSessions.swift` | iPhone link wiring (`startLink`), library for the iPhone and remote handover |
 | `Sources/ScreenshotNoteKit/App/Launch.swift` | Launch flags, design export and single instance |
-| `Sources/ScreenshotNoteTestHost/` | Regression checks (`main.swift`, cloud and bridge tests); never shipped |
+| `Sources/ScreenshotNoteTestHost/` | Regression checks: `main.swift` (suite runner and `--self-test` order), `--self-test` steps in `DraftOutputTests.swift`, `EditorTests.swift`, `ComposerTests.swift`, `SystemUITests.swift`, plus cloud, link and bridge tests; never shipped |
 | `Sources/ScreenshotNoteKit/Notes/CaptureNote.swift` | Drafts, filenames and Markdown export |
 | `Sources/ScreenshotNoteKit/Cloud/Outbox/CloudLibrary.swift` | Persistent outbox: state, failure backoff and the sync pass |
 | `Sources/ScreenshotNoteKit/Cloud/Outbox/CloudLibrary+*.swift` | Outbox jobs: `Uploads` (enqueue, upload, rebase of additions), `Removals` (attachment removals), `TagEdits`, `Edits` (text edits and merge), `Parked` (parked items: list, retry, save locally, discard), `Share` (share links) |

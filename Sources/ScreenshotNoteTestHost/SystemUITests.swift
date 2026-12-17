@@ -1,6 +1,7 @@
 import AppKit
 import BridgeWire
 import Carbon
+import ScreenshotNoteLink
 
 @testable import ScreenshotNoteKit
 
@@ -44,6 +45,19 @@ func remoteIndicatorTests() {
   assert(hud.isVisible)
   hud.hideForCapture()
   assert(!hud.isVisible)
+  // Cards differ in height; the panel takes the size of each new card, never the previous one.
+  let shown = RemoteHUD()
+  let result = BatchResult(
+    batchID: UUID(), sessionID: "s", delivered: 2, skippedDuplicates: 1,
+    notices: [.duplicatesSkipped, .itemsMissingOnPhone])
+  shown.preview(name: "iPhone")
+  assert(shown.sizesForTest.map { $0.panel.height == 64 && $0.card.height == 64 } == true)
+  shown.delivered(device: phone, name: "iPhone", result: result, session: "Onboarding")
+  assert(shown.sizesForTest.map { $0.panel.height == 110 && $0.card.height == 110 } == true, "HUD grows")
+  shown.hideForCapture()
+  shown.preview(name: "iPhone")
+  assert(shown.sizesForTest.map { $0.panel.height == 64 && $0.card.height == 64 } == true, "HUD shrinks")
+  shown.hideForCapture()
   print(
     "PASS: remote shot indicator: asks on the Mac when confirming is on, allows a phone for 10 minutes, declines without an answer, hides before the next shot"
   )

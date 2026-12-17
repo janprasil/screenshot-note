@@ -284,14 +284,15 @@ final class RemoteHUD: NSObject {
     isShowing = true
     guard presents else { return }
     let p = panel ?? makePanel()
-    p.contentView = card
-    p.ignoresMouseEvents = !interactive
+    // Size first: a new content view takes the panel's current size, which belongs to the previous card.
+    let size = card.frame.size
     let screen = NSScreen.screens.first ?? NSScreen.main
     let area = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 800, height: 600)
     p.setFrame(
-      NSRect(
-        x: area.maxX - card.frame.width - 14, y: area.maxY - card.frame.height - 14, width: card.frame.width,
-        height: card.frame.height), display: true)
+      NSRect(x: area.maxX - size.width - 14, y: area.maxY - size.height - 14, width: size.width, height: size.height),
+      display: false)
+    p.contentView = card
+    p.ignoresMouseEvents = !interactive
     p.orderFrontRegardless()
     card.setAccessibilityElement(true)
     NSAccessibility.post(element: card, notification: .layoutChanged)
@@ -334,5 +335,9 @@ final class RemoteHUD: NSObject {
   /// State for tests: question open, and whether the card is visible.
   var isAsking: Bool { question != nil }
   var isVisible: Bool { isShowing }
+  /// Panel and card sizes for tests; both must match the card that was drawn last.
+  var sizesForTest: (panel: NSSize, card: NSSize)? {
+    panel.flatMap { p in p.contentView.map { (p.frame.size, $0.frame.size) } }
+  }
   func answerForTest(_ ok: Bool, allowFor: TimeInterval? = nil) { answerQuestion(ok, allowFor: allowFor) }
 }

@@ -649,6 +649,7 @@ extension AppDelegate {
     // Cancel asks only when the content differs from the state the window started with.
     let pristine = draftSignature(baseline ?? draft, root: root)
     view.hasUnsavedWork = { [weak view] in view.map { draftSignature($0.draft, root: root) != pristine } ?? false }
+    view.deletion = { [weak self] in self?.deletion(for: $0) }
     view.onCapture = { [weak self] full in self?.capture(full: full, fromComposer: true) }
     view.onRecord = { [weak self] in self?.startRecording() }
     view.onStopRecording = { [weak self] in self?.recording.stop() }
@@ -746,6 +747,26 @@ extension AppDelegate {
       self.composer = nil
     }
     view.show()
+  }
+  /// Delete of the saved session in the window: a local folder cuts it out of its file, a cloud session goes to the web Trash.
+  /// Hidden for someone else's session in a team folder; the server refuses it there anyway.
+  func deletion(for draft: Draft) -> (info: String, run: () async throws -> Void)? {
+    guard let previous = draft.previous, let topic = draft.topic else { return nil }
+    let cloudID: UUID?
+    if let remote = draft.remote {
+      guard remote.mayChange else { return nil }
+      cloudID = previous.session.flatMap { UUID(uuidString: $0) }
+    } else if topic.cloudFolderID != nil {
+      cloudID = CloudFolders.shared.serverImages(for: previous, topic: topic).map(\.0).flatMap {
+        CloudFolders.shared.mayChange($0, topic: topic) ? $0 : nil
+      }
+    } else {
+      return (L("session.deleteLocalInfo"), { try deleteLocalSession(previous) })
+    }
+    guard let cloudID else { return nil }
+    return (
+      L("session.deleteCloudInfo"), { try await CloudFolders.shared.trashSession(cloudID, folder: topic.cloudFolderID) }
+    )
   }
   /// Adds to a saved session of a cloud folder (screenshots or just text); the window and remote screenshots take the same path.
   func appendToCloudSession(_ stored: Draft, previous: PreviousSessionTarget, topic: Topic, root: URL) throws {

@@ -38,6 +38,9 @@ final class Composer: NSObject, NSWindowDelegate, NSTextFieldDelegate {
   let topicPicker = NSPopUpButton()
   let topicDescription = NSTextField(labelWithString: "")
   let laterButton = AppButton()
+  /// Delete of the loaded saved session; nil hides the button (a new session, someone else's in a team folder).
+  var deletion: ((Draft) -> (info: String, run: () async throws -> Void)?)?
+  var deleteButton: AppButton?
   let saveButton = AppButton()
   var availableTopics: [Topic] = []
   let copyLinkButton = AppButton()
@@ -221,6 +224,12 @@ final class Composer: NSObject, NSWindowDelegate, NSTextFieldDelegate {
       action: #selector(cancel))
     cancel.keyEquivalent = "\u{1b}"
     view.addSubview(cancel)
+    let delete = styledButton(
+      L("session.deleteSession"), symbol: "trash", role: .quiet, frame: NSRect(x: 126, y: 22, width: 160, height: 34),
+      target: self, action: #selector(deleteSession(_:)))
+    deleteButton = delete
+    view.addSubview(delete)
+    updateDeleteButton()
     let save = saveButton
     save.title = L("common.save")
     save.image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil)
@@ -499,6 +508,24 @@ final class Composer: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     if let result = requestedCancel(confirm: Self.confirmDiscard) { end(result) }
   }
   @objc func later() { end(1) }
+  func updateDeleteButton() { deleteButton?.isHidden = deletion?(draft) == nil }
+  /// Asks first; the window closes (discarding its working copy) only after the delete succeeded.
+  @objc func deleteSession(_ sender: NSButton) {
+    snapshotFields()
+    guard let operation = deletion?(draft),
+      ask(L("session.deleteSessionConfirm"), operation.info, buttons: [L("common.delete"), L("common.cancel")]) == 0
+    else { return }
+    sender.isEnabled = false
+    Task { @MainActor [weak self] in
+      do {
+        try await operation.run()
+        self?.end(3)
+      } catch {
+        sender.isEnabled = true
+        showError(error.localizedDescription)
+      }
+    }
+  }
   @objc func save() {
     openAfterSave = nil
     performSave()

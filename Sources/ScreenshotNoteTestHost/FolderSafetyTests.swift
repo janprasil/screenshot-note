@@ -334,3 +334,32 @@ import AppKit
   assert(!hosting.knownItems(checked(host)).contains { SessionIndex.key($0).hasPrefix(SessionIndex.key(inner)) })
   print("PASS: cloud folder containing an older nested folder never claims or deletes the nested folder's files")
 }
+
+/// Delete from the session window: the server decides (author or team owner/admin); a refusal changes nothing,
+/// an accepted delete moves the local copy to .trash in both layouts.
+@MainActor func windowDeleteTests() async throws {
+  let root = fm.temporaryDirectory.appendingPathComponent("sn-window-delete-" + UUID().uuidString)
+  try fm.createDirectory(at: root, withIntermediateDirectories: true)
+  defer { try? fm.removeItem(at: root) }
+  let previousIndex = SessionIndex.shared
+  SessionIndex.shared = SessionIndex(file: root.appendingPathComponent("index.json"))
+  defer { SessionIndex.shared = previousIndex }
+  for combined in [false, true] {
+    let f = try DeletionFixture(root.appendingPathComponent("layout-\(combined)"), count: 2, combined: combined)
+    try await f.start()
+    let base = try Topics.checkedDestination(f.target.path)
+    f.forbidden = [f.ids[1]]
+    do {
+      try await f.store.trashSession(f.ids[1], folder: f.folderID)
+      assertionFailure("Someone else's session was trashed")
+    } catch let failure as CloudFailure {
+      assert(failure.isRoleForbidden && failure.message == L("session.deleteOnlyAuthorAdmin"))
+    }
+    assert(f.posts.isEmpty && SessionIndex.shared.cloud(f.ids[1], base: base)?.trashed != true)
+    try await f.store.trashSession(f.ids[0], folder: f.folderID)
+    assert(
+      f.posts == [f.ids[0]] && SessionIndex.shared.cloud(f.ids[0], base: base)?.trashed == true
+        && SessionIndex.shared.cloud(f.ids[1], base: base)?.trashed != true)
+  }
+  print("PASS: delete from the session window: refused delete changes nothing, own session goes to web and local Trash")
+}

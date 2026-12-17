@@ -465,6 +465,48 @@ func previousSessions(for topic: Topic) throws -> [PreviousSession] {
   }
   return result
 }
+/// Deletes a saved session of a local folder (a cloud session goes through the web Trash instead).
+/// A whole file goes to the Trash; a block of a combined file is cut out with its separator. The session's images
+/// and their sidecars go to the Trash too. A file changed since the window opened is refused.
+func deleteLocalSession(
+  _ target: PreviousSessionTarget, recycle: (URL) throws -> Void = { try fm.trashItem(at: $0, resultingItemURL: nil) }
+) throws {
+  let original = try checkedPreviousFile(target) as NSString
+  let markdown = URL(fileURLWithPath: target.path)
+  let index = SessionIndex.shared
+  let records = index.records(file: markdown)
+  let record =
+    records.first { $0.id.lowercased() == target.session?.lowercased() } ?? records.first { $0.start == target.start }
+  if target.start == 0 && target.length == original.length {
+    try recycle(markdown)
+    if let record { index.remove(record) }
+  } else {
+    // finish() joins sessions of a combined file with this separator.
+    let separator = "\n\n---\n\n"
+    let width = (separator as NSString).length
+    var range = NSRange(location: target.start, length: target.length)
+    if range.location >= width,
+      original.substring(with: NSRange(location: range.location - width, length: width)) == separator
+    {
+      range = NSRange(location: range.location - width, length: range.length + width)
+    } else if NSMaxRange(range) + width <= original.length,
+      original.substring(with: NSRange(location: NSMaxRange(range), length: width)) == separator
+    {
+      range.length += width
+    }
+    try Data(original.replacingCharacters(in: range, with: "").utf8).write(to: markdown, options: .atomic)
+    index.batch {
+      if let record { index.remove(record) }
+      index.shift(file: markdown, after: range.location, by: -range.length)
+    }
+    tagCombinedFile(markdown)
+  }
+  let assets = markdown.deletingLastPathComponent().appendingPathComponent("assets")
+  for name in Set(target.imported.values) where !name.contains("/") {
+    let files = [assets.appendingPathComponent(name)] + assetContextFiles(assets, name) + assetVideoFiles(assets, name)
+    for file in files where fm.fileExists(atPath: file.path) { try recycle(file) }
+  }
+}
 func checkedPreviousFile(_ target: PreviousSessionTarget) throws -> String {
   let data = try boundedData(URL(fileURLWithPath: target.path), max: markdownReadLimit)
   guard sessionFingerprint(data) == target.fingerprint, let string = String(data: data, encoding: .utf8),

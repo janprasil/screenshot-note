@@ -222,3 +222,5 @@ PASS: the attachment removal backoff belongs to the account: a 409 in one accoun
 PASS: undoing a text edit while its PATCH is in flight is sent afterwards, so the server does not keep the undone text
 PASS: a newer save during the merge read is sent on its own; the stale merge neither parks it nor writes older text to the local file
 PASS: an unreadable legacy Markdown file (iCloud placeholder) keeps its folder unmigrated however many passes run, a directory named .md is skipped, and a permanently unwritable one stops retrying after a fixed number of passes
+PASS: deleting a local session cuts its block out of a combined file or trashes its file, with its images
+PASS: delete from the session window: refused delete changes nothing, own session goes to web and local Trash

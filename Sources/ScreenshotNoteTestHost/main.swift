@@ -47,6 +47,7 @@ runSuite("--folder-sync-self-test", "Cloud folder sync test", timeout: 75) { @Ma
 }
 runSuite("--folder-safety-self-test", "Folder safety test") { @MainActor in
   try await missingRootTests()
+  try await windowDeleteTests()
   try await nestedFolderTests()
   try await subfolderTests()
   try await notFoundTransientTests()
@@ -106,6 +107,7 @@ if CommandLine.arguments.contains("--self-test") {
   try draftStagingTests(root: root)
   remoteIndicatorTests()
   try remoteDraftTests(root: root)
+  try deleteLocalSessionTests(root: root)
   let (image, drawing, data) = annotationImageTests()
   let markdown = liveMarkdownTests()
   markdownToolbarTests()

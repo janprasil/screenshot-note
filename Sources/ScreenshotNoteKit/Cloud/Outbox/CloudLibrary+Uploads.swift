@@ -473,9 +473,7 @@ extension CloudLibrary {
   func park(_ directory: URL, _ job: CloudJob, reason: String) throws {
     let target = try parkedLocation(job.sessionID.uuidString.lowercased())
     try fm.moveItem(at: directory, to: target)
-    bestEffort("parked reason write") {
-      try Data(reason.utf8).write(to: target.appendingPathComponent("reason.txt"), options: .atomic)
-    }
+    writeParkedReason(reason, to: target)
     clearFailure("job:" + directory.lastPathComponent)
     didChange?()
   }

@@ -50,6 +50,7 @@ if CommandLine.arguments.contains("--folder-safety-self-test") {
       try await notFoundTransientTests()
       try await outboxNotFoundTests()
       outboxDispositionTableTests()
+      writeParkedReasonTests()
       try await outboxFollowupTests()
       try await outboxReviewTests()
       try await stopSyncTests()

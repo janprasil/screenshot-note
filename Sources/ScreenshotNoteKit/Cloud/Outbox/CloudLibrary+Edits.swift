@@ -30,10 +30,12 @@ extension CloudLibrary {
     guard let data = try? boundedData(url, max: 134_217_728) else { return nil }
     return try? JSONDecoder().decode(CloudEdit.self, from: data)
   }
-  func edits() -> [(URL, CloudEdit)] {
+  func edits() -> [(URL, CloudEdit)] { queuedEdits(in: editsDirectory) }
+  /// Edits (or tag edits) of the connected account in a queue directory, oldest file name first.
+  func queuedEdits(in directory: URL) -> [(URL, CloudEdit)] {
     guard let c = connection, let owner = c.ownerID else { return [] }
     return
-      ((try? fm.contentsOfDirectory(at: editsDirectory, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]))
+      ((try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]))
       ?? []).sorted { $0.lastPathComponent < $1.lastPathComponent }.compactMap { url in
         guard let edit = readEdit(url), edit.endpoint == c.endpoint, edit.ownerID == owner else { return nil }
         return (url, edit)
@@ -344,9 +346,7 @@ extension CloudLibrary {
       try? fm.removeItem(at: target)
       return false
     }
-    bestEffort("parked reason write") {
-      try Data(reason.utf8).write(to: target.appendingPathComponent("reason.txt"), options: .atomic)
-    }
+    writeParkedReason(reason, to: target)
     clearFailure("edit:" + edit.sessionID.uuidString.lowercased())
     didChange?()
     return true

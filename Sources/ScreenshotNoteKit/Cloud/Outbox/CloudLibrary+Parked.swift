@@ -66,21 +66,9 @@ extension CloudLibrary {
             title: job.manifest.title, reason: nil, stranded: true, retryable: false))
       }
     }
-    for file
-      in ((try? fm.contentsOfDirectory(
-        at: editsDirectory, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? [])
-    {
-      if let edit = readEdit(file), !belongs(edit.endpoint, edit.ownerID) {
-        result.append(
-          ParkedItem(
-            url: file, kind: .edit, sessionID: edit.sessionID, title: edit.fields.title, reason: nil, stranded: true,
-            retryable: false))
-      }
-    }
-    for file
-      in ((try? fm.contentsOfDirectory(at: tagsDirectory, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]))
-      ?? [])
-    {
+    for file in [editsDirectory, tagsDirectory].flatMap({
+      (try? fm.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
+    }) {
       if let edit = readEdit(file), !belongs(edit.endpoint, edit.ownerID) {
         result.append(
           ParkedItem(
@@ -259,5 +247,11 @@ extension CloudLibrary {
     clearFailure("edit:" + lower)
     clearRemovalFailures(lower)
     didChange?()
+  }
+}
+/// The reason shown in Parked items; if it cannot be written, the item is parked without one.
+func writeParkedReason(_ reason: String, to target: URL) {
+  bestEffort("parked reason write") {
+    try Data(reason.utf8).write(to: target.appendingPathComponent("reason.txt"), options: .atomic)
   }
 }

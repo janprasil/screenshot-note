@@ -201,9 +201,7 @@ extension CloudLibrary {
       return false
     }
     lastError = reason
-    bestEffort("parked reason write") {
-      try Data(reason.utf8).write(to: target.appendingPathComponent("reason.txt"), options: .atomic)
-    }
+    writeParkedReason(reason, to: target)
     settleRemoval(file, sent: item)
     clearFailure(removalKey(file))
     didChange?()

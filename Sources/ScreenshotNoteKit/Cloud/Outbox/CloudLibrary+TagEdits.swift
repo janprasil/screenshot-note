@@ -19,19 +19,10 @@ extension CloudLibrary {
   typealias TagEdit = CloudEdit
   var tagsDirectory: URL { queue.appendingPathComponent(".tag-edits", isDirectory: true) }
   private func tagFile(_ id: UUID) -> URL { tagsDirectory.appendingPathComponent(id.uuidString.lowercased() + ".json") }
-  private func readTagEdit(_ url: URL) -> TagEdit? { readEdit(url) }
-  func tagEdits() -> [(URL, TagEdit)] {
-    guard let c = connection, let owner = c.ownerID else { return [] }
-    return
-      ((try? fm.contentsOfDirectory(at: tagsDirectory, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]))
-      ?? []).sorted { $0.lastPathComponent < $1.lastPathComponent }.compactMap { url in
-        guard let edit = readTagEdit(url), edit.endpoint == c.endpoint, edit.ownerID == owner else { return nil }
-        return (url, edit)
-      }
-  }
+  func tagEdits() -> [(URL, TagEdit)] { queuedEdits(in: tagsDirectory) }
   /// Čekající změny štítků relace v pořadí použití (pro vykreslení .md se sloučenými štítky).
   func queuedTags(_ id: UUID) -> [TagChange] {
-    guard let c = connection, let owner = c.ownerID, let edit = readTagEdit(tagFile(id)), edit.endpoint == c.endpoint,
+    guard let c = connection, let owner = c.ownerID, let edit = readEdit(tagFile(id)), edit.endpoint == c.endpoint,
       edit.ownerID == owner
     else { return [] }
     return [edit.sending, edit.tags].compactMap { $0 }.filter { !$0.isEmpty }
@@ -45,7 +36,7 @@ extension CloudLibrary {
     if stopped(folder, sessionID) { throw Self.stoppedFailure }
     let file = tagFile(sessionID)
     var next =
-      readTagEdit(file).flatMap { $0.endpoint == c.endpoint && $0.ownerID == owner ? $0 : nil }
+      readEdit(file).flatMap { $0.endpoint == c.endpoint && $0.ownerID == owner ? $0 : nil }
       ?? TagEdit(endpoint: c.endpoint, ownerID: owner, sessionID: sessionID, fields: base, revision: nil, base: base)
     let tags = (next.tags ?? TagChange(add: [], remove: [])).then(change)
     next.tags = tags.isEmpty ? nil : tags
@@ -65,7 +56,7 @@ extension CloudLibrary {
   @MainActor func sendTags(endpoint: CloudEndpoint, token: String) async throws {
     for (file, _) in tagEdits() {
       // Fronta se mezitím mohla změnit; položka se čte až těsně před odesláním.
-      guard let original = readTagEdit(file) else { continue }
+      guard let original = readEdit(file) else { continue }
       let id = original.sessionID
       let key = "tags:" + id.uuidString.lowercased()
       if jobs().contains(where: { $0.1.sessionID == id }) || deferred(key) || cooldown(.edit(id)) != nil { continue }
@@ -122,7 +113,7 @@ extension CloudLibrary {
           clearFailure(key)
           guard cause != .notFound && cause != .sessionTrashed else { continue }
           // Novější změna se vztahuje ke stavu bez odmítnutých štítků; jejich odebrání by server znovu odmítl.
-          if var current = readTagEdit(file), let next = current.tags {
+          if var current = readEdit(file), let next = current.tags {
             let rest = CloudLibrary.TagChange(
               add: next.add.filter { !change.remove.contains($0) },
               remove: next.remove.filter { !change.add.contains($0) })
@@ -156,7 +147,7 @@ extension CloudLibrary {
   }
   /// Odeslaná část je hotová; novější změny ve frontě zůstanou.
   private func settleTags(_ file: URL) {
-    guard var current = readTagEdit(file) else { return }
+    guard var current = readEdit(file) else { return }
     current.sending = nil
     if current.tags == nil {
       try? fm.removeItem(at: file)
@@ -185,9 +176,7 @@ extension CloudLibrary {
       try? fm.removeItem(at: target)
       return false
     }
-    bestEffort("parked reason write") {
-      try Data(reason.utf8).write(to: target.appendingPathComponent("reason.txt"), options: .atomic)
-    }
+    writeParkedReason(reason, to: target)
     lastError = reason
     settleTags(file)
     onTagsRejected?(entry.sessionID, change)

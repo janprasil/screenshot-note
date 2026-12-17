@@ -1,4 +1,5 @@
 import AppKit
+import BridgeWire
 
 @testable import ScreenshotNoteKit
 
@@ -122,6 +123,23 @@ func macShortcutTests() {
   assert(!macShortcutsTakenOver())
   UserDefaults.standard.set(["30": ["enabled": false]], forKey: SystemScreenshotShortcuts.backupKey)
   assert(macShortcutsTakenOver() && SystemScreenshotShortcuts.backup?["30"] != nil)
+  // Undo turns the system shortcuts on even when the backup holds them as off
+  // (another build took them over first).
+  let savedOff: [String: Any] = [
+    "30": ["enabled": false, "value": ["parameters": [52, 21, 1_179_648], "type": "standard"]]
+  ]
+  let on = SystemScreenshotShortcuts.enabledEntries(saved: savedOff, current: ["28": ["enabled": false]])
+  let entries = on.values.compactMap { $0 as? [String: Any] }
+  assert(Set(on.keys) == ["28", "30", "184"] && entries.allSatisfy { $0["enabled"] as? Bool == true })
+  let value184 = (on["184"] as? [String: Any])?["value"] as? [String: Any]
+  assert(value184?["parameters"] as? [Int] == [53, 23, 1_179_648])
+  // A missing entry or flag is the macOS default, on.
+  let live = SystemScreenshotShortcuts.liveStates(["30": ["enabled": false], "28": [:]])
+  assert(live == [28: true, 30: false, 184: true])
+  // Only another build's backup counts as holding the shortcuts.
+  let others = [AppEnvironment.production, .test, .local].filter { $0 != .current }.map(\.bundleID)
+  assert(!SystemScreenshotShortcuts.heldByOtherBuild { $0 == AppEnvironment.current.bundleID ? [:] : nil })
+  assert(SystemScreenshotShortcuts.heldByOtherBuild { $0 == others[0] ? ["30": ["enabled": false]] : nil })
   if let savedBackup {
     UserDefaults.standard.set(savedBackup, forKey: SystemScreenshotShortcuts.backupKey)
   } else {

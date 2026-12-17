@@ -1,0 +1,40 @@
+import AppKit
+
+/// Directory picker that can create folders; `prompt: nil` keeps the system button title.
+func directoryPanel(prompt: String? = L("Vybrat"), message: String? = nil, start: URL? = nil) -> NSOpenPanel {
+  let panel = NSOpenPanel()
+  panel.canChooseDirectories = true
+  panel.canChooseFiles = false
+  panel.canCreateDirectories = true
+  if let prompt { panel.prompt = prompt }
+  if let message { panel.message = message }
+  if let start { panel.directoryURL = start }
+  return panel
+}
+
+/// App-modal directory picker; nil = cancelled.
+func chooseDirectory(prompt: String? = L("Vybrat"), message: String? = nil, start: URL? = nil) -> URL? {
+  let panel = directoryPanel(prompt: prompt, message: message, start: start)
+  return panel.runModal() == .OK ? panel.url : nil
+}
+
+/// Plain alert with buttons in order; `escape` gives the last button Esc, `onTop` shows it above floating panels.
+func makeAlert(_ title: String, _ info: String = "", buttons: [String], escape: Bool = false, onTop: Bool = false)
+  -> NSAlert
+{
+  let alert = NSAlert()
+  alert.messageText = title
+  alert.informativeText = info
+  for button in buttons { alert.addButton(withTitle: button) }
+  if escape { alert.buttons.last?.keyEquivalent = "\u{1b}" }
+  if onTop { alert.window.level = .modalPanel }
+  return alert
+}
+
+/// Runs a plain alert; returns the index of the clicked button (0 = first).
+@discardableResult func ask(
+  _ title: String, _ info: String = "", buttons: [String], escape: Bool = false, onTop: Bool = false
+) -> Int {
+  let response = makeAlert(title, info, buttons: buttons, escape: escape, onTop: onTop).runModal()
+  return response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+}

@@ -359,6 +359,25 @@ if CommandLine.arguments.contains("--self-test") {
     assert(!modal.windowShouldClose(modal.window))
   }
   print("PASS: modal dialog panel setup; closing the window stops the modal loop and keeps the window")
+  let start = fm.temporaryDirectory
+  let picker = directoryPanel(message: "m", start: start)
+  assert(
+    picker.canChooseDirectories && !picker.canChooseFiles && picker.canCreateDirectories && picker.prompt == L("Vybrat")
+      && picker.message == "m" && picker.directoryURL?.standardizedFileURL == start.standardizedFileURL)
+  let systemPrompt = NSOpenPanel().prompt
+  assert(directoryPanel(prompt: nil).prompt == systemPrompt && directoryPanel(prompt: "p").prompt == "p")
+  let alert = makeAlert("t", "i", buttons: ["a", "b", "c"], escape: true, onTop: true)
+  assert(
+    alert.messageText == "t" && alert.informativeText == "i" && alert.buttons.map(\.title) == ["a", "b", "c"]
+      && alert.buttons[2].keyEquivalent == "\u{1b}" && alert.window.level == .modalPanel && alert.alertStyle == .warning
+  )
+  let plain = makeAlert("t", buttons: ["a", "b"])
+  assert(plain.buttons[1].keyEquivalent != "\u{1b}" && plain.window.level != .modalPanel)
+  let host = CALayer()
+  host.bounds = CGRect(x: 0, y: 0, width: 200, height: 100)
+  assert(!celebrate(in: host, reduceMotion: true) && host.sublayers == nil)
+  assert(celebrate(in: host, reduceMotion: false) && host.sublayers?.first is CAEmitterLayer)
+  print("PASS: directory picker, plain alert setup and confetti that Reduce Motion skips")
   installEditingMenu()
   let selectAll = NSApp.mainMenu!.items[1].submenu!.items.last!
   assert(

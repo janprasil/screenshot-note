@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 private struct Pairing: Decodable {
   let id: UUID
@@ -156,6 +156,30 @@ extension CloudLibrary {
     try vault.save(nil)
     connection = nil
     lastError = nil
+  }
+  /// Pairs this Mac (a revoked pairing is forgotten first) and opens the confirmation page; failures go to lastError.
+  @MainActor func connectThisMac() async {
+    do {
+      // Nové párování po odvolání: staré pověření zmizí, složky a fronta zůstávají.
+      if needsRepair { try forgetConnection() }
+      try await startPairing(endpoint: endpoint, name: Host.current().localizedName ?? "Mac")
+      openInBrowser()
+    } catch {
+      lastError = (error as? CloudFailure)?.message ?? L("Připojení se nezdařilo. Zkus to později znovu.")
+    }
+  }
+  /// Pending pairing opens its confirmation page, a connected Mac the web library.
+  func openInBrowser() {
+    guard let c = connection, let endpoint = CloudEndpoint(c.endpoint) else { return }
+    if let url = c.ownerID == nil ? Self.browserURL(c) : endpoint.path("/library") { NSWorkspace.shared.open(url) }
+  }
+  /// Cancels a pending pairing; failures go to lastError.
+  @MainActor func cancelPendingPairing() async {
+    do { try await cancelPairing() } catch {
+      lastError =
+        (error as? CloudFailure)?.message
+        ?? L("Párování nelze zrušit. Můžeš zapomenout místní připojení; nedokončené párování vyprší.")
+    }
   }
   func forgetConnection() throws {
     guard !syncing, !connecting else { throw CloudFailure.invalid }

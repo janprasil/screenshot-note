@@ -222,15 +222,14 @@ extension AppDelegate {
       do { draft = try materializeRemote(draft, root: root) } catch {
         // Snímky se nezaseknou: jdou otevřít jako nová relace, nebo počkají.
         NSApp.activate(ignoringOtherApps: true)
-        let alert = NSAlert()
-        alert.messageText = L("Cílovou relaci teď nejde otevřít.")
-        alert.informativeText =
+        let open = ask(
+          L("Cílovou relaci teď nejde otevřít."),
           error.localizedDescription + "\n\n"
-          + L(
-            "Snímky z iPhonu můžeš otevřít jako novou relaci, nebo počkat a zkusit to později z menu Neuložené relace.")
-        alert.addButton(withTitle: L("Otevřít jako novou relaci"))
-        alert.addButton(withTitle: L("Počkat"))
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
+            + L(
+              "Snímky z iPhonu můžeš otevřít jako novou relaci, nebo počkat a zkusit to později z menu Neuložené relace."
+            ),
+          buttons: [L("Otevřít jako novou relaci"), L("Počkat")])
+        guard open == 0 else { return }
         draft.appendTo = nil
       }
     }

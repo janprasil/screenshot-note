@@ -192,6 +192,7 @@ The checks cover filenames and collisions, export modes, persistent drafts, prev
 | `Sources/ScreenshotNoteKit/UI/ScreenshotPanel.swift`, `Capture/Hotkeys.swift` | Capture panels, shared modal dialog base and global shortcuts |
 | `Sources/ScreenshotNoteKit/Settings/SettingsController.swift`, `ShortcutSettings.swift` | Settings and shortcut editor |
 | `Sources/ScreenshotNoteKit/UI/InterfaceSupport.swift` | Error alerts, labels and the editing menu |
+| `Sources/ScreenshotNoteKit/UI/Dialogs.swift` | Directory picker and plain alert helpers |
 | `Sources/ScreenshotNoteKit/Session/SessionPicker.swift` | Configuration/session selection dialogs |
 | `Sources/ScreenshotNoteKit/Session/ImageNoteEditor.swift` | Per-image note dialog and Markdown expansion |
 | `Sources/ScreenshotNoteKit/UI/CenteredFields.swift` | Centered text fields and window close actions |
@@ -200,7 +201,7 @@ The checks cover filenames and collisions, export modes, persistent drafts, prev
 | `Sources/ScreenshotNoteKit/Annotations/Annotations.swift` | Editable image annotations, dirty-close confirmation and crop |
 | `Sources/ScreenshotNoteKit/Annotations/AnnotationGeometry.swift` | Selection handles, object scaling and rotation |
 | `Sources/ScreenshotNoteKit/Notes/MarkdownEditor.swift` | Comment editor and live text styling |
-| `Sources/ScreenshotNoteKit/UI/Design.swift` | Shared visual components and semantic colors |
+| `Sources/ScreenshotNoteKit/UI/Design.swift` | Shared visual components, semantic colors and confetti |
 | `Sources/ScreenshotNoteKit/UI/DesignPreview.swift` | Reproducible native previews with synthetic data |
 | `Sources/ScreenshotNoteKit/Localization/Localization.swift` | System-language resolution and string lookup |
 | `Localizations/` | Native English and Czech translation catalogs |

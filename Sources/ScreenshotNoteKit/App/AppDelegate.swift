@@ -624,13 +624,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     composer.snapshotFields()
     if composer.hasUnsavedWork?() ?? true {
       do { try persist(composer.draft, root: root) } catch {
-        let alert = NSAlert()
-        alert.messageText = L("Rozpracovanou poznámku nejde uložit.")
-        alert.informativeText =
-          error.localizedDescription + "\n\n" + L("Po ukončení zůstane jen automatická záloha posledního snímku.")
-        alert.addButton(withTitle: L("Zpět k poznámce"))
-        alert.addButton(withTitle: L("Přesto ukončit"))
-        if alert.runModal() == .alertFirstButtonReturn {
+        let back = ask(
+          L("Rozpracovanou poznámku nejde uložit."),
+          error.localizedDescription + "\n\n" + L("Po ukončení zůstane jen automatická záloha posledního snímku."),
+          buttons: [L("Zpět k poznámce"), L("Přesto ukončit")])
+        if back == 0 {
           composer.reveal()
           return .terminateCancel
         }
@@ -747,12 +745,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       }
     case .stale(let title):
       NSApp.activate(ignoringOtherApps: true)
-      let alert = NSAlert()
-      alert.messageText = LF(
-        "Rozpracovaná relace „%@“ už neexistuje (byla smazána). Co s rozpracovanými změnami?", title)
-      alert.addButton(withTitle: L("Uložit jako novou relaci"))
-      alert.addButton(withTitle: L("Zahodit"))
-      draft = try applyStaleChoice(draft, keep: alert.runModal() == .alertFirstButtonReturn, root: draftRoot)
+      let keep = ask(
+        LF("Rozpracovaná relace „%@“ už neexistuje (byla smazána). Co s rozpracovanými změnami?", title),
+        buttons: [L("Uložit jako novou relaci"), L("Zahodit")])
+      draft = try applyStaleChoice(draft, keep: keep == 0, root: draftRoot)
     }
     // Složka týmu, ke kterému už přístup není, se vymění za výchozí.
     if let fallback = fallbackFromHiddenFolder(draft) {

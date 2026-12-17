@@ -1,5 +1,4 @@
 import AppKit
-import QuartzCore
 import ServiceManagement
 import UserNotifications
 
@@ -448,45 +447,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
       color: .tertiaryLabelColor)
     again.alignment = .center
     content.addSubview(again)
-    if !isExportingDesign { DispatchQueue.main.async { self.celebrate() } }
-  }
-  /// Krátké konfety při dokončení; Reduce Motion je vynechá.
-  private func celebrate() {
-    guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let layer = root.layer else { return }
-    let emitter = CAEmitterLayer()
-    emitter.emitterPosition = CGPoint(x: layer.bounds.midX, y: layer.bounds.maxY + 10)
-    emitter.emitterShape = .line
-    emitter.emitterSize = CGSize(width: layer.bounds.width, height: 1)
-    let piece: CGImage? = {
-      let ctx = CGContext(
-        data: nil, width: 12, height: 7, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
-        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-      ctx?.setFillColor(NSColor.white.cgColor)
-      ctx?.fill(CGRect(x: 0, y: 0, width: 12, height: 7))
-      return ctx?.makeImage()
-    }()
-    emitter.emitterCells = [
-      NSColor.systemGreen, .systemYellow, .systemPink, .systemBlue, .systemOrange, AppPalette.accent,
-    ].map { color in
-      let cell = CAEmitterCell()
-      cell.birthRate = 9
-      cell.lifetime = 4
-      cell.velocity = 160
-      cell.velocityRange = 60
-      cell.emissionLongitude = -.pi / 2
-      cell.emissionRange = .pi / 5
-      cell.spin = 3
-      cell.spinRange = 5
-      cell.yAcceleration = -180
-      cell.scale = 0.6
-      cell.scaleRange = 0.3
-      cell.color = color.cgColor
-      cell.contents = piece
-      return cell
-    }
-    layer.addSublayer(emitter)
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { emitter.birthRate = 0 }
-    DispatchQueue.main.asyncAfter(deadline: .now() + 5) { emitter.removeFromSuperlayer() }
+    DispatchQueue.main.async { if let layer = self.root.layer { celebrate(in: layer) } }
   }
 
   /// Propojení s prohlížečem a spuštění po přihlášení zapne jednou za instalaci; pozdější vypnutí uživatelem zůstane.
@@ -712,40 +673,19 @@ final class Onboarding: NSObject, NSWindowDelegate {
   @objc private func connectCloud() {
     window?.makeFirstResponder(nil)
     Task { @MainActor in
-      do {
-        if library.needsRepair { try library.forgetConnection() }
-        try await library.startPairing(endpoint: library.endpoint, name: Host.current().localizedName ?? "Mac")
-        openWeb()
-      } catch {
-        library.lastError = (error as? CloudFailure)?.message ?? L("Připojení se nezdařilo. Zkus to později znovu.")
-      }
+      await library.connectThisMac()
       render()
     }
   }
-  @objc private func openWeb() {
-    guard let c = library.connection, let endpoint = CloudEndpoint(c.endpoint) else { return }
-    if let url = c.ownerID == nil ? CloudLibrary.browserURL(c) : endpoint.path("/library") {
-      NSWorkspace.shared.open(url)
-    }
-  }
+  @objc private func openWeb() { library.openInBrowser() }
   @objc private func cancelPairing() {
     Task { @MainActor in
-      do { try await library.cancelPairing() } catch {
-        library.lastError =
-          (error as? CloudFailure)?.message
-          ?? L("Párování nelze zrušit. Můžeš zapomenout místní připojení; nedokončené párování vyprší.")
-      }
+      await library.cancelPendingPairing()
       render()
     }
   }
   @objc private func chooseFolder() {
-    let panel = NSOpenPanel()
-    panel.canChooseDirectories = true
-    panel.canChooseFiles = false
-    panel.canCreateDirectories = true
-    panel.prompt = L("Vybrat")
-    panel.directoryURL = destination.deletingLastPathComponent()
-    guard panel.runModal() == .OK, let url = panel.url else { return }
+    guard let url = chooseDirectory(start: destination.deletingLastPathComponent()) else { return }
     do {
       // Bez uložených složek čte výchozí složka cestu z klíče destination.
       var topic = Topics.storedLocal[0]

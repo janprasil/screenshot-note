@@ -621,14 +621,11 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
     menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
   }
   @objc func chooseCloudRoot() {
-    let panel = NSOpenPanel()
-    panel.canChooseDirectories = true
-    panel.canChooseFiles = false
-    panel.canCreateDirectories = true
-    panel.prompt = L("Vybrat")
-    panel.message = L("V této složce se vytvoří podsložky pojmenované podle cloudových složek.")
-    panel.directoryURL = FolderDialogs.cloudRoot
-    guard panel.runModal() == .OK, let url = panel.url else { return }
+    guard
+      let url = chooseDirectory(
+        message: L("V této složce se vytvoří podsložky pojmenované podle cloudových složek."),
+        start: FolderDialogs.cloudRoot)
+    else { return }
     do { try Topics.validateParent(url, among: Topics.all) } catch {
       showError(error.localizedDescription)
       return
@@ -726,13 +723,10 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
   /// Neuložené změny: zůstat, nebo odejít bez uložení.
   func confirmLeave() -> Bool {
     guard hasUnsavedChanges else { return true }
-    let alert = NSAlert()
-    alert.messageText = editingID == nil ? L("Nová složka ještě není uložená.") : L("Složka má neuložené změny.")
-    alert.informativeText = L("Když odejdeš, změny se zahodí.")
-    alert.addButton(withTitle: L("Zůstat"))
-    alert.addButton(withTitle: L("Odejít bez uložení"))
     // Základ se obnoví až načtením jiné složky; formulář, který zůstal otevřený, se dál hlídá.
-    return alert.runModal() == .alertSecondButtonReturn
+    return ask(
+      editingID == nil ? L("Nová složka ještě není uložená.") : L("Složka má neuložené změny."),
+      L("Když odejdeš, změny se zahodí."), buttons: [L("Zůstat"), L("Odejít bez uložení")]) == 1
   }
   func load(_ topic: Topic) {
     saveStatus.stringValue = ""
@@ -1124,13 +1118,12 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
     else { return true }
     let count = indexedSessionCount(original)
     guard count > 0, !isExportingDesign else { return true }
-    let alert = NSAlert()
-    alert.messageText = LP(
-      count, "Šablona se použije na %ld relaci ve složce %@.", "Šablona se použije na všechny %ld relace ve složce %@.",
-      "Šablona se použije na všech %ld relací ve složce %@.", count, original.name)
-    alert.addButton(withTitle: L("Použít"))
-    alert.addButton(withTitle: L("Zrušit"))
-    return alert.runModal() == .alertFirstButtonReturn
+    return ask(
+      LP(
+        count, "Šablona se použije na %ld relaci ve složce %@.",
+        "Šablona se použije na všechny %ld relace ve složce %@.",
+        "Šablona se použije na všech %ld relací ve složce %@.",
+        count, original.name), buttons: [L("Použít"), L("Zrušit")]) == 0
   }
   /// Cloudové složky mají kontext ve výchozím stavu vypnutý; zapnutí nahrává přílohy do cloudu.
   func updateContext() {
@@ -1229,15 +1222,11 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
   }
   /// Varování před nahráním kontextu do cloudu; data čte každý člen složky.
   func confirmCloudContext() -> Bool {
-    let alert = NSAlert()
-    alert.alertStyle = .warning
-    alert.messageText = L("Nahrávat kontext z prohlížeče do cloudu?")
-    alert.informativeText = L(
-      "Ke každému snímku z Chromu se nahraje adresa a titulek stránky, konzole, seznam requestů (HAR) a mapa prvků s texty podle nastavení. Cookies a autorizační hlavičky se skrývají vždy. Přílohy uvidí všichni členové složky na webu a v MCP."
-    )
-    alert.addButton(withTitle: L("Zapnout"))
-    alert.addButton(withTitle: L("Zrušit"))
-    return alert.runModal() == .alertFirstButtonReturn
+    ask(
+      L("Nahrávat kontext z prohlížeče do cloudu?"),
+      L(
+        "Ke každému snímku z Chromu se nahraje adresa a titulek stránky, konzole, seznam requestů (HAR) a mapa prvků s texty podle nastavení. Cookies a autorizační hlavičky se skrývají vždy. Přílohy uvidí všichni členové složky na webu a v MCP."
+      ), buttons: [L("Zapnout"), L("Zrušit")]) == 0
   }
   /// Dialog výchozího názvu; nil = zrušeno, .some(nil) = převzít nadřazenou hodnotu.
   func promptDefaultTitle(_ message: String, current: String?, inherited: String) -> String?? {
@@ -1376,15 +1365,11 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
   }
   /// Před zapnutím AI názvu: co se posílá, komu, že se zpracuje v EU a že jde vypnout; změna textu = nová verze `aiTitleNotice`.
   func confirmAITitle() -> Bool {
-    let alert = NSAlert()
-    alert.alertStyle = .warning
-    alert.messageText = L("Navrhovat názvy relací pomocí AI?")
-    alert.informativeText = L(
-      "U nové relace bez názvu pošleme komentář, popisky snímků, titulky a adresy stránek (bez parametrů, celkem nejvýš 1 800 znaků) a nejvýš 3 zmenšené náhledy společnosti Google Cloud EMEA Limited. Google provozuje model Gemini, který navrhne název, a data zpracovává v EU jako náš zpracovatel. K trénování se nepoužívají. Konzole, requesty ani HAR se neposílají. Snímky a adresy mohou obsahovat údaje jiných osob; zapni to, jen když je k tomuto účelu smíš předat. Funkce je jen pro osoby od 18 let: zapnutím potvrzuješ, že ti je alespoň 18 a že složku nepoužívá nikdo mladší. Platí pro celou složku a jde kdykoli vypnout."
-    )
-    alert.addButton(withTitle: L("Zapnout"))
-    alert.addButton(withTitle: L("Zrušit"))
-    return alert.runModal() == .alertFirstButtonReturn
+    ask(
+      L("Navrhovat názvy relací pomocí AI?"),
+      L(
+        "U nové relace bez názvu pošleme komentář, popisky snímků, titulky a adresy stránek (bez parametrů, celkem nejvýš 1 800 znaků) a nejvýš 3 zmenšené náhledy společnosti Google Cloud EMEA Limited. Google provozuje model Gemini, který navrhne název, a data zpracovává v EU jako náš zpracovatel. K trénování se nepoužívají. Konzole, requesty ani HAR se neposílají. Snímky a adresy mohou obsahovat údaje jiných osob; zapni to, jen když je k tomuto účelu smíš předat. Funkce je jen pro osoby od 18 let: zapnutím potvrzuješ, že ti je alespoň 18 a že složku nepoužívá nikdo mladší. Platí pro celou složku a jde kdykoli vypnout."
+      ), buttons: [L("Zapnout"), L("Zrušit")]) == 0
   }
   /// Dialog s tím, co se přikládá a co se skrývá; zamčené položky rozšíření skryje vždy.
   @objc func editContext() {
@@ -1462,12 +1447,8 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
     }
   }
   @objc func chooseFolder() {
-    let panel = NSOpenPanel()
-    panel.canChooseDirectories = true
-    panel.canChooseFiles = false
-    panel.canCreateDirectories = true
-    if !folder.stringValue.isEmpty { panel.directoryURL = URL(fileURLWithPath: folder.stringValue) }
-    if panel.runModal() == .OK, let url = panel.url { folder.stringValue = url.path }
+    let start = folder.stringValue.isEmpty ? nil : URL(fileURLWithPath: folder.stringValue)
+    if let url = chooseDirectory(prompt: nil, start: start) { folder.stringValue = url.path }
   }
   @objc func editTemplate() {
     let sessionError = L("Šablona musí obsahovat {title}, {screenshots} a {text}.")

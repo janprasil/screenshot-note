@@ -1488,14 +1488,11 @@ extension Composer {
     defer { childEditorClosed() }
     if draft.previous == nil {
       // Jeden dialog: přidat k relaci, nebo zadat jiný název (pak jen fokus do pole).
-      let alert = NSAlert()
-      alert.messageText = LF("Relace „%@“ už existuje", match.title)
-      alert.informativeText =
-        L("Přidat aktuální snímky k této relaci? Jinak zadej jiný název.") + "\n" + sessionPlace(match)
-      alert.addButton(withTitle: L("Přidat k relaci"))
-      alert.addButton(withTitle: L("Zadat jiný název"))
-      alert.window.level = .modalPanel
-      if alert.runModal() == .alertFirstButtonReturn,
+      let choice = ask(
+        LF("Relace „%@“ už existuje", match.title),
+        L("Přidat aktuální snímky k této relaci? Jinak zadej jiný název.") + "\n" + sessionPlace(match),
+        buttons: [L("Přidat k relaci"), L("Zadat jiný název")], onTop: true)
+      if choice == 0,
         let index = previousChoices.firstIndex(where: { $0.target.id == match.target.id })
       {
         // Podle ID, popup slučuje stejné popisky.
@@ -1506,12 +1503,9 @@ extension Composer {
       }
     } else {
       // Přejmenování na název jiné relace: jediný dialog s vysvětlením.
-      let retry = NSAlert()
-      retry.messageText = LF("Relace „%@“ už existuje", match.title)
-      retry.informativeText = L("Zadej jiný název relace.") + "\n" + sessionPlace(match)
-      retry.addButton(withTitle: L("OK"))
-      retry.window.level = .modalPanel
-      retry.runModal()
+      ask(
+        LF("Relace „%@“ už existuje", match.title), L("Zadej jiný název relace.") + "\n" + sessionPlace(match),
+        buttons: [L("OK")], onTop: true)
     }
     window.makeKeyAndOrderFront(nil)
     window.makeFirstResponder(titleField)
@@ -1526,25 +1520,21 @@ extension Composer {
     let original = draft.title ?? ""
     let copies = copiedFromSession
     let fresh = draft.images.filter { !copies.contains($0) }
-    let alert = NSAlert()
-    alert.messageText = L("Změnit název vybrané relace?")
-    alert.informativeText =
+    var info =
       fresh.isEmpty
       ? L("Můžeš přejmenovat vybranou relaci. Novou relaci nejde založit, žádný nový snímek tu není.")
       : L("Můžeš přejmenovat vybranou relaci, nebo s tímto názvem založit novou relaci jen s novými snímky.")
     // Úpravy snímků původní relace se při založení nové zahodí; uživatel to musí vědět předem.
     let edited = fresh.isEmpty ? [] : editedCopies(copies)
     if !edited.isEmpty {
-      alert.informativeText +=
+      info +=
         "\n\n" + LF("Neuložené úpravy %ld snímků vybrané relace se při založení nové relace zahodí.", edited.count)
     }
-    alert.addButton(withTitle: L("Přejmenovat relaci"))
-    if !fresh.isEmpty { alert.addButton(withTitle: L("Vytvořit novou relaci")) }
-    let cancel = alert.addButton(withTitle: L("Zrušit"))
-    cancel.keyEquivalent = "\u{1b}"
-    alert.window.level = .modalPanel
     childEditorOpen = true
-    let choice = alert.runModal()
+    let choice = ask(
+      L("Změnit název vybrané relace?"), info,
+      buttons: [L("Přejmenovat relaci")] + (fresh.isEmpty ? [] : [L("Vytvořit novou relaci")]) + [L("Zrušit")],
+      escape: true, onTop: true)
     childEditorOpen = false
     window.makeKeyAndOrderFront(nil)
     window.makeFirstResponder(titleField)
@@ -1556,10 +1546,10 @@ extension Composer {
         ?? NSRange(location: (text as NSString).length, length: 0)
     }
     switch choice {
-    case .alertFirstButtonReturn:
+    case 0:
       renameAllowed.insert(target.id)
       restoreCaret(typed)
-    case .alertSecondButtonReturn where !fresh.isEmpty:
+    case 1 where !fresh.isEmpty:
       startNewSessionWithFreshImages(title: typed, copies: copies)
       restoreCaret(typed)
       updateTitleSuggestions()

@@ -1,48 +1,48 @@
 import AppKit
 import ScreenshotNoteLink
 
-/// Nastavení vzdálených snímků z iPhonu.
+/// Settings for remote screenshots from an iPhone.
 enum RemoteSettings {
   static let confirmKey = "remoteConfirmEachShot", soundKey = "remoteShutterSound"
-  /// Před každým snímkem z iPhonu se Mac zeptá; výchozí vypnuto.
+  /// The Mac asks before each iPhone screenshot; off by default.
   static var confirmEach: Bool {
     get { UserDefaults.standard.bool(forKey: confirmKey) }
     set { UserDefaults.standard.set(newValue, forKey: confirmKey) }
   }
-  /// Zvuk závěrky po snímku z iPhonu; výchozí zapnuto.
+  /// Shutter sound after an iPhone screenshot; on by default.
   static var shutterSound: Bool {
     get { UserDefaults.standard.object(forKey: soundKey) as? Bool ?? true }
     set { UserDefaults.standard.set(newValue, forKey: soundKey) }
   }
 }
 
-/// Indikátor v pravém horním rohu: každý snímek z iPhonu a dotaz na povolení.
+/// Indicator in the top right corner: each iPhone screenshot and the permission question.
 final class RemoteHUD: NSObject {
   static let shared = RemoteHUD()
   static let width: CGFloat = 360
-  /// Jak dlouho zůstane karta snímku vidět.
+  /// How long the screenshot card stays visible.
   static let shotVisible: TimeInterval = 4
-  /// „Povolit na 10 min“.
+  /// "Allow for 10 min".
   static let allowWindow: TimeInterval = 600
   private var panel: NSPanel?
   private var hideTimer: Timer?
   private var question: (answer: (Bool) -> Void, device: UUID, timer: Timer)?
-  /// Do kdy iPhone smí fotit bez dotazu.
-  /// Monotónní čas; změna hodin systému povolení neprodlouží.
+  /// Until when the iPhone may capture without asking.
+  /// Monotonic time; changing the system clock does not extend the permission.
   private(set) var allowedUntil: [UUID: TimeInterval] = [:]
   var now: () -> TimeInterval = { RemoteCaptureService.uptime() }
-  /// Test: karta se na obrazovku nekreslí.
+  /// Test: the card is not drawn on screen.
   var presents = true
   private(set) var isShowing = false
 
-  // MARK: Potvrzení
+  // MARK: Confirmation
 
-  /// Ptát se: zapnuté potvrzování a iPhone nemá dočasné povolení.
+  /// Ask: confirmation is on and the iPhone has no temporary permission.
   func needsConfirmation(_ device: UUID) -> Bool {
     RemoteSettings.confirmEach && !(allowedUntil[device].map { $0 > now() } ?? false)
   }
 
-  /// Bez potvrzování, nebo povoleno na čas: rovnou ano. Jinak karta s dotazem; bez odpovědi ne.
+  /// Without confirmation, or allowed for a while: yes right away. Otherwise a card with the question; no answer means no.
   func confirm(device: UUID, name: String, within: TimeInterval, answer: @escaping (Bool) -> Void) {
     guard RemoteSettings.confirmEach else {
       answer(true)
@@ -52,7 +52,7 @@ final class RemoteHUD: NSObject {
       answer(true)
       return
     }
-    // Druhý dotaz naráz by předchozí zakryl; odmítne se.
+    // A second question at once would hide the first; it is declined.
     guard question == nil else {
       answer(false)
       return
@@ -74,15 +74,15 @@ final class RemoteHUD: NSObject {
   @objc private func allow() { answerQuestion(true) }
   @objc private func allowForWhile() { answerQuestion(true, allowFor: Self.allowWindow) }
 
-  /// Odebraný iPhone přijde i o dočasné povolení.
+  /// A removed iPhone also loses its temporary permission.
   func forget(_ device: UUID) { allowedUntil[device] = nil }
 
-  // MARK: Snímek
+  // MARK: Screenshot
 
-  /// Karta po snímku; zvuk podle nastavení.
+  /// Card after a screenshot; sound per settings.
   func shot(name: String, index: Int, session: String?) {
     if RemoteSettings.shutterSound { CaptureSound.playAlways() }
-    // Dotaz má přednost; karta snímku by ho zakryla.
+    // The question has priority; the screenshot card would hide it.
     guard question == nil else { return }
     let detail = [LF("link.remote.shotSeries", index), session].compactMap { $0 }.filter { !$0.isEmpty }.joined(
       separator: " · ")
@@ -106,7 +106,7 @@ final class RemoteHUD: NSObject {
     hideTimer = Self.timer(Self.shotVisible) { [weak self] in self?.hide() }
   }
 
-  /// Krátká karta: iPhone si načetl náhledy obrazovky. Snímek ani dotaz nepřekryje.
+  /// Short card: the iPhone loaded screen previews. Does not cover a screenshot or a question.
   func preview(name: String) {
     guard question == nil, !showingShot, receivingFrom == nil else { return }
     let card = DesignSurface(
@@ -128,19 +128,19 @@ final class RemoteHUD: NSObject {
     hideTimer = Self.timer(Self.shotVisible) { [weak self] in self?.hide() }
   }
 
-  // MARK: Dávka z Fotek
+  // MARK: Batch from Photos
 
-  /// Jak dlouho zůstane vidět výsledek dávky; s upozorněním déle.
+  /// How long the batch result stays visible; longer with a notice.
   static let resultVisible: TimeInterval = 5, noticeVisible: TimeInterval = 9
   private var lastProgress: TimeInterval = 0
   private var progressBar: NSProgressIndicator?
   private var receivingFrom: UUID?
-  /// Karta snímku je vidět; průběh příjmu ji nepřebije.
+  /// The screenshot card is visible; receive progress does not replace it.
   private var showingShot = false
-  /// Karta příjmu bez další zprávy zmizí; přerušený přenos ji tak nenechá viset.
+  /// The receive card disappears without another message, so an interrupted transfer does not leave it hanging.
   static let receiveIdle: TimeInterval = 15
 
-  /// Karta příjmu s průběhem; překresluje se nejvýš čtyřikrát za sekundu.
+  /// Receive card with progress; redrawn at most four times a second.
   func receiving(device: UUID, name: String, received: Int64, total: Int64, items: Int, session: String?) {
     guard question == nil, !showingShot else { return }
     let fraction = total > 0 ? Double(received) / Double(total) : 1
@@ -177,7 +177,7 @@ final class RemoteHUD: NSObject {
     present(card, interactive: false)
   }
 
-  /// Výsledek dávky: kolik položek čeká na kontrolu a co se cestou stalo.
+  /// Batch result: how many items wait for review and what happened on the way.
   func delivered(device: UUID, name: String, result: BatchResult, session: String?) {
     if receivingFrom == device {
       receivingFrom = nil
@@ -222,7 +222,7 @@ final class RemoteHUD: NSObject {
     hideTimer = Self.timer(lines.isEmpty ? Self.resultVisible : Self.noticeVisible) { [weak self] in self?.hide() }
   }
 
-  /// Upozornění a důvod chyby pro kartu dávky.
+  /// Notices and the error reason for the batch card.
   static func lines(_ result: BatchResult) -> [String] {
     if let failure = result.failure {
       switch failure {
@@ -243,7 +243,7 @@ final class RemoteHUD: NSObject {
     }
   }
 
-  /// Před snímkem zmizí, aby nebyl na obrázku; dotaz tou dobou už je zodpovězený.
+  /// Disappears before a screenshot so it is not in the image; any question is answered by then.
   func hideForCapture() {
     guard question == nil else { return }
     hide()
@@ -309,7 +309,7 @@ final class RemoteHUD: NSObject {
     p.hidesOnDeactivate = false
     p.isReleasedWhenClosed = false
     p.becomesKeyOnlyIfNeeded = true
-    // Indikátor nesmí skončit na snímku.
+    // The indicator must not end up in a screenshot.
     p.sharingType = .none
     panel = p
     return p
@@ -324,16 +324,15 @@ final class RemoteHUD: NSObject {
     showingShot = false
     panel?.orderOut(nil)
   }
-  /// Časovač běží i při otevřeném menu nebo modálním okně.
+  /// The timer runs even with an open menu or a modal window.
   private static func timer(_ interval: TimeInterval, _ fire: @escaping () -> Void) -> Timer {
     let t = Timer(timeInterval: interval, repeats: false) { _ in fire() }
     RunLoop.main.add(t, forMode: .common)
     return t
   }
 
-  /// Stav pro test: dotaz otevřený a zda je karta vidět.
+  /// State for tests: question open, and whether the card is visible.
   var isAsking: Bool { question != nil }
   var isVisible: Bool { isShowing }
-  /// Test: odpověď jako kliknutím.
   func answerForTest(_ ok: Bool, allowFor: TimeInterval? = nil) { answerQuestion(ok, allowFor: allowFor) }
 }

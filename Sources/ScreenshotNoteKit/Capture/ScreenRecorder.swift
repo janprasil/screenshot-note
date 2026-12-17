@@ -6,11 +6,11 @@ import ScreenCaptureKit
 import UniformTypeIdentifiers
 import VideoToolbox
 
-/// Limity videa podle rozhodnutí v issue #32 (web #85 je ověřuje znovu).
+/// Video limits as decided in issue #32 (web #85 re-checks them).
 enum RecordingLimits {
   static let fps: Int32 = 20
   static let maxSide = 1920
-  // Průměr 1,75 Mbit/s, strop 2 Mbit/s omezí špičky; video nad 16 MiB do cloudu neprojde s hláškou.
+  // Average 1.75 Mbit/s, a 2 Mbit/s cap limits peaks; a video over 16 MiB is refused by the cloud with a message.
   static let bitrate = 1_750_000
   static let peakBytesPerSecond = 250_000
   static let maxDuration: TimeInterval = 60
@@ -18,7 +18,7 @@ enum RecordingLimits {
   static let countdowns = [3, 5, 10]
 }
 
-/// Odpočet před záznamem; výchozí 3 s, jiné hodnoty než 3/5/10 se ignorují.
+/// Countdown before recording; default 3 s, values other than 3/5/10 are ignored.
 var recordingCountdown: Int {
   get {
     let value = UserDefaults.standard.integer(forKey: "recordingCountdown")
@@ -30,20 +30,20 @@ var recordingCountdown: Int {
   }
 }
 
-/// Výstupní rozměr v pixelech: delší strana nejvýš 1280, sudé hodnoty pro H.264.
+/// Output size in pixels: longer side at most `maxSide`, even values for H.264.
 func recordingSize(width: Double, height: Double, maxSide: Int = RecordingLimits.maxSide) -> (width: Int, height: Int) {
   let scale = min(1, Double(maxSide) / max(width, height, 1))
   func even(_ value: Double) -> Int { max(2, Int(value * scale / 2) * 2) }
   return (even(width), even(height))
 }
 
-/// Délka videa v Markdownu: m:ss zaokrouhleno na sekundy (web videoDuration).
+/// Video length in Markdown: m:ss rounded to seconds (web videoDuration).
 func videoDuration(_ ms: Int) -> String {
   let seconds = Int((Double(ms) / 1000).rounded())
   return "\(seconds/60):" + String(format: "%02d", seconds % 60)
 }
 
-/// Otisk scény: 32×18 jasů z BGRA bufferu, stačí na detekci změny obrazovky.
+/// Scene fingerprint: 32×18 luma values from a BGRA buffer, enough to detect a screen change.
 func sceneSignature(
   bgra base: UnsafeRawPointer, width: Int, height: Int, bytesPerRow: Int, columns: Int = 32, rows: Int = 18
 ) -> [UInt8] {
@@ -59,14 +59,14 @@ func sceneSignature(
   }
   return values
 }
-/// Průměrný rozdíl jasu 0…1.
+/// Average luma difference 0…1.
 func sceneDifference(_ a: [UInt8], _ b: [UInt8]) -> Double {
   guard a.count == b.count, !a.isEmpty else { return 1 }
   return Double(zip(a, b).reduce(0) { $0 + abs(Int($1.0) - Int($1.1)) }) / Double(a.count * 255)
 }
 
-/// Klíčové snímky podle změny scény: první vždy, další po změně nad prahem a nejdřív po `minGap` ms.
-/// Nad limit vypadne snímek s nejmenší změnou (kromě prvního).
+/// Key frames by scene change: always the first, then after a change above the threshold and at least `minGap` ms apart.
+/// Above the limit, the frame with the smallest change is dropped (except the first).
 struct KeyFrameSelector<Frame> {
   var limit = RecordingLimits.maxFrames, threshold = 0.04, minGap = 500
   private(set) var frames: [(ms: Int, score: Double, frame: Frame)] = []
@@ -90,7 +90,7 @@ struct KeyFrameSelector<Frame> {
   }
 }
 
-/// Výsledek záznamu v pracovní složce: MP4, poster (první snímek) a klíčové snímky s časem.
+/// Recording result in the working folder: MP4, poster (first frame) and key frames with their times.
 struct RecordingResult {
   var video: URL
   var durationMs: Int
@@ -101,7 +101,7 @@ struct RecordingResult {
   var startedAt: Date? = nil
 }
 
-/// H.264: průměrný tok, strop za sekundu a klíčový snímek po 3 s.
+/// H.264: average bitrate, per-second cap and a key frame every 3 s.
 func recordingVideoSettings(width: Int, height: Int, bitrate: Int = RecordingLimits.bitrate) -> [String: Any] {
   [
     AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height,
@@ -116,7 +116,7 @@ func recordingVideoSettings(width: Int, height: Int, bitrate: Int = RecordingLim
   ]
 }
 
-/// Záznam obrazovky, okna nebo oblasti do MP4 (H.264, 20 fps, ~1,75 Mbit/s).
+/// Records the screen, a window or a region to MP4 (H.264, 20 fps, ~1.75 Mbit/s).
 final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
   private let queue = DispatchQueue(label: AppEnvironment.current.identifier("recording"))
   private let writer: AVAssetWriter
@@ -131,9 +131,9 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
   let output: URL
   let width: Int
   let height: Int
-  /// Délka záznamu pro snímky i konec videa; nejvýš RecordingLimits.maxDuration.
+  /// Recording length for frames and the video end; at most RecordingLimits.maxDuration.
   let limit: TimeInterval
-  /// Volá se na hlavním vlákně při chybě streamu.
+  /// Called on the main thread on a stream error.
   var onFailure: ((Error) -> Void)?
 
   init(output: URL, width: Int, height: Int, limit: TimeInterval = RecordingLimits.maxDuration) throws {
@@ -184,7 +184,7 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
       }
       writer.startSession(atSourceTime: time)
       start = time
-      // Skutečný čas prvního snímku pro časovou osu kontextu z prohlížeče.
+      // Real time of the first frame for the browser context timeline.
       startedAt = Date().addingTimeInterval(-(CMClockGetTime(CMClockGetHostTimeClock()) - time).seconds)
     }
     guard let start else { return }
@@ -207,7 +207,7 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
     DispatchQueue.main.async { self.onFailure?(error) }
   }
 
-  /// Ukončí záznam; délka je čas od prvního snímku do zastavení (nejvýš 60 s).
+  /// Ends the recording; the length is the time from the first frame to the stop (at most 60 s).
   func finish() async throws -> RecordingResult {
     try? await stream?.stopCapture()
     let (start, failure, frames, startedAt) = queue.sync {
@@ -247,7 +247,7 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
   }
 }
 
-/// Metadata videa v pracovní složce i v assets/ (`<obrázek>.frames/video.json`).
+/// Video metadata in the working folder and in assets/ (`<image>.frames/video.json`).
 struct VideoInfo: Codable, Equatable {
   struct Frame: Codable, Equatable {
     var file: String
@@ -257,21 +257,21 @@ struct VideoInfo: Codable, Equatable {
   var width: Int
   var height: Int
   var frames: [Frame]
-  /// Začátek záznamu (epoch ms); starší videa ho nemají.
+  /// Recording start (epoch ms); older videos do not have it.
   var startedAtMs: Int64? = nil
 }
-/// Video položky leží vedle posteru: `<poster>.mp4` a složka `<poster>.frames/` s PNG snímky a video.json.
+/// An item's video lies next to its poster: `<poster>.mp4` and the folder `<poster>.frames/` with PNG frames and video.json.
 func videoSidecars(_ image: URL) -> [URL] {
   [image.appendingPathExtension("mp4"), image.appendingPathExtension("frames")]
 }
-/// Stejné soubory v assets/: `<název>.mp4` a `<název>.frames/` vedle `<název>.png`.
+/// The same files in assets/: `<name>.mp4` and `<name>.frames/` next to `<name>.png`.
 func assetVideoFiles(_ assets: URL, _ image: String) -> [URL] {
   let base = (image as NSString).deletingPathExtension
   return [
     assets.appendingPathComponent(base + ".mp4"), assets.appendingPathComponent(base + ".frames", isDirectory: true),
   ]
 }
-/// Metadata videa z adresáře snímků; neplatná data = nil (položka pak zůstane obrázkem).
+/// Video metadata from the frames directory; invalid data = nil (the item then stays an image).
 func readVideoInfo(_ frames: URL) -> VideoInfo? {
   guard let data = try? boundedData(frames.appendingPathComponent("video.json"), max: 64 * 1024),
     let info = try? JSONDecoder().decode(VideoInfo.self, from: data),
@@ -283,14 +283,14 @@ func readVideoInfo(_ frames: URL) -> VideoInfo? {
   else { return nil }
   return info
 }
-/// Video z assets/ do pracovní složky vedle převzatého posteru.
+/// Video from assets/ into the working folder next to the imported poster.
 func importAssetVideo(assets: URL, image: String, to destination: URL) throws {
   for (source, side) in zip(assetVideoFiles(assets, image), videoSidecars(destination))
   where fm.fileExists(atPath: source.path) && !fm.fileExists(atPath: side.path) {
     try fm.copyItem(at: source, to: side)
   }
 }
-/// Uloží výsledek záznamu vedle posteru v pracovní složce.
+/// Stores the recording result next to the poster in the working folder.
 func storeRecording(_ result: RecordingResult, poster: URL) throws {
   try writePNG(result.poster, to: poster)
   let sides = videoSidecars(poster)
@@ -318,7 +318,7 @@ func writePNG(_ image: CGImage, to url: URL) throws {
   guard CGImageDestinationFinalize(target) else { throw NSError(domain: "ScreenshotNote", code: 43) }
 }
 
-/// Metadata videa ze serveru: délka a rozměry videa, snímky stažené a seřazené podle času (soubor `N.png` podle frame-N).
+/// Video metadata from the server: video length and size, frames downloaded and sorted by time (file `N.png` from frame-N).
 func remoteVideoInfo(_ attachments: [RemoteNote.Image.Attachment], downloaded: Set<String>) -> VideoInfo? {
   guard let video = attachments.first(where: { $0.kind == "video" })?.media, let duration = video.duration_ms,
     let width = video.width, let height = video.height,
@@ -335,7 +335,7 @@ func remoteVideoInfo(_ attachments: [RemoteNote.Image.Attachment], downloaded: S
   }.sorted { $0.ms < $1.ms }
   return VideoInfo(durationMs: duration, width: width, height: height, frames: frames, startedAtMs: video.started_at_ms)
 }
-/// Název v assets/ je obsazený i cizím videem (`.mp4`, `.frames`), ne jen obrázkem.
+/// A name in assets/ is also taken by someone else's video (`.mp4`, `.frames`), not only by an image.
 func assetStemTaken(_ assets: URL, _ stem: String) -> Bool {
   ["png", "mp4", "frames"].contains { fm.fileExists(atPath: assets.appendingPathComponent(stem + "." + $0).path) }
 }

@@ -1,6 +1,6 @@
 import AppKit
 
-/// Uložené volby záznamu: cíl (celá obrazovka nebo výřez), odpočet zapnutý/vypnutý a poslední výřez.
+/// Saved recording choices: target (full screen or region), countdown on/off and the last region.
 enum RecordingPreferences {
   static var target: RecordingTarget {
     get {
@@ -9,14 +9,14 @@ enum RecordingPreferences {
     }
     set { UserDefaults.standard.set(newValue.rawValue, forKey: "recordingTarget") }
   }
-  /// Výchozí je odpočet zapnutý (3 s).
+  /// Countdown is on by default (3 s).
   static var countdownEnabled: Bool {
     get { UserDefaults.standard.object(forKey: "recordingCountdownEnabled") as? Bool ?? true }
     set { UserDefaults.standard.set(newValue, forKey: "recordingCountdownEnabled") }
   }
   static var countdown: Int { countdownEnabled ? recordingCountdown : 0 }
-  /// Volba bez okna nastavení (akce Zkratek „Spustit hned“): zapamatovaný cíl a odpočet.
-  /// Výřez platí jen uložený a celý na připojeném displeji, jinak celá obrazovka pod kurzorem.
+  /// Choice without the setup window (Shortcuts action "Start now"): the remembered target and countdown.
+  /// A region applies only when saved and fully on a connected display, otherwise the full screen under the cursor.
   static func remembered(screens: [NSScreen] = NSScreen.screens) -> RecordingSetup.Choice? {
     let pointer = screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? screens.first
     if target == .region, let area = region, let owner = screens.first(where: { $0.frame.contains(area) }) {
@@ -24,7 +24,7 @@ enum RecordingPreferences {
     }
     return pointer.map { RecordingSetup.Choice(target: .screen, region: nil, screen: $0, countdown: countdown) }
   }
-  /// Poslední výřez v globálních bodech AppKit; použije se jen, když celý leží na některém displeji.
+  /// Last region in global AppKit points; used only when it lies fully on some display.
   static var region: CGRect? {
     get {
       UserDefaults.standard.string(forKey: "recordingRegion").map(NSRectFromString).flatMap { rect in
@@ -42,7 +42,7 @@ enum RecordingPreferences {
   }
 }
 
-/// Nastavení záznamu ve stylu systémového ⇧⌘5: ztmavené displeje a plovoucí lišta s cílem a odpočtem.
+/// Recording setup in the style of the system ⇧⌘5: dimmed displays and a floating bar with target and countdown.
 final class RecordingSetup {
   struct Choice {
     var target: RecordingTarget
@@ -68,21 +68,21 @@ final class RecordingSetup {
     countdownEnabled = RecordingPreferences.countdownEnabled
     seconds = recordingCountdown
     let pointer = screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main ?? screens[0]
-    // Uložený výřez určí displej; jinak displej pod kurzorem.
+    // A saved region picks the display; otherwise the display under the cursor.
     screen =
       target == .region ? region.flatMap { area in screens.first { $0.frame.contains(area) } } ?? pointer : pointer
     dims = screens.map { RecordingDimPanel(screen: $0, setup: self) }
     bar = RecordingBar(setup: self)
   }
-  /// Zobrazí překryvy a lištu bez aktivace aplikace (cílová aplikace si nechá vzhled aktivního okna).
+  /// Shows the overlays and the bar without activating the app (the target app keeps its active-window look).
   func show() {
     allowBackgroundCursor()
     for dim in dims { dim.orderFrontRegardless() }
     bar.orderFrontRegardless()
-    // Klíčový je překryv pod myší: jen klíčové okno dostává pohyb myši pro kurzor.
+    // The overlay under the mouse is key: only the key window gets mouse moves for the cursor.
     (dims.first { $0.frame.contains(NSEvent.mouseLocation) } ?? dims.first)?.makeKey()
     refresh()
-    // Kurzor se obnovuje i bez pohybu myši (systém ho neaktivní aplikaci občas vrátí na šipku).
+    // The cursor is refreshed even without mouse movement (the system sometimes resets an inactive app's cursor to the arrow).
     keeper = CursorKeeper { [weak self] in
       guard let self else { return }
       let mouse = NSEvent.mouseLocation
@@ -94,7 +94,7 @@ final class RecordingSetup {
       }
     }
   }
-  /// Zrušení zvenku (Esc, zkratka, menu): bez volání completion.
+  /// Cancel from outside (Esc, shortcut, menu): without calling completion.
   func cancel() {
     guard completion != nil else { return }
     completion = nil
@@ -126,7 +126,7 @@ final class RecordingSetup {
     if let value, RecordingLimits.countdowns.contains(value) { seconds = value }
     refresh()
   }
-  /// Klik na displej v režimu celé obrazovky vybere ten displej.
+  /// In full-screen mode a click on a display selects that display.
   func chooseScreen(_ screen: NSScreen) {
     guard target == .screen else { return }
     self.screen = screen
@@ -158,16 +158,16 @@ final class RecordingSetup {
       dim.orderOut(nil)
       dim.setup = nil
     }
-    // Sledování myši vlastní lišta; bez něj nepřijde událost uvolněnému oknu.
+    // The bar owns mouse tracking; without removing it, a released window gets no event.
     if let back = bar.contentView { for area in back.trackingAreas { back.removeTrackingArea(area) } }
-    // Okna se uvolní až v dalším průchodu run loopu: zavírá se i z akce jejich tlačítka nebo klávesy.
+    // The windows are released on the next run loop pass: closing also happens from their own button or key action.
     let windows: [NSWindow] = dims + [bar]
     dims = []
     DispatchQueue.main.async { withExtendedLifetime(windows) {} }
   }
 }
 
-/// Ztmavení jednoho displeje; v režimu výřezu se tu oblast táhne nebo posouvá.
+/// Dimming of one display; in region mode the region is dragged or moved here.
 final class RecordingDimPanel: NSPanel {
   fileprivate weak var setup: RecordingSetup?
   let screenRef: NSScreen
@@ -200,14 +200,14 @@ final class RecordingDimPanel: NSPanel {
   override func keyDown(with event: NSEvent) { if !recordingSetupKey(event, setup) { super.keyDown(with: event) } }
 }
 
-/// Kurzory výřezu: přesun (čtyři šipky) a změna velikosti (úhlopříčka); na macOS 15+ systémový kurzor rohu.
+/// Region cursors: move (four arrows) and resize (diagonal); on macOS 15+ the system corner cursor.
 enum RegionCursors {
   static let move = symbolCursor("arrow.up.and.down.and.arrow.left.and.right")
   static let resize: NSCursor = {
     if #available(macOS 15, *) { return NSCursor.frameResize(position: .bottomRight, directions: .all) }
     return symbolCursor("arrow.up.left.and.arrow.down.right")
   }()
-  /// Černý symbol s bílým obrysem, aby byl vidět na tmavém i světlém pozadí.
+  /// Black symbol with a white outline, so it is visible on dark and light backgrounds.
   static func symbolCursor(_ name: String) -> NSCursor {
     let size = NSSize(width: 24, height: 24)
     guard
@@ -238,7 +238,7 @@ enum RegionCursors {
   }
 }
 
-/// Klávesy překryvu a lišty: Return spustí, Esc zruší (když globální Esc není k dispozici).
+/// Overlay and bar keys: Return starts, Esc cancels (when the global Esc is not available).
 func recordingSetupKey(_ event: NSEvent, _ setup: RecordingSetup?) -> Bool {
   switch event.keyCode {
   case 36, 76:
@@ -256,7 +256,7 @@ final class RecordingDimView: NSView {
   private(set) var hint = NSView()
   private enum DragMode { case draw, move, resize }
   private var drag: (start: NSPoint, original: CGRect?, mode: DragMode)?
-  /// Úchyt pro změnu velikosti v pravém dolním rohu výřezu.
+  /// Resize handle in the bottom right corner of the region.
   static let handleSize: CGFloat = 14
   private var handleRect: CGRect? {
     localRegion.map {
@@ -275,7 +275,7 @@ final class RecordingDimView: NSView {
   required init?(coder: NSCoder) { fatalError() }
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
   private var setup: RecordingSetup? { panel?.setup }
-  /// Výřez v souřadnicích tohoto pohledu, když na displeji leží.
+  /// The region in this view's coordinates, when it lies on this display.
   private var localRegion: CGRect? {
     guard let setup, setup.target == .region, let region = setup.region, let panel, panel.frame.intersects(region)
     else { return nil }
@@ -283,7 +283,7 @@ final class RecordingDimView: NSView {
   }
   override func draw(_ dirtyRect: NSRect) {
     guard let setup, let panel else { return }
-    // Vybraný displej je v režimu celé obrazovky světlejší, ostatní tmavší.
+    // In full-screen mode the chosen display is lighter, the others darker.
     let chosen = setup.target == .screen && setup.screen.frame == panel.screenRef.frame
     let path = NSBezierPath(rect: bounds)
     path.windingRule = .evenOdd
@@ -291,7 +291,7 @@ final class RecordingDimView: NSView {
     NSColor.black.withAlphaComponent(chosen ? 0.18 : 0.45).setFill()
     path.fill()
     if let hole = localRegion {
-      // Úplně průhledné pixely by kliknutí pustily do okna pod překryvem.
+      // Fully transparent pixels would let clicks through to the window below the overlay.
       NSColor.black.withAlphaComponent(0.01).setFill()
       hole.fill()
       NSColor.white.setStroke()
@@ -324,7 +324,7 @@ final class RecordingDimView: NSView {
       border.stroke()
     }
   }
-  // Panel neaktivuje aplikaci, takže cursor rects nefungují; kurzor se nastavuje přes tracking area.
+  // The panel does not activate the app, so cursor rects don't work; the cursor is set via a tracking area.
   override func updateTrackingAreas() {
     super.updateTrackingAreas()
     for area in trackingAreas { removeTrackingArea(area) }
@@ -346,7 +346,7 @@ final class RecordingDimView: NSView {
     }
   }
   func updateCursor(_ location: NSPoint? = nil) {
-    // Bez události jen displej pod myší a mimo lištu.
+    // Without an event, only the display under the mouse and outside the bar.
     if location == nil {
       let mouse = NSEvent.mouseLocation
       guard window?.frame.contains(mouse) == true, setup?.bar.frame.contains(mouse) != true else { return }
@@ -355,7 +355,7 @@ final class RecordingDimView: NSView {
     cursor(for: drag?.mode ?? mode(at: point)).set()
   }
   override func cursorUpdate(with event: NSEvent) { updateCursor(convert(event.locationInWindow, from: nil)) }
-  // Přechod na jiný displej převezme klíčové okno, aby kurzor dál reagoval.
+  // Moving to another display takes the key window, so the cursor keeps responding.
   override func mouseEntered(with event: NSEvent) {
     if window?.isKeyWindow == false { window?.makeKey() }
     updateCursor(convert(event.locationInWindow, from: nil))
@@ -369,7 +369,7 @@ final class RecordingDimView: NSView {
       return
     }
     let point = convert(event.locationInWindow, from: nil)
-    // Úchyt má přednost (je i kousek vně výřezu), pak posun uvnitř, jinak nový výřez.
+    // The handle has priority (it reaches slightly outside the region), then moving inside, otherwise a new region.
     drag = (point, localRegion, mode(at: point))
     updateCursor(point)
   }
@@ -379,12 +379,12 @@ final class RecordingDimView: NSView {
     let bounds = self.bounds
     var rect: CGRect
     if drag.mode == .resize, let original = drag.original {
-      // Levý horní roh zůstává, pravý dolní jde za kurzorem.
+      // The top left corner stays, the bottom right follows the cursor.
       let x = max(min(point.x, bounds.width), original.minX + RecordingSetup.minimum)
       let y = min(max(point.y, 0), original.maxY - RecordingSetup.minimum)
       rect = CGRect(x: original.minX, y: y, width: x - original.minX, height: original.maxY - y)
     } else if drag.mode == .move, let original = drag.original {
-      // Posun celé oblasti, oříznutý na displej.
+      // Moves the whole region, clamped to the display.
       rect = original.offsetBy(dx: point.x - drag.start.x, dy: point.y - drag.start.y)
       rect.origin.x = min(max(rect.minX, 0), bounds.width - rect.width)
       rect.origin.y = min(max(rect.minY, 0), bounds.height - rect.height)
@@ -401,7 +401,7 @@ final class RecordingDimView: NSView {
     guard let setup, let panel, let drag else { return }
     self.drag = nil
     defer { updateCursor(convert(event.locationInWindow, from: nil)) }
-    // Kliknutí nebo příliš malý výřez vrátí předchozí oblast.
+    // A click or a too small region restores the previous region.
     if let region = setup.region, region.width >= RecordingSetup.minimum, region.height >= RecordingSetup.minimum {
       return
     }
@@ -409,11 +409,11 @@ final class RecordingDimView: NSView {
   }
 }
 
-/// Tlačítko lišty: ikona nebo text, vybraný stav světlejší podložkou.
+/// Bar button: icon or text, the selected state with a lighter background.
 final class RecordingBarButton: NSButton {
   var selected = false { didSet { needsDisplay = true } }
   var tint: NSColor?
-  /// Šipka vpravo za textem (rozbalovací výběr).
+  /// Arrow right of the text (dropdown).
   var disclosure = false { didSet { needsDisplay = true } }
   private var hovered = false
   override func updateTrackingAreas() {
@@ -471,10 +471,10 @@ final class RecordingBarButton: NSButton {
   }
 }
 
-/// Plovoucí lišta: zavřít | celá obrazovka, výřez | odpočet ▾ (okamžitě, 3/5/10 s) | Nahrát.
+/// Floating bar: close | full screen, region | countdown ▾ (immediately, 3/5/10 s) | Record.
 final class RecordingBar: NSPanel {
   fileprivate weak var setup: RecordingSetup?
-  /// Otevřená nabídka odpočtu má vlastní kurzor.
+  /// The open countdown menu has its own cursor.
   private(set) var menuOpen = false
   private var screenButton: RecordingBarButton!, regionButton: RecordingBarButton!,
     countdownButton: RecordingBarButton!, recordButton: RecordingBarButton!
@@ -491,7 +491,7 @@ final class RecordingBar: NSPanel {
     isReleasedWhenClosed = false
     collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
     appearance = NSAppearance(named: .darkAqua)
-    // Tmavá podložka pod rozmazáním: lišta je čitelná i nad světlým obsahem.
+    // Dark backing under the blur: the bar is readable over light content too.
     let back = NSView()
     back.wantsLayer = true
     back.layer?.cornerRadius = 14
@@ -524,7 +524,7 @@ final class RecordingBar: NSPanel {
       L("capture.recording.record"), symbol: "record.circle", tip: L("capture.recording.record"),
       action: #selector(record))
     recordButton.tint = .systemRed
-    // Šířky textových tlačítek podle nejdelšího textu, aby lišta při přepnutí neposkakovala.
+    // Text button widths from the longest text, so the bar does not jump when switching.
     let font = NSFont.systemFont(ofSize: 13, weight: .medium)
     func width(_ texts: [String], extra: CGFloat = 0) -> CGFloat {
       ceil(texts.map { ($0 as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0) + 24 + extra
@@ -565,9 +565,9 @@ final class RecordingBar: NSPanel {
     line.frame = NSRect(x: 4, y: 0, width: 1, height: 24)
     return holder
   }
-  // Lišta klíčová není: klávesy a kurzor obsluhuje překryv pod ní.
+  // The bar is not key: the overlay below it handles keys and the cursor.
   override var canBecomeKey: Bool { false }
-  // Nad lištou běžná šipka (překryv pod ní by jinak nechal křížek).
+  // A regular arrow above the bar (the overlay below would otherwise leave the crosshair).
   override func mouseEntered(with event: NSEvent) { NSCursor.arrow.set() }
   override func mouseMoved(with event: NSEvent) { NSCursor.arrow.set() }
   override func cursorUpdate(with event: NSEvent) { NSCursor.arrow.set() }
@@ -581,7 +581,7 @@ final class RecordingBar: NSPanel {
     recordButton.isEnabled = setup.canStart
     recordButton.toolTip = setup.canStart ? L("capture.recording.record") : L("capture.recording.dragSelectAreaFirst")
   }
-  /// Lišta dole uprostřed vybraného displeje.
+  /// The bar at the bottom center of the chosen display.
   func place(on screen: NSScreen) {
     let area = screen.visibleFrame
     setFrameOrigin(NSPoint(x: (area.midX - frame.width / 2).rounded(), y: area.minY + 48))
@@ -595,7 +595,7 @@ final class RecordingBar: NSPanel {
     let menu = NSMenu()
     menu.autoenablesItems = false
     menu.appearance = NSAppearance(named: .darkAqua)
-    // Tag 0 = okamžitě, jinak délka odpočtu v sekundách.
+    // Tag 0 = immediately, otherwise the countdown length in seconds.
     for seconds in [0] + RecordingLimits.countdowns {
       let item = NSMenuItem(
         title: seconds == 0 ? L("capture.recording.immediately") : LF("capture.recording.s", seconds),

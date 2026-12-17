@@ -2,9 +2,9 @@ import AVFoundation
 import CoreImage
 import Foundation
 
-/// Záznam obrazovky z iPhonu převedený podle limitů nahrávání na Macu; delší než 60 s po 60s částech.
+/// iPhone screen recording converted to the Mac's upload limits; longer than 60 s is split into 60 s parts.
 enum RemoteVideo {
-  /// Hotová část: poster s videem a klíčovými snímky vedle sebe, popisek u více částí.
+  /// Finished part: poster with the video and key frames side by side, a caption when there are several parts.
   struct Part {
     let poster: URL
     let caption: String?
@@ -12,8 +12,8 @@ enum RemoteVideo {
 
   private static let images = CIContext(options: [.cacheIntermediates: false])
 
-  /// Rozsahy částí v sekundách; poslední může být kratší.
-  /// Zbytek do 0,5 s se přidá k předchozí části; video do 60,5 s appka bere celé.
+  /// Part ranges in seconds; the last one may be shorter.
+  /// A remainder up to 0.5 s is added to the previous part; the app takes a video up to 60.5 s whole.
   static let tail: Double = 0.5
   static func ranges(duration: Double, part: Double = RecordingLimits.maxDuration) -> [(start: Double, end: Double)] {
     guard duration > 0, part > 0 else { return [] }
@@ -26,8 +26,8 @@ enum RemoteVideo {
 
   static let maxDuration: Double = 30 * 60
 
-  /// Převede celé video do `directory`; postery dostanou názvy od `name(index)`.
-  /// Rozpracovaná část nemá příponu; AVFoundation čte přes pevný odkaz s příponou z iPhonu.
+  /// Converts the whole video into `directory`; posters are named by `name(index)`.
+  /// The part being received has no extension; AVFoundation reads it through a hard link with the iPhone's extension.
   static func store(_ part: URL, fileExtension: String, into directory: URL, name: (Int) -> String) throws -> [Part] {
     let source = directory.appendingPathComponent(
       UUID().uuidString + "." + (fileExtension.lowercased() == "mov" ? "mov" : "mp4"))
@@ -35,9 +35,9 @@ enum RemoteVideo {
     defer { try? fm.removeItem(at: source) }
     let asset = AVURLAsset(url: source)
     guard asset.tracks(withMediaType: .video).first != nil else { throw CocoaError(.fileReadCorruptFile) }
-    // Délka obrazu, ne celého souboru; zvuk z mikrofonu může běžet déle.
+    // Length of the video track, not the whole file; microphone audio may run longer.
     let duration = asset.tracks(withMediaType: .video).first!.timeRange.duration.seconds
-    // Strop délky: každá minuta je jedna část relace (relace má nejvýš 30 obrázků).
+    // Length cap: each minute is one session part (a session has at most 30 images).
     guard duration.isFinite, duration > 0, duration <= maxDuration else { throw CocoaError(.fileReadCorruptFile) }
     let parts = ranges(duration: duration)
     var stored: [Part] = []
@@ -66,7 +66,7 @@ enum RemoteVideo {
     return stored
   }
 
-  /// Jedna část: H.264 jako záznam na Macu (20 fps, delší strana 1920), otočená podle iPhonu, bez zvuku.
+  /// One part: H.264 like a Mac recording (20 fps, longer side 1920), rotated as on the iPhone, no audio.
   static func transcode(_ asset: AVAsset, from start: Double, to end: Double, output: URL) throws -> RecordingResult {
     func failure(_ error: Error? = nil) -> Error { error ?? CocoaError(.fileReadCorruptFile) }
     guard let track = asset.tracks(withMediaType: .video).first else { throw failure() }
@@ -77,7 +77,7 @@ enum RemoteVideo {
     let composition = AVMutableVideoComposition()
     composition.renderSize = CGSize(width: size.width, height: size.height)
     composition.frameDuration = CMTime(value: 1, timescale: RecordingLimits.fps)
-    // HDR z iPhonu převede na běžné barvy, jinak by vyšlo vybledlé.
+    // Converts iPhone HDR to standard colors, otherwise it would look washed out.
     composition.colorPrimaries = AVVideoColorPrimaries_ITU_R_709_2
     composition.colorTransferFunction = AVVideoTransferFunction_ITU_R_709_2
     composition.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2
@@ -143,7 +143,7 @@ enum RemoteVideo {
             }
           }
           CVPixelBufferUnlockBaseAddress(pixels, .readOnly)
-          // Zápis mimo reálný čas: čeká se, až kodér převezme další snímek.
+          // Writing is not real-time: wait until the encoder accepts the next frame.
           while !input.isReadyForMoreMediaData {
             guard writer.status == .writing else { throw failure(writer.error) }
             usleep(2000)
@@ -155,7 +155,7 @@ enum RemoteVideo {
         throw failure(reader.error)
       }
       let begin = first!
-      // Konec části: její hranice, nejméně jeden snímek po posledním.
+      // End of the part: its boundary, at least one frame after the last one.
       let stop = CMTimeMaximum(
         CMTimeMinimum(range.end, begin + CMTime(seconds: RecordingLimits.maxDuration + tail, preferredTimescale: 600)),
         last + CMTime(value: 1, timescale: RecordingLimits.fps))

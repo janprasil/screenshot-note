@@ -2,15 +2,15 @@ import AppKit
 import CoreGraphics
 
 extension AppDelegate {
-  /// Zkratka záznamu: otevře nastavení záznamu; během nastavení, odpočtu nebo záznamu ho zastaví.
+  /// Recording shortcut: opens the recording setup; during setup, countdown or recording it stops it.
   func toggleRecording() { if recording.state != .idle { recording.stop() } else { startRecording() } }
-  /// immediate přeskočí nastavení záznamu a použije zapamatovanou volbu (akce Zkratek).
+  /// immediate skips the recording setup and uses the remembered choice (Shortcuts action).
   func startRecording(
     request: CaptureRequest? = nil, maxDuration: TimeInterval? = nil, immediate: Bool = false,
     started: ((RecordingController.StartOutcome) -> Void)? = nil
   ) {
     guard !capturing, !browsingSavedSessions, recording.state == .idle, !deliveringRecording else { return }
-    // „Hned uložit“ ověří zvolenou složku hned jako snímek; při doručení znovu (mohla mezitím zmizet).
+    // "Save now" checks the chosen folder right away, like a screenshot; again on delivery (it may have vanished meanwhile).
     if request?.saveNow == true {
       do { _ = try quickTopic(request) } catch {
         started?(.failed)
@@ -21,18 +21,18 @@ extension AppDelegate {
     if request?.saveNow != true { composer?.collapseCompact() }
     recordingBrowser = browserCaptureTarget()
     recordingRequest = request
-    // Rozšíření v režimu „jen během relace“ začne nahrávat se začátkem záznamu; konec řeší updateRecordingState a recordingFinished.
+    // An extension in "only during a session" mode starts recording when the recording starts; the end is handled by updateRecordingState and recordingFinished.
     browserSessionStarting = true
     recording.start(
       output: fm.temporaryDirectory.appendingPathComponent("ScreenshotNote-\(UUID().uuidString).mp4"),
       maxDuration: maxDuration, immediate: immediate, started: started)
   }
-  /// ID relace pro rozšíření; appka má jen jeden rozpracovaný koncept.
+  /// Session ID for the extension; the app has only one draft in progress.
   static let browserSession = "draft"
-  /// Relace pro režim rozšíření „jen během relace“: otevřené okno poznámky, snímání nebo záznam do ní.
-  /// Uložení, zahození i odložení okno zavře a relaci ukončí.
-  /// Konec se posílá se zpožděním: předání mezi stavy (snímek → okno, záznam → doručení) relaci nesmí přerušit,
-  /// jinak by rozšíření smazalo, co nahrálo.
+  /// Session for the extension's "only during a session" mode: an open note window, or a capture or recording into it.
+  /// Saving, discarding and parking close the window and end the session.
+  /// The end is sent with a delay: the hand-over between states (screenshot → window, recording → delivery) must not break the session,
+  /// otherwise the extension would delete what it recorded.
   func syncBrowserSession() {
     let open = browserSessionStarting || composer != nil || capturing || deliveringRecording || recording.state != .idle
     browserSessionEnd?.cancel()
@@ -48,9 +48,9 @@ extension AppDelegate {
   static let browserSessionGrace: TimeInterval = 2
   func updateRecordingState() {
     let active = recording.state != .idle
-    // Stav záznamu relaci drží dál sám.
+    // The recording state keeps the session open by itself.
     if active { browserSessionStarting = false } else { syncBrowserSession() }
-    // Esc zastaví výběr, odpočet i záznam, i když je v popředí jiná aplikace.
+    // Esc stops selection, countdown and recording even when another app is frontmost.
     hotkeys.setEscape(recording.state.stopsOnEscape)
     composer?.setRecordingState(recording.state)
     stopEntry?.isHidden = !active
@@ -62,7 +62,7 @@ extension AppDelegate {
       stopEntry?.title = L("common.stopRecording")
     }
     let symbol = recording.state == .recording ? "record.circle.fill" : active ? "timer" : "camera.viewfinder"
-    // Během záznamu barevná ikona (červený kruh, bílá tečka): tint šablony menu bar na tmavém pozadí ignoruje.
+    // During recording a colored icon (red circle, white dot): the menu bar ignores the template tint on a dark background.
     if recording.state == .recording,
       let image = NSImage(systemSymbolName: symbol, accessibilityDescription: L("common.stopRecording"))?
         .withSymbolConfiguration(
@@ -75,7 +75,7 @@ extension AppDelegate {
       item.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Screenshot Note")
     }
     item.button?.contentTintColor = nil
-    // Během nastavení, odpočtu a záznamu klik na ikonu rovnou zastaví (bez menu, ze kterého by šlo fotit).
+    // During setup, countdown and recording a click on the icon stops right away (no menu, which could take screenshots).
     if let statusMenu {
       item.menu = active ? nil : statusMenu
       item.button?.target = active ? self : nil
@@ -83,9 +83,9 @@ extension AppDelegate {
       item.button?.toolTip = active ? L("common.stopRecording") : nil
     }
   }
-  /// Hotový záznam: poster jako obrázek položky, video a snímky vedle něj, kontext prohlížeče za celou dobu.
+  /// Finished recording: the poster as the item's image, video and frames next to it, browser context for the whole duration.
   func recordingFinished(_ result: Result<RecordingResult, Error>?) {
-    // I záznam, který vůbec nezačal (chybí oprávnění), relaci ukončí; doručení ji drží přes deliveringRecording.
+    // Even a recording that never started (missing permission) ends the session; delivery holds it via deliveringRecording.
     defer { browserSessionStarting = false }
     guard let result else {
       composer?.expandCompact()
@@ -99,7 +99,7 @@ extension AppDelegate {
       return
     case .success(let value): recorded = value
     }
-    // Záznam čeká v dočasné složce; do konceptu se přesune až při doručení, kdy se cíl ověří znovu.
+    // The recording waits in a temporary folder; it moves into the draft only on delivery, when the target is checked again.
     let holding = fm.temporaryDirectory.appendingPathComponent(
       "ScreenshotNote-recording-" + UUID().uuidString, isDirectory: true)
     let poster = holding.appendingPathComponent(UUID().uuidString + ".png")
@@ -121,7 +121,7 @@ extension AppDelegate {
       applyRequestedTopic(request?.folderID, to: &draft)
       stored = draft
     }
-    // Bez uloženého konceptu (i u „hned uložit“) vznikne nová relace, tu složka z akce určí také.
+    // Without a stored draft (also with "save now") a new session is created; the action's folder picks it too.
     let topic =
       quick
       ? try? quickTopic(request)
@@ -134,7 +134,7 @@ extension AppDelegate {
     deliveringRecording = true
     let deliver = { (files: CaptureContextFiles?) in
       self.deliveringRecording = false
-      // „Hned uložit“ pracuje přímo v holding (video tam už leží); úspěch nebo odložení ji odklidí samo.
+      // "Save now" works directly in holding (the video is already there); success or parking clears it by itself.
       defer { if !quick { try? fm.removeItem(at: holding) } }
       do {
         let active = quick ? nil : self.composer
@@ -146,7 +146,7 @@ extension AppDelegate {
           draft = active.draft
           root = active.root
         }
-        // Zmizelá zvolená složka nezmění cíl potichu: relace skončí mezi neuloženými.
+        // A chosen folder that vanished does not silently change the target: the session ends among the unsaved ones.
         else if quick {
           root = holding
           draft = Draft(images: [], comment: "", topic: try? self.quickTopic(request))
@@ -156,7 +156,7 @@ extension AppDelegate {
           root = copy.1
           self.applyRequestedTopic(request?.folderID, to: &draft)
         }
-        // Kontext se sbíral podle pravidel složky „folder“; jiný cíl (zahozený koncept, změna složky) ho nedostane.
+        // The context was collected under folder "folder"'s rules; another target (discarded draft, changed folder) does not get it.
         let attached =
           draft.topic?.id == folder?.id ? files.map { (try? $0.write(besides: poster)) != nil } ?? false : false
         let target = root.appendingPathComponent(poster.lastPathComponent)
@@ -190,23 +190,23 @@ extension AppDelegate {
     }
     if let context { context.wait(upTo: 1, deliver) } else { deliver(nil) }
   }
-  /// Po každém snímku se koncept zálohuje mimo dočasný adresář; po pádu se při spuštění obnoví.
+  /// After each screenshot the draft is backed up outside the temporary directory; after a crash it is restored on launch.
   func autosave(_ draft: Draft, root: URL) {
     do { try persist(draft, root: root, to: recoveryRoot) } catch {
-      // Poškozená předchozí záloha se nahradí novou.
+      // A damaged previous backup is replaced by a new one.
       try? fm.removeItem(at: recoveryRoot)
       do { try persist(draft, root: root, to: recoveryRoot) } catch {
         NSLog("Draft autosave failed: %@", error.localizedDescription)
       }
     }
   }
-  /// Záloha z minulého běhu se přesune do rozpracované poznámky; vrací true, když něco obnovila.
+  /// Moves the backup from the last run into the note in progress; returns true when it restored something.
   @discardableResult func restoreRecoveredDraft(from recovery: URL = recoveryRoot, to storage: URL = draftRoot) throws
     -> Bool
   {
     let backup = recovery.appendingPathComponent("draft.json")
     guard fm.fileExists(atPath: backup.path) else { return false }
-    // Novější uložený koncept má přednost; starší záloha by ho přepsala.
+    // A newer stored draft wins; the older backup would overwrite it.
     func modified(_ url: URL) -> Date {
       (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
     }
@@ -226,7 +226,7 @@ extension AppDelegate {
   }
   func workingCopy() throws -> (Draft, URL) {
     var draft = try readDraft(draftRoot)
-    // Rozpracovaná relace navázaná na smazanou nebo přesunutou uloženou relaci.
+    // A draft in progress tied to a saved session that was deleted or moved.
     switch resolveDraftTarget(draft) {
     case .current(let resolved):
       if resolved.previous != draft.previous || resolved.topic != draft.topic {
@@ -240,7 +240,7 @@ extension AppDelegate {
         buttons: [L("capture.saveNewSession"), L("common.discard")])
       draft = try applyStaleChoice(draft, keep: keep == 0, root: draftRoot)
     }
-    // Složka týmu, ke kterému už přístup není, se vymění za výchozí.
+    // A folder of a team you no longer have access to is replaced by the default.
     if let fallback = fallbackFromHiddenFolder(draft) {
       draft = fallback
       try stage(draft, root: draftRoot)
@@ -309,8 +309,8 @@ extension AppDelegate {
     return try workingDraft(from: saved[index - 1].1, topic: saved[index - 1].0, root: root)
   }
 
-  /// Snímek nebo záznam do otevřeného okna poznámky: přidání a uložení konceptu, odmítnutý soubor zmizí.
-  /// Okna vrací volající podle toho, jak je před focením nebo záznamem schoval (Dock, nebo kompaktní okno).
+  /// Screenshot or recording into the open note window: adds it and saves the draft; a rejected file is deleted.
+  /// The caller restores the windows the way it hid them before the capture or recording (Dock, or the compact window).
   func appendToComposer(_ active: Composer, _ file: URL, root: URL, attached: Bool, request: CaptureRequest?) -> Bool {
     guard active.appendCapturedImage(file.lastPathComponent, context: attached, request: request) else {
       removeAnnotatedImage(file)
@@ -320,15 +320,15 @@ extension AppDelegate {
     autosave(active.draft, root: root)
     return true
   }
-  /// Doručení snímku nebo záznamu bez otevřeného okna poznámky: „hned uložit“ uloží novou relaci, jinak se otevře koncept.
-  /// Cílová složka rychlého uložení se ověří až tady, u snímku i záznamu stejně. false = snímek se nepřidal nebo relace zůstala mezi neuloženými.
+  /// Delivers a screenshot or recording without an open note window: "save now" saves a new session, otherwise the draft opens.
+  /// The quick-save target folder is checked only here, the same for screenshots and recordings. false = the screenshot was not added or the session stayed among the unsaved ones.
   @discardableResult func deliverCapture(
     _ name: String, draft before: Draft, root: URL, attached: Bool, request: CaptureRequest?, quick: Bool
   ) -> Bool {
     var draft = before
     do {
       try draft.appendShot(name, root: root, context: attached, request: request)
-    }  // Hláška až po dokončení: akce Zkratek nesmí čekat na modální alert.
+    }  // Message only after completion: the Shortcuts action must not wait for a modal alert.
     catch {
       removeAnnotatedImage(root.appendingPathComponent(name))
       if session == root { session = nil }
@@ -341,7 +341,7 @@ extension AppDelegate {
       present(draft, root: root, baseline: before)
       return true
     }
-    // Zmizelá zvolená složka nezmění cíl potichu: relace skončí mezi neuloženými.
+    // A chosen folder that vanished does not silently change the target: the session ends among the unsaved ones.
     do {
       _ = try quickTopic(request)
       try saveNewSession(draft, root: root)
@@ -352,34 +352,34 @@ extension AppDelegate {
       return false
     }
   }
-  /// Složka z akce Zkratek platí jen pro novou prázdnou relaci; rozpracovaná si svou ponechá.
+  /// The folder from a Shortcuts action applies only to a new empty session; one in progress keeps its own.
   func applyRequestedTopic(_ id: String?, to draft: inout Draft) {
     guard let id, draft.images.isEmpty, draft.comment.isEmpty, (draft.title ?? "").isEmpty, draft.previous == nil,
       let chosen = Topics.all.first(where: { $0.id == id }), !Topics.hasNoLocalDirectory(chosen)
     else { return }
     draft.topic = chosen
   }
-  /// request (akce Zkratek): složka jen pro novou prázdnou relaci, nadpis a poznámka, případně samostatná relace uložená hned.
+  /// request (Shortcuts action): folder only for a new empty session, title and note, optionally a standalone session saved right away.
   func capture(
     full: Bool, fromComposer: Bool = false, request: CaptureRequest? = nil,
     completion: ((CaptureOutcome) -> Void)? = nil
   ) {
-    // Každá větev níže končí právě jedním finish, akce Zkratek na něj čeká.
+    // Every branch below ends with exactly one finish; the Shortcuts action waits for it.
     let quick = request?.saveNow == true
-    // Otevřené okno poznámky se schová i při „Hned uložit“; ta relaci nemění, okno se vrátí, jak bylo.
+    // The open note window hides even for "Save now"; that does not change the session, the window comes back as it was.
     let open = composer
-    // Vrací jen snímek, který okno schoval (ne odmítnutý souběžný).
+    // Only the capture that hid the window brings it back (not a rejected concurrent one).
     var departed = false
     func finish(_ outcome: CaptureOutcome) {
       if quick && departed { open?.returnFromDock(expand: false) }
       completion?(outcome)
     }
-    // „Hned uložit“ jde mimo otevřený koncept, ten zůstane beze změny.
+    // "Save now" goes around the open draft, which stays unchanged.
     let active = quick ? nil : composer
     let fromOpenComposer = fromComposer || active != nil
-    // Zrušení nebo chyba: okno se vrátí ve stavu před focením (sbalené zůstane sbalené).
+    // Cancel or error: the window returns in its pre-capture state (collapsed stays collapsed).
     func restoreComposer() { if fromOpenComposer { active?.returnFromDock(expand: false) } }
-    // Během záznamu (i jeho dokončení) se snímek nepořizuje, oba by doručily vlastní koncept.
+    // No screenshot during a recording (or its completion); both would deliver their own draft.
     guard !capturing && !browsingSavedSessions && recording.state == .idle && !deliveringRecording else {
       finish(.busy)
       return
@@ -406,7 +406,7 @@ extension AppDelegate {
       let root: URL
       if let active = active {
         active.snapshotFields()
-        // Prázdné okno (nová relace) převezme složku z akce stejně jako nový koncept.
+        // An empty window (new session) takes the action's folder just like a new draft.
         if let topic = requestedTopic(request) { active.useRequestedTopic(topic) }
         draft = active.draft
         root = active.root
@@ -421,15 +421,15 @@ extension AppDelegate {
         applyRequestedTopic(request?.folderID, to: &draft)
       }
       let file = root.appendingPathComponent(UUID().uuidString + ".png")
-      // Celá obrazovka vždy z displeje, na kterém je kurzor.
+      // Full screen always from the display under the cursor.
       let display = full ? DisplayCaptureTarget.current() : nil
-      // Výřez vybírá appka sama (RegionSelector), aby znala jeho polohu pro mapu elementů.
+      // The app selects the region itself (RegionSelector) so it knows its position for the element map.
       let process = ScreenCapture.process(arguments: display?.arguments ?? [], file: file)
       var region: CGRect?
-      // Kontext z prohlížeče v popředí se žádá souběžně se snímkem; bez rozšíření je nil hned.
+      // Context from the frontmost browser is requested alongside the screenshot; without the extension it is nil right away.
       var browser: BrowserWindow?
       let folder = draft.topic.flatMap { saved in Topics.all.first { $0.id == saved.id } }
-      // Začátek relace jde rozšíření před žádostí o kontext; dál ji drží capturing.
+      // The session start goes to the extension before the context request; capturing keeps it open afterwards.
       browserSessionStarting = true
       let context = PendingCaptureContext.start(
         topic: folder,
@@ -437,25 +437,25 @@ extension AppDelegate {
           browser = browserCaptureWindow()
           return browser?.target
         })
-      // Mapa elementů u celé obrazovky i výřezu, jen když ji politika složky zapíná.
+      // Element map for full screen and region, only when the folder's policy turns it on.
       let window = context != nil && folder?.effectiveContextPolicy?.includeElements == true ? browser?.bounds : nil
       let probe = window.flatMap { bounds in browser.flatMap { WebAreaProbe(pid: $0.pid, window: bounds) } }
       capturing = true
       browserSessionStarting = false
-      // Okno poznámky odletí k Docku samo; s otevřeným editorem se jen schová s ostatními.
+      // The note window flies to the Dock by itself; with an open editor it just hides with the others.
       let docking = open.flatMap { ($0.window.isVisible || $0.isReturningFromDock) && !$0.childEditorOpen ? $0 : nil }
       hiddenWindows = NSApp.orderedWindows.filter { $0.isVisible && $0 !== docking?.window && !($0 is DockProxyWindow) }
-      // orderedWindows může plovoucí panel vynechat; s otevřeným editorem se okno poznámky schová výslovně (pod editor).
+      // orderedWindows may skip a floating panel; with an open editor the note window is hidden explicitly (below the editor).
       if docking == nil, let note = open?.window, note.isVisible, !hiddenWindows.contains(note) {
         hiddenWindows.append(note)
       }
-      // Editor otevřený během návratu z Docku: návrat se zruší a okno se vrátí s ostatními.
+      // Editor opened during the return from the Dock: the return is cancelled and the window comes back with the others.
       if docking == nil, let open, open.isReturningFromDock {
         open.cancelDockReturn()
         hiddenWindows.append(open.window)
       }
       for window in hiddenWindows { window.orderOut(nil) }
-      // Dokončení po screencapture i po výřezu ze zmrazené obrazovky; status je kód screencapture.
+      // Completion after screencapture and after a region from the frozen screen; status is the screencapture exit code.
       let handle: (Int32) -> Void = { status in
         DispatchQueue.main.async {
           guard fm.fileExists(atPath: file.path) else {
@@ -463,7 +463,7 @@ extension AppDelegate {
             if active == nil { try? fm.removeItem(at: root) }
             restoreWindows()
             restoreComposer()
-            // Výběr oblasti už skončil (Escape řeší selektor), chybějící soubor je selhání.
+            // Region selection has already ended (the selector handles Escape); a missing file is a failure.
             finish(.failed)
             if full && status != 0 {
               showError(L("capture.unableCaptureScreenCheck"))
@@ -471,7 +471,7 @@ extension AppDelegate {
             return
           }
           CaptureSound.play()
-          // Na kontext se po snímku čeká nejvýš 1 s, pak se pokračuje bez něj.
+          // After the screenshot, context is awaited for at most 1 s, then it continues without it.
           let deliver = { (files: CaptureContextFiles?) in
             self.capturing = false
             let geometry =
@@ -481,7 +481,7 @@ extension AppDelegate {
                 ?? region.flatMap {
                   CaptureGeometry.region($0, image: file, window: window, webAreas: probe?.result ?? [])
                 }
-            // V kontextu zůstanou jen elementy viditelné ve snímku (u výřezu jen z vybrané části).
+            // Only elements visible in the screenshot stay in the context (for a region, only from the selected part).
             let attached =
               files.map { (try? $0.restrictingElements(to: geometry).attaching(geometry).write(besides: file)) != nil }
               ?? false
@@ -537,7 +537,7 @@ extension AppDelegate {
       if display != nil {
         if let docking { docking.departToDock(run) } else { run() }
       }
-      // Bez displeje selektor nevytvoří panel a nikdy nezavolá dokončení.
+      // Without a display the selector creates no panel and never calls completion.
       else if NSScreen.screens.isEmpty {
         capturing = false
         restoreWindows()
@@ -547,7 +547,7 @@ extension AppDelegate {
       } else {
         var selection: RegionSelection?
         var cancelled = false
-        // Esc mezi skrytím oken a překryvem výběru zruší snímek, nedostane ho aplikace pod ním. Kliky blokovat nejde, překryv by stránce vzal hover.
+        // Esc between hiding the windows and the selection overlay cancels the screenshot; the app below does not get it. Clicks cannot be blocked, an overlay would take hover from the page.
         hotkeys.setEscape(true)
         cancelPendingCapture = { [weak self] in
           cancelled = true
@@ -561,17 +561,17 @@ extension AppDelegate {
           finish(.cancelled)
         }
         let screens = NSScreen.screens
-        // Obrazovka se zmrazí před překryvem výběru, jinak stránka pod ním ztratí hover. Okna appky musí zmizet dřív.
+        // The screen is frozen before the selection overlay, otherwise the page below loses hover. The app's windows must disappear first.
         let select = {
           DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
             guard !cancelled else { return }
             FrozenScreens.capture(screens) { frozen in
               guard !cancelled else { return }
-              // Esc od teď řeší překryv výběru sám.
+              // From now on the selection overlay handles Esc itself.
               self.hotkeys.setEscape(false)
               selection = RegionSelector.choose(on: screens, minimum: 4, frozen: frozen) { rect in
                 self.cancelPendingCapture = nil
-                // Escape: stejné chování jako zrušený screencapture -i (soubor nevznikne).
+                // Escape: same behavior as a cancelled screencapture -i (no file is created).
                 guard let rect else {
                   self.capturing = false
                   restoreWindows()
@@ -580,19 +580,19 @@ extension AppDelegate {
                   finish(.cancelled)
                   return
                 }
-                // Celé body jako výřez ze zmrazeného snímku, aby element mapa seděla na pixel.
+                // Whole points like the region from the frozen snapshot, so the element map fits to the pixel.
                 let whole = rect.integral
                 region = quartzRect(whole)
                 if let frozen {
-                  // Nepovedený zápis nesmí nechat částečný PNG, který by se bral jako snímek.
+                  // A failed write must not leave a partial PNG that would be taken as a screenshot.
                   if frozen.crop(whole, to: file) {
                     handle(0)
                     return
                   }
-                  // Nepovedený výřez ze zmrazení: sejmout živě jako dřív.
+                  // The region from the freeze failed: capture it live as before.
                   try? fm.removeItem(at: file)
                 }
-                // Bez zmrazení (snímek displeje selhal) se výřez sejme až teď, jako dřív.
+                // Without a freeze (the display snapshot failed) the region is captured only now, as before.
                 process.arguments = ["-x"] + ScreenCapture.regionArguments(region!) + [file.path]
                 run()
               }
@@ -642,7 +642,7 @@ extension AppDelegate {
   func present(_ draft: Draft, root: URL, baseline: Draft? = nil) {
     let view = Composer(draft: draft, root: root)
     composer = view
-    // Zrušit se ptá jen tehdy, když se obsah liší od stavu, ze kterého okno vzniklo.
+    // Cancel asks only when the content differs from the state the window started with.
     let pristine = draftSignature(baseline ?? draft, root: root)
     view.hasUnsavedWork = { [weak view] in view.map { draftSignature($0.draft, root: root) != pristine } ?? false }
     view.onCapture = { [weak self] full in self?.capture(full: full, fromComposer: true) }
@@ -656,7 +656,7 @@ extension AppDelegate {
     view.complete = { [weak self, weak view] result, saved in
       guard let self, let view else { return }
       var draft = saved
-      // Zmizelý adresář složky se při uložení nevytvoří potichu; nejdřív dotaz.
+      // A vanished folder directory is not silently recreated on save; ask first.
       if result == 2, draft.previous == nil, let topic = draft.topic, FolderDialogs.isMissing(topic) {
         guard let fixed = MainActor.assumeIsolated({ FolderDialogs.askMissing(topic, capture: true) }) else {
           view.window.makeKeyAndOrderFront(nil)
@@ -665,14 +665,14 @@ extension AppDelegate {
         draft.topic = fixed
         view.draft.topic = fixed
       }
-      // Koncept může nést starou kopii; adresář mezitím vybraný v Konfiguraci se převezme.
+      // The draft may carry an old copy; a directory chosen meanwhile in Configuration is taken over.
       if result == 2, draft.previous == nil, let topic = draft.topic, Topics.hasNoLocalDirectory(topic),
         let live = Topics.all.first(where: { $0.id == topic.id }), !live.folder.isEmpty
       {
         draft.topic?.folder = live.folder
         view.draft.topic?.folder = live.folder
       }
-      // Cloudová složka bez adresáře se neukládá potichu jen do cloudu; nejdřív výběr složky.
+      // A cloud folder without a directory does not silently save to the cloud only; choose a folder first.
       if result == 2, draft.previous == nil, let topic = draft.topic, Topics.hasNoLocalDirectory(topic) {
         guard let fixed = MainActor.assumeIsolated({ FolderDialogs.askUnmapped(topic) }), !fixed.folder.isEmpty else {
           view.window.makeKeyAndOrderFront(nil)
@@ -683,18 +683,18 @@ extension AppDelegate {
       }
       let upload = result == 2 && draft.topic?.savesToCloud == true
       let cloudFolder = draft.topic?.cloudFolderID != nil
-      // Cloudová složka se zapisuje jen přes stahování, i při doplnění uložené relace.
+      // A cloud folder is written only through downloading, also when adding to a saved session.
       let cloudOnly = upload && (cloudFolder || (draft.topic?.savesLocally == false && draft.previous == nil))
       do {
         if upload { try CloudLibrary.shared.requireAccount() }
-        // Zahodit maže i odložený koncept, jinak by ho další snímek znovu otevřel.
+        // Discard also deletes the parked draft, otherwise the next screenshot would reopen it.
         if result == 3 {
           discardParkedDraft()
-          // Zahozené položky z Fotek půjde poslat znovu.
+          // Discarded items from Photos can be sent again.
           if let keys = draft.remoteKeys, !keys.isEmpty { RemoteCaptureService.shared.batches.release(keys) }
         } else if result != 0 {
           try self.persist(draft, root: root)
-          // Uložený koncept je novější než záloha; ta by ho po pádu přepsala.
+          // The saved draft is newer than the backup; the backup would overwrite it after a crash.
           try? fm.removeItem(at: recoveryRoot)
           if result == 2 {
             let stored = try readDraft(draftRoot)
@@ -721,7 +721,7 @@ extension AppDelegate {
       if upload {
         do {
           if !cloudOnly { try CloudLibrary.shared.enqueue(draft, root: root, sessionID: cloudSessionID(draft)) }
-          // Po uložení se stahuje jen složka snímku, ne všechny.
+          // After saving, only the screenshot's folder is downloaded, not all of them.
           let folder = draft.topic?.cloudFolderID
           Task { @MainActor in
             await CloudLibrary.shared.sync()
@@ -742,9 +742,9 @@ extension AppDelegate {
     }
     view.show()
   }
-  /// Doplní uloženou relaci cloudové složky (snímky nebo jen text); okno i vzdálené snímky stejnou cestou.
+  /// Adds to a saved session of a cloud folder (screenshots or just text); the window and remote screenshots take the same path.
   func appendToCloudSession(_ stored: Draft, previous: PreviousSessionTarget, topic: Topic, root: URL) throws {
-    // Doplnění posílá aktuální šablonu složky, server ji zapíše z manifestu.
+    // Adding sends the folder's current template; the server writes it from the manifest.
     func withFolderTemplates() -> Draft {
       var current = stored
       if let folder = CloudFolders.shared.topics.first(where: { $0.cloudFolderID == topic.cloudFolderID }) {
@@ -754,9 +754,9 @@ extension AppDelegate {
       }
       return current
     }
-    // Relace z dočasné složky: základ ze serveru z doby stažení, ne z indexu (složka na Macu není).
+    // A session from a temporary folder: the base is from the server at download time, not from the index (the folder is not on the Mac).
     if let remote = stored.remote, let id = previous.session.flatMap({ UUID(uuidString: $0) }) {
-      // Koncept z jiného účtu nebo serveru (odložený, obnovený po pádu) se do aktivního účtu nepošle.
+      // A draft from another account or server (parked, restored after a crash) is not sent to the active account.
       guard let c = CloudLibrary.shared.connection, topic.cloudOrigin == c.endpoint,
         CloudFolders.shared.topics.contains(where: {
           $0.cloudFolderID == topic.cloudFolderID && $0.cloudOwnerID == topic.cloudOwnerID
@@ -782,7 +782,7 @@ extension AppDelegate {
       throw CloudFailure(
         L("capture.sessionCantExtendedBecause"))
     }
-    // Cizí relace v týmové složce: text zůstane jen v místním souboru, snímky přidat nejde.
+    // Someone else's session in a team folder: the text stays only in the local file, screenshots cannot be added.
     if !CloudFolders.shared.mayChange(id, topic: topic) {
       guard stored.images.count == shas.count else {
         throw CloudFailure(
@@ -791,7 +791,7 @@ extension AppDelegate {
       CloudFolders.shared.keepLocalEdit(id, CloudLibrary.editFields(stored))
       CloudFolders.shared.notify(L("common.editAnotherMembersTeam"))
     } else if stored.images.count == shas.count {
-      // Bez nových snímků jde jen o úpravu textu (PATCH s revizí).
+      // Without new screenshots it is only a text edit (PATCH with a revision).
       guard let (original, revision) = CloudFolders.shared.editBase(id, topic: topic) else {
         throw CloudFailure(
           L("capture.sessionCantExtendedBecause"))
@@ -800,7 +800,7 @@ extension AppDelegate {
         stored, root: root, sessionID: id, base: shas, original: original, revision: revision,
         draftBase: stored.cloudBase)
     } else {
-      // Revize a texty stažené verze chrání úpravy z webu před přepsáním.
+      // The revision and texts of the downloaded version protect edits from the web from being overwritten.
       let downloaded = CloudFolders.shared.editBase(id, topic: topic)
       try CloudLibrary.shared.enqueue(
         withFolderTemplates(), root: root, sessionID: id, base: shas, revision: downloaded?.1, original: downloaded?.0)

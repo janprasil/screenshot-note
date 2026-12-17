@@ -1,11 +1,11 @@
 import AppKit
 
-/// Parametry snímku nebo videa z akce Zkratek; menu a klávesové zkratky je nepoužívají.
+/// Screenshot or video parameters from a Shortcuts action; the menu and keyboard shortcuts do not use them.
 public struct CaptureRequest: Equatable {
   public var folderID: String?
   public var title: String?
   public var note: String?
-  /// Nová samostatná relace uložená bez dialogu; rozpracovaný koncept zůstane beze změny.
+  /// A new standalone session saved without the dialog; the draft in progress stays unchanged.
   public var saveNow: Bool
   public init(folderID: String? = nil, title: String? = nil, note: String? = nil, saveNow: Bool = false) {
     self.folderID = folderID
@@ -21,16 +21,16 @@ public struct CaptureRequest: Equatable {
   }
 }
 
-/// Snímek, který do konceptu nepatří: duplicita, název s lomítkem nebo soubor mimo adresář konceptu.
+/// A screenshot that does not belong in the draft: duplicate, name with a slash, or a file outside the draft directory.
 struct ShotRejected: LocalizedError {
   var errorDescription: String? { L("capture.quick.screenshotCouldntAddedSession") }
 }
 extension Draft {
-  /// Jediné místo, kde snímek nebo záznam vstupuje do konceptu: okno poznámky, doručení bez okna i snímek z iPhonu
-  /// do odloženého konceptu (RemoteSessions.moveRemote).
-  /// Kontext z prohlížeče se zapíše jako <název>.context.json, nadpis a poznámka přijdou z akce Zkratek.
+  /// The only place where a screenshot or recording enters a draft: the note window, delivery without a window, and an iPhone
+  /// screenshot into a parked draft (RemoteSessions.moveRemote).
+  /// Browser context is written as <name>.context.json; the title and note come from the Shortcuts action.
   mutating func appendShot(_ name: String, root: URL, context: Bool, request: CaptureRequest?) throws {
-    // Jen běžný soubor přímo v adresáři konceptu (attributesOfItem nenásleduje symlink).
+    // Only a regular file directly in the draft directory (attributesOfItem does not follow symlinks).
     guard !name.isEmpty, !images.contains(name), !name.contains("/"), name != ".", name != "..",
       (try? fm.attributesOfItem(atPath: root.appendingPathComponent(name).path))?[.type] as? FileAttributeType
         == .typeRegular
@@ -41,7 +41,7 @@ extension Draft {
   }
 }
 
-/// Nadpis jen relaci bez nadpisu, poznámka patří k přidanému snímku.
+/// The title only for a session without one; the note belongs to the added screenshot.
 func applyCaptureTexts(_ request: CaptureRequest?, image: String, to draft: inout Draft) {
   guard let request else { return }
   if let title = request.title, (draft.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -54,19 +54,19 @@ func applyCaptureTexts(_ request: CaptureRequest?, image: String, to draft: inou
   }
 }
 
-/// Hláška bez blokování volajícího (alert je modální).
+/// Message without blocking the caller (the alert is modal).
 func notifyLater(_ message: String) { DispatchQueue.main.async { showError(message) } }
 
-/// Neuložené relace z „hned uložit“; mimo dočasné soubory, aby je systém nesmazal.
+/// Unsaved sessions from "save now"; outside temporary files so the system does not delete them.
 let unsavedQuickRoot = draftRoot.deletingLastPathComponent().appendingPathComponent("Unsaved", isDirectory: true)
 
 extension AppDelegate {
-  /// Složka z akce Zkratek, jen s místním adresářem.
+  /// Folder from the Shortcuts action, only one with a local directory.
   func requestedTopic(_ request: CaptureRequest?) -> Topic? {
     request?.folderID.flatMap { id in Topics.all.first { $0.id == id && !Topics.hasNoLocalDirectory($0) } }
   }
-  /// Složka samostatné relace: zvolená, jinak výchozí; zmizelá zvolená složka je chyba, ne tichá záměna.
-  /// Chybějící adresář se odmítne hned, stejně jako při uložení (snímek i záznam se pak vůbec nespustí).
+  /// Folder of a standalone session: the chosen one, otherwise the default; a chosen folder that vanished is an error, not a silent swap.
+  /// A missing directory is rejected right away, as on save (the screenshot or recording then does not start at all).
   func quickTopic(_ request: CaptureRequest?) throws -> Topic {
     let topic: Topic
     if request?.folderID == nil {
@@ -82,8 +82,8 @@ extension AppDelegate {
     }
     return topic
   }
-  /// Neuložená samostatná relace se neztratí a nepřimíchá se do konceptu.
-  /// Bez konceptu se otevře v okně (trvalou kopií je záloha konceptu), jinak jde i s draft.json do „Unsaved“.
+  /// An unsaved standalone session is not lost and is not mixed into the draft.
+  /// Without a draft it opens in the window (the draft backup is the permanent copy), otherwise it goes with draft.json to "Unsaved".
   func keepUnsavedQuickSession(_ draft: Draft, root: URL, error: Error) {
     var draft = draft
     let parked =
@@ -91,7 +91,7 @@ extension AppDelegate {
       ?? false
     let message = L("capture.unableSave") + error.localizedDescription
     if composer == nil && !parked {
-      // Zmizelá nebo nepoužitelná složka se nenabídne znovu; uživatel cíl potvrdí v okně.
+      // A vanished or unusable folder is not offered again; the user confirms the target in the window.
       if let live = draft.topic.flatMap({ saved in
         Topics.all.first { $0.id == saved.id && !Topics.hasNoLocalDirectory($0) && !FolderDialogs.isMissing($0) }
       }) {
@@ -101,10 +101,10 @@ extension AppDelegate {
         stripContexts(&draft, root: root)
       }
       autosave(draft, root: root)
-      // Ukončení appky pak relaci odloží jako koncept (applicationShouldTerminate čte session).
+      // Quitting the app then parks the session as a draft (applicationShouldTerminate reads session).
       session = root
       present(draft, root: root, baseline: Draft(images: [], comment: ""))
-      // Asynchronně: zkratka dostane chybu hned, nečeká na zavření alertu.
+      // Asynchronous: the shortcut gets the error right away, without waiting for the alert to close.
       notifyLater(message + L("capture.windowStayOpenTry"))
       return
     }
@@ -116,7 +116,7 @@ extension AppDelegate {
       notifyLater(message + "\n" + LF("capture.quick.screenshotsStayedFolder", target.path))
       NSWorkspace.shared.activateFileViewerSelecting([target])
     } catch let keep {
-      // Trvalá kopie selhala: soubory jsou jen v dočasné složce, kterou systém může smazat.
+      // The permanent copy failed: the files are only in a temporary folder the system may delete.
       let kept = fm.fileExists(atPath: target.path) ? target : root
       notifyLater(
         message + "\n"
@@ -126,21 +126,21 @@ extension AppDelegate {
       NSWorkspace.shared.activateFileViewerSelecting([kept])
     }
   }
-  /// Kontext z prohlížeče se sbíral podle pravidel původní složky; při změně cíle se zahodí.
+  /// Browser context was collected under the original folder's rules; it is dropped when the target changes.
   func stripContexts(_ draft: inout Draft, root: URL) {
     for image in draft.images {
       for file in contextSidecars(root.appendingPathComponent(image)) { try? fm.removeItem(at: file) }
     }
     draft.contexts = nil
   }
-  /// Pracovní adresář samostatné relace pro „hned uložit“; koncept v draftRoot se nepoužije.
+  /// Working directory of a standalone session for "save now"; the draft in draftRoot is not used.
   func quickSessionRoot() throws -> URL {
     let root = fm.temporaryDirectory.appendingPathComponent(
       "ScreenshotNote-Quick-" + UUID().uuidString, isDirectory: true)
     try fm.createDirectory(at: root, withIntermediateDirectories: true)
     return root
   }
-  /// Uloží novou relaci bez dialogu stejnou cestou jako tlačítko Uložit; dotazy dialogu nahradí chybou.
+  /// Saves a new session without the dialog the same way as the Save button; dialog questions become an error.
   func saveNewSession(_ draft: Draft, root: URL) throws {
     var draft = draft
     guard let saved = draft.topic, let live = Topics.all.first(where: { $0.id == saved.id }) else {
@@ -149,7 +149,7 @@ extension AppDelegate {
     if FolderDialogs.isMissing(live) { throw CloudFailure(LF("common.localDirectoryFolderMissing", live.displayName)) }
     if Topics.hasNoLocalDirectory(live) { throw CloudFailure(L("common.folderNoLongerExists")) }
     draft.topic = live
-    // Stejně jako okno: zapamatovaná podsložka složky, pokud pořád existuje.
+    // Same as the window: the folder's remembered subfolder, if it still exists.
     let supported = live.cloudFolderID != nil ? live.subfolders != nil : live.savesLocally
     if draft.subfolder == nil, supported, let key = LastSubfolder.get(live),
       subfolderChoices(live).contains(where: { $0.key == key })
@@ -179,7 +179,7 @@ extension AppDelegate {
       }
     }
   }
-  /// Odložené neuložené relace, nejnovější první; složka bez čitelného draft.json nebo bez snímků se přeskočí.
+  /// Parked unsaved sessions, newest first; a folder without a readable draft.json or without screenshots is skipped.
   func unsavedQuickSessions() -> [(root: URL, draft: Draft, modified: Date)] {
     let dirs =
       (try? fm.contentsOfDirectory(
@@ -193,7 +193,7 @@ extension AppDelegate {
       )
     }.sorted { $0.modified > $1.modified }
   }
-  /// Menu „Neuložené relace“: vybraná relace se otevře v okně, jen když jiný koncept není (appka má jedno místo pro koncept).
+  /// "Unsaved sessions" menu: the chosen session opens in the window only when there is no other draft (the app has one draft slot).
   @objc func openUnsaved() {
     let list = unsavedQuickSessions()
     guard !list.isEmpty else { return }
@@ -217,14 +217,14 @@ extension AppDelegate {
     guard let index else { return }
     presentUnsaved(list[index].draft, root: list[index].root)
   }
-  /// Otevře odloženou relaci v okně; snímky z iPhonu se spojí s aktuální verzí cílové relace.
+  /// Opens a parked session in the window; iPhone screenshots are merged with the current version of the target session.
   func presentUnsaved(_ draft: Draft, root: URL) {
     if offerTrashedRestore(draft, root: root) { return }
     var draft = draft
     draft.replacing = nil
     if draft.appendTo != nil {
       do { draft = try materializeRemote(draft, root: root) } catch {
-        // Snímky se nezaseknou: jdou otevřít jako nová relace, nebo počkají.
+        // The screenshots don't get stuck: they can be opened as a new session, or wait.
         NSApp.activate(ignoringOtherApps: true)
         let open = ask(
           L("capture.quick.targetSessionCannotOpened"),
@@ -237,7 +237,7 @@ extension AppDelegate {
         draft.appendTo = nil
       }
     }
-    // Aktuální podoba složky (adresář se mohl změnit); zmizelá složka se nahradí výchozí.
+    // Current state of the folder (its directory may have changed); a vanished folder is replaced by the default.
     if let live = draft.topic.flatMap({ saved in
       Topics.all.first { $0.id == saved.id && !Topics.hasNoLocalDirectory($0) && !FolderDialogs.isMissing($0) }
     }) {
@@ -246,7 +246,7 @@ extension AppDelegate {
       draft.topic = Topics.initialTopic
       stripContexts(&draft, root: root)
     }
-    // Okno pracuje přímo ve složce relace; uložení nebo zrušení ji smaže. Po pádu zůstane i v seznamu (raději dvakrát než vůbec).
+    // The window works directly in the session folder; saving or cancelling deletes it. After a crash it stays in the list too (better twice than never).
     autosave(draft, root: root)
     session = root
     present(draft, root: root, baseline: Draft(images: [], comment: ""))

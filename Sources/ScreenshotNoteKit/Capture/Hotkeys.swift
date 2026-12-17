@@ -41,13 +41,13 @@ struct Shortcut: Codable {
     {
       return s
     }
-    // 1 oblast (⌘F11), 2 celá obrazovka (⌘F12), 3 záznam videa start/stop (⌘F10); na Macu s Fn.
+    // 1 region (⌘F11), 2 full screen (⌘F12), 3 video recording start/stop (⌘F10); with Fn on a Mac.
     let key: [Int: (UInt32, String)] = [1: (103, "F11"), 2: (111, "F12"), 3: (109, "F10")]
     return Shortcut(key: key[id]?.0 ?? 109, modifiers: UInt32(cmdKey), name: key[id]?.1 ?? "F10")
   }
 }
 
-/// Zkratky jako v macOS: ⇧⌘4 výřez, ⇧⌘3 celá obrazovka, ⇧⌘5 záznam videa.
+/// Shortcuts as in macOS: ⇧⌘4 region, ⇧⌘3 full screen, ⇧⌘5 video recording.
 let macShortcuts: [Shortcut] = [(UInt32(21), "4"), (UInt32(20), "3"), (UInt32(23), "5")].map {
   Shortcut(key: $0.0, modifiers: UInt32(cmdKey | shiftKey), name: $0.1)
 }
@@ -60,23 +60,23 @@ func usesMacShortcuts() -> Bool {
 }
 let keyboardSettingsURL = URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension")
 
-/// Systémové zkratky snímků v com.apple.symbolichotkeys: 28 ⇧⌘3, 30 ⇧⌘4, 184 ⇧⌘5.
+/// System screenshot shortcuts in com.apple.symbolichotkeys: 28 ⇧⌘3, 30 ⇧⌘4, 184 ⇧⌘5.
 enum SystemScreenshotShortcuts {
   static let domain = "com.apple.symbolichotkeys" as CFString, key = "AppleSymbolicHotKeys" as CFString
-  // Výchozí parametry: ASCII znak, keycode, ⇧⌘.
+  // Default parameters: ASCII character, keycode, ⇧⌘.
   static let ids: [String: [Int]] = [
     "28": [51, 20, 1_179_648], "30": [52, 21, 1_179_648], "184": [53, 23, 1_179_648],
   ]
-  /// Záloha původních záznamů z doby převzetí; její existence znamená, že systémové zkratky drží aplikace.
+  /// Backup of the original entries from the takeover; if it exists, the app holds the system shortcuts.
   static let backupKey = "systemScreenshotShortcutsBackup"
   static var backup: [String: Any]? { UserDefaults.standard.dictionary(forKey: backupKey) }
   static var takenOver: Bool { backup != nil }
-  /// Současné záznamy tří zkratek; chybějící záznam znamená výchozí stav (zapnuto).
+  /// Current entries of the three shortcuts; a missing entry means the default (on).
   static func snapshot() -> [String: Any] {
     let all = (CFPreferencesCopyAppValue(key, domain) as? [String: Any]) ?? [:]
     return all.filter { ids[$0.key] != nil }
   }
-  /// Zapne nebo vypne systémové zkratky a hned je aplikuje; false když se to nepovede.
+  /// Turns the system shortcuts on or off and applies them now; false on failure.
   @discardableResult static func set(enabled: Bool) -> Bool {
     write { all in
       for (id, parameters) in ids {
@@ -86,7 +86,7 @@ enum SystemScreenshotShortcuts {
       }
     }
   }
-  /// Vrátí záznamy přesně podle zálohy (chybějící se smažou, systém použije výchozí).
+  /// Restores the entries exactly from the backup (missing ones are deleted, the system uses defaults).
   @discardableResult static func restore(_ saved: [String: Any]) -> Bool {
     write { all in for id in ids.keys { all[id] = saved[id] } }
   }
@@ -107,14 +107,14 @@ enum SystemScreenshotShortcuts {
   }
 }
 
-/// Zda nastavení nabízí vrácení: aplikace drží ⇧⌘4/3/5, nebo má systémové zkratky vypnuté.
+/// Whether settings offer to undo: the app holds ⇧⌘4/3/5, or the system shortcuts are off.
 func macShortcutsTakenOver() -> Bool { usesMacShortcuts() || SystemScreenshotShortcuts.takenOver }
 
-/// Převezme zkratky macOS a systémové vypne; když to nejde, vrátí předchozí stav a vrátí false.
+/// Takes over the macOS shortcuts and turns the system ones off; on failure restores the previous state and returns false.
 @MainActor @discardableResult func applyMacShortcuts(_ hotkeys: Hotkeys) -> Bool {
   let defaults = UserDefaults.standard
   let previous = (1...3).map { defaults.data(forKey: "shortcut\($0)") }
-  // Záloha jen při prvním převzetí, aby vrácení obnovilo původní nastavení uživatele.
+  // Backup only on the first takeover, so undo restores the user's original settings.
   let original = SystemScreenshotShortcuts.backup
   let saved = original ?? SystemScreenshotShortcuts.snapshot()
   let systemOff = SystemScreenshotShortcuts.set(enabled: false)
@@ -130,7 +130,7 @@ func macShortcutsTakenOver() -> Bool { usesMacShortcuts() || SystemScreenshotSho
       }
     }
     _ = hotkeys.register()
-    // Systém zpět do stavu před tímto pokusem; dřívější převzetí zůstává.
+    // System back to the state before this attempt; an earlier takeover stays.
     if original == nil {
       SystemScreenshotShortcuts.restore(saved)
       defaults.removeObject(forKey: SystemScreenshotShortcuts.backupKey)
@@ -138,7 +138,7 @@ func macShortcutsTakenOver() -> Bool { usesMacShortcuts() || SystemScreenshotSho
     showError(L("capture.hotkeys.takeOverFailed"))
     return false
   }
-  // Bez vypnutí systémových zkratek by je macOS dál chytal první; pak je musí vypnout uživatel.
+  // Without turning the system shortcuts off, macOS would still catch them first; then the user has to turn them off.
   if !systemOff {
     showError(
       L(
@@ -149,7 +149,7 @@ func macShortcutsTakenOver() -> Bool { usesMacShortcuts() || SystemScreenshotSho
   return true
 }
 
-/// Vrátí výchozí zkratky aplikace a systémové zkratky podle zálohy z převzetí (bez zálohy je zapne).
+/// Restores the app's default shortcuts and the system shortcuts from the takeover backup (without a backup, turns them on).
 @MainActor func restoreMacShortcuts(_ hotkeys: Hotkeys) {
   for id in 1...3 { UserDefaults.standard.removeObject(forKey: "shortcut\(id)") }
   let errors = hotkeys.register()
@@ -206,7 +206,7 @@ final class Hotkeys {
     var errors: [String] = []
     for id in 1...3 {
       let s = Shortcut.load(id)
-      // Výchozí zkratka videa, kterou už má uživatel u screenshotu, se jen neregistruje.
+      // The default video shortcut is simply not registered when the user already has it for a screenshot.
       if id == 3, UserDefaults.standard.data(forKey: "shortcut3") == nil,
         (1...2).map(Shortcut.load).contains(where: { $0.key == s.key && $0.modifiers == s.modifiers })
       {
@@ -215,7 +215,7 @@ final class Hotkeys {
       var ref: EventHotKeyRef?
       let status = RegisterEventHotKey(
         s.key, s.modifiers, EventHotKeyID(signature: 0x5343_4E54, id: UInt32(id)), GetApplicationEventTarget(), 0, &ref)
-      // Nenastavená výchozí zkratka videa chybu nehlásí (jinak by blokovala i změny screenshotů).
+      // The unset default video shortcut reports no error (otherwise it would block screenshot changes too).
       if status == noErr, let ref = ref {
         refs.append(ref)
         registered.insert(id)
@@ -236,7 +236,7 @@ final class Hotkeys {
     }
     return errors
   }
-  /// Dočasná zkratka Esc (id 4) během výběru oblasti, odpočtu a záznamu; register() ji nemaže.
+  /// Temporary Esc shortcut (id 4) during region selection, countdown and recording; register() does not remove it.
   static let escapeID = 4
   private var escapeRef: EventHotKeyRef?
   var escapeActive: Bool { escapeRef != nil }

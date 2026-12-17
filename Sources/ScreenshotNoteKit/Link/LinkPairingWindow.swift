@@ -2,24 +2,24 @@ import AppKit
 import CoreImage
 import ScreenshotNoteLink
 
-/// QR kód s ostrými moduly v zadané velikosti bodů.
+/// QR code with sharp modules at the given size in points.
 func linkQRImage(_ text: String, side: CGFloat) -> NSImage? {
   guard let filter = CIFilter(name: "CIQRCodeGenerator") else { return nil }
   filter.setValue(Data(text.utf8), forKey: "inputMessage")
   filter.setValue("M", forKey: "inputCorrectionLevel")
   guard let code = filter.outputImage, code.extent.width > 0 else { return nil }
-  // Celočíselné zvětšení bez vyhlazení, ať čtečka vidí ostré hrany.
+  // Integer scaling without smoothing, so the reader sees sharp edges.
   let scale = max(1, floor(side * 2 / code.extent.width))
   let scaled = code.samplingNearest().transformed(by: CGAffineTransform(scaleX: scale, y: scale))
   guard let cg = CIContext().createCGImage(scaled, from: scaled.extent) else { return nil }
   return NSImage(cgImage: cg, size: NSSize(width: side, height: side))
 }
 
-/// Řádky seznamu odshora.
+/// List rows from the top.
 private final class LinkDeviceRows: NSView { override var isFlipped: Bool { true } }
 
-/// Okno iPhonů: seznam spárovaných, nebo párování (QR pozvánka a ověřovací kód); vždy se stavem oprávnění Místní síť.
-/// Bez spárovaného iPhonu se otevře rovnou párování.
+/// iPhones window: the list of paired ones, or pairing (QR invite and verification code); always with the Local Network permission state.
+/// Without a paired iPhone it opens straight into pairing.
 final class LinkPairingWindow: NSObject, NSWindowDelegate {
   static let localNetworkSettings = URL(
     string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork")!
@@ -28,20 +28,20 @@ final class LinkPairingWindow: NSObject, NSWindowDelegate {
   private var content = NSView()
   private var network = NSView()
   private var title = NSTextField(), subtitle = NSTextField()
-  /// Tlačítko zpět na seznam pod párováním; jen když nějaký iPhone spárovaný je.
+  /// Button back to the list below pairing; only when some iPhone is paired.
   private var back: NSButton?
-  /// Seznam, nebo párování.
+  /// List or pairing.
   private var pairing = false
   private var countdown: NSTextField?
   private var timer: Timer?
   private var activation: NSObjectProtocol?
   private var devicesObserver: NSObjectProtocol?
-  /// Pevný seznam pro export designu.
+  /// Fixed list for the design export.
   private var previewDevices: [LinkDeviceStatus]?
   private var previewDenied = false
-  /// Stav sítě, který banner právě ukazuje.
+  /// Network state the banner shows now.
   private var shownDenied = false
-  /// Při párování platí stav relace, jinak stav hostu.
+  /// During pairing the session state applies, otherwise the host state.
   private var localNetworkDenied: Bool {
     previewDevices != nil ? previewDenied : pairing ? session.localNetworkDenied : session.host.localNetworkDenied
   }
@@ -49,7 +49,7 @@ final class LinkPairingWindow: NSObject, NSWindowDelegate {
 
   init(host: LinkHost = LinkHost.shared) { session = LinkPairingSession(host: host) }
 
-  /// `preview` ukáže pevný stav bez párování (export designu).
+  /// `preview` shows a fixed state without pairing (design export).
   func show(preview: (state: LinkPairingState, denied: Bool, devices: [LinkDeviceStatus])? = nil) {
     if let window, window.isVisible, preview == nil {
       presentAppWindow(window)
@@ -61,7 +61,7 @@ final class LinkPairingWindow: NSObject, NSWindowDelegate {
     w.title = L("link.pairing.iphones")
     w.isReleasedWhenClosed = false
     w.delegate = self
-    // Párovací kód se nesmí dostat do záznamu ani sdílení obrazovky.
+    // The pairing code must not get into a recording or screen sharing.
     w.sharingType = .none
     let view = installDesignRoot(w, headerHeight: 96)
     title = designLabel("", NSRect(x: 28, y: 498, width: 440, height: 31), size: 24, weight: .semibold)
@@ -98,7 +98,7 @@ final class LinkPairingWindow: NSObject, NSWindowDelegate {
     devicesObserver = NotificationCenter.default.addObserver(forName: .linkDevicesChanged, object: nil, queue: .main) {
       [weak self] _ in self?.devicesChanged()
     }
-    // Po návratu z Nastavení systému zkusí listener znovu.
+    // Retries the listener after returning from System Settings.
     activation = NotificationCenter.default.addObserver(
       forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
     ) { [weak self] _ in
@@ -108,14 +108,14 @@ final class LinkPairingWindow: NSObject, NSWindowDelegate {
       guard let self else { return }
       session.tick()
       updateCountdown()
-      // Seznam nemá pozorovatele sítě; banner obnoví při změně stavu hostu.
+      // The list has no network observer; refreshes the banner when the host state changes.
       if localNetworkDenied != shownDenied { renderNetwork() }
     }
     render()
     presentAppWindow(w)
   }
 
-  /// Panel nemusí appku aktivovat; i návrat do něj zkusí listener znovu.
+  /// The panel need not activate the app; returning to it also retries the listener.
   func windowDidBecomeKey(_ notification: Notification) {
     retryListenerIfDenied()
   }
@@ -142,7 +142,7 @@ final class LinkPairingWindow: NSObject, NSWindowDelegate {
     renderNetwork()
   }
 
-  // MARK: Režimy
+  // MARK: Modes
 
   private func startPairing() {
     pairing = true
@@ -150,7 +150,7 @@ final class LinkPairingWindow: NSObject, NSWindowDelegate {
     render()
   }
 
-  /// Zpět na seznam; rozběhnutá pozvánka končí.
+  /// Back to the list; a running invite ends.
   @objc private func showList() {
     guard previewDevices == nil else { return }
     session.close()
@@ -162,7 +162,7 @@ final class LinkPairingWindow: NSObject, NSWindowDelegate {
     render()
   }
 
-  /// Po odebrání posledního iPhonu zbývá jen párování.
+  /// After the last iPhone is removed, only pairing is left.
   private func devicesChanged() {
     if !pairing && devices.isEmpty {
       startPairing()
@@ -171,7 +171,7 @@ final class LinkPairingWindow: NSObject, NSWindowDelegate {
     render()
   }
 
-  // MARK: Vykreslení
+  // MARK: Rendering
 
   private func render() {
     content.subviews.forEach { $0.removeFromSuperview() }
@@ -226,13 +226,13 @@ final class LinkPairingWindow: NSObject, NSWindowDelegate {
     }
   }
 
-  /// Spárované iPhony s posledním spojením, odebráním a přidáním dalšího.
+  /// Paired iPhones with the last connection, removal and adding another.
   private func renderDevices() {
     let devices = self.devices
     let box = DesignSurface(frame: NSRect(x: 28, y: 150, width: 504, height: 132), fill: AppPalette.paper, radius: 10)
     box.border = AppPalette.stroke
     content.addSubview(box)
-    // Nastavení vzdálených snímků platí pro všechny iPhony.
+    // Remote screenshot settings apply to all iPhones.
     for (i, (title, detail, on, action)) in [
       (
         L("link.pairing.confirmEveryRemoteShot"),
@@ -289,9 +289,9 @@ final class LinkPairingWindow: NSObject, NSWindowDelegate {
     box.addSubview(scroll)
   }
 
-  /// Stav vpravo od jména: nesouhlas verzí, spojení teď, nebo kdy naposledy.
+  /// State right of the name: version mismatch, connected now, or when last seen.
   private func detail(_ d: LinkDeviceStatus) -> (String, NSColor) {
-    // Živé spojení platí víc než starší nesouhlas verzí.
+    // A live connection counts more than an older version mismatch.
     if d.connected { return (L("link.pairing.connectedNow"), AppPalette.success) }
     switch d.outdated {
     case .macApp?: return (L("link.pairing.updateMacApp"), .systemOrange)
@@ -311,7 +311,7 @@ final class LinkPairingWindow: NSObject, NSWindowDelegate {
     )
   }
 
-  /// Data v jazyce appky, ne systému.
+  /// Dates in the app language, not the system one.
   private static var locale: Locale { Locale(identifier: AppLanguage.current) }
   private static func day(_ date: Date) -> String { date.formatted(Date.FormatStyle().day().month().locale(locale)) }
 
@@ -340,7 +340,7 @@ final class LinkPairingWindow: NSObject, NSWindowDelegate {
     content.addSubview(left)
     countdown = left
     updateCountdown()
-    // iPhone mohl kód načíst, ale Mac nenašel; nový kód jde vytvořit hned.
+    // The iPhone may have read the code but the Mac did not find it; a new code can be created right away.
     content.addSubview(
       styledButton(
         L("link.pairing.newCode"), symbol: "arrow.clockwise", role: .quiet,
@@ -404,12 +404,12 @@ final class LinkPairingWindow: NSObject, NSWindowDelegate {
         button, role: .primary, frame: NSRect(x: 76, y: 126, width: 150, height: 34), target: self, action: action))
   }
 
-  /// Vysvětlení oprávnění Místní síť; po zamítnutí s cestou do Nastavení systému.
+  /// Explains the Local Network permission; after denial with the way to System Settings.
   private func renderNetwork() {
     network.subviews.forEach { $0.removeFromSuperview() }
-    // Oprávnění Místní síť má macOS až od verze 15.
+    // macOS has the Local Network permission only since version 15.
     guard #available(macOS 15, *) else { return }
-    // Mimo párování sleduje stav přímo host.
+    // Outside pairing the host tracks the state itself.
     let denied = localNetworkDenied
     shownDenied = denied
     let box = DesignSurface(
@@ -457,7 +457,7 @@ final class LinkPairingWindow: NSObject, NSWindowDelegate {
     countdown.stringValue = LF("link.pairing.valid", String(format: "%d:%02d", left / 60, left % 60))
   }
 
-  // MARK: Akce
+  // MARK: Actions
 
   @objc private func confirm() { session.confirm() }
   @objc private func decline() { session.decline() }
@@ -478,7 +478,7 @@ final class LinkPairingWindow: NSObject, NSWindowDelegate {
     alert.addButton(withTitle: L("common.cancel"))
     alert.beginSheetModal(for: window) { [weak self] response in
       guard response == .alertFirstButtonReturn, let self, let window = self.window else { return }
-      // Odebraný iPhone přijde i o dočasné povolení snímků.
+      // A removed iPhone also loses its temporary screenshot permission.
       RemoteHUD.shared.forget(id)
       if self.session.host.revoke(id) { return }
       let failed = NSAlert()

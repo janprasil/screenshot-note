@@ -2,16 +2,16 @@ import BridgeWire
 import Foundation
 import Security
 
-/// Zápis spárovaných iPhonů selhal; párování se nesmí tvářit jako hotové.
+/// Saving paired iPhones failed; pairing must not look finished.
 struct LinkStoreError: Error, Equatable { let status: OSStatus }
 
-/// Spárované iPhony v Klíčence jedné položkou, jen pro tento Mac. Poslední spojení nejsou tajná, leží v UserDefaults.
+/// Paired iPhones in one Keychain item, this Mac only. Last connections are not secret, they live in UserDefaults.
 final class KeychainLinkDeviceStore: LinkDeviceStore {
   static let standardService = AppEnvironment.current.identifier("link.v1")
   let macID: UUID
   let service: String
   private let defaults: UserDefaults
-  /// Bez úspěšného načtení se nezapisuje; prázdný seznam by přepsal uložené klíče.
+  /// Nothing is written without a successful load; an empty list would overwrite the stored keys.
   private var loaded = false
 
   init(macID: UUID, service: String = standardService, defaults: UserDefaults = .standard) {
@@ -38,7 +38,7 @@ final class KeychainLinkDeviceStore: LinkDeviceStore {
 
   func load() throws -> [LinkDevice] {
     let (status, value) = KeychainOwnership.ownedData(query)
-    // Položku přístupnou všem appkám vložil někdo jiný: klíče z ní neplatí, další zápis ji nahradí.
+    // Someone else added an item readable by all apps: its keys are not trusted, the next write replaces it.
     if status == errSecItemNotFound || status == errSecInvalidOwnerEdit {
       loaded = true
       return []
@@ -79,7 +79,7 @@ final class KeychainLinkDeviceStore: LinkDeviceStore {
     }
   }
 
-  /// Úklid po testu.
+  /// Test cleanup.
   func removeAll() {
     SecItemDelete(query as CFDictionary)
     defaults.removeObject(forKey: service + ".lastSeen")

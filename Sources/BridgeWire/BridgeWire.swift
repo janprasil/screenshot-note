@@ -1,21 +1,21 @@
 import Foundation
 
-// Sdílený framing pro bridge helper i appku: 4 B délka v little endian + JSON.
+// Shared framing for the bridge helper and the app: 4-byte little-endian length + JSON.
 public enum BridgeFrame: Equatable {
   case message(Data)
   case tooLarge(Int)
   case end
 }
 
-/// Prostředí buildu z Info.plist (`ScreenshotNoteEnvironment`). Produkce drží původní identifikátory a cesty;
-/// staging a lokální build mají vlastní bundle ID, data, socket i native host, ať se kopie na jednom Macu nepřepisují.
-/// Helper bridge leží v Contents/MacOS, Bundle.main je proto bundle appky a prostředí sedí i pro něj.
+/// Build environment from Info.plist (`ScreenshotNoteEnvironment`). Production keeps the original identifiers and paths;
+/// staging and local builds have their own bundle ID, data, socket and native host, so copies on one Mac don't overwrite each other.
+/// The bridge helper lives in Contents/MacOS, so Bundle.main is the app bundle and the environment matches for it too.
 public enum AppEnvironment: String, Sendable {
   case production, test, local
   public static let current: AppEnvironment =
     (Bundle.main.object(forInfoDictionaryKey: "ScreenshotNoteEnvironment") as? String).flatMap(
       AppEnvironment.init(rawValue:)) ?? .production
-  /// Krátký název pro uživatele; produkce žádný nemá.
+  /// Short name shown to the user; production has none.
   public var label: String? {
     switch self {
     case .production: return nil
@@ -31,7 +31,7 @@ public enum AppEnvironment: String, Sendable {
     }
   }
   public var appName: String { label.map { "Screenshot Note (\($0))" } ?? "Screenshot Note" }
-  /// Identifikátor odvozený od bundle ID (notifikace, native host, Klíčenka); v produkci beze změny.
+  /// Identifier derived from the bundle ID (notifications, native host, Keychain); unchanged in production.
   public func identifier(_ name: String) -> String { bundleID + "." + name }
   public var supportDirectory: URL {
     FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(
@@ -47,7 +47,7 @@ public enum BridgeWire {
   public static var defaultSocketPath: String {
     AppEnvironment.current.supportDirectory.appendingPathComponent("bridge.sock").path
   }
-  /// Začátek nebo konec relace pro režim rozšíření „jen během relace“ (session.start / session.end).
+  /// Session start or end for the extension's "only during a session" mode (session.start / session.end).
   public static func sessionMessage(_ id: String, open: Bool) -> Data? {
     try? JSONSerialization.data(withJSONObject: ["type": open ? "session.start" : "session.end", "session": id])
   }
@@ -74,7 +74,7 @@ public enum BridgeWire {
     guard let payload = readExact(fd, length) else { return .end }
     return .message(payload)
   }
-  // Přeskočí tělo nadměrné zprávy, aby proud zůstal čitelný.
+  // Skips the body of an oversized message so the stream stays readable.
   public static func skip(_ fd: Int32, _ count: Int) -> Bool {
     var remaining = count
     var buffer = [UInt8](repeating: 0, count: 64 << 10)
@@ -112,7 +112,7 @@ public enum BridgeWire {
     var on: Int32 = 1
     setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
   }
-  // Protistrana, která nečte, zápis neblokuje navždy.
+  // A peer that does not read cannot block a write forever.
   public static func sendTimeout(_ fd: Int32, seconds: Int = 2) {
     var limit = timeval(tv_sec: seconds, tv_usec: 0)
     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &limit, socklen_t(MemoryLayout<timeval>.size))

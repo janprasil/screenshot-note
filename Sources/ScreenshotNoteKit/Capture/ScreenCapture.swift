@@ -1,13 +1,13 @@
 import AppKit
 import CoreGraphics
 
-/// Systémové snímání obrazovky; místní i vzdálený snímek jdou tudy.
+/// System screen capture; local and remote captures both go through here.
 enum ScreenCapture {
-  /// Běžící snímky celého displeje; jen hlavní fronta.
+  /// Running full-display captures; main queue only.
   private static var running: [ObjectIdentifier: Process] = [:]
 
-  /// Ukončí rozběhnuté snímky, třeba při ukončení appky.
-  /// Proces, který po SIGTERM do 1 s neskončí, se ukončí natvrdo; appka po sobě nenechá běžící snímek.
+  /// Stops running captures, e.g. when the app quits.
+  /// A process still running 1 s after SIGTERM is killed; the app leaves no capture running.
   static func terminateAll() {
     let processes = running.values.filter(\.isRunning)
     running.removeAll()
@@ -23,7 +23,7 @@ enum ScreenCapture {
     return process
   }
 
-  /// Výřez v globálních bodech Quartz; celý displej se tak určí jednoznačně, na rozdíl od `-D`.
+  /// Region in global Quartz points; identifies a whole display unambiguously, unlike `-D`.
   static func regionArguments(_ bounds: CGRect) -> [String] {
     [
       "-R",
@@ -31,8 +31,8 @@ enum ScreenCapture {
     ]
   }
 
-  /// Snímek oblasti displeje (bounds) do souboru; `completion` běží jednou na hlavní frontě a hlásí, zda soubor vznikl.
-  /// Zaseknutý proces se po `timeout` ukončí a snímek selže.
+  /// Captures a display area (bounds) to a file; `completion` runs once on the main queue and reports whether the file exists.
+  /// A stuck process is stopped after `timeout` and the capture fails.
   static func captureDisplay(
     bounds: CGRect, to file: URL, timeout: TimeInterval = 10, completion: @escaping (Bool) -> Void
   ) {
@@ -48,7 +48,7 @@ enum ScreenCapture {
     process.terminationHandler = { p in
       DispatchQueue.main.async {
         running[id] = nil
-        // Po vypršení limitu se soubor maže až po skutečném konci procesu, pozdní zápis tak nezůstane.
+        // After the timeout the file is deleted only once the process has really ended, so a late write does not survive.
         if timedOut {
           try? FileManager.default.removeItem(at: file)
           finish(false)
@@ -67,7 +67,7 @@ enum ScreenCapture {
       guard !finished, !timedOut, process.isRunning else { return }
       timedOut = true
       process.terminate()
-      // Proces, který nereaguje ani na SIGTERM, se ukončí natvrdo.
+      // A process that ignores even SIGTERM is killed.
       DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
         if process.isRunning { kill(process.processIdentifier, SIGKILL) }
       }
@@ -75,11 +75,11 @@ enum ScreenCapture {
     after(timeout, since: started) { expire() }
   }
 
-  /// Monotónní čas včetně spánku Macu, nezávislý na změně hodin.
+  /// Monotonic time including Mac sleep, independent of clock changes.
   static func uptime() -> TimeInterval { Double(clock_gettime_nsec_np(CLOCK_MONOTONIC)) / 1e9 }
 
-  /// `action` jednou na hlavní frontě, až od `start` uplyne `limit` podle `uptime()`.
-  /// Dva časovače: monotónní nepočítá spánek, nástěnný skáče se změnou hodin; rozhoduje skutečné uplynutí.
+  /// Runs `action` once on the main queue when `limit` has elapsed since `start` per `uptime()`.
+  /// Two timers: the monotonic one does not count sleep, the wall one jumps with clock changes; real elapsed time decides.
   static func after(_ limit: TimeInterval, since start: TimeInterval, _ action: @escaping () -> Void) {
     var fired = false
     func check() {
@@ -97,7 +97,7 @@ enum ScreenCapture {
     DispatchQueue.main.asyncAfter(wallDeadline: .now() + left) { check() }
   }
 
-  /// Zmenšený JPEG obrázku, delší strana nejvýš `maxPixels`.
+  /// Downscaled JPEG of an image, longer side at most `maxPixels`.
   static func thumbnail(of file: URL, maxPixels: Int) -> Data? {
     guard let source = CGImageSourceCreateWithURL(file as CFURL, nil) else { return nil }
     let options: [CFString: Any] = [

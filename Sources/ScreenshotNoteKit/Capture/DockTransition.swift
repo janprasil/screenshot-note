@@ -1,9 +1,9 @@
 import AppKit
 
-/// Animace okna k Docku a zpět přes obrázek okna v pomocném okně (skutečné okno se při ní nepřekresluje).
+/// Animates a window to the Dock and back using an image of the window in a helper window (the real window does not redraw meanwhile).
 enum DockTransition {
   static let duration: TimeInterval = 0.25
-  /// Malý cíl u Docku: strana Docku z rozdílu frame a visibleFrame, při skrytém Docku spodek hlavního displeje.
+  /// Small target near the Dock: the Dock side from the difference of frame and visibleFrame; with a hidden Dock, the bottom of the main display.
   static func target(for frame: NSRect) -> NSRect {
     let screens = NSScreen.screens
     let own = screens.first { $0.frame.intersects(frame) }
@@ -35,8 +35,8 @@ enum DockTransition {
     image.addRepresentation(rep)
     return image
   }
-  /// appearing: okno roste a zviditelňuje se (done před zmizením pomocného okna), jinak mizí (done po něm).
-  /// Pomocné okno přebírá úroveň a chování skutečného okna (fullscreen prostory); vrací ho, aby šlo animaci přerušit.
+  /// appearing: the window grows and becomes visible (done before the helper window disappears), otherwise it disappears (done after).
+  /// The helper window takes the real window's level and behavior (fullscreen spaces); returned so the animation can be interrupted.
   @discardableResult static func run(
     image: NSImage, from: NSRect, to: NSRect, appearing: Bool, like window: NSWindow, _ done: @escaping () -> Void
   ) -> NSWindow {
@@ -79,5 +79,5 @@ enum DockTransition {
   }
 }
 
-/// Pomocné okno animace; snímání ho nikdy neschovává ani neobnovuje.
+/// Animation helper window; capturing never hides or restores it.
 final class DockProxyWindow: NSWindow {}

@@ -3,17 +3,17 @@ import ScreenCaptureKit
 
 enum RecordingTarget: String { case screen, window, region }
 
-/// Výřez v souřadnicích displeje pro SCStreamConfiguration.sourceRect (body, počátek vlevo nahoře).
+/// Region in display coordinates for SCStreamConfiguration.sourceRect (points, origin top left).
 func displaySourceRect(_ rect: CGRect, screen: CGRect) -> CGRect {
   CGRect(x: rect.minX - screen.minX, y: screen.maxY - rect.maxY, width: rect.width, height: rect.height).integral
 }
 
-/// Obdélník AppKit (počátek vlevo dole) v globálních bodech Quartz (počátek vlevo nahoře hlavního displeje), celé body.
+/// AppKit rectangle (origin bottom left) in global Quartz points (origin top left of the main display), whole points.
 func quartzRect(_ rect: CGRect, primaryHeight: CGFloat = NSScreen.screens.first?.frame.height ?? 0) -> CGRect {
   CGRect(x: rect.minX, y: primaryHeight - rect.maxY, width: rect.width, height: rect.height).integral
 }
 
-/// Výběr oblasti tažením na kterémkoli displeji (překryv na každém); Escape zruší. Výřez leží na displeji, kde tažení začalo.
+/// Region selection by dragging on any display (an overlay on each); Escape cancels. The region lies on the display where the drag began.
 final class RegionSelection {
   fileprivate var windows: [RegionSelector] = []
   private var completion: ((CGRect?) -> Void)?
@@ -23,20 +23,20 @@ final class RegionSelection {
     windows = screens.map {
       RegionSelector(screen: $0, minimum: minimum, group: self, frozen: frozen?.image(for: $0.frame))
     }
-    // Bez aktivace appky: cílová aplikace si nechá fokus, popovery a vzhled aktivního okna.
+    // Without activating the app: the target app keeps focus, popovers and the active-window look.
     for window in windows { window.orderFrontRegardless() }
     let pointer = windows.first { $0.frame.contains(NSEvent.mouseLocation) } ?? windows.first
     pointer?.makeKeyAndOrderFront(nil)
     allowBackgroundCursor()
     NSCursor.crosshair.push()
-    // Systém kurzor neaktivní aplikace občas vrátí na šipku; křížek se proto obnovuje.
+    // The system sometimes resets an inactive app's cursor to the arrow; so the crosshair is restored.
     keeper = CursorKeeper { [weak self] in
       if self?.windows.contains(where: { $0.frame.contains(NSEvent.mouseLocation) }) == true {
         NSCursor.crosshair.set()
       }
     }
   }
-  /// Zrušení zvenku (zkratka během výběru): bez volání completion.
+  /// Cancel from outside (shortcut during selection): without calling completion.
   func cancel() {
     guard completion != nil else { return }
     completion = nil
@@ -56,19 +56,19 @@ final class RegionSelection {
       window.orderOut(nil)
       window.group = nil
     }
-    // Uvolnění až po návratu z mouseUp/keyDown, které zavření vyvolaly.
+    // Released only after returning from the mouseUp/keyDown that triggered the close.
     let closed = windows
     windows = []
     DispatchQueue.main.async { withExtendedLifetime(closed) {} }
   }
 }
 final class RegionSelector: NSPanel {
-  // Okna drží výběr silně, aby přežil i bez reference volajícího; close() cyklus zruší.
+  // The windows hold the selection strongly so it survives without the caller's reference; close() breaks the cycle.
   private var origin: NSPoint?
   fileprivate var group: RegionSelection?
   private var minimum: CGFloat = 40
   private let selection = CAShapeLayer()
-  /// frozen: snímky displejů, které překryv ukáže místo živé obrazovky.
+  /// frozen: display snapshots the overlay shows instead of the live screen.
   @discardableResult static func choose(
     on screens: [NSScreen] = NSScreen.screens, minimum: CGFloat = 40, frozen: FrozenScreens? = nil,
     _ completion: @escaping (CGRect?) -> Void
@@ -80,7 +80,7 @@ final class RegionSelector: NSPanel {
     self.init(
       contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     becomesKeyOnlyIfNeeded = false
-    // Výběr musí fungovat i nad modálním dialogem appky (NSAlert, runModal), jinak klik jen pípne.
+    // Selection must work over the app's modal dialog too (NSAlert, runModal), otherwise a click just beeps.
     worksWhenModal = true
     self.group = group
     self.minimum = minimum
@@ -97,8 +97,8 @@ final class RegionSelector: NSPanel {
     selection.strokeColor = NSColor.white.cgColor
     selection.lineWidth = 1.5
     if let frozen {
-      // Zmrazená obrazovka pod stejným ztmavením jako živý překryv.
-      // Vlastní vrstva: obsah záložní vrstvy pohledu si AppKit při kreslení přepíše.
+      // The frozen screen under the same dimming as the live overlay.
+      // Own layer: AppKit overwrites the content of the view's backing layer when drawing.
       isOpaque = true
       let picture = CALayer()
       picture.frame = view.bounds
@@ -119,10 +119,10 @@ final class RegionSelector: NSPanel {
     hint.setFrameOrigin(
       NSPoint(x: (view.bounds.width - hint.frame.width) / 2, y: (view.bounds.height - hint.frame.height) / 2))
   }
-  /// Nápověda uprostřed displeje; při tažení zmizí. Esc tu obslouží i samotný panel.
+  /// Hint in the middle of the display; disappears while dragging. The panel itself handles Esc here too.
   private(set) var hint = NSView()
   override var canBecomeKey: Bool { true }
-  // První klik na jiném displeji okno rovnou aktivuje a začne výběr.
+  // The first click on another display activates the window right away and starts the selection.
   override func mouseDown(with event: NSEvent) {
     makeKey()
     origin = event.locationInWindow
@@ -137,7 +137,7 @@ final class RegionSelector: NSPanel {
   override func mouseUp(with event: NSEvent) {
     guard let origin else { return }
     let local = rect(origin, event.locationInWindow)
-    // Kliknutí bez tažení se nepočítá; malý výřez (screenshot) je v pořádku, video si limit ohlídá samo.
+    // A click without a drag does not count; a small region (screenshot) is fine, video checks its own limit.
     group?.finish(
       local.width >= minimum && local.height >= minimum ? local.offsetBy(dx: frame.minX, dy: frame.minY) : nil)
   }
@@ -145,15 +145,15 @@ final class RegionSelector: NSPanel {
     if event.keyCode == 53 { group?.finish(nil) } else { super.keyDown(with: event) }
   }
   private func rect(_ a: NSPoint, _ b: NSPoint) -> CGRect {
-    // Tažení přes okraj se ořízne na tento displej.
+    // A drag past the edge is clipped to this display.
     let bounds = CGRect(origin: .zero, size: frame.size)
     let c = CGPoint(x: min(max(b.x, 0), bounds.width), y: min(max(b.y, 0), bounds.height))
     return CGRect(x: min(a.x, c.x), y: min(a.y, c.y), width: abs(a.x - c.x), height: abs(a.y - c.y))
   }
 }
 
-/// Neaktivní appka smí měnit kurzor; bez toho systém při prvním výběru vrací šipku.
-// Volá se jen z hlavního vlákna (výběr oblasti).
+/// An inactive app may change the cursor; without this the system returns the arrow on the first selection.
+// Called only from the main thread (region selection).
 nonisolated(unsafe) private var backgroundCursorAllowed = false
 func allowBackgroundCursor() {
   guard !backgroundCursorAllowed, let handle = dlopen(nil, RTLD_NOW),
@@ -166,7 +166,7 @@ func allowBackgroundCursor() {
     unsafeBitCast(setter, to: SetProperty.self)(id, id, "SetsCursorInBackground" as CFString, kCFBooleanTrue) == 0
 }
 
-/// Opakovaně nastavuje kurzor nad překryvem; aplikace není aktivní, takže ho systém může mezi pohyby myši přepsat.
+/// Sets the cursor over the overlay repeatedly; the app is not active, so the system may overwrite it between mouse moves.
 final class CursorKeeper {
   private var timer: Timer?
   init(interval: TimeInterval = 0.1, _ apply: @escaping () -> Void) {
@@ -182,7 +182,7 @@ final class CursorKeeper {
   deinit { stop() }
 }
 
-/// Nitkový kříž nad celým překryvem; aplikace není aktivní, proto bez cursor rects, jen přes tracking area.
+/// Crosshair over the whole overlay; the app is not active, so no cursor rects, only a tracking area.
 final class CrosshairView: NSView {
   override func updateTrackingAreas() {
     super.updateTrackingAreas()
@@ -193,7 +193,7 @@ final class CrosshairView: NSView {
         owner: self))
   }
   override func cursorUpdate(with event: NSEvent) { NSCursor.crosshair.set() }
-  // Přechod na jiný displej převezme klíčové okno (pohyb myši dostává jen klíčové okno).
+  // Moving to another display takes the key window (only the key window gets mouse moves).
   override func mouseEntered(with event: NSEvent) {
     if window?.isKeyWindow == false { window?.makeKey() }
     NSCursor.crosshair.set()
@@ -201,10 +201,10 @@ final class CrosshairView: NSView {
   override func mouseMoved(with event: NSEvent) { NSCursor.crosshair.set() }
 }
 
-/// Štítek nepřebírá kliknutí; tažení může začít i na něm.
+/// The label does not take clicks; a drag can start on it too.
 final class PassthroughView: NSView { override func hitTest(_ point: NSPoint) -> NSView? { nil } }
 
-/// Tmavý štítek s textem pro překryvy výběru a odpočtu.
+/// Dark label with text for the selection and countdown overlays.
 func overlayHint(_ text: String, size: CGFloat) -> NSView {
   let label = NSTextField(labelWithString: text)
   label.font = .systemFont(ofSize: size, weight: .medium)
@@ -227,7 +227,7 @@ func overlayHint(_ text: String, size: CGFloat) -> NSView {
   return pill
 }
 
-/// Odpočet uprostřed obrazovky; okno se do záznamu nedostane (filtr vynechá vlastní aplikaci).
+/// Countdown in the middle of the screen; the window does not get into the recording (the filter excludes our own app).
 final class CountdownOverlay {
   private var window: NSPanel?
   private var timer: Timer?
@@ -273,7 +273,7 @@ final class CountdownOverlay {
       self?.close()
       done()
     }
-    // Odpočet běží i při otevřeném menu baru.
+    // The countdown runs even with the menu bar menu open.
     RunLoop.main.add(tick, forMode: .common)
     timer = tick
   }
@@ -285,12 +285,12 @@ final class CountdownOverlay {
   }
 }
 
-/// Záznam: výběr cíle, odpočet, start a stop (zkratkou, z menu baru nebo po 60 s).
-/// Volá se jen z hlavního vlákna (menu, zkratka, časovače).
+/// Recording: target choice, countdown, start and stop (by shortcut, from the menu bar or after 60 s).
+/// Called only from the main thread (menu, shortcut, timers).
 final class RecordingController {
   enum State {
     case idle, preparing, counting, recording, finishing
-    /// Stavy, které Esc zruší nebo zastaví.
+    /// States that Esc cancels or stops.
     var stopsOnEscape: Bool { self == .preparing || self == .counting || self == .recording }
   }
   private(set) var state: State = .idle
@@ -300,20 +300,20 @@ final class RecordingController {
   private var limit: Timer?
   private var ticker: Timer?
   private(set) var startedAt: Date?
-  /// Odpočet posledního záznamu v sekundách (0 = spuštěno hned).
+  /// Countdown of the last recording in seconds (0 = started right away).
   private(set) var countdownSeconds = 0
-  /// Číslo pokusu; zrušený start po await nic nenastaví.
+  /// Attempt number; a cancelled start sets nothing after await.
   private var attempt = 0
-  /// Změna stavu pro menu bar (ikona, položka Zastavit).
+  /// State change for the menu bar (icon, Stop item).
   var onChange: (() -> Void)?
-  /// Zda je zkratka Esc zaregistrovaná; jinak nápovědy Esc nezmiňují.
+  /// Whether the Esc shortcut is registered; otherwise hints do not mention Esc.
   var escapeAvailable: () -> Bool = { false }
-  /// Hotové video: výsledek, nebo chyba (zrušení = nil).
+  /// Finished video: the result, or an error (cancelled = nil).
   var onFinish: ((Result<RecordingResult, Error>?) -> Void)?
   private var durationLimit = RecordingLimits.maxDuration
-  /// Začátek záznamu pro akci Zkratek: spuštěno, zrušeno uživatelem, nebo selhání.
+  /// Recording start for a Shortcuts action: started, cancelled by the user, or failed.
   enum StartOutcome { case started, cancelled, failed }
-  /// Akce Zkratek čeká na skutečný začátek záznamu nebo na jeho zrušení či selhání.
+  /// The Shortcuts action waits for the recording to really start, or for its cancellation or failure.
   private var startObserver: ((StartOutcome) -> Void)?
   private func notifyStart(_ outcome: StartOutcome) {
     let observer = startObserver
@@ -322,9 +322,9 @@ final class RecordingController {
   }
   var elapsed: TimeInterval { startedAt.map { Date().timeIntervalSince($0) } ?? 0 }
 
-  /// Zobrazí nastavení záznamu (cíl a odpočet); po potvrzení odpočítá a začne nahrávat.
-  /// maxDuration (akce Zkratek) zkrátí záznam pod pevný strop RecordingLimits.maxDuration.
-  /// immediate (akce Zkratek) přeskočí nastavení a použije RecordingPreferences.remembered().
+  /// Shows the recording setup (target and countdown); after confirmation counts down and starts recording.
+  /// maxDuration (Shortcuts action) shortens the recording below the fixed cap RecordingLimits.maxDuration.
+  /// immediate (Shortcuts action) skips the setup and uses RecordingPreferences.remembered().
   func start(
     output: URL, maxDuration: TimeInterval? = nil, immediate: Bool = false, started: ((StartOutcome) -> Void)? = nil
   ) {
@@ -349,7 +349,7 @@ final class RecordingController {
     state = .preparing
     onChange?()
     let proceed = { [weak self] (choice: RecordingSetup.Choice?) in
-      // Zastavení během nastavení už stav vrátilo.
+      // A stop during setup has already reset the state.
       guard let self, self.state == .preparing, self.attempt == current else { return }
       self.setup = nil
       guard let choice else {
@@ -389,7 +389,7 @@ final class RecordingController {
     setup.show()
   }
 
-  /// Na hlavním vlákně: stav, menu bar i chybové hlášky; await se vrací sem.
+  /// On the main thread: state, menu bar and error messages; await returns here.
   @MainActor private func begin(
     _ target: RecordingTarget, screen: NSScreen, region: CGRect?, window: CGWindowID?, output: URL, attempt current: Int
   ) async {
@@ -433,7 +433,7 @@ final class RecordingController {
       startedAt = Date()
       onChange?()
       notifyStart(.started)
-      // Běžné režimy run loopu: časovače běží i při otevřeném menu baru.
+      // Common run loop modes: timers run even with the menu bar menu open.
       let limit = Timer(timeInterval: durationLimit, repeats: false) { [weak self] _ in
         Task { @MainActor in self?.stop() }
       }
@@ -448,7 +448,7 @@ final class RecordingController {
     }
   }
 
-  /// Zastaví záznam nebo zruší odpočet.
+  /// Stops the recording or cancels the countdown.
   func stop() {
     switch state {
     case .counting, .preparing:
@@ -464,7 +464,7 @@ final class RecordingController {
         reset()
         return
       }
-      // Další stop během dokončení se ignoruje; nový záznam jde až po doručení výsledku.
+      // Another stop during completion is ignored; a new recording is possible only after the result is delivered.
       self.recorder = nil
       state = .finishing
       limit?.invalidate()

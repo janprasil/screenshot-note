@@ -175,7 +175,7 @@ extension AppDelegate {
         NSApp.activate(ignoringOtherApps: true)
         let choice = ask(
           LF(
-            "app.link.sessionFolderWhichNot",
+            "app.link.sessionFolderNotSynced",
             title.isEmpty ? L("common.untitled") : title, local.displayName),
           L(
             "app.link.turnSyncingSessionOpens"

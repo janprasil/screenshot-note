@@ -509,7 +509,7 @@ enum FolderDialogs {
     ]
     if pending > 0 {
       info.append(
-        LF("cloud.folderDialogs.changesNotCloudDont", pending))
+        LF("cloud.folderDialogs.unsentChangesStayOnMac", pending))
     }
     if !online { info.append(L("cloud.folderDialogs.macOfflineOnlyFolder")) }
     // Smazat z cloudu jde jen u osobní složky a jen online; výchozí vypnuto.
@@ -617,13 +617,13 @@ enum FolderDialogs {
     if !failed.isEmpty {
       showError(
         LF(
-          "cloud.folderDialogs.someUnsentChangesNot",
+          "cloud.folderDialogs.unsentChangesSetAside",
           failed.joined(separator: ", ")))
     }
     if trash, let local {
       do { try await folders.trashStopped(local) } catch {
         showError(
-          L("cloud.folderDialogs.folderDisconnectedMacBut") + " "
+          L("cloud.folderDialogs.cloudDeleteFailed") + " "
             + error.localizedDescription)
       }
     }
@@ -681,7 +681,7 @@ enum FolderDialogs {
         item.stranded
         ? LF("cloud.folderDialogs.sessionWaitingQueueAnother", item.title)
         : item.kind == .removal
-          ? LF("cloud.folderDialogs.pageContextSessionNot", item.title)
+          ? LF("cloud.folderDialogs.pageContextNotRemoved", item.title)
           : LF("cloud.folderDialogs.sessionNotUploadedCloud", item.title)
       var info: [String] = []
       switch item.kind {

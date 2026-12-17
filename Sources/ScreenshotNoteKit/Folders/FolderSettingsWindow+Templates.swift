@@ -90,7 +90,7 @@ extension TopicSettings {
   /// Chyba šablon položek pro editor: index záložky (komentář 2, obrázek 3) a text.
   private func itemTemplateProblem(_ comment: String, _ image: String) -> (Int, String)? {
     if !checkItemTemplate("comment", comment).valid {
-      return (2, LF("folders.settings.templates.commentTemplateMust1", itemTemplateMaxLength))
+      return (2, LF("folders.settings.templates.commentTemplateLength", itemTemplateMaxLength))
     }
     if !checkItemTemplate("image", image).valid { return (3, L("common.imageTemplateMustContain")) }
     return nil

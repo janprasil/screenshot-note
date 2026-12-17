@@ -94,8 +94,8 @@
 "app.link.cantAddScreenshotsSession" = "Do této relace nemůžeš přidávat snímky.";
 "app.link.openOnlySession" = "Otevřít jen tuto relaci";
 "app.link.saveCloseOpenNote" = "Otevřené okno poznámky nejdřív ulož nebo zavři a odkaz z webu otevři znovu.";
+"app.link.sessionFolderNotSynced" = "Relace „%@“ je ve složce %@, která se na tomto Macu nesynchronizuje.";
 "app.link.sessionFolderWhichMac" = "Relace „%@“ je ve složce %@, kterou tento Mac nestahuje.";
-"app.link.sessionFolderWhichNot" = "Relace „%@“ je ve složce %@, která se na tomto Macu nesynchronizuje.";
 "app.link.sessionNotMacCheck" = "Tahle relace na tomto Macu není. Zkontroluj, že je její složka synchronizovaná a stažená, a odkaz otevři znovu.";
 "app.link.sessionProgressSaveDiscard" = "Máš rozpracovanou relaci. Ulož ji nebo zahoď a odkaz z webu otevři znovu.";
 "app.link.syncAgainEllipsis" = "Znovu synchronizovat…";
@@ -144,10 +144,10 @@
 
 /* capture.hotkeys: Hotkeys.swift */
 "capture.hotkeys.alreadyUseChangeSettings" = "Zkratka %@ je již obsazená. Změň ji v nastavení.";
-"capture.hotkeys.notTakeOver4" = "Zkratky ⇧⌘4, ⇧⌘3 a ⇧⌘5 se nepodařilo převzít. Ponechali jsme předchozí zkratky.";
 "capture.hotkeys.notTurnOffSystem" = "Systémové zkratky pro snímky se nepodařilo vypnout. Vypni je v Nastavení systému → Klávesnice → Klávesové zkratky → Snímky obrazovky; otevřeme ti je.";
 "capture.hotkeys.notTurnSystemScreenshot" = "Systémové zkratky pro snímky se nepodařilo zapnout. Zapni je v Nastavení systému → Klávesnice → Klávesové zkratky → Snímky obrazovky; otevřeme ti je.";
 "capture.hotkeys.space" = "Mezerník";
+"capture.hotkeys.takeOverFailed" = "Zkratky ⇧⌘4, ⇧⌘3 a ⇧⌘5 se nepodařilo převzít. Ponechali jsme předchozí zkratky.";
 
 /* capture.openIn: OpenIn.swift */
 "capture.openIn.claudeCodeTerminal" = "Claude Code (terminál)";
@@ -219,6 +219,7 @@
 "cloud.folderDialogs.chooseFolderMacFirst" = "Nejdřív vyber složku na tomto Macu, pak relaci ulož.";
 "cloud.folderDialogs.chooseLocalDirectoryFolder" = "Vyber místní adresář pro složku „%@“.";
 "cloud.folderDialogs.chooseLocalFolderSession" = "Vyber místní adresář; relace se do něj uloží jako Markdown se snímky.";
+"cloud.folderDialogs.cloudDeleteFailed" = "Složka je na tomto Macu odpojená, ale smazání z cloudu se nepodařilo. Smaž ji na webu.";
 "cloud.folderDialogs.cloudFolderAlreadyExists" = "Cloudová složka „%@“ už existuje.";
 "cloud.folderDialogs.cloudFolderAlreadyLocal" = "Cloudová složka už má místní adresář.";
 "cloud.folderDialogs.cloudFolderName" = "Název cloudové složky";
@@ -237,7 +238,6 @@
 "cloud.folderDialogs.existingCloudDirectoryKept" = "Stávající cloudový adresář zůstane zachovaný. Původní místní soubory se nesmažou.";
 "cloud.folderDialogs.folderAttachesBrowserContext" = "Složka %@ přikládá kontext z prohlížeče.";
 "cloud.folderDialogs.folderDeletedCloudKeep" = "Složka %@ byla smazána v cloudu. Zachovat ji jako lokální, nebo smazat?";
-"cloud.folderDialogs.folderDisconnectedMacBut" = "Složka je na tomto Macu odpojená, ale smazání z cloudu se nepodařilo. Smaž ji na webu.";
 "cloud.folderDialogs.folderNoLocalDirectory" = "Složka %@ nemá místní adresář.";
 "cloud.folderDialogs.folderStaysMacOnly" = "Složka zůstává jen na tomto Macu. Tarif nebo zkušební období aktivuješ na webu.";
 "cloud.folderDialogs.itemMovedMacosTrash" = "Položka se přesune do Koše v macOS a do cloudu se nenahraje.";
@@ -254,7 +254,7 @@
 "cloud.folderDialogs.newSessionScreenshots" = "Nová relace se snímky.";
 "cloud.folderDialogs.notFindFreeDirectory" = "Pro „%@“ se nepodařilo najít volný adresář.";
 "cloud.folderDialogs.openPlans" = "Otevřít tarify";
-"cloud.folderDialogs.pageContextSessionNot" = "Z relace „%@“ se v cloudu neodebral kontext stránky.";
+"cloud.folderDialogs.pageContextNotRemoved" = "Z relace „%@“ se v cloudu neodebral kontext stránky.";
 "cloud.folderDialogs.recognizedScreenshotNoteNotes" = "Nahrají se rozpoznané poznámky Screenshot Note. Ostatní soubory a původní místní poznámky zůstanou zachované. Místní složka se změní na cloudovou až po potvrzení všech přenosů.";
 "cloud.folderDialogs.reconnect" = "Propojit";
 "cloud.folderDialogs.reconnectFoldersCloud" = "Znovu propojit složky s cloudem?";
@@ -269,7 +269,6 @@
 "cloud.folderDialogs.sessionWaitingQueueAnother" = "Relace „%@“ čeká ve frontě jiného účtu nebo odpojeného Macu.";
 "cloud.folderDialogs.sessionsCloudNothingDeleted" = "Relace zůstávají v cloudu, nic se nesmazalo. Stáhni je znovu, vyber jiný adresář, nebo složku na tomto Macu odpoj.";
 "cloud.folderDialogs.sessionsNotCloudUploaded" = "Relace, které v cloudu ještě nejsou, se nahrají a cloudové se stáhnou. Rozdílné verze se uloží vedle jako _cloud.md.";
-"cloud.folderDialogs.someUnsentChangesNot" = "Některé neodeslané změny se nepodařilo uložit do složky. Najdeš je v Odložených (Odložené…): %@";
 "cloud.folderDialogs.stopSyncing" = "Přestat synchronizovat";
 "cloud.folderDialogs.stopSyncingFolderMac" = "Přestat synchronizovat složku %@ na tomto Macu?";
 "cloud.folderDialogs.stopSyncingTeamFolder" = "Přestat synchronizovat týmovou složku %@ na tomto Macu?";
@@ -279,18 +278,19 @@
 "cloud.folderDialogs.teamFolderNoLonger" = "Týmová složka už není dostupná. Kopie zůstává jen na tomto Macu.";
 "cloud.folderDialogs.textEditSession" = "Úprava textu relace.";
 "cloud.folderDialogs.tryAgain" = "Zkusit znovu";
+"cloud.folderDialogs.unsentChangesSetAside" = "Některé neodeslané změny se nepodařilo uložit do složky. Najdeš je v Odložených (Odložené…): %@";
 "cloud.folderDialogs.uploadOnceSameAccount" = "Nahraje se po připojení stejného účtu. Mezitím ji můžeš uložit lokálně.";
 "cloud.folderDialogs.whereGo" = "Kam přesunout složku „%@“?";
 
 /* cloud.folders: CloudFolders+DeletePropagation.swift, CloudFolders+LocalTrash.swift, CloudFolders+Refresh.swift and 6 more */
 "cloud.folders.aiSessionTitlesNeed" = "AI názvy relací potřebují aktivní cloudový tarif nebo zkušební období.";
-"cloud.folders.aiSessionTitlesNot" = "AI názvy relací teď nejsou dostupné. Zkus to později.";
+"cloud.folders.aiTitlesUnavailable" = "AI názvy relací teď nejsou dostupné. Zkus to později.";
 "cloud.folders.changedAnotherMacNew" = "Změněno na jiném Macu. Načetl jsem novou verzi.";
-"cloud.folders.cloudFolderNameAlready" = "Cloudová složka s tímto názvem už existuje. Zvol jiný název.";
 "cloud.folders.cloudFolderNoLonger" = "Cloudová složka už na serveru neexistuje.";
 "cloud.folders.cloudFolderWebTrash" = "Cloudová složka je v Koši na webu. Obnov ji na webu, pak ji půjde upravit.";
 "cloud.folders.deletionsFolderStayMac" = "Smazání ve složce %@ zůstává jen na tomto Macu: cizí relace v týmové složce smí do Koše přesunout jen autor nebo správce.";
 "cloud.folders.diskFolderNotConnected" = "Disk se složkou %@ není připojený.";
+"cloud.folders.folderNameTaken" = "Cloudová složka s tímto názvem už existuje. Zvol jiný název.";
 "cloud.folders.notReadSavedCloud" = "Uložené cloudové složky nelze načíst. Místní data zůstávají zachovaná.";
 "cloud.folders.notSyncCloudFolders" = "Cloudové složky se nepodařilo synchronizovat. Místní data zůstávají zachovaná.";
 "cloud.folders.noticeAboutDataTransfer" = "Text o předání dat se změnil. Aktualizuj aplikaci, nebo AI názvy zapni v nastavení složky na webu.";
@@ -302,13 +302,13 @@
 "cloud.folders.sessionCantRestoredCloudCopy" = "Relaci „%@“ nelze obnovit: cloudová kopie byla smazána po konci předplatného. Místní soubory zůstávají.";
 "cloud.folders.sessionCantRestoredCloudTeam" = "Relaci „%@“ nelze obnovit v cloudu: v týmové složce ji smí obnovit jen autor nebo správce. Místní soubory zůstávají.";
 "cloud.folders.sessionNotAvailableCloud" = "Relace ve složce %@ není v cloudu dostupná, místní soubory jsou v koši složky (.trash).";
-"cloud.folders.sessionWebTrashBut" = "Relace „%@“ je na webu v koši, ale místní kopie je upravená, proto zůstává na místě.";
+"cloud.folders.trashedSessionEditedLocally" = "Relace „%@“ je na webu v koši, ale místní kopie je upravená, proto zůstává na místě.";
 
 /* cloud.library: CloudLibrary+Edits.swift, CloudLibrary+Parked.swift, CloudLibrary+Removals.swift and 1 more */
-"cloud.library.anotherEditSessionAlready" = "Pro tuto relaci už čeká jiná úprava. Zkus to znovu po jejím nahrání.";
 "cloud.library.changeSessionNotUploaded" = "Změnu relace „%@“ se nepodařilo nahrát ani odložit: %@ Zůstává ve frontě a zkusí se znovu.";
 "cloud.library.cloudFolderIsntAvailable" = "Cloudová složka „%@“ není dostupná (třeba po odchodu z týmu). Poznámka zůstala odložená; po obnovení přístupu ji nahraješ přes Odložené… → Zkusit znovu.";
 "cloud.library.cloudFolderWebTrash" = "Cloudová složka je v Koši na webu. Obnov ji na webu a snímky ulož znovu; nové snímky zůstaly odložené ve frontě.";
+"cloud.library.editAlreadyWaiting" = "Pro tuto relaci už čeká jiná úprava. Zkus to znovu po jejím nahrání.";
 "cloud.library.editNotSetAside" = "Úpravu se nepodařilo odložit. Zůstává ve frontě.";
 "cloud.library.folderNoLongerSyncs" = "Složka se na tomto Macu už nesynchronizuje. Do cloudu se nic neodešle; relaci ulož lokálně nebo do jiné složky.";
 "cloud.library.onlyAuthorAdminEdit" = "Relaci „%@“ v týmové složce smí upravit jen autor nebo správce. Úprava zůstala jen v místním souboru.";
@@ -421,7 +421,7 @@
 
 /* cloud.transfers: FolderTransfers.swift */
 "cloud.transfers.anotherMoveAlreadyProgress" = "Pro tuto složku už je rozpracovaný jiný přesun. Nejprve jej dokonči.";
-"cloud.transfers.folderMoveCloudAlready" = "Přesun složky do cloudu už probíhá. Dokončí se sám, místní složka zůstává dostupná.";
+"cloud.transfers.folderMoveRunning" = "Přesun složky do cloudu už probíhá. Dokončí se sám, místní složka zůstává dostupná.";
 "cloud.transfers.localFolderChangedDuring" = "Obsah místní složky se během přesunu změnil. Spusť kontrolu přesunu znovu.";
 
 /* cloud.transport: CloudTransport.swift, ReviewFindingTests.swift */
@@ -447,15 +447,15 @@
 /* cloud.uploads: CloudLibrary+Uploads.swift */
 "cloud.uploads.addLeastOneNew" = "Přidej do cloudové relace alespoň jeden nový snímek.";
 "cloud.uploads.cloudSavesNeedCloud" = "Do cloudu lze ukládat jen do cloudové složky. Vyber cloudovou složku; poznámka zůstává uložená lokálně.";
-"cloud.uploads.cloudSessionContain1" = "Cloudová relace může obsahovat 1 až 30 snímků. Lokální ukládání tento limit nemá.";
 "cloud.uploads.contextScreenshotNotUploaded" = "Kontext snímku %ld se do cloudu nenahrál: %@";
+"cloud.uploads.screenshotCountLimit" = "Cloudová relace může obsahovat 1 až 30 snímků. Lokální ukládání tento limit nemá.";
 "cloud.uploads.sessionChangedElsewhereSame" = "Relace „%@“ byla mezitím změněna jinde ve stejném textu. Doplnění se neodeslalo a zůstalo odložené.";
 "cloud.uploads.sessionExceedCloudLimit" = "Relace by po doplnění překročila cloudový limit 30 snímků.";
 "cloud.uploads.sessionExceeds100Mb" = "Relace překračuje limit 100 MB pro jeden cloudový přenos.";
 "cloud.uploads.sessionNotUploaded" = "Relace „%@“ se nenahrála: %@";
-"cloud.uploads.videoItemLarger16" = "Video položky %ld je větší než 16 MB a do cloudu ho nelze nahrát. Ulož ho do místní složky nebo nahraj kratší záznam.";
 "cloud.uploads.videoItemNotPrepared" = "Video položky %ld se nepodařilo připravit k nahrání. Ulož ho do místní složky.";
 "cloud.uploads.videoItemNotUploaded" = "Video položky %ld se do cloudu nenahrálo: %@";
+"cloud.uploads.videoTooLarge" = "Video položky %ld je větší než 16 MB a do cloudu ho nelze nahrát. Ulož ho do místní složky nebo nahraj kratší záznam.";
 
 /* common: AnnotationDialogs.swift, AnnotationEditor.swift, CommentPanel.swift and 49 more */
 "common.about" = "O aplikaci";
@@ -664,7 +664,7 @@
 /* folders.settings.templates: FolderSettingsWindow+Templates.swift */
 "folders.settings.templates.askFolderEachNew" = "Ptát se na složku u nové cloudové složky";
 "folders.settings.templates.cloudParentFolderEllipsis" = "Nadřazená složka cloudu…";
-"folders.settings.templates.commentTemplateMust1" = "Šablona komentáře musí mít 1–%ld znaků.";
+"folders.settings.templates.commentTemplateLength" = "Šablona komentáře musí mít 1–%ld znaků.";
 "folders.settings.templates.defaultTemplates" = "Výchozí šablony";
 "folders.settings.templates.defaultTemplatesEllipsis" = "Výchozí šablony…";
 "folders.settings.templates.defaultTemplatesSaved" = "Výchozí šablony byly uloženy.";
@@ -819,14 +819,14 @@
 "notes.markdown.title" = "Nadpis";
 
 /* notes.previous: PreviousSessions.swift */
-"notes.previous.fileTooLargeNot" = "Soubor je příliš velký nebo není běžný soubor.";
+"notes.previous.fileTooLargeOrNotRegular" = "Soubor je příliš velký nebo není běžný soubor.";
 "notes.previous.folderNoLongerAvailable" = "Složka %@ už není dostupná. Rozpracovaná relace se uloží do výchozí složky %@.";
 "notes.previous.originalNoteChangedOpen" = "Původní poznámka se mezitím změnila. Otevři výběr relací a vyber relaci znovu, aby se její nové změny nepřepsaly.";
 
 /* notes.templates: Templates.swift, CloudTemplateTests.swift */
 "notes.templates.changedElsewhereILoaded" = "Změněno jinde. Načetl jsem novou verzi.";
-"notes.templates.lineTagsMustNot" = "Řádek s {tags} nesmí obsahovat jinou proměnnou relace.";
-"notes.templates.variablesFoldernameFolderdescriptionSessions" = "Proměnné: {folderName}, {folderDescription}, {sessions}";
+"notes.templates.fileTemplateVariables" = "Proměnné: {folderName}, {folderDescription}, {sessions}";
+"notes.templates.tagsLineSingleVariable" = "Řádek s {tags} nesmí obsahovat jinou proměnnou relace.";
 "notes.templates.variablesImageRequiredDescription" = "Proměnné: {image} (povinná), {description}, {comments}, {number}, {context}, {elements}";
 "notes.templates.variablesTextNameDate" = "Proměnné: {text}, {name}, {date} (podle jazyka aplikace)";
 "notes.templates.variablesTitleTagsScreenshots" = "Proměnné: {title}, {tags}, {screenshots}, {text}, {comments}, {author}, {context}, {issues}";

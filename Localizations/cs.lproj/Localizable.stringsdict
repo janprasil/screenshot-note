@@ -92,24 +92,6 @@
 			<string>%ld requestů</string>
 		</dict>
 	</dict>
-	<key>cloud.folderDialogs.changesNotCloudDont</key>
-	<dict>
-		<key>NSStringLocalizedFormatKey</key>
-		<string>%#@count@</string>
-		<key>count</key>
-		<dict>
-			<key>NSStringFormatSpecTypeKey</key>
-			<string>NSStringPluralRuleType</string>
-			<key>NSStringFormatValueTypeKey</key>
-			<string>ld</string>
-			<key>few</key>
-			<string>%ld změny ještě nejsou v cloudu. Pokud je teď neodešleš, zůstanou jen na tomto Macu.</string>
-			<key>one</key>
-			<string>%ld změna ještě není v cloudu. Pokud ji teď neodešleš, zůstane jen na tomto Macu.</string>
-			<key>other</key>
-			<string>%ld změn ještě není v cloudu. Pokud je teď neodešleš, zůstanou jen na tomto Macu.</string>
-		</dict>
-	</dict>
 	<key>cloud.folderDialogs.sessionsDeletedDiskFolder</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
@@ -144,6 +126,24 @@
 			<string>Ve složce %1$@ zmizela %2$ld relace. Přesunout ji do Koše na webu? Lze ji obnovit 30 dní.</string>
 			<key>other</key>
 			<string>Ve složce %1$@ zmizelo %2$ld relací. Přesunout je do Koše na webu? Lze je obnovit 30 dní.</string>
+		</dict>
+	</dict>
+	<key>cloud.folderDialogs.unsentChangesStayOnMac</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>few</key>
+			<string>%ld změny ještě nejsou v cloudu. Pokud je teď neodešleš, zůstanou jen na tomto Macu.</string>
+			<key>one</key>
+			<string>%ld změna ještě není v cloudu. Pokud ji teď neodešleš, zůstane jen na tomto Macu.</string>
+			<key>other</key>
+			<string>%ld změn ještě není v cloudu. Pokud je teď neodešleš, zůstanou jen na tomto Macu.</string>
 		</dict>
 	</dict>
 	<key>cloud.folders.sessionsDisappearedFolderWaiting</key>

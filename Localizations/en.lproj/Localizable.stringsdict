@@ -82,22 +82,6 @@
 			<string>%ld requests</string>
 		</dict>
 	</dict>
-	<key>cloud.folderDialogs.changesNotCloudDont</key>
-	<dict>
-		<key>NSStringLocalizedFormatKey</key>
-		<string>%#@count@</string>
-		<key>count</key>
-		<dict>
-			<key>NSStringFormatSpecTypeKey</key>
-			<string>NSStringPluralRuleType</string>
-			<key>NSStringFormatValueTypeKey</key>
-			<string>ld</string>
-			<key>one</key>
-			<string>%ld change is not in the cloud yet. If you don't send it now, it stays only on this Mac.</string>
-			<key>other</key>
-			<string>%ld changes are not in the cloud yet. If you don't send them now, they stay only on this Mac.</string>
-		</dict>
-	</dict>
 	<key>cloud.folderDialogs.sessionsDeletedDiskFolder</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
@@ -128,6 +112,22 @@
 			<string>%2$ld session disappeared from folder %1$@. Move it to the web Trash? It can be restored for 30 days.</string>
 			<key>other</key>
 			<string>%2$ld sessions disappeared from folder %1$@. Move them to the web Trash? They can be restored for 30 days.</string>
+		</dict>
+	</dict>
+	<key>cloud.folderDialogs.unsentChangesStayOnMac</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%ld change is not in the cloud yet. If you don't send it now, it stays only on this Mac.</string>
+			<key>other</key>
+			<string>%ld changes are not in the cloud yet. If you don't send them now, they stay only on this Mac.</string>
 		</dict>
 	</dict>
 	<key>cloud.folders.sessionsDisappearedFolderWaiting</key>

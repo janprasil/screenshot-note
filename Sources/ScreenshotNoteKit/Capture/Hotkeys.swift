@@ -135,7 +135,7 @@ func macShortcutsTakenOver() -> Bool { usesMacShortcuts() || SystemScreenshotSho
       SystemScreenshotShortcuts.restore(saved)
       defaults.removeObject(forKey: SystemScreenshotShortcuts.backupKey)
     }
-    showError(L("capture.hotkeys.notTakeOver4"))
+    showError(L("capture.hotkeys.takeOverFailed"))
     return false
   }
   // Bez vypnutí systémových zkratek by je macOS dál chytal první; pak je musí vypnout uživatel.

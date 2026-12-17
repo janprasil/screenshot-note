@@ -26,7 +26,10 @@ literal = r'"((?:[^"\\]|\\.)*)"'
 semantic = re.compile(r'[a-z][A-Za-z0-9]*(\.[a-z][A-Za-z0-9]*)+')
 for source in sources:
     text = open(source, encoding='utf-8').read()
-    keys = re.findall(r'\bLF?\(\s*' + literal, text)
+    # Every literal in the first argument is a key, so `L(flag ? "a.b" : "c.d")` checks both.
+    keys = []
+    for argument in re.findall(r'\bLF?\(((?:"(?:[^"\\]|\\.)*"|[^,()"]|\([^()]*\))*)', text):
+        keys += re.findall(literal, argument)
     for key in keys:
         key = key.encode().decode('unicode_escape').encode('latin-1').decode('utf-8')
         if not semantic.fullmatch(key):

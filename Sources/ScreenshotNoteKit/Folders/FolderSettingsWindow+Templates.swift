@@ -5,8 +5,8 @@ extension TopicSettings {
     let menu = NSMenu()
     menu.autoenablesItems = false
     for (title, symbol, action) in [
-      (L("Výchozí název…"), "textformat", #selector(editGlobalDefaultTitle)),
-      (L("Výchozí šablony…"), "doc.on.doc", #selector(editDefaults)),
+      (L("folders.settings.defaultTitleEllipsis"), "textformat", #selector(editGlobalDefaultTitle)),
+      (L("folders.settings.templates.defaultTemplatesEllipsis"), "doc.on.doc", #selector(editDefaults)),
     ] {
       let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
       item.target = self
@@ -15,10 +15,12 @@ extension TopicSettings {
     }
     // Nadřazená složka cloudu: nastavená = nové cloudové složky se mapují samy, jinak se appka ptá.
     menu.addItem(.separator())
-    let root = NSMenuItem(title: L("Nadřazená složka cloudu…"), action: #selector(chooseCloudRoot), keyEquivalent: "")
+    let root = NSMenuItem(
+      title: L("folders.settings.templates.cloudParentFolderEllipsis"), action: #selector(chooseCloudRoot),
+      keyEquivalent: "")
     root.target = self
     root.image = NSImage(systemSymbolName: "externaldrive.badge.icloud", accessibilityDescription: nil)
-    root.toolTip = L("Nové cloudové složky dostanou podsložku tady.")
+    root.toolTip = L("folders.settings.templates.newCloudFoldersGet")
     menu.addItem(root)
     if let current = FolderDialogs.cloudRoot {
       let path = NSMenuItem(
@@ -27,12 +29,12 @@ extension TopicSettings {
       path.indentationLevel = 1
       menu.addItem(path)
       let reset = NSMenuItem(
-        title: L("Ptát se na složku u nové cloudové složky"), action: #selector(resetCloudRoot), keyEquivalent: "")
+        title: L("folders.settings.templates.askFolderEachNew"), action: #selector(resetCloudRoot), keyEquivalent: "")
       reset.target = self
       reset.indentationLevel = 1
       menu.addItem(reset)
     } else {
-      let none = NSMenuItem(title: L("Nenastaveno, u nové cloudové složky se zeptám."), action: nil, keyEquivalent: "")
+      let none = NSMenuItem(title: L("folders.settings.templates.notSetIAsk"), action: nil, keyEquivalent: "")
       none.isEnabled = false
       none.indentationLevel = 1
       menu.addItem(none)
@@ -49,18 +51,19 @@ extension TopicSettings {
     // Šablona souboru (společný Markdown) je zatím schovaná; její hodnota se ukládá beze změny.
     let shown = [0, 3, 2]
     let titles = [
-      (L("Šablona relace"), sessionTemplateHint), (L("Šablona souboru"), fileTemplateHint),
-      (L("Komentář"), commentTemplateHint), (L("Obrázek"), imageTemplateHint),
+      (L("common.sessionTemplate"), sessionTemplateHint), (L("common.fileTemplate"), fileTemplateHint),
+      (L("common.comment"), commentTemplateHint), (L("folders.settings.templates.image"), imageTemplateHint),
     ]
     while let edited = MarkdownEditor().run(
-      title: L("Výchozí šablony"), tabs: shown.map { (titles[$0].0, values[$0], titles[$0].1) }, selected: selected,
-      apply: L("Uložit"))
+      title: L("folders.settings.templates.defaultTemplates"),
+      tabs: shown.map { (titles[$0].0, values[$0], titles[$0].1) }, selected: selected,
+      apply: L("common.save"))
     {
       for (position, index) in shown.enumerated() { values[index] = edited[position] }
       guard TemplateDefaults.valid(session: values[0], file: values[1]) else {
         selected = 0
         showError(
-          L("Šablona relace musí obsahovat {title}, {screenshots} a {text}; šablona souboru {sessions} právě jednou."))
+          L("common.sessionTemplateMustContain"))
         continue
       }
       guard validTagLines(values[0]) else {
@@ -77,7 +80,7 @@ extension TopicSettings {
       Task { @MainActor in
         do {
           try await self.defaults.save(session: chosen[0], file: chosen[1], comment: chosen[2], image: chosen[3])
-          self.showStatus(L("Výchozí šablony byly uloženy."))
+          self.showStatus(L("folders.settings.templates.defaultTemplatesSaved"))
         } catch { showError(error.localizedDescription) }
       }
       break
@@ -87,9 +90,9 @@ extension TopicSettings {
   /// Chyba šablon položek pro editor: index záložky (komentář 2, obrázek 3) a text.
   private func itemTemplateProblem(_ comment: String, _ image: String) -> (Int, String)? {
     if !checkItemTemplate("comment", comment).valid {
-      return (2, LF("Šablona komentáře musí mít 1–%ld znaků.", itemTemplateMaxLength))
+      return (2, LF("folders.settings.templates.commentTemplateMust1", itemTemplateMaxLength))
     }
-    if !checkItemTemplate("image", image).valid { return (3, L("Šablona obrázku musí obsahovat {image}.")) }
+    if !checkItemTemplate("image", image).valid { return (3, L("common.imageTemplateMustContain")) }
     return nil
   }
   /// Potvrzení změny šablony u existujících relací složky.
@@ -105,13 +108,13 @@ extension TopicSettings {
     guard count > 0, !isExportingDesign else { return true }
     return ask(
       LP(
-        count, "Šablona se použije na %ld relaci ve složce %@.",
-        "Šablona se použije na všechny %ld relace ve složce %@.",
-        "Šablona se použije na všech %ld relací ve složce %@.",
-        count, original.name), buttons: [L("Použít"), L("Zrušit")]) == 0
+        count, "folders.settings.templates.templateAppliedAllSessions.one",
+        "folders.settings.templates.templateAppliedAllSessions.few",
+        "folders.settings.templates.templateAppliedAllSessions.many",
+        count, original.name), buttons: [L("folders.settings.apply"), L("common.cancel")]) == 0
   }
   @objc func editTemplate() {
-    let sessionError = L("Šablona musí obsahovat {title}, {screenshots} a {text}.")
+    let sessionError = L("folders.settings.templates.templateMustContainTitle")
     func validSession(_ value: String) -> Bool {
       ["{title}", "{screenshots}", "{text}"].allSatisfy { value.contains($0) }
     }
@@ -123,14 +126,16 @@ extension TopicSettings {
         imageTemplate ?? defaultImageTemplate, commentTemplate ?? defaultCommentTemplate,
       ]
     var selected = 0
-    var tabs = [(L("Šablona relace"), values[0], sessionTemplateHint)]
-    if combined { tabs.append((L("Šablona souboru"), values[1], fileTemplateHint)) }
+    var tabs = [(L("common.sessionTemplate"), values[0], sessionTemplateHint)]
+    if combined { tabs.append((L("common.fileTemplate"), values[1], fileTemplateHint)) }
     tabs += [
-      (L("Obrázek"), values[1 + offset], imageTemplateHint), (L("Komentář"), values[2 + offset], commentTemplateHint),
+      (L("folders.settings.templates.image"), values[1 + offset], imageTemplateHint),
+      (L("common.comment"), values[2 + offset], commentTemplateHint),
     ]
     while let edited = MarkdownEditor().run(
-      title: L("Šablona Markdownu"), tabs: tabs.enumerated().map { ($0.element.0, values[$0.offset], $0.element.2) },
-      selected: selected, apply: L("Použít šablonu"))
+      title: L("common.markdownTemplate"),
+      tabs: tabs.enumerated().map { ($0.element.0, values[$0.offset], $0.element.2) },
+      selected: selected, apply: L("common.applyTemplate"))
     {
       values = edited
       if !validSession(values[0]) {
@@ -145,7 +150,7 @@ extension TopicSettings {
       }
       if combined, !validCombinedTemplate(values[1]) {
         selected = 1
-        showError(L("Šablona souboru musí obsahovat {sessions} právě jednou."))
+        showError(L("folders.settings.templates.fileTemplateMustContain"))
         continue
       }
       if let problem = itemTemplateProblem(values[2 + offset], values[1 + offset]) {

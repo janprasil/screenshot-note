@@ -30,8 +30,9 @@ extension TopicSettings {
     contextCaption.stringValue =
       contextPolicy.enabled
       ? (cloud
-        ? LF("Nahrává se do cloudu: %@", contextPolicySummary(contextPolicy)) : contextPolicySummary(contextPolicy))
-      : L("Snímky z prohlížeče se uloží bez kontextu.")
+        ? LF("folders.settings.context.uploadedCloud", contextPolicySummary(contextPolicy))
+        : contextPolicySummary(contextPolicy))
+      : L("folders.settings.context.browserScreenshotsSavedWithout")
     // Starší server nastavení nezná (nil); přepínač se pak nezobrazí.
     let current = list.first { $0.id == editingID }
     // Lokální složka přepínač ukáže zašedlý s ikonou nápovědy; cloudová ho schová jen u starého serveru.
@@ -61,25 +62,26 @@ extension TopicSettings {
     if let defaultTitleButton {
       defaultTitleButton.isEnabled = !cloud || editingManaged
       // Hodnota se do tlačítka nemusí vejít, ukáže ji tooltip.
-      defaultTitleButton.title = L("Výchozí název…")
+      defaultTitleButton.title = L("folders.settings.defaultTitleEllipsis")
       defaultTitleButton.toolTip =
-        LF("Výchozí název: %@", defaultTitleValue ?? DefaultTitle.global ?? builtInSessionTitle) + "\n"
+        LF("folders.settings.context.defaultTitle", defaultTitleValue ?? DefaultTitle.global ?? builtInSessionTitle)
+        + "\n"
         + (cloud && !editingManaged
-          ? L("Výchozí název týmové složky mění vlastník nebo správce týmu.")
-          : L("Použije se, když relace nemá název. Prázdná hodnota převezme globální výchozí název."))
+          ? L("folders.settings.context.teamOwnerAdminChanges")
+          : L("folders.settings.context.usedWhenSessionNo"))
     }
     aiTitleToggle.toolTip =
       localAI
-      ? L("AI názvy fungují jen u cloudové složky. Nejdřív složku synchronizuj s cloudem.")
+      ? L("folders.settings.aiTitlesWorkOnly")
       : !planned
-        ? L("AI názvy potřebují aktivní cloudový tarif nebo zkušební období.")
+        ? L("folders.settings.aiTitlesNeedActive")
         : (editingManaged
-          ? L("U nových relací bez názvu navrhne název AI. Ruční název má vždy přednost.")
-          : L("AI názvy nastavuje vlastník nebo správce týmu.")) + (setting.map { "\n" + Self.aiTitleQuota($0) } ?? "")
+          ? L("folders.settings.context.suggestsTitleAiNew")
+          : L("folders.settings.context.aiTitlesSetTeam")) + (setting.map { "\n" + Self.aiTitleQuota($0) } ?? "")
     contextToggle.toolTip =
       cloud
-      ? L("Konzole, requesty a mapa prvků se nahrají do cloudu jako přílohy snímku. Nastavení platí jen na tomto Macu.")
-      : L("Konzole, requesty a mapa prvků ze stránky v Chromu vedle snímku.")
+      ? L("folders.settings.context.consoleRequestsElementMapUploaded")
+      : L("folders.settings.context.consoleRequestsElementMapChrome")
   }
   @objc func toggleContext() {
     if contextToggle.state == .on, editingCloud, !confirmCloudContext() {
@@ -99,10 +101,10 @@ extension TopicSettings {
   /// Varování před nahráním kontextu do cloudu; data čte každý člen složky.
   func confirmCloudContext() -> Bool {
     ask(
-      L("Nahrávat kontext z prohlížeče do cloudu?"),
+      L("common.uploadBrowserContextCloud"),
       L(
-        "Ke každému snímku z Chromu se nahraje adresa a titulek stránky, konzole, seznam requestů (HAR) a mapa prvků s texty podle nastavení. Cookies a autorizační hlavičky se skrývají vždy. Přílohy uvidí všichni členové složky na webu a v MCP."
-      ), buttons: [L("Zapnout"), L("Zrušit")]) == 0
+        "common.eachChromeScreenshotUploads"
+      ), buttons: [L("common.turnOn"), L("common.cancel")]) == 0
   }
   /// Dialog s tím, co se přikládá a co se skrývá; zamčené položky rozšíření skryje vždy.
   @objc func editContext() {
@@ -117,9 +119,10 @@ extension TopicSettings {
       view.addSubview(button)
       if locked {
         let lock = NSImageView(frame: NSRect(x: width - 18, y: y + 2, width: 16, height: 16))
-        lock.image = NSImage(systemSymbolName: "lock.fill", accessibilityDescription: L("Vždy zapnuto"))
+        lock.image = NSImage(
+          systemSymbolName: "lock.fill", accessibilityDescription: L("folders.settings.context.always"))
         lock.contentTintColor = AppPalette.secondary
-        lock.toolTip = L("Rozšíření to skryje vždy.")
+        lock.toolTip = L("folders.settings.context.extensionAlwaysHides")
         view.addSubview(lock)
       }
       return button
@@ -132,16 +135,20 @@ extension TopicSettings {
       view.addSubview(input)
       return input
     }
-    let console = box(L("Konzole a chyby stránky"), policy.includeConsole, 300)
-    let network = box(L("Network (requesty a odpovědi)"), policy.includeNetwork, 276)
-    let bodies = box(L("Těla requestů a odpovědí"), policy.includeBodies, 252, indent: 20)
-    bodies.toolTip = L("Jen když je v rozšíření zapnuté nahrávání těl. Citlivé klíče se skryjí.")
-    let elements = box(L("Mapa prvků stránky"), policy.includeElements, 228)
-    let texts = box(L("Včetně textů prvků"), policy.includeElementText, 204, indent: 20)
-    _ = box(L("Skrýt hodnoty cookies"), true, 172, locked: true)
-    _ = box(L("Skrýt autorizační hlavičky a tokeny"), true, 148, locked: true)
-    let headers = field(L("Další hlavičky ke skrytí"), policy.redactHeaders, 76, placeholder: "X-Tenant-Id, X-Customer")
-    let params = field(L("Další citlivé query parametry"), policy.redactQueryParams, 8, placeholder: "email, phone")
+    let console = box(L("folders.settings.context.consolePageErrors"), policy.includeConsole, 300)
+    let network = box(L("folders.settings.context.networkRequestsResponses"), policy.includeNetwork, 276)
+    let bodies = box(L("folders.settings.context.requestResponseBodies"), policy.includeBodies, 252, indent: 20)
+    bodies.toolTip = L("folders.settings.context.onlyWhenBodyRecording")
+    let elements = box(L("folders.settings.context.pageElementMap"), policy.includeElements, 228)
+    let texts = box(L("folders.settings.context.includingElementText"), policy.includeElementText, 204, indent: 20)
+    _ = box(L("folders.settings.context.hideCookieValues"), true, 172, locked: true)
+    _ = box(L("folders.settings.context.hideAuthorizationHeadersTokens"), true, 148, locked: true)
+    let headers = field(
+      L("folders.settings.context.additionalHeadersHide"), policy.redactHeaders, 76,
+      placeholder: "X-Tenant-Id, X-Customer")
+    let params = field(
+      L("folders.settings.context.additionalSensitiveQueryParameters"), policy.redactQueryParams, 8,
+      placeholder: "email, phone")
     let link = ContextDependency(network: network, bodies: bodies, elements: elements, texts: texts)
     link.update()
     for button in [network, elements] {
@@ -149,11 +156,11 @@ extension TopicSettings {
       button.action = #selector(ContextDependency.update)
     }
     let alert = NSAlert()
-    alert.messageText = L("Kontext z prohlížeče")
-    alert.informativeText = L("Výchozí citlivé hlavičky a parametry se skryjí vždy. Seznamy oddělte čárkou.")
+    alert.messageText = L("common.browserContext")
+    alert.informativeText = L("folders.settings.context.defaultSensitiveHeadersParameters")
     alert.accessoryView = view
-    alert.addButton(withTitle: L("Použít"))
-    alert.addButton(withTitle: L("Zrušit"))
+    alert.addButton(withTitle: L("folders.settings.apply"))
+    alert.addButton(withTitle: L("common.cancel"))
     if alert.runModal() == .alertFirstButtonReturn {
       contextPolicy.includeConsole = console.state == .on
       contextPolicy.includeNetwork = network.state == .on
@@ -187,13 +194,17 @@ final class ContextDependency: NSObject {
 /// Krátký popis politiky pod přepínačem.
 func contextPolicySummary(_ policy: ContextPolicy) -> String {
   let parts = [
-    policy.includeConsole ? L("konzole") : nil,
-    policy.includeNetwork ? (policy.includeBodies ? L("network s těly") : L("network")) : nil,
-    policy.includeElements ? (policy.includeElementText ? L("prvky s texty") : L("prvky bez textů")) : nil,
+    policy.includeConsole ? L("common.console") : nil,
+    policy.includeNetwork
+      ? (policy.includeBodies ? L("folders.settings.context.networkBodies") : L("folders.settings.context.network"))
+      : nil,
+    policy.includeElements
+      ? (policy.includeElementText
+        ? L("folders.settings.context.elementsText") : L("folders.settings.context.elementsWithoutText")) : nil,
   ].compactMap { $0 }
   let what =
     parts.isEmpty
-    ? L("Jen adresa stránky")
+    ? L("folders.settings.context.pageAddressOnly")
     : parts.joined(separator: ", ").prefix(1).uppercased() + parts.joined(separator: ", ").dropFirst()
-  return what + " · " + L("cookies a tokeny vždy skryté")
+  return what + " · " + L("folders.settings.context.cookiesTokensAlwaysHidden")
 }

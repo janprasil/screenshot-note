@@ -197,7 +197,7 @@ struct CaptureContextFiles {
         guard let data else { continue }
         try? fm.removeItem(at: url)
         guard fm.createFile(atPath: url.path, contents: data, attributes: [.posixPermissions: 0o600]) else {
-          throw CloudFailure(L("Kontext z prohlížeče se nepodařilo uložit."))
+          throw CloudFailure(L("browser.notSaveBrowserContext"))
         }
       }
     } catch {
@@ -415,42 +415,52 @@ struct ContextSummary {
     messages = entries.suffix(3).map { inlineCode($0) }
     if let cut = object["trimmed"] as? [String: Any] {
       var parts: [String] = []
-      if cut["bodies"] as? Bool == true { parts.append(L("bez těl")) }
+      if cut["bodies"] as? Bool == true { parts.append(L("browser.withoutBodies")) }
       if int(cut["network"]) > 0 {
-        parts.append(LP(int(cut["network"]), "%ld request", "%ld requesty", "%ld requestů", int(cut["network"])))
+        parts.append(
+          LP(
+            int(cut["network"]), "browser.requests.one", "browser.requests.few", "browser.requests.many",
+            int(cut["network"])))
       }
       if int(cut["console"]) > 0 {
         parts.append(
           LP(
-            int(cut["console"]), "%ld záznam konzole", "%ld záznamy konzole", "%ld záznamů konzole", int(cut["console"])
+            int(cut["console"]), "browser.consoleEntries.one", "browser.consoleEntries.few",
+            "browser.consoleEntries.many", int(cut["console"])
           ))
       }
       if int(cut["elements"]) > 0 {
-        parts.append(LP(int(cut["elements"]), "%ld element", "%ld elementy", "%ld elementů", int(cut["elements"])))
+        parts.append(
+          LP(
+            int(cut["elements"]), "browser.elements.one", "browser.elements.few", "browser.elements.many",
+            int(cut["elements"])))
       }
-      trimmed = L("Zmenšeno kvůli velikosti") + (parts.isEmpty ? "" : ": " + parts.joined(separator: ", "))
+      trimmed = L("browser.trimmedFitSizeLimit") + (parts.isEmpty ? "" : ": " + parts.joined(separator: ", "))
     }
   }
   var counts: String {
     let parts = [
-      errors > 0 ? LP(errors, "%ld chyba", "%ld chyby", "%ld chyb", errors) : nil,
+      errors > 0 ? LP(errors, "browser.errors.one", "browser.errors.few", "browser.errors.many", errors) : nil,
       failedCount > 0
-        ? LP(failedCount, "%ld selhaný request", "%ld selhané requesty", "%ld selhaných requestů", failedCount) : nil,
+        ? LP(
+          failedCount, "browser.failedRequests.one", "browser.failedRequests.few", "browser.failedRequests.many",
+          failedCount) : nil,
     ].compactMap { $0 }
-    return parts.isEmpty ? L("bez chyb") : parts.joined(separator: ", ")
+    return parts.isEmpty ? L("browser.noErrors") : parts.joined(separator: ", ")
   }
 }
 /// Odkazy na exportované soubory kontextu.
 func contextLinks(_ base: String, har: Bool) -> String {
-  ((har ? ["[HAR](<assets/\(base).har>)"] : []) + ["[" + L("konzole") + "](<assets/\(base).context.json>)"]).joined(
-    separator: " · ")
+  ((har ? ["[HAR](<assets/\(base).har>)"] : []) + ["[" + L("common.console") + "](<assets/\(base).context.json>)"])
+    .joined(
+      separator: " · ")
 }
 /// Sbalitelný callout pod obrázkem podle PROTOCOL.md.
 func contextCallout(_ summary: ContextSummary, base: String, har: Bool) -> String {
-  var lines = ["> [!bug]- " + L("Kontext") + ": " + inlineCode(summary.url) + " (" + summary.counts + ")"]
+  var lines = ["> [!bug]- " + L("common.context") + ": " + inlineCode(summary.url) + " (" + summary.counts + ")"]
   lines += summary.failed.map { "> - " + $0 }
   if summary.failedCount > summary.failed.count {
-    lines.append("> - " + LF("… a další selhané requesty: %ld", summary.failedCount - summary.failed.count))
+    lines.append("> - " + LF("browser.moreFailedRequests", summary.failedCount - summary.failed.count))
   }
   lines += summary.messages.map { "> - " + $0 }
   if let trimmed = summary.trimmed { lines.append("> - " + trimmed) }

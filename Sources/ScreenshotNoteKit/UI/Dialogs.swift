@@ -1,7 +1,7 @@
 import AppKit
 
 /// Directory picker that can create folders; `prompt: nil` keeps the system button title.
-func directoryPanel(prompt: String? = L("Vybrat"), message: String? = nil, start: URL? = nil) -> NSOpenPanel {
+func directoryPanel(prompt: String? = L("ui.choose"), message: String? = nil, start: URL? = nil) -> NSOpenPanel {
   let panel = NSOpenPanel()
   panel.canChooseDirectories = true
   panel.canChooseFiles = false
@@ -13,7 +13,7 @@ func directoryPanel(prompt: String? = L("Vybrat"), message: String? = nil, start
 }
 
 /// App-modal directory picker; nil = cancelled.
-func chooseDirectory(prompt: String? = L("Vybrat"), message: String? = nil, start: URL? = nil) -> URL? {
+func chooseDirectory(prompt: String? = L("ui.choose"), message: String? = nil, start: URL? = nil) -> URL? {
   let panel = directoryPanel(prompt: prompt, message: message, start: start)
   return panel.runModal() == .OK ? panel.url : nil
 }

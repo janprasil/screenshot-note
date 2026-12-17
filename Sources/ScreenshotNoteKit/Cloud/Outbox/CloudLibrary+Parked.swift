@@ -85,7 +85,7 @@ extension CloudLibrary {
     if item.kind == .edit {
       guard let edit = readEdit(editFile(item)) else { throw CloudFailure.invalid }
       guard parkEdit(editFile(item), edit, reason: Self.stoppedFailure.message) else {
-        throw CloudFailure(L("Úpravu se nepodařilo odložit. Zůstává ve frontě."))
+        throw CloudFailure(L("cloud.library.editNotSetAside"))
       }
       return
     }
@@ -149,7 +149,7 @@ extension CloudLibrary {
     if item.kind == .edit {
       let target = editsDirectory.appendingPathComponent(lower + ".json")
       guard !fm.fileExists(atPath: target.path) else {
-        throw CloudFailure(L("Pro tuto relaci už čeká jiná úprava. Zkus to znovu po jejím nahrání."))
+        throw CloudFailure(L("cloud.library.anotherEditSessionAlready"))
       }
       try fm.createDirectory(
         at: editsDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -158,7 +158,7 @@ extension CloudLibrary {
     } else {
       let target = queue.appendingPathComponent(lower, isDirectory: true)
       guard !fm.fileExists(atPath: target.path) else {
-        throw CloudFailure(L("Předchozí doplnění této relace ještě čeká na nahrání. Zkus to znovu po jeho dokončení."))
+        throw CloudFailure(L("cloud.previousAdditionSessionWaiting"))
       }
       try? fm.removeItem(at: item.url.appendingPathComponent("reason.txt"))
       try fm.moveItem(at: item.url, to: target)

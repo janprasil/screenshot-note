@@ -105,11 +105,11 @@ final class TemplateDefaults {
   ) async throws {
     guard Self.valid(session: session, file: file) else {
       throw CloudFailure(
-        L("Šablona relace musí obsahovat {title}, {screenshots} a {text}; šablona souboru {sessions} právě jednou."))
+        L("common.sessionTemplateMustContain"))
     }
     guard validTagLines(session) else { throw CloudFailure(tagLineProblem) }
     guard checkItemTemplate("comment", comment).valid, checkItemTemplate("image", image).valid else {
-      throw CloudFailure(L("Šablona obrázku musí obsahovat {image}."))
+      throw CloudFailure(L("common.imageTemplateMustContain"))
     }
     let sessionValue = session == defaultMarkdownTemplate ? nil : session
     let fileValue = file == defaultCombinedTemplate ? nil : file
@@ -134,7 +134,7 @@ final class TemplateDefaults {
         remote.items ? remote.comment_template : commentValue, remote.items ? remote.image_template : imageValue)
     } catch let failure as CloudFailure where failure.status == 409 {
       await refresh()
-      throw CloudFailure(L("Změněno jinde. Načetl jsem novou verzi."), status: 409, code: failure.code)
+      throw CloudFailure(L("notes.templates.changedElsewhereILoaded"), status: 409, code: failure.code)
     }  // Server bez výchozích šablon: hodnoty zůstanou aspoň na tomto Macu.
     catch let failure as CloudFailure where failure.status == 404 {
       keep(sessionValue, fileValue, revision: nil)
@@ -146,15 +146,15 @@ final class TemplateDefaults {
 }
 
 /// Nápověda proměnných šablon pro editor; jediné místo textu.
-var tagLineProblem: String { L("Řádek s {tags} nesmí obsahovat jinou proměnnou relace.") }
+var tagLineProblem: String { L("notes.templates.lineTagsMustNot") }
 var sessionTemplateHint: String {
-  L("Proměnné: {title}, {tags}, {screenshots}, {text}, {comments}, {author}, {context}, {issues}")
+  L("notes.templates.variablesTitleTagsScreenshots")
 }
-var commentTemplateHint: String { L("Proměnné: {text}, {name}, {date} (podle jazyka aplikace)") }
+var commentTemplateHint: String { L("notes.templates.variablesTextNameDate") }
 var imageTemplateHint: String {
-  L("Proměnné: {image} (povinná), {description}, {comments}, {number}, {context}, {elements}")
+  L("notes.templates.variablesImageRequiredDescription")
 }
-var fileTemplateHint: String { L("Proměnné: {folderName}, {folderDescription}, {sessions}") }
+var fileTemplateHint: String { L("notes.templates.variablesFoldernameFolderdescriptionSessions") }
 /// Počet relací ve složce, kterých se změna šablony týká.
 func indexedSessionCount(_ topic: Topic) -> Int {
   let folder = SessionIndex.key(topic.destination)

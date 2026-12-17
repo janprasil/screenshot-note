@@ -9,7 +9,8 @@ final class TrashNotifier: NSObject, UNUserNotificationCenterDelegate {
     center.setNotificationCategories([
       UNNotificationCategory(
         identifier: "session-trashed",
-        actions: [UNNotificationAction(identifier: "restore", title: L("Obnovit"), options: [])], intentIdentifiers: [],
+        actions: [UNNotificationAction(identifier: "restore", title: L("cloud.trash.restore"), options: [])],
+        intentIdentifiers: [],
         options: [])
     ])
     CloudFolders.shared.onTrashedQuietly = { record, _ in TrashNotifier.shared.post(record) }
@@ -18,7 +19,7 @@ final class TrashNotifier: NSObject, UNUserNotificationCenterDelegate {
   /// Bez povolení stačí zpráva v okně Cloudu, kterou synchronizace přidala vždy.
   func postRetained(_ topic: Topic) {
     let text = LF(
-      "Cloudová kopie byla smazána po konci předplatného, místní soubory jsou v koši složky %@ (.trash).",
+      "cloud.cloudCopyDeletedAfter",
       topic.displayName)
     UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in
       guard granted else { return }
@@ -30,8 +31,8 @@ final class TrashNotifier: NSObject, UNUserNotificationCenterDelegate {
     }
   }
   func post(_ record: SessionRecord) {
-    let text = LF("Relace %@ přesunuta do Koše na webu", record.title)
-    let fallback = LF("Relace „%@“ přesunuta do Koše na webu (lze obnovit 30 dní).", record.title)
+    let text = LF("cloud.trash.sessionMovedWebTrash", record.title)
+    let fallback = LF("cloud.sessionMovedWebTrash", record.title)
     UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in
       guard granted else {
         DispatchQueue.main.async {

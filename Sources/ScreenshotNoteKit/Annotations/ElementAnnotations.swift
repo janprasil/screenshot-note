@@ -28,11 +28,11 @@ extension Mark {
   }
   var noteLabel: String {
     switch tool {
-    case .pen: L("Kresba")
-    case .arrow: L("Šipka")
-    case .ellipse: L("Kruh")
-    case .rectangle: L("Rámeček")
-    case .text: L("Text")
+    case .pen: L("annotations.element.drawing")
+    case .arrow: L("annotations.arrow")
+    case .ellipse: L("annotations.element.circle")
+    case .rectangle: L("annotations.rectangle")
+    case .text: L("annotations.text")
     default: "Element"
     }
   }
@@ -343,8 +343,8 @@ extension DrawingView: NSTextFieldDelegate {
     let element = marks[index].tool == .element
     let box = NoteEditorBox(
       placeholder: element
-        ? L("Popis elementu · Enter potvrdí, Esc zruší výběr")
-        : L("Komentář k objektu · Enter potvrdí, prázdný ho odebere"), value: marks[index].noteText)
+        ? L("annotations.element.elementNoteEnterConfirm")
+        : L("annotations.element.commentEnterConfirmEmpty"), value: marks[index].noteText)
     box.field.delegate = self
     box.onConfirm = { [weak self] in self?.confirmElementNote() }
     box.onCancel = { [weak self] in self?.cancelNote() }
@@ -453,13 +453,14 @@ extension DrawingView: NSTextFieldDelegate {
     finishText()
     choose(index)
     let menu = NSMenu()
-    let edit = NSMenuItem(title: L("Komentář…"), action: #selector(editNoteFromMenu(_:)), keyEquivalent: "")
+    let edit = NSMenuItem(
+      title: L("annotations.element.commentEllipsis"), action: #selector(editNoteFromMenu(_:)), keyEquivalent: "")
     edit.target = self
     edit.tag = index
     menu.addItem(edit)
     if marks[index].tool != .element, marks[index].number != nil {
       let remove = NSMenuItem(
-        title: L("Odebrat komentář"), action: #selector(removeNoteFromMenu(_:)), keyEquivalent: "")
+        title: L("annotations.element.removeComment"), action: #selector(removeNoteFromMenu(_:)), keyEquivalent: "")
       remove.target = self
       remove.tag = index
       menu.addItem(remove)

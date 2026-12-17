@@ -38,9 +38,11 @@ func previewScreenshot(alternate: Bool = false) -> NSImage {
     (value as NSString).draw(
       in: rect, withAttributes: [.font: NSFont.systemFont(ofSize: size, weight: weight), .foregroundColor: color])
   }
-  write(L("Studio / Produkt"), NSRect(x: 240, y: 639, width: 700, height: 24), 15, .medium)
+  write(L("ui.preview.studioProduct"), NSRect(x: 240, y: 639, width: 700, height: 24), 15, .medium)
   write("WORKSPACE", NSRect(x: 24, y: 565, width: 170, height: 20), 11, .semibold, .gray)
-  for (i, text) in [L("Přehled"), L("Projekty"), L("Zpětná vazba"), L("Dokumenty")].enumerated() {
+  for (i, text) in [
+    L("ui.preview.overview"), L("ui.preview.projects"), L("ui.preview.feedback"), L("ui.preview.documents"),
+  ].enumerated() {
     let y = CGFloat(515 - i * 46)
     if i == 2 {
       NSColor(srgbRed: 0.9, green: 0.88, blue: 0.98, alpha: 1).setFill()
@@ -49,16 +51,17 @@ func previewScreenshot(alternate: Bool = false) -> NSImage {
     write(text, NSRect(x: 28, y: y, width: 180, height: 25), 15, i == 2 ? .semibold : .regular)
   }
   write(
-    alternate ? L("Detail požadavku") : L("Zpětná vazba k objednávce"), NSRect(x: 264, y: 535, width: 800, height: 48),
+    alternate ? L("ui.preview.requestDetails") : L("ui.preview.checkoutFeedback"),
+    NSRect(x: 264, y: 535, width: 800, height: 48),
     32, .semibold, .black)
-  write(L("Webová aplikace  /  Připomínky"), NSRect(x: 264, y: 590, width: 760, height: 20), 13, .regular, .gray)
+  write(L("ui.preview.webAppFeedback"), NSRect(x: 264, y: 590, width: 760, height: 20), 13, .regular, .gray)
   write(
-    alternate ? L("Zjednodušit poslední krok objednávky.") : L("Poznámky z dnešního průchodu produktem."),
+    alternate ? L("ui.preview.simplifyFinalCheckoutStep") : L("ui.preview.notesTodaysProductReview"),
     NSRect(x: 264, y: 493, width: 760, height: 28), 17)
   for (i, pair) in [
-    (L("Přehlednější potvrzení"), L("Zachovat cenu i způsob doručení na jednom místě.")),
-    (L("Volba platby"), L("Zvýraznit aktuálně zvolenou možnost.")),
-    (L("Dokončení objednávky"), L("Doplnit stručnou informaci o dalším postupu.")),
+    (L("ui.preview.clearerConfirmation"), L("ui.preview.keepPriceDeliveryMethod")),
+    (L("ui.preview.paymentMethod"), L("ui.preview.highlightCurrentlySelectedOption")),
+    (L("ui.preview.completingCheckout"), L("ui.preview.addShortExplanationWhat")),
   ].enumerated() {
     let y = CGFloat(392 - i * 106)
     NSColor(white: 0.91, alpha: 1).setFill()
@@ -69,7 +72,7 @@ func previewScreenshot(alternate: Bool = false) -> NSImage {
   }
   NSColor(srgbRed: 0.41, green: 0.32, blue: 0.85, alpha: 1).setFill()
   NSBezierPath(roundedRect: NSRect(x: 820, y: 52, width: 214, height: 46), xRadius: 9, yRadius: 9).fill()
-  write(L("Uložit změny"), NSRect(x: 855, y: 61, width: 160, height: 26), 17, .semibold, .white)
+  write(L("ui.preview.saveChanges"), NSRect(x: 855, y: 61, width: 160, height: 26), 17, .semibold, .white)
   image.unlockFocus()
   return image
 }
@@ -88,11 +91,11 @@ func exportDesignPreviews(to directory: URL) throws {
         to: root.appendingPathComponent("sample-\(language)-\(i).png"))
     }
     let demo = Topic(
-      id: "demo", name: L("Produktové poznámky"), detail: L("Připomínky k rozhraní a návrhy úprav"),
+      id: "demo", name: L("ui.preview.productNotes"), detail: L("ui.preview.interfaceFeedbackImprovementIdeas"),
       folder: root.appendingPathComponent("notes").path, combined: false,
       combinedFile: language == "en" ? "Notes.md" : "Poznamky.md")
     let second = Topic(
-      id: "demo2", name: L("Inspirace"), detail: L("Nápady a vizuální reference"),
+      id: "demo2", name: L("ui.preview.inspiration"), detail: L("ui.preview.ideasVisualReferences"),
       folder: root.appendingPathComponent("inspiration").path, combined: true, combinedFile: "Inspirace.md")
     for appearance in [NSAppearance.Name.aqua, .darkAqua] {
       previewAppearance = appearance
@@ -100,9 +103,9 @@ func exportDesignPreviews(to directory: URL) throws {
       let composer = Composer(
         draft: Draft(
           images: ["sample-\(language)-0.png", "sample-\(language)-1.png"],
-          comment: L("Zvýraznit vybranou platbu a zjednodušit potvrzení objednávky."), title: L("Průchod objednávkou"),
+          comment: L("ui.preview.highlightSelectedPaymentMethod"), title: L("ui.preview.checkoutReview"),
           topic: demo,
-          imageNotes: ["sample-\(language)-0.png": L("Zvýraznit vybranou platbu a zjednodušit potvrzení objednávky.")]),
+          imageNotes: ["sample-\(language)-0.png": L("ui.preview.highlightSelectedPaymentMethod")]),
         root: root)
       composer.show()
       exportDesignWindow(composer.window, name: "capture")
@@ -112,28 +115,28 @@ func exportDesignPreviews(to directory: URL) throws {
         thumbnail.setHovered(false)
       }
       // Návrhy existujících relací pod polem názvu.
-      composer.titleField.stringValue = L("Průchod")
+      composer.titleField.stringValue = L("ui.preview.checkout")
       composer.titleSuggestions.show(
         [
-          (L("Průchod objednávkou"), "Produkt · Relace.md"),
-          (L("Průchod registrací"), "Produkt › Onboarding · Relace.md"),
-        ], below: composer.titleField, query: L("Průchod"))
+          (L("ui.preview.checkoutReview"), "Produkt · Relace.md"),
+          (L("ui.preview.checkoutSignUp"), "Produkt › Onboarding · Relace.md"),
+        ], below: composer.titleField, query: L("ui.preview.checkout"))
       composer.titleSuggestions.move(1)
       if let panel = composer.titleSuggestions.window { exportDesignWindow(panel, name: "capture-suggestions") }
       composer.titleSuggestions.hide()
-      composer.titleField.stringValue = L("Průchod objednávkou")
+      composer.titleField.stringValue = L("ui.preview.checkoutReview")
       // Podsložka nové relace vedle složky a dialog nové podsložky.
       var tree = demo
       tree.id = "preview-subfolders"
       tree.cloudFolderID = UUID()
       tree.cloudOwnerID = UUID()
       tree.cloudOrigin = "https://screenshotnote.com"
-      tree.name = L("Výzkum uživatelů")
+      tree.name = L("ui.preview.userResearch")
       let interviews = UUID()
       tree.subfolders = [
-        CloudSubfolder(id: interviews, parent: nil, name: L("Rozhovory"), revision: "1"),
-        CloudSubfolder(id: UUID(), parent: interviews, name: L("Květen"), revision: "1"),
-        CloudSubfolder(id: UUID(), parent: nil, name: L("Testování"), revision: "1"),
+        CloudSubfolder(id: interviews, parent: nil, name: L("ui.preview.interviews"), revision: "1"),
+        CloudSubfolder(id: UUID(), parent: interviews, name: L("ui.preview.may"), revision: "1"),
+        CloudSubfolder(id: UUID(), parent: nil, name: L("ui.preview.testing"), revision: "1"),
       ]
       var nestedDraft = composer.draft
       nestedDraft.topic = tree
@@ -152,21 +155,21 @@ func exportDesignPreviews(to directory: URL) throws {
       withSubfolder.window.orderOut(nil)
       let imageNote = ImageNoteEditor()
       _ = imageNote.run(
-        L("Zjednodušit poslední krok objednávky."), image: root.appendingPathComponent("sample-\(language)-0.png"))
+        L("ui.preview.simplifyFinalCheckoutStep"), image: root.appendingPathComponent("sample-\(language)-0.png"))
       let chooser = SessionChoiceDialog()
       _ = chooser.run(
-        title: L("Vybrat konfiguraci"),
+        title: L("common.chooseConfiguration"),
         choices: [
           SessionChoice(title: demo.name, detail: demo.detail),
           SessionChoice(title: second.name, detail: second.detail),
         ])
       let sessions = SessionChoiceDialog()
       _ = sessions.run(
-        title: L("Vybrat relaci"),
+        title: L("common.chooseSession"),
         choices: [
-          SessionChoice(title: L("Nová relace"), detail: L("Vytvořit novou poznámku.")),
+          SessionChoice(title: L("common.newSession"), detail: L("common.createNewNote")),
           SessionChoice(
-            title: L("Průchod objednávkou"), detail: L("Zvýraznit vybranou platbu a zjednodušit potvrzení objednávky."),
+            title: L("ui.preview.checkoutReview"), detail: L("ui.preview.highlightSelectedPaymentMethod"),
             images: [
               root.appendingPathComponent("sample-\(language)-0.png"),
               root.appendingPathComponent("sample-\(language)-1.png"),
@@ -226,27 +229,27 @@ func exportDesignPreviews(to directory: URL) throws {
       // Dialogy synchronizace složek: stejná šířka pro zaškrtávání i výpis.
       MainActor.assumeIsolated {
         _ = FolderListDialog().run(
-          title: L("Synchronizovat lokální složky s cloudem?"),
+          title: L("common.syncLocalFoldersCloud"),
           message: L(
-            "Vybrané složky se nahrají do cloudu a budou dostupné na webu i dalších zařízeních. U shodných názvů vybereš sloučení nebo přejmenování. Místní soubory zůstanou zachované."
-          ), folders: [demo, second], checkboxes: true, buttons: [L("Synchronizovat"), L("Teď ne")])
+            "common.selectedFoldersUploadedCloud"
+          ), folders: [demo, second], checkboxes: true, buttons: [L("common.sync"), L("common.notNow")])
       }
       var research = demo
       research.id = "preview-research"
-      research.name = L("Výzkum uživatelů")
+      research.name = L("ui.preview.userResearch")
       research.cloudFolderID = UUID()
       var shared = demo
       shared.id = "preview-shared"
-      shared.name = L("Sdílené podklady")
+      shared.name = L("ui.preview.sharedMaterials")
       shared.cloudFolderID = UUID()
       shared.cloudTeam = true
       shared.cloudOwnerName = "Studio"
       MainActor.assumeIsolated {
         _ = FolderListDialog().run(
-          title: L("Cloudové složky potřebují místní adresář"),
-          message: L("Každá cloudová složka se na tomto Macu ukládá do vlastního adresáře. Chybí u těchto složek:"),
+          title: L("common.cloudFoldersNeedLocal"),
+          message: L("common.eachCloudFolderStored"),
           folders: [research, shared], checkboxes: false,
-          buttons: [L("Jedna nadřazená složka…"), L("Každou zvlášť…"), L("Později")])
+          buttons: [L("common.oneParentFolderEllipsis"), L("common.eachSeparatelyEllipsis"), L("common.later")])
       }
       let hotkeys = Hotkeys()
       let settings = SettingsController(hotkeys: hotkeys)
@@ -306,8 +309,8 @@ func exportDesignPreviews(to directory: URL) throws {
       cloudTopic.cloudOwnerID = signed.ownerID
       cloudTopic.cloudOrigin = "https://screenshotnote.com"
       cloudTopic.id = "preview-cloud"
-      cloudTopic.name = L("Výzkum uživatelů")
-      cloudTopic.detail = L("Rozhovory a testování s uživateli")
+      cloudTopic.name = L("ui.preview.userResearch")
+      cloudTopic.detail = L("ui.preview.interviewsUserTesting")
       cloudTopic.folder = "/Users/example/Pictures/Cloud Notes"
       cloudTopic.combined = true
       cloudTopic.combinedFile = language == "en" ? "Research.md" : "Vyzkum.md"
@@ -315,7 +318,7 @@ func exportDesignPreviews(to directory: URL) throws {
       var cloudSeparate = cloudTopic
       cloudSeparate.id = "preview-cloud-2"
       cloudSeparate.cloudFolderID = UUID()
-      cloudSeparate.name = L("Sdílené podklady")
+      cloudSeparate.name = L("ui.preview.sharedMaterials")
       cloudSeparate.detail = ""
       cloudSeparate.combined = false
       cloudSeparate.folder = "/Users/example/Pictures/Shared"
@@ -359,7 +362,7 @@ func exportDesignPreviews(to directory: URL) throws {
       // Starší vnořená složka: varování v seznamu i pod formulářem.
       var nested = second
       nested.id = "preview-nested"
-      nested.name = L("Archiv")
+      nested.name = L("ui.preview.archive")
       nested.folder = demo.folder + "/Archiv"
       topics.list = [demo, second, nested, cloudTopic]
       topics.editingID = nested.id
@@ -373,7 +376,7 @@ func exportDesignPreviews(to directory: URL) throws {
       exportDesignWindow(topics.window, name: "stop-sync-settings")
       var copy = demo
       copy.id = "preview-copy"
-      copy.name = L("Sdílené podklady")
+      copy.name = L("ui.preview.sharedMaterials")
       copy.detail = ""
       copy.folder = "/Users/example/Pictures/Shared"
       copy.formerCloudFolderID = UUID()
@@ -411,18 +414,18 @@ func exportDesignPreviews(to directory: URL) throws {
         alert.window.orderOut(nil)
       }
       _ = MarkdownEditor().run(
-        title: L("Šablona Markdownu"),
+        title: L("common.markdownTemplate"),
         tabs: [
-          (L("Šablona relace"), defaultMarkdownTemplate, sessionTemplateHint),
-          (L("Šablona souboru"), defaultCombinedTemplate, fileTemplateHint),
-        ], apply: L("Použít šablonu"))
+          (L("common.sessionTemplate"), defaultMarkdownTemplate, sessionTemplateHint),
+          (L("common.fileTemplate"), defaultCombinedTemplate, fileTemplateHint),
+        ], apply: L("common.applyTemplate"))
       let fileTab = MarkdownEditor()
       _ = fileTab.run(
-        title: L("Šablona Markdownu"),
+        title: L("common.markdownTemplate"),
         tabs: [
-          (L("Šablona relace"), defaultMarkdownTemplate, sessionTemplateHint),
-          (L("Šablona souboru"), defaultCombinedTemplate, fileTemplateHint),
-        ], apply: L("Použít šablonu"), present: false)
+          (L("common.sessionTemplate"), defaultMarkdownTemplate, sessionTemplateHint),
+          (L("common.fileTemplate"), defaultCombinedTemplate, fileTemplateHint),
+        ], apply: L("common.applyTemplate"), present: false)
       presentScreenshotPanel(fileTab.window)
       fileTab.select(1)
       exportDesignWindow(fileTab.window, name: "template-file-tab")
@@ -446,7 +449,7 @@ func exportDesignPreviews(to directory: URL) throws {
       _ = editor.run(url: root.appendingPathComponent("sample-\(language)-0.png"))
       editor.canvas.marks = [
         Mark(
-          tool: .text, points: [NSPoint(x: 300, y: 300)], color: .systemRed, width: 4, text: L("Poznámka ke snímku"),
+          tool: .text, points: [NSPoint(x: 300, y: 300)], color: .systemRed, width: 4, text: L("common.screenshotNote"),
           bold: true, italic: false, underline: false, fontSize: 32)
       ]
       editor.canvas.tool = .text
@@ -461,7 +464,7 @@ func exportDesignPreviews(to directory: URL) throws {
       // Panel komentářů: přehled se seznamem a úprava komentáře tvaru.
       let commented = AnnotationEditor()
       _ = commented.run(
-        url: root.appendingPathComponent("sample-\(language)-0.png"), caption: L("Poznámka ke snímku"), note: true)
+        url: root.appendingPathComponent("sample-\(language)-0.png"), caption: L("common.screenshotNote"), note: true)
       var box = Mark(
         tool: .rectangle, points: [NSPoint(x: 120, y: 160), NSPoint(x: 520, y: 360)], color: .systemRed, width: 4,
         text: "", bold: false, italic: false, underline: false, fontSize: 28)

@@ -267,7 +267,7 @@ final class RecordingDimView: NSView {
   }
   override init(frame: NSRect) {
     super.init(frame: frame)
-    hint = overlayHint(L("Tažením vyber oblast záznamu"), size: 15)
+    hint = overlayHint(L("capture.recording.dragSelectAreaRecord"), size: 15)
     addSubview(hint)
     hint.setFrameOrigin(NSPoint(x: (bounds.width - hint.frame.width) / 2, y: (bounds.height - hint.frame.height) / 2))
     hint.isHidden = true
@@ -513,13 +513,16 @@ final class RecordingBar: NSPanel {
       b.setAccessibilityLabel(tip)
       return b
     }
-    let close = button("", symbol: "xmark", tip: L("Zrušit záznam"), action: #selector(closeBar))
-    screenButton = button("", symbol: "display", tip: L("Nahrát celou obrazovku"), action: #selector(chooseScreen))
+    let close = button("", symbol: "xmark", tip: L("common.cancelRecording"), action: #selector(closeBar))
+    screenButton = button(
+      "", symbol: "display", tip: L("capture.recording.recordEntireScreen"), action: #selector(chooseScreen))
     regionButton = button(
-      "", symbol: "rectangle.dashed", tip: L("Nahrát vybranou oblast"), action: #selector(chooseRegion))
-    countdownButton = button("", tip: L("Délka odpočtu"), action: #selector(showCountdownMenu))
+      "", symbol: "rectangle.dashed", tip: L("capture.recording.recordSelectedArea"), action: #selector(chooseRegion))
+    countdownButton = button("", tip: L("capture.recording.countdownLength"), action: #selector(showCountdownMenu))
     countdownButton.disclosure = true
-    recordButton = button(L("Nahrát"), symbol: "record.circle", tip: L("Nahrát"), action: #selector(record))
+    recordButton = button(
+      L("capture.recording.record"), symbol: "record.circle", tip: L("capture.recording.record"),
+      action: #selector(record))
     recordButton.tint = .systemRed
     // Šířky textových tlačítek podle nejdelšího textu, aby lišta při přepnutí neposkakovala.
     let font = NSFont.systemFont(ofSize: 13, weight: .medium)
@@ -530,7 +533,9 @@ final class RecordingBar: NSPanel {
       (close, 34), (separator(), 9), (screenButton, 46), (regionButton, 46), (separator(), 9),
       (
         countdownButton,
-        width([L("Okamžitě")] + RecordingLimits.countdowns.map { LF("S odpočtem %d s", $0) }, extra: 18)
+        width(
+          [L("capture.recording.immediately")]
+            + RecordingLimits.countdowns.map { LF("capture.recording.sCountdown", $0) }, extra: 18)
       ), (separator(), 9), (recordButton, width([recordButton.title], extra: 24)),
     ]
     var x: CGFloat = 8
@@ -570,9 +575,11 @@ final class RecordingBar: NSPanel {
     guard let setup else { return }
     screenButton.selected = setup.target == .screen
     regionButton.selected = setup.target == .region
-    countdownButton.title = setup.usesCountdown ? LF("S odpočtem %d s", setup.countdownSeconds) : L("Okamžitě")
+    countdownButton.title =
+      setup.usesCountdown
+      ? LF("capture.recording.sCountdown", setup.countdownSeconds) : L("capture.recording.immediately")
     recordButton.isEnabled = setup.canStart
-    recordButton.toolTip = setup.canStart ? L("Nahrát") : L("Nejdřív tažením vyber oblast.")
+    recordButton.toolTip = setup.canStart ? L("capture.recording.record") : L("capture.recording.dragSelectAreaFirst")
   }
   /// Lišta dole uprostřed vybraného displeje.
   func place(on screen: NSScreen) {
@@ -591,7 +598,8 @@ final class RecordingBar: NSPanel {
     // Tag 0 = okamžitě, jinak délka odpočtu v sekundách.
     for seconds in [0] + RecordingLimits.countdowns {
       let item = NSMenuItem(
-        title: seconds == 0 ? L("Okamžitě") : LF("%d s", seconds), action: #selector(pickCountdown(_:)),
+        title: seconds == 0 ? L("capture.recording.immediately") : LF("capture.recording.s", seconds),
+        action: #selector(pickCountdown(_:)),
         keyEquivalent: "")
       item.target = self
       item.tag = seconds

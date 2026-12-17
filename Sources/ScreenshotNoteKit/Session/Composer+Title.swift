@@ -41,7 +41,7 @@ extension Composer {
     let shared = previousChoices.filter { $0.target.path == session.target.path }.count > 1
     return [
       session.place, URL(fileURLWithPath: session.target.path).lastPathComponent,
-      shared ? LF("Část %ld", session.section) : nil,
+      shared ? LF("common.section", session.section) : nil,
     ].compactMap { $0 }.joined(separator: " · ")
   }
   func updateTitleSuggestions() {
@@ -147,9 +147,9 @@ extension Composer {
     if draft.previous == nil {
       // Jeden dialog: přidat k relaci, nebo zadat jiný název (pak jen fokus do pole).
       let choice = ask(
-        LF("Relace „%@“ už existuje", match.title),
-        L("Přidat aktuální snímky k této relaci? Jinak zadej jiný název.") + "\n" + sessionPlace(match),
-        buttons: [L("Přidat k relaci"), L("Zadat jiný název")], onTop: true)
+        LF("session.title.sessionAlreadyExists", match.title),
+        L("session.title.addCurrentScreenshotsSession") + "\n" + sessionPlace(match),
+        buttons: [L("session.title.addSession"), L("session.title.enterAnotherName")], onTop: true)
       if choice == 0,
         let index = previousChoices.firstIndex(where: { $0.target.id == match.target.id })
       {
@@ -162,8 +162,9 @@ extension Composer {
     } else {
       // Přejmenování na název jiné relace: jediný dialog s vysvětlením.
       ask(
-        LF("Relace „%@“ už existuje", match.title), L("Zadej jiný název relace.") + "\n" + sessionPlace(match),
-        buttons: [L("OK")], onTop: true)
+        LF("session.title.sessionAlreadyExists", match.title),
+        L("session.title.enterDifferentSessionName") + "\n" + sessionPlace(match),
+        buttons: [L("session.title.ok")], onTop: true)
     }
     window.makeKeyAndOrderFront(nil)
     window.makeFirstResponder(titleField)
@@ -180,18 +181,20 @@ extension Composer {
     let fresh = draft.images.filter { !copies.contains($0) }
     var info =
       fresh.isEmpty
-      ? L("Můžeš přejmenovat vybranou relaci. Novou relaci nejde založit, žádný nový snímek tu není.")
-      : L("Můžeš přejmenovat vybranou relaci, nebo s tímto názvem založit novou relaci jen s novými snímky.")
+      ? L("session.title.renameSelectedSessionNew")
+      : L("session.title.renameSelectedSessionCreate")
     // Úpravy snímků původní relace se při založení nové zahodí; uživatel to musí vědět předem.
     let edited = fresh.isEmpty ? [] : editedCopies(copies)
     if !edited.isEmpty {
       info +=
-        "\n\n" + LF("Neuložené úpravy %ld snímků vybrané relace se při založení nové relace zahodí.", edited.count)
+        "\n\n" + LF("session.title.unsavedEditsScreenshotsSelected", edited.count)
     }
     childEditorOpen = true
     let choice = ask(
-      L("Změnit název vybrané relace?"), info,
-      buttons: [L("Přejmenovat relaci")] + (fresh.isEmpty ? [] : [L("Vytvořit novou relaci")]) + [L("Zrušit")],
+      L("session.title.changeNameSelectedSession"), info,
+      buttons: [L("session.title.renameSession")] + (fresh.isEmpty ? [] : [L("session.title.createNewSession")]) + [
+        L("common.cancel")
+      ],
       escape: true, onTop: true)
     childEditorOpen = false
     window.makeKeyAndOrderFront(nil)

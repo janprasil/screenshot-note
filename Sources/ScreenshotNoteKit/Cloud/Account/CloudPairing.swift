@@ -39,7 +39,7 @@ extension CloudLibrary {
     connection = c
     nextPoll = .distantFuture
     lastError = L(
-      "Tento Mac už nemá přístup do cloudu (odvoláno nebo vypršelo). Připoj ho znovu; data ve frontě zůstávají.")
+      "cloud.pairing.macNoLongerCloud")
     didChange?()
   }
   static func browserURL(_ c: CloudConnection) -> URL? {
@@ -119,7 +119,7 @@ extension CloudLibrary {
       }
       nextPoll = .distantFuture
       if current.ownerID != nil { markRevoked(token: current.token) }
-      throw CloudFailure(L("Párování bylo odmítnuto, odvoláno nebo vypršelo. Připoj zařízení znovu."), status: 403)
+      throw CloudFailure(L("cloud.pairing.pairingDeniedRevokedExpired"), status: 403)
     }
     let ownerData = try await CloudTransport.shared.request(endpoint, "/api/v1/me", token: current.token)
     let owner = try APIEnvelope<CloudOwner>.decode(ownerData)
@@ -165,7 +165,7 @@ extension CloudLibrary {
       try await startPairing(endpoint: endpoint, name: Host.current().localizedName ?? "Mac")
       openInBrowser()
     } catch {
-      lastError = (error as? CloudFailure)?.message ?? L("Připojení se nezdařilo. Zkus to později znovu.")
+      lastError = (error as? CloudFailure)?.message ?? L("cloud.pairing.notConnectTryAgain")
     }
   }
   /// Pending pairing opens its confirmation page, a connected Mac the web library.
@@ -178,7 +178,7 @@ extension CloudLibrary {
     do { try await cancelPairing() } catch {
       lastError =
         (error as? CloudFailure)?.message
-        ?? L("Párování nelze zrušit. Můžeš zapomenout místní připojení; nedokončené párování vyprší.")
+        ?? L("cloud.pairing.pairingNotCancelledForget")
     }
   }
   func forgetConnection() throws {
@@ -191,7 +191,7 @@ extension CloudLibrary {
   func requireAccount() throws {
     guard let c = connection, c.ownerID != nil, c.revoked != true, let expiry = Self.date(c.expiresAt), expiry > now()
     else {
-      throw CloudFailure(L("Nejprve připoj a potvrď tento Mac v Cloudové knihovně."))
+      throw CloudFailure(L("cloud.pairing.firstConnectConfirmMac"))
     }
   }
 }

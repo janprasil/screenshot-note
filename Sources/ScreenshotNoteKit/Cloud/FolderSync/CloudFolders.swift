@@ -154,13 +154,13 @@ final class CloudFolders {
   var onRetained: ((Topic) -> Void)?
   /// Upozornění: jednorázové zprávy a živý stav zadržených mazání (zmizí po vyřešení).
   var notices: [String] {
-    messages + missingRoots.map { LF("Místní adresář složky %@ chybí.", $0.displayName) }
-      + unmountedRoots.map { LF("Disk se složkou %@ není připojený.", $0.displayName) }
+    messages + missingRoots.map { LF("common.localDirectoryFolderMissing", $0.displayName) }
+      + unmountedRoots.map { LF("cloud.folders.diskFolderNotConnected", $0.displayName) }
       + heldFolders.map {
         LP(
-          $0.1, "Ve složce %@ zmizela %ld relace. Čeká na potvrzení přesunu do Koše (Zmizelé relace…).",
-          "Ve složce %@ zmizely %ld relace. Čeká na potvrzení přesunu do Koše (Zmizelé relace…).",
-          "Ve složce %@ zmizelo %ld relací. Čeká na potvrzení přesunu do Koše (Zmizelé relace…).", $0.0.displayName,
+          $0.1, "cloud.folders.sessionsDisappearedFolderWaiting.one",
+          "cloud.folders.sessionsDisappearedFolderWaiting.few",
+          "cloud.folders.sessionsDisappearedFolderWaiting.many", $0.0.displayName,
           $0.1)
       }
   }
@@ -232,7 +232,7 @@ final class CloudFolders {
         records = try JSONDecoder().decode([CloudFolderRecord].self, from: data)
       } catch {
         readable = false
-        lastError = L("Uložené cloudové složky nelze načíst. Místní data zůstávají zachovaná.")
+        lastError = L("cloud.folders.notReadSavedCloud")
       }
     }
   }

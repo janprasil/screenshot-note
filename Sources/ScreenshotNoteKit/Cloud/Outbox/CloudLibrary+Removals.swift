@@ -157,10 +157,10 @@ extension CloudLibrary {
           let reason =
             failure.isRoleForbidden
             ? LF(
-              "Kontext stránky z relace „%@“ v týmové složce smí odebrat jen autor nebo správce. V cloudu zůstal.",
+              "cloud.library.onlyAuthorAdminRemove",
               sessionTitle(item.sessionID))
             : LF(
-              "Server odmítl odebrat kontext stránky z relace „%@“: %@", sessionTitle(item.sessionID), failure.message)
+              "cloud.library.serverRefusedRemovePage", sessionTitle(item.sessionID), failure.message)
           if !parkRemoval(file, item, reason: reason) { holdUnparked(failure, key: key) }
           // Zařízení bez práva: aplikace ověří stav připojení hned, jako u ostatních front.
           if failure.isDeviceForbidden { onDeviceForbidden?(c.token) }
@@ -169,7 +169,7 @@ extension CloudLibrary {
           if stop { throw error }
           if parkIt {
             let reason = LF(
-              "Odebrání kontextu stránky z relace „%@“ opakovaně selhalo: %@", sessionTitle(item.sessionID),
+              "cloud.library.removingPageContextSession", sessionTitle(item.sessionID),
               (error as? CloudFailure)?.message ?? error.localizedDescription)
             if !parkRemoval(file, item, reason: reason) { holdUnparked(error, key: key) }
           }
@@ -183,7 +183,7 @@ extension CloudLibrary {
     let title =
       SessionIndex.shared.all.first { $0.isCloud && $0.id == lower }?.title.trimmingCharacters(
         in: .whitespacesAndNewlines) ?? ""
-    return title.isEmpty ? L("Relace bez názvu") : title
+    return title.isEmpty ? L("common.untitledSession") : title
   }
   /// Odloží mazání příloh mezi odložené; když se odložení nepovede, zůstane ve frontě a hláška to říká. true = odloženo.
   @discardableResult private func parkRemoval(_ file: URL, _ item: AttachmentRemoval, reason: String) -> Bool {
@@ -196,7 +196,7 @@ extension CloudLibrary {
         })
     else {
       lastError = LF(
-        "Odebrání kontextu stránky z relace „%@“ se nepodařilo odeslat ani odložit. Zůstává ve frontě a zkusí se znovu.",
+        "cloud.library.pageContextRemovalSession",
         sessionTitle(item.sessionID))
       return false
     }

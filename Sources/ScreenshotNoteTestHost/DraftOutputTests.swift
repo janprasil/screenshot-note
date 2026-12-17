@@ -254,7 +254,11 @@ func languageTests(root: URL) throws {
     for (key, value) in values { assert(!value.isEmpty && L(key) == value) }
   }
   AppLanguage.override = "en"
-  assert(L("Uložit") == "Save" && L("O aplikaci") == "About")
+  assert(L("common.save") == "Save" && L("common.about") == "About")
+  // A language without a catalog falls back to English text, not to the key.
+  AppLanguage.override = "de"
+  assert(L("common.save") == "Save")
+  AppLanguage.override = "en"
   let translatedRoot = root.appendingPathComponent("translated")
   try fm.createDirectory(at: translatedRoot, withIntermediateDirectories: true)
   let translatedOutput = translatedRoot.appendingPathComponent("output")
@@ -275,7 +279,7 @@ func languageTests(root: URL) throws {
       readableSessionName("Český uživatelský nadpis", created: Date()) + ".md"), encoding: .utf8)
   assert(exported.contains("# Description") && exported.contains("# Český uživatelský nadpis"))
   AppLanguage.override = "cs"
-  assert(L("Uložit") == "Uložit")
+  assert(L("common.save") == "Uložit")
   print(
     "PASS: Czech/English system-language resolution, complete translation catalogs, bilingual Markdown discovery and unchanged user content"
   )

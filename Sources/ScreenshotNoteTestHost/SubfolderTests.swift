@@ -497,7 +497,7 @@ import AppKit
   } catch {}
   // New subfolder dialog: an existing name in the same parent is refused (case-insensitive, trimmed).
   let composer = Composer(draft: draft, root: work)
-  let exists = L("Podsložka s tímto názvem už existuje.")
+  let exists = L("common.subfolderNameAlreadyExists")
   assert(composer.subfolderNameProblem(" projekt ", topic: localTopic, parentKey: nil) == exists)
   assert(composer.subfolderNameProblem("DETAIL", topic: localTopic, parentKey: "Projekt") == exists)
   assert(composer.subfolderNameProblem("Detail", topic: localTopic, parentKey: nil) == nil)

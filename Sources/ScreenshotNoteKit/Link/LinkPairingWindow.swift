@@ -58,7 +58,7 @@ final class LinkPairingWindow: NSObject, NSWindowDelegate {
     let w = ScreenshotPanel(
       contentRect: NSRect(x: 0, y: 0, width: 560, height: 560), styleMask: [.titled, .closable, .nonactivatingPanel],
       backing: .buffered, defer: false)
-    w.title = L("iPhony")
+    w.title = L("link.pairing.iphones")
     w.isReleasedWhenClosed = false
     w.delegate = self
     // Párovací kód se nesmí dostat do záznamu ani sdílení obrazovky.
@@ -74,10 +74,11 @@ final class LinkPairingWindow: NSObject, NSWindowDelegate {
     view.addSubview(network)
     view.addSubview(
       designLabel(
-        L("Spojení jen v místní síti, šifrované."), NSRect(x: 28, y: 22, width: 330, height: 20), size: 11,
+        L("link.pairing.localNetworkOnlyEncrypted"), NSRect(x: 28, y: 22, width: 330, height: 20), size: 11,
         color: AppPalette.secondary))
     let back = styledButton(
-      L("Spárované iPhony"), symbol: "chevron.left", role: .quiet, frame: NSRect(x: 362, y: 16, width: 170, height: 32),
+      L("link.pairing.pairedIphones"), symbol: "chevron.left", role: .quiet,
+      frame: NSRect(x: 362, y: 16, width: 170, height: 32),
       target: self, action: #selector(showList))
     view.addSubview(back)
     self.back = back
@@ -175,9 +176,9 @@ final class LinkPairingWindow: NSObject, NSWindowDelegate {
   private func render() {
     content.subviews.forEach { $0.removeFromSuperview() }
     countdown = nil
-    title.stringValue = pairing ? L("Spárovat iPhone") : L("iPhony")
+    title.stringValue = pairing ? L("link.pairing.pairIphone") : L("link.pairing.iphones")
     subtitle.stringValue =
-      pairing ? L("Spojení s appkou Screenshot Note pro iPhone.") : L("iPhony spárované s tímto Macem.")
+      pairing ? L("link.pairing.connectionScreenshotNoteIphone") : L("link.pairing.iphonesPairedMac")
     back?.isHidden = !pairing || devices.isEmpty
     defer { renderNetwork() }
     guard pairing else {
@@ -191,36 +192,36 @@ final class LinkPairingWindow: NSObject, NSWindowDelegate {
     case .confirming(let r): renderConfirm(r, busy: true)
     case .paired(let name):
       renderResult(
-        symbol: "checkmark.circle.fill", tint: AppPalette.success, title: LF("„%@“ je spárovaný.", name),
-        detail: L("iPhone se k Macu připojí sám, když jsou poblíž."), button: L("Hotovo"), action: #selector(showList))
+        symbol: "checkmark.circle.fill", tint: AppPalette.success, title: LF("link.pairing.devicePaired", name),
+        detail: L("link.pairing.iphoneConnectsMacOwn"), button: L("common.done"), action: #selector(showList))
     case .ended(let reason):
       let (symbol, title, detail): (String, String, String)
       switch reason {
       case .expired:
-        (symbol, title, detail) = ("clock", L("Kód vypršel"), L("Vytvoř nový kód a naskenuj ho iPhonem do 5 minut."))
+        (symbol, title, detail) = ("clock", L("link.pairing.codeExpired"), L("link.pairing.createNewCodeScan"))
       case .declined:
         (symbol, title, detail) = (
-          "xmark.circle", L("Párování odmítnuto"),
-          L("iPhone se nespároval. Pokud to byl tvůj iPhone, zkus to znovu s novým kódem.")
+          "xmark.circle", L("link.pairing.pairingDeclined"),
+          L("link.pairing.iphoneNotPairedYours")
         )
       case .interrupted:
         (symbol, title, detail) = (
-          "exclamationmark.triangle", L("Párování se přerušilo"),
-          L("iPhone se odpojil dřív, než párování skončilo. Zkus to znovu s novým kódem.")
+          "exclamationmark.triangle", L("link.pairing.pairingInterrupted"),
+          L("link.pairing.iphoneDisconnectedBeforePairing")
         )
       case .unavailable:
         (symbol, title, detail) = (
-          "wifi.exclamationmark", L("Mac teď nepřijímá spojení"),
-          L("Spojení pro iPhone se nepodařilo spustit. Zkus to znovu s novým kódem.")
+          "wifi.exclamationmark", L("link.pairing.macIsntAcceptingConnections"),
+          L("link.pairing.iphoneConnectionCouldntStart")
         )
       case .saveFailed:
         (symbol, title, detail) = (
-          "key", L("Klíč se nepodařilo uložit"),
-          L("Klíčenka spárování neuložila, iPhone spárovaný není. Zkus to znovu s novým kódem.")
+          "key", L("link.pairing.couldntSaveKey"),
+          L("link.pairing.keychainDidntSavePairing")
         )
       }
       renderResult(
-        symbol: symbol, tint: AppPalette.accent, title: title, detail: detail, button: L("Nový kód"),
+        symbol: symbol, tint: AppPalette.accent, title: title, detail: detail, button: L("link.pairing.newCode"),
         action: #selector(newCode))
     }
   }
@@ -234,12 +235,12 @@ final class LinkPairingWindow: NSObject, NSWindowDelegate {
     // Nastavení vzdálených snímků platí pro všechny iPhony.
     for (i, (title, detail, on, action)) in [
       (
-        L("Potvrzovat každý vzdálený snímek"),
-        L("Před snímkem z iPhonu se na Macu zeptám. Do povolení iPhone neuvidí ani náhledy displejů."),
+        L("link.pairing.confirmEveryRemoteShot"),
+        L("link.pairing.askMacBeforeEach"),
         RemoteSettings.confirmEach, #selector(toggleConfirm(_:))
       ),
       (
-        L("Zvuk závěrky"), L("Indikátor v rohu obrazovky se ukáže vždy."), RemoteSettings.shutterSound,
+        L("link.pairing.shutterSound"), L("link.pairing.indicatorScreenCornerAlways"), RemoteSettings.shutterSound,
         #selector(toggleSound(_:))
       ),
     ].enumerated() {
@@ -256,7 +257,8 @@ final class LinkPairingWindow: NSObject, NSWindowDelegate {
     }
     content.addSubview(
       styledButton(
-        L("Přidat iPhone"), symbol: "plus", role: .primary, frame: NSRect(x: 28, y: 12, width: 170, height: 34),
+        L("link.pairing.addIphone"), symbol: "plus", role: .primary,
+        frame: NSRect(x: 28, y: 12, width: 170, height: 34),
         target: self, action: #selector(addPhone)))
     let rowHeight: CGFloat = 42
     let scroll = NSScrollView(frame: NSRect(x: 1, y: 1, width: 502, height: 130))
@@ -272,10 +274,10 @@ final class LinkPairingWindow: NSObject, NSWindowDelegate {
       let (text, color) = detail(d)
       doc.addSubview(designLabel(text, NSRect(x: 240, y: y + 11, width: 166, height: 20), size: 12, color: color))
       let remove = styledButton(
-        L("Odebrat"), role: .quiet, frame: NSRect(x: 410, y: y + 5, width: 84, height: 32), target: self,
+        L("link.pairing.remove"), role: .quiet, frame: NSRect(x: 410, y: y + 5, width: 84, height: 32), target: self,
         action: #selector(removeDevice(_:)))
       remove.identifier = NSUserInterfaceItemIdentifier(d.id.uuidString)
-      remove.setAccessibilityLabel(LF("Odebrat „%@“", d.name))
+      remove.setAccessibilityLabel(LF("link.pairing.removeNamed", d.name))
       doc.addSubview(remove)
       if i < devices.count - 1 {
         let line = NSBox(frame: NSRect(x: 13, y: y + rowHeight - 1, width: 476, height: 1))
@@ -290,17 +292,19 @@ final class LinkPairingWindow: NSObject, NSWindowDelegate {
   /// Stav vpravo od jména: nesouhlas verzí, spojení teď, nebo kdy naposledy.
   private func detail(_ d: LinkDeviceStatus) -> (String, NSColor) {
     // Živé spojení platí víc než starší nesouhlas verzí.
-    if d.connected { return (L("připojený teď"), AppPalette.success) }
+    if d.connected { return (L("link.pairing.connectedNow"), AppPalette.success) }
     switch d.outdated {
-    case .macApp?: return (L("Aktualizuj appku na Macu"), .systemOrange)
-    case .phoneApp?: return (L("Aktualizuj appku na iPhonu"), .systemOrange)
-    case .unknown?: return (L("Aktualizuj obě appky"), .systemOrange)
+    case .macApp?: return (L("link.pairing.updateMacApp"), .systemOrange)
+    case .phoneApp?: return (L("link.pairing.updateIphoneApp"), .systemOrange)
+    case .unknown?: return (L("link.pairing.updateBothApps"), .systemOrange)
     case nil: break
     }
-    guard let seen = d.lastSeen else { return (LF("spárovaný %@", Self.day(d.pairedAt)), AppPalette.secondary) }
+    guard let seen = d.lastSeen else {
+      return (LF("link.pairing.pairedOn", Self.day(d.pairedAt)), AppPalette.secondary)
+    }
     return (
       LF(
-        "naposledy %@",
+        "link.pairing.lastSeen",
         Calendar.current.isDateInToday(seen)
           ? seen.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(Self.locale)) : Self.day(seen)),
       AppPalette.secondary
@@ -318,18 +322,18 @@ final class LinkPairingWindow: NSObject, NSWindowDelegate {
     let qr = NSImageView(frame: NSRect(x: 12, y: 12, width: 208, height: 208))
     qr.imageScaling = .scaleNone
     qr.image = linkQRImage(invite.url.absoluteString, side: 208)
-    qr.setAccessibilityLabel(L("QR kód pro spárování"))
+    qr.setAccessibilityLabel(L("link.pairing.pairingQrCode"))
     frame.addSubview(qr)
     content.addSubview(
       designLabel(
-        L("Naskenuj kód iPhonem"), NSRect(x: 284, y: 236, width: 248, height: 24), size: 16, weight: .semibold))
+        L("link.pairing.scanCodeIphone"), NSRect(x: 284, y: 236, width: 248, height: 24), size: 16, weight: .semibold))
     content.addSubview(
       wrapping(
-        L("V appce Screenshot Note na iPhonu zvol Přidat Mac a naskenuj tento kód."),
+        L("link.pairing.screenshotNoteIphoneChoose"),
         NSRect(x: 284, y: 166, width: 248, height: 62), size: 13))
     content.addSubview(
       wrapping(
-        L("Kód platí 5 minut a jen pro jedno spárování."), NSRect(x: 284, y: 124, width: 248, height: 34), size: 11,
+        L("link.pairing.codeValid5Minutes"), NSRect(x: 284, y: 124, width: 248, height: 34), size: 11,
         color: AppPalette.secondary))
     let left = designLabel(
       "", NSRect(x: 284, y: 94, width: 248, height: 20), size: 12, weight: .medium, color: AppPalette.accent)
@@ -339,7 +343,8 @@ final class LinkPairingWindow: NSObject, NSWindowDelegate {
     // iPhone mohl kód načíst, ale Mac nenašel; nový kód jde vytvořit hned.
     content.addSubview(
       styledButton(
-        L("Nový kód"), symbol: "arrow.clockwise", role: .quiet, frame: NSRect(x: 280, y: 40, width: 130, height: 32),
+        L("link.pairing.newCode"), symbol: "arrow.clockwise", role: .quiet,
+        frame: NSRect(x: 280, y: 40, width: 130, height: 32),
         target: self, action: #selector(newCode)))
   }
 
@@ -349,11 +354,12 @@ final class LinkPairingWindow: NSObject, NSWindowDelegate {
     content.addSubview(card)
     card.addSubview(
       designLabel(
-        LF("Spárovat „%@“?", r.phoneName), NSRect(x: 20, y: 206, width: 464, height: 28), size: 20, weight: .semibold))
+        LF("link.pairing.pair", r.phoneName), NSRect(x: 20, y: 206, width: 464, height: 28), size: 20, weight: .semibold
+      ))
     card.addSubview(
       wrapping(
         L(
-          "Zkontroluj, že iPhone ukazuje stejný kód. Spáruj jen svůj iPhone: spárovaný iPhone se k tomuto Macu připojí bez dalšího potvrzení."
+          "link.pairing.checkIphoneShowsSame"
         ), NSRect(x: 20, y: 140, width: 464, height: 58), size: 13, color: AppPalette.secondary))
     let code = designLabel("", NSRect(x: 20, y: 84, width: 464, height: 44))
     code.attributedStringValue = NSAttributedString(
@@ -362,20 +368,21 @@ final class LinkPairingWindow: NSObject, NSWindowDelegate {
         .font: NSFont.monospacedDigitSystemFont(ofSize: 32, weight: .semibold), .foregroundColor: AppPalette.accent,
         .kern: 4,
       ])
-    code.setAccessibilityLabel(LF("Ověřovací kód %@", r.code))
+    code.setAccessibilityLabel(LF("link.pairing.verificationCode", r.code))
     card.addSubview(code)
     if busy {
       card.addSubview(
         designLabel(
-          L("Potvrď stejný kód i na iPhonu, pak se párování dokončí."), NSRect(x: 20, y: 26, width: 464, height: 20),
+          L("link.pairing.confirmSameCodeIphone"), NSRect(x: 20, y: 26, width: 464, height: 20),
           size: 12, color: AppPalette.secondary))
     } else {
       card.addSubview(
         styledButton(
-          L("Odmítnout"), frame: NSRect(x: 226, y: 18, width: 120, height: 34), target: self, action: #selector(decline)
+          L("link.decline"), frame: NSRect(x: 226, y: 18, width: 120, height: 34), target: self,
+          action: #selector(decline)
         ))
       let confirm = styledButton(
-        L("Potvrdit"), role: .primary, frame: NSRect(x: 356, y: 18, width: 128, height: 34), target: self,
+        L("link.pairing.confirm"), role: .primary, frame: NSRect(x: 356, y: 18, width: 128, height: 34), target: self,
         action: #selector(confirm))
       card.addSubview(confirm)
     }
@@ -418,20 +425,20 @@ final class LinkPairingWindow: NSObject, NSWindowDelegate {
     if denied {
       box.addSubview(
         designLabel(
-          L("Přístup k místní síti je zamítnutý"), NSRect(x: 44, y: 48, width: 280, height: 18), size: 13,
+          L("link.pairing.localNetworkAccessDenied"), NSRect(x: 44, y: 48, width: 280, height: 18), size: 13,
           weight: .semibold))
       box.addSubview(
         wrapping(
-          L("Povol Screenshot Note v Nastavení systému › Soukromí a zabezpečení › Místní síť."),
+          L("link.pairing.allowScreenshotNoteSystem"),
           NSRect(x: 44, y: 12, width: 280, height: 32), size: 11, color: AppPalette.secondary))
       box.addSubview(
         styledButton(
-          L("Otevřít Nastavení…"), frame: NSRect(x: 336, y: 23, width: 154, height: 34), target: self,
+          L("common.openSettingsEllipsis"), frame: NSRect(x: 336, y: 23, width: 154, height: 34), target: self,
           action: #selector(openNetworkSettings)))
     } else {
       box.addSubview(
         wrapping(
-          L("Při prvním párování se macOS zeptá na přístup k místní síti. Povol ho, jinak iPhone tenhle Mac nenajde."),
+          L("link.pairing.whenPairFirstTime"),
           NSRect(x: 44, y: 20, width: 446, height: 36), size: 12, color: AppPalette.secondary))
     }
   }
@@ -447,7 +454,7 @@ final class LinkPairingWindow: NSObject, NSWindowDelegate {
   private func updateCountdown() {
     guard let countdown, case .invite(let invite) = session.state else { return }
     let left = max(0, Int(invite.expiresAt.timeIntervalSinceNow.rounded(.up)))
-    countdown.stringValue = LF("Platí ještě %@", String(format: "%d:%02d", left / 60, left % 60))
+    countdown.stringValue = LF("link.pairing.valid", String(format: "%d:%02d", left / 60, left % 60))
   }
 
   // MARK: Akce
@@ -465,19 +472,19 @@ final class LinkPairingWindow: NSObject, NSWindowDelegate {
       let device = session.host.deviceStatuses.first(where: { $0.id == id })
     else { return }
     let alert = NSAlert()
-    alert.messageText = LF("Odebrat „%@“?", device.name)
-    alert.informativeText = L("iPhone se hned odpojí. Pro další spojení s tímto Macem ho bude potřeba znovu spárovat.")
-    alert.addButton(withTitle: L("Odebrat"))
-    alert.addButton(withTitle: L("Zrušit"))
+    alert.messageText = LF("link.pairing.removeNamedQuestion", device.name)
+    alert.informativeText = L("link.pairing.iphoneDisconnectsRightAway")
+    alert.addButton(withTitle: L("link.pairing.remove"))
+    alert.addButton(withTitle: L("common.cancel"))
     alert.beginSheetModal(for: window) { [weak self] response in
       guard response == .alertFirstButtonReturn, let self, let window = self.window else { return }
       // Odebraný iPhone přijde i o dočasné povolení snímků.
       RemoteHUD.shared.forget(id)
       if self.session.host.revoke(id) { return }
       let failed = NSAlert()
-      failed.messageText = L("Klíč se nepodařilo odebrat z Klíčenky")
+      failed.messageText = L("link.pairing.couldntRemoveKeyKeychain")
       failed.informativeText = L(
-        "iPhone je odpojený, ale po restartu appky se může znovu připojit. Zkus ho odebrat znovu.")
+        "link.pairing.iphoneDisconnectedButMay")
       failed.beginSheetModal(for: window)
     }
   }

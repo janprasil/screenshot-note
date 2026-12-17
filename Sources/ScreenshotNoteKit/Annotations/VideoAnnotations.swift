@@ -39,7 +39,7 @@ func prepareVideoAnnotations(poster: URL, overlay: CGImage?) throws -> URL? {
       else {
         throw NSError(
           domain: "ScreenshotNote", code: 46,
-          userInfo: [NSLocalizedDescriptionKey: L("Anotace se do videa nepodařilo vložit.")])
+          userInfo: [NSLocalizedDescriptionKey: L("annotations.video.notAddAnnotationsVideo")])
       }
       let rect = CGRect(x: 0, y: 0, width: image.width, height: image.height)
       context.draw(image, in: rect)
@@ -47,7 +47,7 @@ func prepareVideoAnnotations(poster: URL, overlay: CGImage?) throws -> URL? {
       guard let burned = context.makeImage() else {
         throw NSError(
           domain: "ScreenshotNote", code: 46,
-          userInfo: [NSLocalizedDescriptionKey: L("Anotace se do videa nepodařilo vložit.")])
+          userInfo: [NSLocalizedDescriptionKey: L("annotations.video.notAddAnnotationsVideo")])
       }
       try writePNG(burned, to: staging.appendingPathComponent(frame.file))
     }
@@ -122,7 +122,7 @@ func burnVideoOverlay(_ overlay: CGImage, source: URL, to output: URL, bitrate: 
     error
       ?? NSError(
         domain: "ScreenshotNote", code: 46,
-        userInfo: [NSLocalizedDescriptionKey: L("Anotace se do videa nepodařilo vložit.")])
+        userInfo: [NSLocalizedDescriptionKey: L("annotations.video.notAddAnnotationsVideo")])
   }
   let asset = AVURLAsset(url: source)
   guard let track = asset.tracks(withMediaType: .video).first else { throw failure() }
@@ -213,18 +213,18 @@ final class VideoAnnotationPlayer: NSObject {
     view.controlsStyle = .none
     view.videoGravity = .resizeAspect
     view.player = player
-    view.setAccessibilityLabel(L("Video"))
+    view.setAccessibilityLabel(L("annotations.video.video"))
     playButton.role = .quiet
     playButton.imagePosition = .imageOnly
     updateButton()
     playButton.target = self
     playButton.action = #selector(toggle)
-    playButton.toolTip = L("Přehrát nebo pozastavit video")
+    playButton.toolTip = L("annotations.video.playPauseVideo")
     playButton.setAccessibilityLabel(playButton.toolTip)
     timeline.target = self
     timeline.action = #selector(seek(_:))
     timeline.isContinuous = true
-    timeline.toolTip = L("Posun ve videu")
+    timeline.toolTip = L("annotations.video.videoPosition")
     timeline.setAccessibilityLabel(timeline.toolTip)
     timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 10), queue: .main) {
       [weak self] time in self?.update(time)

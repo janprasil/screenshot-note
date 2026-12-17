@@ -89,14 +89,14 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
     window = ScreenshotPanel(
       contentRect: NSRect(x: 0, y: 0, width: 900, height: 620 + Self.lift),
       styleMask: [.titled, .closable, .nonactivatingPanel], backing: .buffered, defer: false)
-    window.title = L("Konfigurace")
+    window.title = L("common.configurations")
     window.isReleasedWhenClosed = false
     window.delegate = self
     let view = installDesignRoot(window, headerHeight: 108)
     let sidebar = DesignSurface(frame: NSRect(x: 0, y: 0, width: 240, height: 620 + Self.lift), fill: AppPalette.raised)
     view.addSubview(sidebar)
     sidebar.addSubview(
-      designLabel(L("Složky"), NSRect(x: 20, y: 562, width: 200, height: 30), size: 19, weight: .semibold))
+      designLabel(L("common.folders"), NSRect(x: 20, y: 562, width: 200, height: 30), size: 19, weight: .semibold))
     let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("topic"))
     column.width = 208
     table.addTableColumn(column)
@@ -123,14 +123,15 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
     sidebar.addSubview(DesignDivider(NSRect(x: 16, y: 64, width: 208, height: 1)))
     // Dole jen Nová složka; výchozí název a šablony jsou v menu „⋯“.
     addButton = styledButton(
-      L("Nová složka"), symbol: "plus", frame: NSRect(x: 16, y: 16, width: 160, height: 34), target: self,
+      L("folders.settings.newFolder"), symbol: "plus", frame: NSRect(x: 16, y: 16, width: 160, height: 34),
+      target: self,
       action: #selector(addTopic))
     sidebar.addSubview(addButton)
     let more = styledButton(
       "", symbol: "ellipsis", role: .quiet, frame: NSRect(x: 184, y: 16, width: 40, height: 34), target: self,
       action: #selector(showDefaultsMenu(_:)))
-    more.toolTip = L("Výchozí název a šablony")
-    more.setAccessibilityLabel(L("Výchozí název a šablony"))
+    more.toolTip = L("folders.settings.defaultTitleTemplates")
+    more.setAccessibilityLabel(L("folders.settings.defaultTitleTemplates"))
     sidebar.addSubview(more)
     // Název je nadpis; tužka nebo klik ho přepne do úprav.
     nameShell.isHidden = true
@@ -144,14 +145,14 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
     name.isEditable = false
     name.isSelectable = false
     name.delegate = self
-    name.placeholderString = L("Název složky")
+    name.placeholderString = L("folders.settings.folderName")
     nameClick.target = self
     nameClick.action = #selector(beginNameEdit)
     name.addGestureRecognizer(nameClick)
     view.addSubview(name)
     pencil = styledButton(
       "", symbol: "pencil", role: .quiet, frame: .zero, target: self, action: #selector(beginNameEdit))
-    pencil.toolTip = L("Přejmenovat složku")
+    pencil.toolTip = L("folders.settings.renameFolder")
     pencil.setAccessibilityLabel(pencil.toolTip)
     view.addSubview(pencil)
     star.target = self
@@ -160,20 +161,21 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
     view.addSubview(star)
     view.addSubview(
       designLabel(
-        L("Určete, kam a jak se budou relace ukládat."), NSRect(x: 272, y: 530, width: 560, height: 22), size: 12,
+        L("folders.settings.chooseWhereHowSessions"), NSRect(x: 272, y: 530, width: 560, height: 22), size: 12,
         color: AppPalette.secondary))
-    view.addSubview(sectionLabel(L("Popis"), NSRect(x: 272, y: 478, width: 600, height: 18)))
+    view.addSubview(sectionLabel(L("folders.settings.description"), NSRect(x: 272, y: 478, width: 600, height: 18)))
     inputShell(detail, frame: NSRect(x: 272, y: 436, width: 600, height: 36), in: view)
-    detail.placeholderString = L("Krátký popis pro snazší výběr")
-    view.addSubview(sectionLabel(L("Složka"), NSRect(x: 272, y: 406, width: 600, height: 18)))
+    detail.placeholderString = L("folders.settings.shortDescriptionHelpChoose")
+    view.addSubview(sectionLabel(L("folders.settings.folder"), NSRect(x: 272, y: 406, width: 600, height: 18)))
     inputShell(folder, frame: NSRect(x: 272, y: 364, width: 450, height: 36), in: view)
-    folder.placeholderString = L("Vyber místní adresář")
+    folder.placeholderString = L("folders.settings.chooseLocalDirectory")
     chooseFolderButton = styledButton(
-      L("Vybrat…"), symbol: "folder", frame: NSRect(x: 736, y: 365, width: 136, height: 34), target: self,
+      L("folders.settings.chooseEllipsis"), symbol: "folder", frame: NSRect(x: 736, y: 365, width: 136, height: 34),
+      target: self,
       action: #selector(chooseFolder))
     view.addSubview(chooseFolderButton)
     syncButton = styledButton(
-      L("Synchronizovat s cloudem"), symbol: "icloud.and.arrow.up",
+      L("folders.settings.syncCloud"), symbol: "icloud.and.arrow.up",
       frame: NSRect(x: 272, y: 314, width: 250, height: 34), target: self, action: #selector(syncSelected))
     view.addSubview(syncButton)
     // Šipka u cloudové složky nabídne synchronizaci hned a odpojení na tomto Macu.
@@ -181,31 +183,34 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
     syncMenuButton.ink = AppPalette.success
     syncMenuButton.target = self
     syncMenuButton.action = #selector(showSyncMenu)
-    syncMenuButton.toolTip = L("Možnosti synchronizace")
-    syncMenuButton.setAccessibilityLabel(L("Možnosti synchronizace"))
+    syncMenuButton.toolTip = L("folders.settings.syncOptions")
+    syncMenuButton.setAccessibilityLabel(L("folders.settings.syncOptions"))
     view.addSubview(syncMenuButton)
     syncCaption = designLabel("", NSRect(x: 536, y: 320, width: 336, height: 22), size: 11, color: AppPalette.secondary)
     view.addSubview(syncCaption)
     view.addSubview(DesignDivider(NSRect(x: 272, y: 296, width: 600, height: 1)))
-    view.addSubview(sectionLabel(L("Ukládání relací"), NSRect(x: 272, y: 266, width: 600, height: 18)))
-    mode.addItems(withTitles: [L("Samostatný Markdown pro každou relaci"), L("Všechny relace v jednom Markdownu")])
+    view.addSubview(sectionLabel(L("folders.settings.savingSessions"), NSRect(x: 272, y: 266, width: 600, height: 18)))
+    mode.addItems(withTitles: [
+      L("folders.settings.separateMarkdownFileEach"), L("folders.settings.allSessionsOneMarkdown"),
+    ])
     mode.target = self
     mode.action = #selector(updateMode)
     inputShell(mode, frame: NSRect(x: 272, y: 224, width: 600, height: 36), in: view)
     templateButton = styledButton(
-      L("Šablona Markdownu…"), symbol: "doc.text", frame: NSRect(x: 272, y: 98, width: 192, height: 34), target: self,
+      L("folders.settings.markdownTemplateEllipsis"), symbol: "doc.text",
+      frame: NSRect(x: 272, y: 98, width: 192, height: 34), target: self,
       action: #selector(editTemplate))
     view.addSubview(templateButton)
-    askBeforeDelete.title = L("Ptát se před smazáním v cloudu")
+    askBeforeDelete.title = L("folders.settings.askBeforeDeletingCloud")
     askBeforeDelete.frame = NSRect(x: 272, y: 104, width: 600, height: 22)
     askBeforeDelete.target = self
     askBeforeDelete.action = #selector(toggleAskBeforeDelete)
     askBeforeDelete.isHidden = true
     view.addSubview(askBeforeDelete)
-    fileLabel = sectionLabel(L("Společný soubor"), NSRect(x: 272, y: 196, width: 600, height: 18))
+    fileLabel = sectionLabel(L("folders.settings.sharedFile"), NSRect(x: 272, y: 196, width: 600, height: 18))
     view.addSubview(fileLabel)
     inputShell(file, frame: NSRect(x: 272, y: 154, width: 600, height: 36), in: view)
-    contextToggle.title = L("Přikládat kontext z prohlížeče")
+    contextToggle.title = L("folders.settings.attachBrowserContext")
     contextToggle.frame = NSRect(x: 272, y: 120, width: 380, height: 22)
     contextToggle.target = self
     contextToggle.action = #selector(toggleContext)
@@ -215,18 +220,19 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
     view.addSubview(contextCaption)
     contextCaption.lineBreakMode = .byTruncatingTail
     contextButton = styledButton(
-      L("Nastavení kontextu…"), symbol: "slider.horizontal.3", frame: NSRect(x: 476, y: 98, width: 192, height: 34),
+      L("folders.settings.contextSettingsEllipsis"), symbol: "slider.horizontal.3",
+      frame: NSRect(x: 476, y: 98, width: 192, height: 34),
       target: self, action: #selector(editContext))
     view.addSubview(contextButton)
-    aiTitleToggle.title = L("Navrhovat názvy relací pomocí AI")
+    aiTitleToggle.title = L("folders.settings.suggestSessionTitlesAi")
     aiTitleToggle.frame = NSRect(x: 272, y: 122, width: 380, height: 22)
     aiTitleToggle.target = self
     aiTitleToggle.action = #selector(toggleAITitle)
     aiTitleToggle.isHidden = true
     view.addSubview(aiTitleToggle)
-    aiTitleInfo.image = NSImage(systemSymbolName: "info.circle", accessibilityDescription: L("Nápověda"))
+    aiTitleInfo.image = NSImage(systemSymbolName: "info.circle", accessibilityDescription: L("folders.settings.help"))
     aiTitleInfo.contentTintColor = AppPalette.secondary
-    aiTitleInfo.toolTip = L("AI názvy fungují jen u cloudové složky. Nejdřív složku synchronizuj s cloudem.")
+    aiTitleInfo.toolTip = L("folders.settings.aiTitlesWorkOnly")
     aiTitleInfo.isHidden = true
     view.addSubview(aiTitleInfo)
     defaultTitleButton = styledButton(
@@ -236,7 +242,8 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
     // Linka ve stejné výšce jako v postranním panelu, tlačítka s odstupem pod ní.
     view.addSubview(DesignDivider(NSRect(x: 272, y: 64, width: 600, height: 1)))
     deleteButton = styledButton(
-      L("Smazat složku…"), symbol: "trash", role: .quiet, frame: NSRect(x: 524, y: 16, width: 166, height: 34),
+      L("folders.settings.deleteFolderEllipsis"), symbol: "trash", role: .quiet,
+      frame: NSRect(x: 524, y: 16, width: 166, height: 34),
       target: self, action: #selector(deleteTopic))
     view.addSubview(deleteButton)
     // Hláška svisle na středu tlačítek.
@@ -246,7 +253,8 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
     saveStatus.lineBreakMode = .byTruncatingTail
     view.addSubview(saveStatus)
     saveButton = styledButton(
-      L("Uložit složku"), symbol: "checkmark", role: .primary, frame: NSRect(x: 700, y: 16, width: 172, height: 34),
+      L("folders.settings.saveFolder"), symbol: "checkmark", role: .primary,
+      frame: NSRect(x: 700, y: 16, width: 172, height: 34),
       target: self, action: #selector(saveTopic))
     view.addSubview(saveButton)
     NotificationCenter.default.addObserver(
@@ -330,14 +338,16 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
     icon.image = NSImage(
       systemSymbolName: team ? "person.2" : cloud ? "icloud" : copy ? "person.2.slash" : "icloud.slash",
       accessibilityDescription: team
-        ? L("Týmová složka")
-        : cloud ? L("Cloudová složka") : copy ? L("Odpojená kopie týmové složky") : L("Lokální složka"))?
+        ? L("common.teamFolder")
+        : cloud
+          ? L("folders.settings.cloudFolder")
+          : copy ? L("folders.settings.detachedCopyTeamFolder") : L("folders.settings.localFolder"))?
       .withSymbolConfiguration(.init(pointSize: 15, weight: .regular))
     icon.contentTintColor = cloud ? .systemBlue : copy ? AppPalette.secondary : .systemRed
     cell.addSubview(icon)
     if topic.id == defaultID {
       let badge = NSImageView(frame: NSRect(x: 26, y: 11, width: 13, height: 13))
-      badge.image = NSImage(systemSymbolName: "star.fill", accessibilityDescription: L("Výchozí složka"))?
+      badge.image = NSImage(systemSymbolName: "star.fill", accessibilityDescription: L("common.defaultFolder"))?
         .withSymbolConfiguration(.init(pointSize: 9, weight: .bold))
       badge.contentTintColor = .systemYellow
       cell.addSubview(badge)
@@ -348,18 +358,18 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
     let nested = Topics.overlapping(topic, among: list) != nil
     let secondary =
       FolderDialogs.working.contains(topic.id)
-      ? L("Zapínám synchronizaci…")
+      ? L("folders.settings.turningSyncEllipsis")
       : nested
-        ? L("Vnořená složka · změň adresář")
+        ? L("folders.settings.nestedFolderChangeDirectory")
         : (cloud
-          ? (topic.folder.isEmpty ? L("Bez místního adresáře") : L("Cloud"))
-          : copy ? L("Odpojená kopie") : L("Jen na tomto Macu")) + " · "
-          + (topic.combined ? L("Společný soubor") : L("Samostatné relace"))
+          ? (topic.folder.isEmpty ? L("folders.settings.noLocalDirectory") : L("folders.settings.cloud"))
+          : copy ? L("folders.settings.detachedCopy") : L("folders.onlyMac")) + " · "
+          + (topic.combined ? L("folders.settings.sharedFile") : L("folders.settings.separateSessions"))
     cell.addSubview(
       designLabel(
         secondary, NSRect(x: 46, y: 9, width: 152, height: 18), size: 10,
         color: nested ? .systemOrange : AppPalette.secondary))
-    cell.toolTip = topic.displayName + (topic.id == defaultID ? "\n" + L("Výchozí složka") : "")
+    cell.toolTip = topic.displayName + (topic.id == defaultID ? "\n" + L("common.defaultFolder") : "")
     return cell
   }
   // Znovuvybrání stejné složky po překreslení seznamu nesmí přepsat rozpracovaný formulář.
@@ -400,8 +410,9 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
     guard hasUnsavedChanges else { return true }
     // Základ se obnoví až načtením jiné složky; formulář, který zůstal otevřený, se dál hlídá.
     return ask(
-      editingID == nil ? L("Nová složka ještě není uložená.") : L("Složka má neuložené změny."),
-      L("Když odejdeš, změny se zahodí."), buttons: [L("Zůstat"), L("Odejít bez uložení")]) == 1
+      editingID == nil ? L("folders.settings.newFolderIsntSaved") : L("folders.settings.folderUnsavedChanges"),
+      L("folders.settings.leaveChangesDiscarded"),
+      buttons: [L("folders.settings.stay"), L("folders.settings.leaveWithoutSaving")]) == 1
   }
   func load(_ topic: Topic) {
     saveStatus.stringValue = ""
@@ -449,7 +460,7 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
       x: (editing ? nameShell.frame.maxX : pencil.frame.maxX) + 4, y: 561 + Self.lift, width: 30, height: 28)
     let isDefault = pendingDefault || (editingID != nil && editingID == defaultID)
     star.isOn = isDefault
-    star.toolTip = isDefault ? L("Výchozí složka pro nové relace") : L("Nastavit jako výchozí složku")
+    star.toolTip = isDefault ? L("folders.settings.defaultFolderNewSessions") : L("folders.settings.makeDefaultFolder")
     star.setAccessibilityLabel(star.toolTip)
   }
   @objc func beginNameEdit() {
@@ -501,12 +512,12 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
     file.isEnabled = combined
     guard let syncButton else { return }
     if cloud {
-      syncButton.title = L("Synchronizováno s cloudem")
+      syncButton.title = L("folders.settings.syncedCloud")
       syncButton.image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil)
       syncButton.role = .success
       syncButton.isHidden = false
-      syncButton.toolTip = L("Složka se synchronizuje s cloudem. Kliknutím ji synchronizuješ hned.")
-      syncCaption.stringValue = L("Relace se nahrávají do cloudu a stahují sem.")
+      syncButton.toolTip = L("folders.settings.folderSyncsCloudClick")
+      syncCaption.stringValue = L("folders.settings.sessionsUploadCloudDownload")
       // Bez místního adresáře není co ponechat; odpojení řeší dialog chybějícího adresáře.
       let mapped = list.first { $0.id == editingID }.map { !$0.folder.isEmpty } ?? false
       syncButton.trailingInset = mapped ? 30 : 0
@@ -514,21 +525,21 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
     } else {
       syncButton.trailingInset = 0
       syncMenuButton.isHidden = true
-      syncButton.title = L("Synchronizovat s cloudem")
+      syncButton.title = L("folders.settings.syncCloud")
       syncButton.image = NSImage(systemSymbolName: "icloud.and.arrow.up", accessibilityDescription: nil)
       syncButton.role = .secondary
       syncButton.isHidden = !signedIn || !saved
-      syncButton.toolTip = L("Nahraje relace do cloudu a změní složku na cloudovou.")
+      syncButton.toolTip = L("folders.settings.uploadsSessionsCloudTurns")
       syncCaption.stringValue =
         signedIn
-        ? (saved ? L("Relace jsou zatím jen na tomto Macu.") : L("Synchronizaci zapneš po uložení složky."))
-        : L("Pro synchronizaci připoj Mac v Cloudové knihovně.")
+        ? (saved ? L("folders.settings.sessionsOnlyMacNow") : L("folders.settings.turnSyncAfterSaving"))
+        : L("folders.settings.syncConnectMacCloud")
       // Bez tarifu tlačítko vede na tarify místo přesunu.
       if signedIn, saved, !CloudFolders.shared.canMoveToCloud {
-        syncButton.title = L("Aktivovat cloud…")
+        syncButton.title = L("folders.settings.activateCloudEllipsis")
         syncButton.image = NSImage(systemSymbolName: "icloud", accessibilityDescription: nil)
-        syncButton.toolTip = L("Cloud vyžaduje aktivní tarif nebo zkušební období.")
-        syncCaption.stringValue = L("Synchronizace potřebuje tarif nebo zkušební období.")
+        syncButton.toolTip = L("common.cloudRequiresActivePlan")
+        syncCaption.stringValue = L("folders.settings.syncingNeedsPlanTrial")
       }
     }
     deleteButton?.isHidden = !saved || !editingManaged
@@ -542,18 +553,18 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
     pencil?.isHidden = name.isEditable || !managed
     if let current, current.detachedCopy == true, current.cloudFolderID == nil {
       syncCaption.stringValue = LF(
-        "Odpojená kopie z týmu %@. Neaktualizuje se a změny se do týmu neposílají.",
-        current.formerCloudOwnerName ?? L("Tým"))
+        "folders.settings.detachedCopyTeamNo",
+        current.formerCloudOwnerName ?? L("common.team"))
       if signedIn, saved {
-        syncButton.title = L("Znovu synchronizovat s týmem")
-        syncButton.toolTip = L("Znovu připojí týmovou složku. Relace, které v týmu ještě nejsou, se nahrají.")
+        syncButton.title = L("folders.settings.syncTeamAgain")
+        syncButton.toolTip = L("folders.settings.reconnectsTeamFolderSessions")
       }
     }
     if let current, current.cloudTeam == true {
       syncCaption.stringValue =
         managed
-        ? LF("Složka týmu %@. Relace se nahrávají do cloudu a stahují sem.", current.cloudOwnerName ?? L("Tým"))
-        : L("Týmovou složku nastavuje vlastník nebo správce týmu. Tady vybereš jen místní adresář.")
+        ? LF("folders.settings.folderTeamSessionsUpload", current.cloudOwnerName ?? L("common.team"))
+        : L("folders.settings.teamOwnerAdminManages")
     }
     askBeforeDelete.isHidden = !(cloud && current?.confirmLocalDeletes == false) || combined
     askBeforeDelete.state = .off
@@ -561,12 +572,12 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
     // Během zapínání synchronizace tlačítko nejde stisknout znovu.
     let working = editingID.map { FolderDialogs.working.contains($0) } ?? false
     if working {
-      syncButton.title = L("Zapínám synchronizaci…")
+      syncButton.title = L("folders.settings.turningSyncEllipsis")
       syncButton.image = NSImage(systemSymbolName: "arrow.triangle.2.circlepath", accessibilityDescription: nil)
       syncButton.role = .secondary
       syncButton.trailingInset = 0
       syncMenuButton.isHidden = true
-      syncCaption.stringValue = L("Relace se párují s cloudem a nahrávají. Může to chvíli trvat.")
+      syncCaption.stringValue = L("folders.settings.sessionsBeingMatchedCloud")
     }
     syncButton.isEnabled = !working
     syncCaption.frame.origin.x = syncButton.isHidden ? 272 : 536
@@ -625,7 +636,7 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
     let title = name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
     let path = folder.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !title.isEmpty, path.hasPrefix("/") else {
-      showError(L("Vyplň název konfigurace a absolutní cestu ke složce."))
+      showError(L("folders.settings.enterConfigurationNameAbsolute"))
       return
     }
     let rawFile = (file.stringValue as NSString).deletingPathExtension
@@ -643,7 +654,7 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
         list = Topics.all
         reloadTable()
         markLoaded()
-        showStatus(L("Konfigurace byla uložena."))
+        showStatus(L("folders.settings.configurationSaved"))
         refreshCloud()
         return
       }
@@ -678,12 +689,12 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
         list = Topics.all
         reloadTable()
         markLoaded()
-        showStatus(L("Konfigurace byla uložena."))
+        showStatus(L("folders.settings.configurationSaved"))
         refreshCloud()
         return
       }
       saveButton.isEnabled = false
-      saveStatus.stringValue = L("Ukládám do cloudu…")
+      saveStatus.stringValue = L("folders.settings.savingCloudEllipsis")
       Task { @MainActor in
         defer { self.saveButton.isEnabled = true }
         do {
@@ -691,7 +702,7 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
           self.list = Topics.all
           self.editingID = saved.id
           self.reloadFolders()
-          self.showStatus(L("Konfigurace byla uložena."))
+          self.showStatus(L("folders.settings.configurationSaved"))
           self.refreshCloud()
         } catch let failure as CloudFailure where failure.code == .folderConflict {
           self.list = Topics.all
@@ -746,7 +757,7 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
       editingID = topic.id
       reloadTable()
       load(topic)
-      showStatus(L("Konfigurace byla uložena."))
+      showStatus(L("folders.settings.configurationSaved"))
       // Změněná šablona se použije na všechny relace složky.
       if let previous,
         previous.markdownTemplate != topic.markdownTemplate || previous.combinedTemplate != topic.combinedTemplate
@@ -757,9 +768,9 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
         if result.edited > 0 {
           showStatus(
             LP(
-              result.edited, "%ld relace byla ručně upravena, nová verze je uložená vedle (_template).",
-              "%ld relace byly ručně upraveny, nová verze je uložená vedle (_template).",
-              "%ld relací bylo ručně upraveno, nová verze je uložená vedle (_template).", result.edited), warning: true)
+              result.edited, "folders.settings.sessionsEditedHandNew.one",
+              "folders.settings.sessionsEditedHandNew.few",
+              "folders.settings.sessionsEditedHandNew.many", result.edited), warning: true)
         }
       }
     } catch { showError(error.localizedDescription) }

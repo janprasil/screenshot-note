@@ -200,7 +200,7 @@ import AppKit
   assert(f.retained == ["Cloud"] && retentionNotices() == 1)
   AppLanguage.override = "en"
   assert(
-    L("Cloudová kopie byla smazána po konci předplatného, místní soubory jsou v koši složky %@ (.trash).").hasPrefix(
+    L("cloud.cloudCopyDeletedAfter").hasPrefix(
       "The cloud copy was deleted"))
   AppLanguage.override = "cs"
   print(
@@ -227,7 +227,7 @@ import AppKit
       && SessionIndex.shared.cloud(notes[5], base: base) == nil && blockedNotices() == 1)
   AppLanguage.override = "en"
   assert(
-    L("Relace ve složce %@ není v cloudu dostupná, místní soubory jsou v koši složky (.trash).").hasPrefix(
+    L("cloud.folders.sessionNotAvailableCloud").hasPrefix(
       "A session in"))
   AppLanguage.override = "cs"
   print("PASS: content block: 404 reason blocked keeps files already in .trash, drops the index record, notifies once")

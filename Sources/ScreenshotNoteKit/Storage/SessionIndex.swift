@@ -237,7 +237,7 @@ final class SessionIndex {
     } catch {
       dirty = true
       let message = LF(
-        "Index relací nejde uložit (%@). Synchronizace může relace zpracovat znovu.", error.localizedDescription)
+        "storage.sessionIndexCannotSaved", error.localizedDescription)
       if writeError != message {
         writeError = message
         Self.onWriteFailure?(message)

@@ -93,13 +93,13 @@ extension CloudLibrary {
           switch cause {
           case .notFound:
             reason = L(
-              "Úpravu relace se nepodařilo nahrát: relace v cloudu už neexistuje. Úprava zůstala odložená ve frontě.")
-          case .sessionTrashed: reason = L("Relace je na webu v koši. Úprava zůstala odložená ve frontě.")
+              "cloud.sessionEditCouldntUploaded")
+          case .sessionTrashed: reason = L("cloud.sessionWebTrashEdit")
           case .roleForbidden:
             reason = LF(
-              "Štítky relace „%@“ v týmové složce smí měnit jen autor nebo správce. Změna je v Odložených.",
+              "cloud.tags.onlyAuthorAdminChange",
               entry.fields.title)
-          default: reason = LF("Server odmítl štítky relace „%@“: %@", entry.fields.title, failure.message)
+          default: reason = LF("cloud.tags.serverRejectedTagsSession", entry.fields.title, failure.message)
           }
           // Neodložená změna zůstává ve frontě s odstupem a hláškou, která netvrdí, že je v Odložených.
           guard parkTagEdit(file, entry, change, reason: reason) else {
@@ -107,7 +107,7 @@ extension CloudLibrary {
             lastError =
               cause == .notFound || cause == .sessionTrashed
               ? Self.unparkedReason(entry.fields.title, failure)
-              : LF("Server odmítl štítky relace „%@“: %@", entry.fields.title, failure.message)
+              : LF("cloud.tags.serverRejectedTagsSession", entry.fields.title, failure.message)
             continue
           }
           clearFailure(key)
@@ -133,7 +133,7 @@ extension CloudLibrary {
           if stop { throw error }
           let message = (error as? CloudFailure)?.message ?? error.localizedDescription
           if parkIt {
-            let reason = LF("Nahrání relace „%@“ opakovaně selhalo: %@", entry.fields.title, message)
+            let reason = LF("cloud.uploadingSessionFailedRepeatedly", entry.fields.title, message)
             if !parkTagEdit(file, entry, change, reason: reason) {
               holdUnparked(error, key: key)
               lastError = Self.unparkedReason(entry.fields.title, error)

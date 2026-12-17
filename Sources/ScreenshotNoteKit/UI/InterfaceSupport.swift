@@ -65,23 +65,23 @@ func installEditingMenu() {
   let applicationItem = NSMenuItem()
   let applicationMenu = NSMenu()
   let about = NSMenuItem(
-    title: L("O aplikaci Screenshot Note…"), action: #selector(AboutController.show), keyEquivalent: "")
+    title: L("common.aboutScreenshotNoteEllipsis"), action: #selector(AboutController.show), keyEquivalent: "")
   about.target = AboutController.shared
   applicationMenu.addItem(about)
   applicationMenu.addItem(.separator())
   applicationMenu.addItem(
-    withTitle: L("Ukončit Screenshot Note"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+    withTitle: L("ui.quitScreenshotNote"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
   applicationItem.submenu = applicationMenu
   bar.addItem(applicationItem)
-  let item = NSMenuItem(title: L("Úpravy"), action: nil, keyEquivalent: "")
-  let edit = NSMenu(title: L("Úpravy"))
+  let item = NSMenuItem(title: L("ui.edit"), action: nil, keyEquivalent: "")
+  let edit = NSMenu(title: L("ui.edit"))
   let commands: [(String, String, String, NSEvent.ModifierFlags)] = [
-    (L("Zpět"), "undo:", "z", .command),
-    (L("Znovu"), "redo:", "z", [.command, .shift]),
-    (L("Vyjmout"), "cut:", "x", .command),
-    (L("Kopírovat"), "copy:", "c", .command),
-    (L("Vložit"), "paste:", "v", .command),
-    (L("Vybrat vše"), "selectAll:", "a", .command),
+    (L("common.undo"), "undo:", "z", .command),
+    (L("ui.redo"), "redo:", "z", [.command, .shift]),
+    (L("ui.cut"), "cut:", "x", .command),
+    (L("ui.copy"), "copy:", "c", .command),
+    (L("ui.paste"), "paste:", "v", .command),
+    (L("ui.selectAll"), "selectAll:", "a", .command),
   ]
   for (title, selector, key, modifiers) in commands {
     let entry = NSMenuItem(title: title, action: NSSelectorFromString(selector), keyEquivalent: key)

@@ -209,17 +209,17 @@ final class MarkdownEditor: ModalDialog {
   private func build(_ initial: String, title: String?, hint: String?, apply applyTitle: String?, present: Bool = true)
   {
     makeWindow(width: 800, height: 640, style: .resizable)
-    window.title = L("Komentář")
+    window.title = L("common.comment")
     window.minSize = NSSize(width: 650, height: 460)
     // Se záložkami je pod nadpisem řada záložek; obsah se posune níž.
     let shift: CGFloat = tabs.isEmpty ? 0 : 40
     let view = installDesignRoot(window, headerHeight: 154 + shift, showClose: false)
     let heading = designLabel(
-      title ?? L("Komentář"), NSRect(x: 28, y: 580, width: 744, height: 32), size: 24, weight: .semibold)
+      title ?? L("common.comment"), NSRect(x: 28, y: 580, width: 744, height: 32), size: 24, weight: .semibold)
     heading.autoresizingMask = [.minYMargin]
     view.addSubview(heading)
     hintLabel = designLabel(
-      hint ?? L("Markdown se formátuje přímo při psaní."), NSRect(x: 28, y: 553 - shift, width: 744, height: 22),
+      hint ?? L("notes.markdown.markdownFormattingAppearsType"), NSRect(x: 28, y: 553 - shift, width: 744, height: 22),
       size: 12, color: AppPalette.secondary)
     hintLabel.autoresizingMask = [.minYMargin]
     view.addSubview(hintLabel)
@@ -229,8 +229,9 @@ final class MarkdownEditor: ModalDialog {
     toolbar.autoresizingMask = [.width, .minYMargin]
     view.addSubview(toolbar)
     let tools = [
-      ("textformat.size", L("Nadpis")), ("bold", L("Tučné písmo")), ("italic", L("Kurzíva")),
-      ("list.bullet", L("Seznam")), ("link", L("Odkaz")), ("chevron.left.forwardslash.chevron.right", L("Kód")),
+      ("textformat.size", L("notes.markdown.title")), ("bold", L("common.bold")), ("italic", L("common.italic")),
+      ("list.bullet", L("notes.markdown.list")), ("link", L("notes.markdown.link")),
+      ("chevron.left.forwardslash.chevron.right", L("notes.markdown.code")),
     ]
     for (i, tool) in tools.enumerated() {
       let button = styledButton(
@@ -263,12 +264,12 @@ final class MarkdownEditor: ModalDialog {
     text.renderMarkdown()
     view.addSubview(DesignDivider(NSRect(x: 28, y: 66, width: 744, height: 1)))
     let cancel = styledButton(
-      L("Zrušit"), role: .quiet, frame: NSRect(x: 28, y: 22, width: 90, height: 34), target: self,
+      L("common.cancel"), role: .quiet, frame: NSRect(x: 28, y: 22, width: 90, height: 34), target: self,
       action: #selector(cancel))
     cancel.keyEquivalent = "\u{1b}"
     view.addSubview(cancel)
     let apply = styledButton(
-      applyTitle ?? L("Použít komentář"), symbol: "checkmark", role: .primary,
+      applyTitle ?? L("notes.markdown.applyComment"), symbol: "checkmark", role: .primary,
       frame: NSRect(x: 600, y: 22, width: 172, height: 34), target: self, action: #selector(apply))
     apply.autoresizingMask = [.minXMargin]
     apply.keyEquivalent = "\r"

@@ -305,8 +305,9 @@ import AppKit
   try check(notes.marks.count == before && notes.noteBox == nil, "undo with an open comment undoes the last change")
   notes.choose(0)
   try check(
-    notes.noteButton == nil && notes.noteButtonTitle(notes.marks[0]) == L("Upravit komentář")
-      && notes.noteButtonTitle(notes.marks[1]) == L("Přidat komentář"), "comment button title follows the comment")
+    notes.noteButton == nil && notes.noteButtonTitle(notes.marks[0]) == L("annotations.editComment")
+      && notes.noteButtonTitle(notes.marks[1]) == L("annotations.addComment"),
+    "comment button title follows the comment")
   // Úprava popisu existujícího elementu jde vrátit.
   let undoCanvas = DrawingView(
     image: NSImage(size: NSSize(width: 1000, height: 800)), frame: NSRect(x: 0, y: 0, width: 500, height: 400))

@@ -5,20 +5,20 @@ extension Composer {
     do {
       let topic = draft.topic ?? Topics.defaultTopic
       previousChoices = try previousSessions(for: topic)
-      sessionPicker.toolTip = L("Přidat k uložené relaci nebo vytvořit novou")
+      sessionPicker.toolTip = L("session.previous.addSavedSessionCreate")
     } catch {
       previousChoices = []
       sessionPicker.toolTip = error.localizedDescription
     }
     sessionPicker.removeAllItems()
-    sessionPicker.addItem(withTitle: L("Nová relace"))
+    sessionPicker.addItem(withTitle: L("common.newSession"))
     sessionPicker.addItems(withTitles: previousChoices.map { $0.display })
     restorePreviousSelection()
     updatePreviousAvailability()
   }
   func updatePreviousAvailability() {
     sessionLink.title =
-      loadedSession?.title ?? draft.remote?.title ?? L("Nová relace")
+      loadedSession?.title ?? draft.remote?.title ?? L("common.newSession")
     sessionLink.toolTip = sessionLink.title
     // Relace z dočasné složky (odkaz z webu) zůstává svou relací; jiná na Macu k výběru není.
     sessionLink.isEnabled = draft.topic?.savesLocally != false && draft.remote == nil
@@ -29,7 +29,7 @@ extension Composer {
     topicLink.toolTip =
       draft.previous == nil
       ? draft.topic.map { $0.displayName + ($0.detail.isEmpty ? "" : "\n" + $0.detail) }
-      : L("Konfiguraci uložené relace nelze změnit.")
+      : L("session.previous.savedSessionsConfigurationCannot")
     copyLinkButton.isHidden = shareableSessionID() == nil
     refreshOpenIn()
     layoutContextRow()
@@ -42,7 +42,7 @@ extension Composer {
     let choices = Topics.all
     let picker = SessionChoiceDialog()
     if let index = picker.run(
-      title: L("Vybrat konfiguraci"),
+      title: L("common.chooseConfiguration"),
       choices: choices.map { SessionChoice(title: $0.displayName, detail: $0.choiceDetail) },
       current: choices.firstIndex { $0.id == draft.topic?.id } ?? 0)
     {

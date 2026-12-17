@@ -6,7 +6,7 @@ extension CloudFolders {
     var next = record
     next.noticed = true
     SessionIndex.shared.put(next)
-    notify(LF("Relace „%@“ je na webu v koši, ale místní kopie je upravená, proto zůstává na místě.", record.title))
+    notify(LF("cloud.folders.sessionWebTrashBut", record.title))
   }
   func trashURL(_ base: URL) -> URL { base.appendingPathComponent(".trash", isDirectory: true) }
   /// Najde relaci, kterou uživatel vrátil z .trash zpět do složky.

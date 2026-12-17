@@ -10,19 +10,19 @@ extension TopicSettings {
   func promptDefaultTitle(_ message: String, current: String?, inherited: String) -> String?? {
     let alert = NSAlert()
     alert.messageText = message
-    alert.informativeText = LF("Použije se, když relace nemá název. Nech prázdné pro „%@“.", inherited)
+    alert.informativeText = LF("folders.settings.titles.usedWhenSessionNo", inherited)
     let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 300, height: 24))
     field.stringValue = current ?? ""
     field.placeholderString = inherited
     alert.accessoryView = field
-    alert.addButton(withTitle: L("Uložit"))
-    alert.addButton(withTitle: L("Zrušit"))
+    alert.addButton(withTitle: L("common.save"))
+    alert.addButton(withTitle: L("common.cancel"))
     alert.window.initialFirstResponder = field
     guard alert.runModal() == .alertFirstButtonReturn else { return nil }
     let value = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
     if value.isEmpty { return .some(nil) }
     guard validDefaultTitle(value) else {
-      showError(L("Výchozí název může mít 1–100 znaků na jednom řádku."))
+      showError(L("folders.settings.titles.defaultTitle1100Characters"))
       return nil
     }
     return .some(value)
@@ -30,25 +30,26 @@ extension TopicSettings {
   @objc func editGlobalDefaultTitle() {
     guard
       let chosen = promptDefaultTitle(
-        L("Globální výchozí název"), current: DefaultTitle.global, inherited: builtInSessionTitle)
+        L("folders.settings.titles.globalDefaultTitle"), current: DefaultTitle.global, inherited: builtInSessionTitle)
     else { return }
     DefaultTitle.global = chosen
     // S cloudovým účtem se hodnota pošle na server při další synchronizaci.
     MainActor.assumeIsolated { CloudFolders.shared.markDefaultTitlePending() }
     refreshCloud()
     updateContext()
-    showStatus(L("Výchozí název byl uložen."))
+    showStatus(L("folders.settings.titles.defaultTitleSaved"))
   }
   @objc func editTopicDefaultTitle() {
     let current = list.first { $0.id == editingID }
     guard
       let chosen = promptDefaultTitle(
-        L("Výchozí název složky"), current: defaultTitleValue, inherited: DefaultTitle.global ?? builtInSessionTitle)
+        L("folders.settings.titles.folderDefaultTitle"), current: defaultTitleValue,
+        inherited: DefaultTitle.global ?? builtInSessionTitle)
     else { return }
     guard let current, current.cloudFolderID != nil else {
       defaultTitleValue = chosen
       updateContext()
-      showStatus(L("Výchozí název se uloží s konfigurací."))
+      showStatus(L("folders.settings.titles.defaultTitleSavedConfiguration"))
       return
     }
     defaultTitleButton.isEnabled = false
@@ -60,7 +61,7 @@ extension TopicSettings {
         if self.editingID == current.id {
           self.defaultTitleValue = chosen
           self.updateContext()
-          self.showStatus(L("Výchozí název byl uložen."))
+          self.showStatus(L("folders.settings.titles.defaultTitleSaved"))
         }
       } catch {
         if self.editingID == current.id { self.updateContext() }
@@ -93,7 +94,9 @@ extension TopicSettings {
           return
         }
         showStatus(
-          setting.enabled ? L("AI názvy jsou zapnuté.") + " " + Self.aiTitleQuota(setting) : L("AI názvy jsou vypnuté.")
+          setting.enabled
+            ? L("folders.settings.titles.aiTitles") + " " + Self.aiTitleQuota(setting)
+            : L("folders.settings.titles.aiTitlesOff")
         )
       } catch { if editingID == topic.id { showError(error.localizedDescription) } }
       updateContext()
@@ -123,15 +126,15 @@ extension TopicSettings {
   }
   /// Zbývající AI názvy knihovny; u týmu sdílené všemi členy, s datem obnovení.
   static func aiTitleQuota(_ setting: CloudFolders.AITitleSetting) -> String {
-    if setting.available == false { return L("AI názvy relací zatím nejsou dostupné.") }
+    if setting.available == false { return L("common.aiSessionTitlesArent") }
     guard setting.includedInPlan else {
       return setting.plan
-        ? L("Tarif AI názvy nezahrnuje.") : L("AI názvy potřebují aktivní cloudový tarif nebo zkušební období.")
+        ? L("folders.settings.titles.planDoesntIncludeAi") : L("folders.settings.aiTitlesNeedActive")
     }
     let left =
       setting.shared
-      ? LF("Týmu tento měsíc zbývá %ld z %ld AI názvů, sdílí je všichni členové.", setting.left, setting.libraryLimit)
-      : LF("Tento měsíc zbývá %ld z %ld AI názvů.", setting.left, setting.libraryLimit)
+      ? LF("folders.settings.titles.teamAiTitlesLeft", setting.left, setting.libraryLimit)
+      : LF("folders.settings.titles.aiTitlesLeftMonth", setting.left, setting.libraryLimit)
     guard let reset = setting.resetDate else { return left }
     // Limit se obnovuje o půlnoci UTC, datum se proto ukazuje v UTC.
     let format = DateFormatter()
@@ -139,14 +142,14 @@ extension TopicSettings {
     format.timeZone = TimeZone(identifier: "UTC")
     format.dateStyle = .medium
     format.timeStyle = .none
-    return left + " " + LF("Limit se obnoví %@.", format.string(from: reset))
+    return left + " " + LF("folders.settings.titles.limitResets", format.string(from: reset))
   }
   /// Před zapnutím AI názvu: co se posílá, komu, že se zpracuje v EU a že jde vypnout; změna textu = nová verze `aiTitleNotice`.
   func confirmAITitle() -> Bool {
     ask(
-      L("Navrhovat názvy relací pomocí AI?"),
+      L("folders.settings.titles.suggestSessionTitlesAi"),
       L(
-        "U nové relace bez názvu pošleme komentář, popisky snímků, titulky a adresy stránek (bez parametrů, celkem nejvýš 1 800 znaků) a nejvýš 3 zmenšené náhledy společnosti Google Cloud EMEA Limited. Google provozuje model Gemini, který navrhne název, a data zpracovává v EU jako náš zpracovatel. K trénování se nepoužívají. Konzole, requesty ani HAR se neposílají. Snímky a adresy mohou obsahovat údaje jiných osob; zapni to, jen když je k tomuto účelu smíš předat. Funkce je jen pro osoby od 18 let: zapnutím potvrzuješ, že ti je alespoň 18 a že složku nepoužívá nikdo mladší. Platí pro celou složku a jde kdykoli vypnout."
-      ), buttons: [L("Zapnout"), L("Zrušit")]) == 0
+        "folders.settings.titles.eachNewSessionWithout"
+      ), buttons: [L("common.turnOn"), L("common.cancel")]) == 0
   }
 }

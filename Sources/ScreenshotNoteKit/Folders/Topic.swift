@@ -40,7 +40,9 @@ struct Topic: Codable, Equatable {
   // Cloudová složka: strom podsložek ze serveru.
   var subfolders: [CloudSubfolder]? = nil
   /// Zobrazovaný název; týmová složka má vždy předponu týmu.
-  var displayName: String { cloudTeam == true ? LF("%@ · %@", cloudOwnerName ?? L("Tým"), name) : name }
+  var displayName: String {
+    cloudTeam == true ? LF("folders.topic.teamFolderName", cloudOwnerName ?? L("common.team"), name) : name
+  }
   /// Přejmenovat, nastavit a smazat týmovou složku smí jen vlastník nebo správce týmu.
   var canManageCloudFolder: Bool { cloudTeam != true || LibraryRole.manages(cloudRole) }
   var savesLocally: Bool { cloudFolderID == nil ? cloudOnly != true : !folder.isEmpty }
@@ -49,11 +51,11 @@ struct Topic: Codable, Equatable {
   /// Typ úložiště pro výběr složky: tým, osobní cloud, nebo jen na tomto Macu.
   var storageKind: String {
     cloudTeam == true
-      ? LF("Tým %@", cloudOwnerName ?? L("Tým"))
+      ? LF("common.teamNamed", cloudOwnerName ?? L("common.team"))
       : cloudFolderID != nil
-        ? L("Osobní cloud")
+        ? L("common.personalCloud")
         : detachedCopy == true
-          ? LF("Odpojená kopie · Tým %@", formerCloudOwnerName ?? L("Tým")) : L("Jen na tomto Macu")
+          ? LF("folders.topic.detachedCopyTeam", formerCloudOwnerName ?? L("common.team")) : L("folders.onlyMac")
   }
   var storageSymbol: String {
     cloudTeam == true
@@ -65,7 +67,7 @@ struct Topic: Codable, Equatable {
 enum Topics {
   static func checkedDestination(_ path: String) throws -> URL {
     guard path.hasPrefix("/"), !path.contains("\0") else {
-      throw CloudFailure(L("Vyber absolutní cestu k místní složce."))
+      throw CloudFailure(L("folders.topic.chooseAbsolutePathLocal"))
     }
     var current = URL(fileURLWithPath: "/", isDirectory: true)
     for component in path.split(separator: "/") {
@@ -77,11 +79,11 @@ enum Topics {
       let candidate = current.appendingPathComponent(String(component), isDirectory: true)
       var directory: ObjCBool = false
       if fm.fileExists(atPath: candidate.path, isDirectory: &directory) {
-        guard directory.boolValue else { throw CloudFailure(L("Vyber absolutní cestu k místní složce.")) }
+        guard directory.boolValue else { throw CloudFailure(L("folders.topic.chooseAbsolutePathLocal")) }
         current = candidate.resolvingSymlinksInPath()
       } else {
         if (try? fm.attributesOfItem(atPath: candidate.path)[.type]) as? FileAttributeType == .typeSymbolicLink {
-          throw CloudFailure(L("Vyber absolutní cestu k místní složce."))
+          throw CloudFailure(L("folders.topic.chooseAbsolutePathLocal"))
         }
         current = candidate
       }
@@ -122,7 +124,7 @@ enum Topics {
     sameDestination(lhs, rhs) || inside(lhs, rhs) || inside(rhs, lhs)
   }
   static func nestedError(_ other: Topic) -> CloudFailure {
-    CloudFailure(LF("Adresář leží uvnitř složky „%@“ (nebo ji obsahuje). Vyber adresář mimo ni.", other.displayName))
+    CloudFailure(LF("folders.topic.directoryInsideFolderContains", other.displayName))
   }
   /// První jiná složka, se kterou se adresář překrývá (i dřív uložené vnoření).
   static func overlapping(_ topic: Topic, among list: [Topic]) -> Topic? {
@@ -146,7 +148,7 @@ enum Topics {
       let target = try checkedDestination(topic.folder)
       if let other = checked.first(where: { sameDestination($0.1, target) }) {
         throw CloudFailure(
-          LF("Složku už používá „%@“. Pro „%@“ vyber jinou složku.", other.0.displayName, topic.displayName))
+          LF("folders.topic.folderAlreadyUsedChoose", other.0.displayName, topic.displayName))
       }
       checked.append((topic, target))
     }
@@ -162,7 +164,7 @@ enum Topics {
       let existing = try checkedDestination(other.folder)
       if sameDestination(target, existing) {
         throw CloudFailure(
-          LF("Složku už používá „%@“. Pro „%@“ vyber jinou složku.", other.displayName, topic.displayName))
+          LF("folders.topic.folderAlreadyUsedChoose", other.displayName, topic.displayName))
       }
       if !nested, inside(target, existing) || inside(existing, target) { throw nestedError(other) }
     }
@@ -174,7 +176,7 @@ enum Topics {
   }
   static func ensureVolume(_ path: String) throws {
     if volumeMissing(path) {
-      throw CloudFailure(L("Disk se složkou není připojený. Připoj ho, nebo vyber jiný adresář."))
+      throw CloudFailure(L("folders.topic.diskFolderNotConnected"))
     }
   }
   /// Lokální složka, jejíž adresář zmizel, ačkoli do něj aplikace dřív ukládala relace.
@@ -201,7 +203,8 @@ enum Topics {
     }
     return [
       Topic(
-        id: "default", name: L("Výchozí"), detail: L("Běžné screenshoty"), folder: destination.path, combined: false,
+        id: "default", name: L("folders.topic.default"), detail: L("folders.topic.everydayScreenshots"),
+        folder: destination.path, combined: false,
         combinedFile: AppLanguage.current == "cs" ? "Screenshoty.md" : "Screenshots.md")
     ]
   }
@@ -219,7 +222,8 @@ enum Topics {
     while true {
       let path = destination.appendingPathComponent(index == 1 ? "Local Notes" : "Local Notes \(index)").path
       let topic = Topic(
-        id: "new-local-default", name: L("Výchozí"), detail: "", folder: path, combined: false, combinedFile: "Notes.md"
+        id: "new-local-default", name: L("folders.topic.default"), detail: "", folder: path, combined: false,
+        combinedFile: "Notes.md"
       )
       if (try? validateDestinations([topic] + CloudFolders.shared.allTopics)) != nil { return [topic] }
       index += 1

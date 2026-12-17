@@ -10,7 +10,7 @@ final class ShortcutButton: AppButton {
   override func mouseDown(with event: NSEvent) {
     recording = true
     role = .primary
-    title = L("Stiskni kombinaci…")
+    title = L("settings.shortcuts.pressCombinationEllipsis")
     window?.makeFirstResponder(self)
   }
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -33,7 +33,7 @@ final class ShortcutButton: AppButton {
     }
     let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
     guard !flags.intersection([.command, .control, .option]).isEmpty else {
-      title = L("Použij ⌘, ⌃ nebo ⌥")
+      title = L("settings.shortcuts.include")
       return
     }
     var mods: UInt32 = 0
@@ -56,7 +56,7 @@ final class ShortcutButton: AppButton {
 func assignShortcut(_ id: Int, _ candidate: Shortcut, hotkeys: Hotkeys) -> Bool {
   let others = (1...3).filter { $0 != id }.map(Shortcut.load)
   guard !others.contains(where: { candidate.key == $0.key && candidate.modifiers == $0.modifiers }) else {
-    showError(L("Tato kombinace už patří jiné zkratce."))
+    showError(L("settings.shortcuts.combinationAlreadyAssignedAnother"))
     return false
   }
   let old = Shortcut.load(id)
@@ -79,25 +79,26 @@ final class ShortcutSettings: ModalDialog {
   init(hotkeys: Hotkeys) { self.hotkeys = hotkeys }
   func show() {
     makeWindow(width: 620, height: 500)
-    window.title = L("Klávesové zkratky")
+    window.title = L("common.keyboardShortcuts")
     let view = installDesignRoot(window, showClose: false)
     view.addSubview(
-      designLabel(L("Klávesové zkratky"), NSRect(x: 28, y: 436, width: 560, height: 34), size: 24, weight: .semibold))
+      designLabel(
+        L("common.keyboardShortcuts"), NSRect(x: 28, y: 436, width: 560, height: 34), size: 24, weight: .semibold))
     view.addSubview(
       designLabel(
-        L("Klikněte na kombinaci a stiskněte novou."), NSRect(x: 28, y: 408, width: 560, height: 22), size: 12,
+        L("settings.shortcuts.clickShortcutPressNew"), NSRect(x: 28, y: 408, width: 560, height: 22), size: 12,
         color: AppPalette.secondary))
     shortcutButtons = []
     for id in 1...3 {
       let y = CGFloat(334 - (id - 1) * 72)
       view.addSubview(
         designLabel(
-          [L("Vybraná oblast"), L("Celá hlavní obrazovka"), L("Záznam videa (start/stop)")][id - 1],
+          [L("common.selectedArea"), L("common.entireMainScreen"), L("common.videoRecordingStartStop")][id - 1],
           NSRect(x: 28, y: y + 12, width: 290, height: 23), size: 14, weight: .medium))
       let button = ShortcutButton(frame: NSRect(x: 342, y: y + 4, width: 250, height: 38))
       button.shortcut = Shortcut.load(id)
       button.title = button.shortcut.display
-      button.toolTip = L("Fn může na Macu vyvolat F-klávesu; například Fn + ⌘ + F11 se zobrazí jako ⌘F11.")
+      button.toolTip = L("settings.shortcuts.macFnMayInvoke")
       button.onChange = { [weak self] candidate in
         guard let self, assignShortcut(id, candidate, hotkeys: self.hotkeys) else { return false }
         DispatchQueue.main.async { self.refresh() }
@@ -109,7 +110,7 @@ final class ShortcutSettings: ModalDialog {
     }
     // Přepínač mezi zkratkami macOS (⇧⌘4/3/5) a výchozími zkratkami aplikace.
     view.addSubview(
-      designLabel(L("Zkratky macOS"), NSRect(x: 28, y: 118, width: 290, height: 23), size: 14, weight: .medium))
+      designLabel(L("common.macosShortcuts"), NSRect(x: 28, y: 118, width: 290, height: 23), size: 14, weight: .medium))
     macHint = designLabel("", NSRect(x: 28, y: 72, width: 300, height: 44), size: 11, color: AppPalette.secondary)
     macHint.usesSingleLineMode = false
     macHint.lineBreakMode = .byWordWrapping
@@ -122,10 +123,10 @@ final class ShortcutSettings: ModalDialog {
     refresh()
     view.addSubview(
       designLabel(
-        L("Escape zruší zadávání nové kombinace."), NSRect(x: 28, y: 28, width: 390, height: 22), size: 11,
+        L("settings.shortcuts.pressEscapeCancelRecording"), NSRect(x: 28, y: 28, width: 390, height: 22), size: 11,
         color: AppPalette.secondary))
     let done = styledButton(
-      L("Hotovo"), role: .primary, frame: NSRect(x: 482, y: 22, width: 110, height: 34), target: self,
+      L("common.done"), role: .primary, frame: NSRect(x: 482, y: 22, width: 110, height: 34), target: self,
       action: #selector(cancel))
     done.keyEquivalent = "\r"
     view.addSubview(done)
@@ -138,11 +139,11 @@ final class ShortcutSettings: ModalDialog {
       button.title = button.shortcut.display
     }
     let mac = macShortcutsTakenOver()
-    macButton.title = mac ? L("Vrátit zkratky macOS") : L("Nahradit zkratky macOS")
+    macButton.title = mac ? L("common.giveBackMacosShortcuts") : L("common.useMacosShortcuts")
     macHint.stringValue =
       mac
-      ? L("⇧⌘4, ⇧⌘3 a ⇧⌘5 teď patří Screenshot Note. Vrácením se zapnou systémové zkratky a aplikace použije výchozí.")
-      : L("Screenshot Note převezme ⇧⌘4, ⇧⌘3 a ⇧⌘5 a systémové zkratky pro snímky vypne.")
+      ? L("common.systemShortcutsTakenOver")
+      : L("common.screenshotNoteTakesOver")
   }
   @MainActor @objc func toggleMacShortcuts() {
     if macShortcutsTakenOver() { restoreMacShortcuts(hotkeys) } else { applyMacShortcuts(hotkeys) }

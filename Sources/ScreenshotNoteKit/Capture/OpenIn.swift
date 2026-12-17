@@ -63,10 +63,10 @@ enum OpenIn {
   ]
   // Nová prázdná konverzace AI v dané složce.
   static let ai: [FolderApp] = [
-    FolderApp(bundleID: "ai.claude-cli", fallbackName: L("Claude Code (terminál)"), kind: .claudeCLI),
-    FolderApp(bundleID: "ai.claude-desktop", fallbackName: L("Claude (desktop)"), kind: .claudeDesktop),
-    FolderApp(bundleID: "ai.codex-desktop", fallbackName: L("Codex (desktop)"), kind: .codexDesktop),
-    FolderApp(bundleID: "ai.codex-cli", fallbackName: L("Codex CLI (terminál)"), kind: .codexCLI),
+    FolderApp(bundleID: "ai.claude-cli", fallbackName: L("capture.openIn.claudeCodeTerminal"), kind: .claudeCLI),
+    FolderApp(bundleID: "ai.claude-desktop", fallbackName: L("capture.openIn.claudeDesktop"), kind: .claudeDesktop),
+    FolderApp(bundleID: "ai.codex-desktop", fallbackName: L("capture.openIn.codexDesktop"), kind: .codexDesktop),
+    FolderApp(bundleID: "ai.codex-cli", fallbackName: L("capture.openIn.codexCliTerminal"), kind: .codexCLI),
   ]
   static var installed: [FolderApp] { known.filter { $0 == finder || $0.url != nil } }
   static var installedAI: [FolderApp] { ai.filter { $0.url != nil } }
@@ -118,7 +118,7 @@ enum OpenIn {
     // Chybějící složku nevytváříme, uložení ji pak řeší vlastním dialogem.
     var isDirectory: ObjCBool = false
     guard fm.fileExists(atPath: folder.path, isDirectory: &isDirectory), isDirectory.boolValue else {
-      fail(L("Složku se nepodařilo otevřít: ") + folder.path)
+      fail(L("common.unableOpenFolder") + folder.path)
       return
     }
     if app.bundleID == obsidian {
@@ -130,7 +130,7 @@ enum OpenIn {
       return
     }
     guard let appURL = app.url else {
-      fail(LF("Aplikace %@ není nainstalovaná.", app.name))
+      fail(LF("capture.openIn.notInstalled", app.name))
       return
     }
     NSWorkspace.shared.open([folder], withApplicationAt: appURL, configuration: NSWorkspace.OpenConfiguration()) {
@@ -158,12 +158,12 @@ enum OpenIn {
   }
   static func openAI(_ folder: URL, in app: FolderApp, fail: @escaping (String) -> Void) {
     if let url = aiURL(folder, kind: app.kind) {
-      if !NSWorkspace.shared.open(url) { fail(LF("%@ se nepodařilo otevřít.", app.name)) }
+      if !NSWorkspace.shared.open(url) { fail(LF("capture.openIn.notOpen", app.name)) }
       return
     }
     // CLI bez odkazu: jednorázový .command soubor otevřený v Terminalu.
     guard let terminal, let command = app.kind == .codexCLI ? cliPath("codex") : cliPath("claude") else {
-      fail(LF("Aplikace %@ není nainstalovaná.", app.name))
+      fail(LF("capture.openIn.notInstalled", app.name))
       return
     }
     do {
@@ -219,7 +219,7 @@ enum OpenIn {
       return
     }
     guard let url = obsidianURL(vault: vault, file: file), NSWorkspace.shared.open(url) else {
-      fail(L("Obsidian se nepodařilo otevřít."))
+      fail(L("capture.openIn.notOpenObsidian"))
       return
     }
   }
@@ -227,8 +227,8 @@ enum OpenIn {
   /// Složka mimo trezor: Obsidian ji neotevře odkazem, uživatel ji přidá jako trezor sám (API na to není).
   static func askObsidianVault(_ folder: URL) {
     let alert = NSAlert()
-    alert.messageText = L("Složka není v žádném trezoru Obsidianu")
-    alert.informativeText = L("V Obsidianu zvol „Open folder as vault“ a vyber tuto složku:")
+    alert.messageText = L("capture.openIn.folderNotAnyObsidian")
+    alert.informativeText = L("capture.openIn.obsidianChooseOpenFolder")
     // Cesta ke zkopírování; tlačítko dialog nezavře.
     let box = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 28))
     let path = NSTextField(string: folder.path)
@@ -238,7 +238,7 @@ enum OpenIn {
     path.toolTip = folder.path
     path.frame = NSRect(x: 0, y: 2, width: 196, height: 24)
     box.addSubview(path)
-    let copy = CopyPathButton(title: L("Zkopírovat"), target: nil, action: nil)
+    let copy = CopyPathButton(title: L("capture.openIn.copy"), target: nil, action: nil)
     copy.path = folder.path
     copy.target = copy
     copy.action = #selector(CopyPathButton.copyPath)
@@ -246,8 +246,8 @@ enum OpenIn {
     copy.frame = NSRect(x: 202, y: 0, width: 98, height: 28)
     box.addSubview(copy)
     alert.accessoryView = box
-    alert.addButton(withTitle: L("Otevřít Obsidian"))
-    alert.addButton(withTitle: L("Zavřít"))
+    alert.addButton(withTitle: L("capture.openIn.openObsidian"))
+    alert.addButton(withTitle: L("common.close"))
     alert.window.level = .modalPanel
     guard alert.runModal() == .alertFirstButtonReturn else { return }
     if let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: obsidian) {
@@ -262,8 +262,8 @@ final class CopyPathButton: NSButton {
   @objc func copyPath() {
     NSPasteboard.general.clearContents()
     NSPasteboard.general.setString(path, forType: .string)
-    let original = L("Zkopírovat")
-    title = L("Zkopírováno")
+    let original = L("capture.openIn.copy")
+    title = L("capture.openIn.copied")
     DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.title = original }
   }
 

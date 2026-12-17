@@ -108,7 +108,7 @@ final class CloudLibrary {
         else { throw CloudFailure.invalid }
         connection = saved
       }
-    } catch { lastError = L("Uložené připojení nelze načíst. Zkontroluj Keychain; lokální data se nemění.") }
+    } catch { lastError = L("cloud.library.savedConnectionNotLoaded") }
   }
   var lastForcedVerify: Date?
   var pendingCount: Int { jobs().count + edits().count + tagEdits().count + removals().count }
@@ -145,7 +145,7 @@ final class CloudLibrary {
   /// Odložení se nezapsalo: položka zůstává ve frontě s odstupem a hláška to říká.
   static func unparkedReason(_ title: String, _ error: Error) -> String {
     LF(
-      "Změnu relace „%@“ se nepodařilo nahrát ani odložit: %@ Zůstává ve frontě a zkusí se znovu.", title,
+      "cloud.library.changeSessionNotUploaded", title,
       (error as? CloudFailure)?.message ?? error.localizedDescription)
   }
   /// Relace, jejichž úprava se právě odesílá (PATCH nebo načtení pro sloučení).
@@ -162,28 +162,28 @@ final class CloudLibrary {
   /// Důvod odložení úlohy nahrávání (Odložené…).
   private func uploadParkReason(_ cause: OutboxParkCause, _ job: CloudJob) -> String {
     switch cause {
-    case .folderRequired: return L("Relace bez cloudové složky už nejde nahrát. Zůstala odložená ve frontě.")
+    case .folderRequired: return L("cloud.library.sessionWithoutCloudFolder")
     case .folderTrashed:
       return L(
-        "Cloudová složka je v Koši na webu. Obnov ji na webu a snímky ulož znovu; nové snímky zůstaly odložené ve frontě."
+        "cloud.library.cloudFolderWebTrash"
       )
     case .sessionTrashed:
       return L(
-        "Relace je na webu v koši. Obnov ji na webu a snímky přidej znovu; nové snímky zůstaly odložené ve frontě.")
+        "cloud.library.sessionWebTrashRestore")
     case .roleForbidden:
       return LF(
-        "Do cloudové složky „%@“ nemáš oprávnění tuto změnu nahrát. Poznámka zůstala odložená a automaticky se neopakuje.",
+        "cloud.library.roleDoesntAllowUploading",
         teamFolder(job) ?? job.manifest.configuration)
     case .teamUnavailable:
       return LF(
-        "Cloudová složka „%@“ není dostupná (třeba po odchodu z týmu). Poznámka zůstala odložená; po obnovení přístupu ji nahraješ přes Odložené… → Zkusit znovu.",
+        "cloud.library.cloudFolderIsntAvailable",
         teamFolder(job) ?? "")
     case .conflict:
       return job.manifest.base_images == nil
-        ? L("Jedna relace už v cloudu existuje v jiné podobě. Místní kopie zůstala odložená ve frontě.")
-        : L("Relaci nelze v cloudu doplnit. Nové snímky zůstaly odložené ve frontě.")
+        ? L("cloud.library.sessionAlreadyExistsCloud")
+        : L("cloud.library.sessionCantExtendedCloud")
     case .cannotExtend, .notFound, .rejected:
-      return L("Relaci nelze v cloudu doplnit. Nové snímky zůstaly odložené ve frontě.")
+      return L("cloud.library.sessionCantExtendedCloud")
     }
   }
   // Bez záznamu složky vlastníka neznáme; úloha nesmí spadnout do osobní knihovny.
@@ -378,7 +378,7 @@ final class CloudLibrary {
         // Starší úloha bez složky by server odmítl, proto se odloží.
         if original.manifest.folder_id == nil && original.manifest.base_images == nil {
           parkJobOrHold(
-            directory, original, reason: L("Relace bez cloudové složky už nejde nahrát. Zůstala odložená ve frontě."))
+            directory, original, reason: L("cloud.library.sessionWithoutCloudFolder"))
           continue
         }
         do {
@@ -432,7 +432,8 @@ final class CloudLibrary {
             case .personal: break
             // Tarif a kapacita týmové složky patří týmu; hláška ho jmenuje.
             case .team:
-              reported = failure.withMessage(LF("Týmová složka %@: %@", teamFolder(original) ?? "", failure.message))
+              reported = failure.withMessage(
+                LF("cloud.library.teamFolder", teamFolder(original) ?? "", failure.message))
               reported.team = true
             // Neznámý vlastník se nehlásí dialogem; zůstane jen ve stavu okna.
             case .unknown, .edit: reported.team = true
@@ -463,7 +464,7 @@ final class CloudLibrary {
         retryAt = max(now().addingTimeInterval(5), Date(timeIntervalSince1970: soonest))
       }
       if anyLibraryBlocked {
-        lastError = passQuota ?? lastError ?? L("Nahrávání do některé knihovny čeká na tarif nebo volné místo.")
+        lastError = passQuota ?? lastError ?? L("cloud.library.uploadsOneLibrariesWaiting")
       } else if drainFailure == nil {
         onDrained?()
       }
@@ -475,7 +476,7 @@ final class CloudLibrary {
       }
       if (error as? CloudFailure)?.isDeviceForbidden == true { onDeviceForbidden?(c.token) }
       lastError =
-        (error as? CloudFailure)?.message ?? L("Přenos se nezdařil. Lokální fronta zůstává zachovaná pro další pokus.")
+        (error as? CloudFailure)?.message ?? L("cloud.transferFailedLocalQueue")
       // Tarif nebo úložiště mimo úlohu (úpravy, mazání) zastaví celou frontu na delší dobu.
       let quota = (error as? CloudFailure)?.isQuota ?? false
       if quota, let failure = error as? CloudFailure { reports.append(failure) }
@@ -490,7 +491,7 @@ final class CloudLibrary {
   static var stoppedFailure: CloudFailure {
     var failure = CloudFailure(
       L(
-        "Složka se na tomto Macu už nesynchronizuje. Do cloudu se nic neodešle; relaci ulož lokálně nebo do jiné složky."
+        "cloud.library.folderNoLongerSyncs"
       ))
     failure.local = .folderStopped
     return failure

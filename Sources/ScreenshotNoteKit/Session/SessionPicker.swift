@@ -63,7 +63,7 @@ final class SessionChoiceDialog: ModalDialog {
     document.scroll(NSPoint(x: 0, y: max(0, total - scroll.contentSize.height)))
     view.addSubview(scroll)
     let cancel = styledButton(
-      L("Zrušit"), role: .quiet, frame: NSRect(x: 28, y: 22, width: 100, height: 34), target: self,
+      L("common.cancel"), role: .quiet, frame: NSRect(x: 28, y: 22, width: 100, height: 34), target: self,
       action: #selector(cancel))
     cancel.keyEquivalent = "\u{1b}"
     view.addSubview(cancel)

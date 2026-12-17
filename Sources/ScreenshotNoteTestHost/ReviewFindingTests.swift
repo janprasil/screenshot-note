@@ -202,7 +202,7 @@ import AppKit
       && bigParked[0].reason?.contains("Příliš velká") == true
       && bigParked[0].reason?.contains(
         L(
-          "Požadavek je pro cloud příliš velký (překračuje limit serveru). Opakování nepomůže; poznámka zůstává uložená lokálně."
+          "cloud.transport.requestTooLargeCloud"
         )) == true
       && quota.lastError?.contains("nezbývá místo") != true)
   try quota.discardParked(bigParked[0])

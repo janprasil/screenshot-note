@@ -4,7 +4,7 @@ extension TopicSettings {
   @objc func chooseCloudRoot() {
     guard
       let url = chooseDirectory(
-        message: L("V této složce se vytvoří podsložky pojmenované podle cloudových složek."),
+        message: L("folders.settings.sync.subfoldersNamedAfterCloud"),
         start: FolderDialogs.cloudRoot)
     else { return }
     do { try Topics.validateParent(url, among: Topics.all) } catch {
@@ -37,7 +37,7 @@ extension TopicSettings {
     guard signedIn else { return }
     // Přesun pracuje s uloženou složkou; neuložené změny by se ztratily.
     if hasUnsavedChanges {
-      showError(L("Nejdřív ulož změny složky, pak ji synchronizuj s cloudem."))
+      showError(L("folders.settings.sync.saveFolderChangesFirstSync"))
       return
     }
     // Dřívější cloudová složka odpojená na tomto Macu se vrátí do stejné cloudové složky.
@@ -75,13 +75,13 @@ extension TopicSettings {
   @objc func showSyncMenu() {
     let menu = NSMenu()
     menu.autoenablesItems = false
-    let now = NSMenuItem(title: L("Synchronizovat teď"), action: #selector(syncNow), keyEquivalent: "")
+    let now = NSMenuItem(title: L("folders.settings.sync.syncNow"), action: #selector(syncNow), keyEquivalent: "")
     now.target = self
     now.image = NSImage(systemSymbolName: "arrow.triangle.2.circlepath", accessibilityDescription: nil)
     menu.addItem(now)
     menu.addItem(.separator())
     let stop = NSMenuItem(
-      title: L("Přestat synchronizovat na tomto Macu…"), action: #selector(stopSyncSelected), keyEquivalent: "")
+      title: L("folders.settings.sync.stopSyncingMacEllipsis"), action: #selector(stopSyncSelected), keyEquivalent: "")
     stop.target = self
     stop.image = NSImage(systemSymbolName: "icloud.slash", accessibilityDescription: nil)
     menu.addItem(stop)
@@ -90,7 +90,7 @@ extension TopicSettings {
   @objc func stopSyncSelected() {
     guard let topic = list.first(where: { $0.id == editingID }), topic.cloudFolderID != nil else { return }
     if hasUnsavedChanges {
-      showError(L("Nejdřív ulož změny složky, pak synchronizaci ukonči."))
+      showError(L("folders.settings.sync.saveFolderChangesFirstStop"))
       return
     }
     Task { @MainActor in
@@ -103,21 +103,21 @@ extension TopicSettings {
   @objc func deleteTopic() {
     guard let topic = list.first(where: { $0.id == editingID }) else { return }
     let alert = NSAlert()
-    alert.messageText = LF("Smazat složku „%@“?", topic.displayName)
+    alert.messageText = LF("folders.settings.sync.deleteFolder", topic.displayName)
     alert.informativeText =
       topic.cloudFolderID != nil
-      ? L("Složka se smaže i v cloudu (bude 30 dní v Koši na webu). Lokální soubory se přesunou do Koše v macOS.")
-      : L("Složka zmizí z aplikace a její lokální soubory se přesunou do Koše v macOS.")
+      ? L("folders.settings.sync.folderDeletedCloud30")
+      : L("folders.settings.sync.folderRemovedAppLocal")
     // Cizí soubory v adresáři zůstávají; uživatel to ví předem.
     if !topic.folder.isEmpty, CloudFolders.shared.hasUnknownFiles(topic.folder) {
       alert.informativeText +=
         "\n\n"
         + L(
-          "Adresář obsahuje i jiné soubory. Ty zůstanou na místě; do Koše v macOS se přesunou jen poznámky Screenshot Note."
+          "common.folderContainsOtherFiles"
         )
     }
-    alert.addButton(withTitle: L("Smazat"))
-    alert.addButton(withTitle: L("Zrušit"))
+    alert.addButton(withTitle: L("common.delete"))
+    alert.addButton(withTitle: L("common.cancel"))
     alert.buttons[0].hasDestructiveAction = true
     guard alert.runModal() == .alertFirstButtonReturn else { return }
     Task { @MainActor in

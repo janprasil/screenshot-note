@@ -22,7 +22,9 @@ public struct CaptureRequest: Equatable {
 }
 
 /// Snímek, který do konceptu nepatří: duplicita, název s lomítkem nebo soubor mimo adresář konceptu.
-struct ShotRejected: LocalizedError { var errorDescription: String? { L("Snímek se nepodařilo přidat do relace.") } }
+struct ShotRejected: LocalizedError {
+  var errorDescription: String? { L("capture.quick.screenshotCouldntAddedSession") }
+}
 extension Draft {
   /// Jediné místo, kde snímek nebo záznam vstupuje do konceptu: okno poznámky, doručení bez okna i snímek z iPhonu
   /// do odloženého konceptu (RemoteSessions.moveRemote).
@@ -71,11 +73,13 @@ extension AppDelegate {
       topic = Topics.initialTopic
     } else {
       guard let requested = requestedTopic(request) else {
-        throw CloudFailure(L("Složka už neexistuje nebo nemá místní adresář."))
+        throw CloudFailure(L("common.folderNoLongerExists"))
       }
       topic = requested
     }
-    if FolderDialogs.isMissing(topic) { throw CloudFailure(LF("Místní adresář složky %@ chybí.", topic.displayName)) }
+    if FolderDialogs.isMissing(topic) {
+      throw CloudFailure(LF("common.localDirectoryFolderMissing", topic.displayName))
+    }
     return topic
   }
   /// Neuložená samostatná relace se neztratí a nepřimíchá se do konceptu.
@@ -85,7 +89,7 @@ extension AppDelegate {
     let parked =
       (try? readDraft(draftRoot)).map { !$0.images.isEmpty || !$0.comment.isEmpty || !($0.title ?? "").isEmpty }
       ?? false
-    let message = L("Uložení se nepodařilo: ") + error.localizedDescription
+    let message = L("capture.unableSave") + error.localizedDescription
     if composer == nil && !parked {
       // Zmizelá nebo nepoužitelná složka se nenabídne znovu; uživatel cíl potvrdí v okně.
       if let live = draft.topic.flatMap({ saved in
@@ -101,7 +105,7 @@ extension AppDelegate {
       session = root
       present(draft, root: root, baseline: Draft(images: [], comment: ""))
       // Asynchronně: zkratka dostane chybu hned, nečeká na zavření alertu.
-      notifyLater(message + L("\nOkno zůstává otevřené, můžeš to zkusit znovu."))
+      notifyLater(message + L("capture.windowStayOpenTry"))
       return
     }
     let target = unsavedQuickRoot.appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -109,7 +113,7 @@ extension AppDelegate {
       try fm.createDirectory(at: unsavedQuickRoot, withIntermediateDirectories: true)
       try fm.moveItem(at: root, to: target)
       try stage(draft, root: target)
-      notifyLater(message + "\n" + LF("Snímky zůstaly ve složce %@.", target.path))
+      notifyLater(message + "\n" + LF("capture.quick.screenshotsStayedFolder", target.path))
       NSWorkspace.shared.activateFileViewerSelecting([target])
     } catch let keep {
       // Trvalá kopie selhala: soubory jsou jen v dočasné složce, kterou systém může smazat.
@@ -117,7 +121,7 @@ extension AppDelegate {
       notifyLater(
         message + "\n"
           + LF(
-            "Snímky se nepodařilo bezpečně odložit (%@). Zkopíruj si je ze složky %@.", keep.localizedDescription,
+            "capture.quick.screenshotsNotSetAside", keep.localizedDescription,
             kept.path))
       NSWorkspace.shared.activateFileViewerSelecting([kept])
     }
@@ -140,10 +144,10 @@ extension AppDelegate {
   func saveNewSession(_ draft: Draft, root: URL) throws {
     var draft = draft
     guard let saved = draft.topic, let live = Topics.all.first(where: { $0.id == saved.id }) else {
-      throw CloudFailure(L("Složka už neexistuje nebo nemá místní adresář."))
+      throw CloudFailure(L("common.folderNoLongerExists"))
     }
-    if FolderDialogs.isMissing(live) { throw CloudFailure(LF("Místní adresář složky %@ chybí.", live.displayName)) }
-    if Topics.hasNoLocalDirectory(live) { throw CloudFailure(L("Složka už neexistuje nebo nemá místní adresář.")) }
+    if FolderDialogs.isMissing(live) { throw CloudFailure(LF("common.localDirectoryFolderMissing", live.displayName)) }
+    if Topics.hasNoLocalDirectory(live) { throw CloudFailure(L("common.folderNoLongerExists")) }
     draft.topic = live
     // Stejně jako okno: zapamatovaná podsložka složky, pokud pořád existuje.
     let supported = live.cloudFolderID != nil ? live.subfolders != nil : live.savesLocally
@@ -164,7 +168,7 @@ extension AppDelegate {
     if upload {
       do { if !cloudOnly { try CloudLibrary.shared.enqueue(draft, root: root, sessionID: id) } } catch {
         notifyRemote(
-          L("Poznámka je uložená lokálně. Cloudovou kopii se nepodařilo připravit.") + " " + error.localizedDescription)
+          L("capture.noteSavedLocallyCloud") + " " + error.localizedDescription)
       }
       let folder = live.cloudFolderID
       Task { @MainActor in
@@ -197,18 +201,18 @@ extension AppDelegate {
       (try? readDraft(draftRoot)).map { !$0.images.isEmpty || !$0.comment.isEmpty || !($0.title ?? "").isEmpty }
       ?? false
     guard composer == nil, !parked, !isBusy else {
-      showError(L("Nejdřív ulož nebo zahoď rozpracovanou poznámku."))
+      showError(L("capture.quick.saveDiscardCurrentDraft"))
       return
     }
     let rows = list.map { item in
       SessionChoice(
-        title: (item.draft.title ?? "").isEmpty ? L("Bez názvu") : item.draft.title!,
+        title: (item.draft.title ?? "").isEmpty ? L("common.untitled") : item.draft.title!,
         detail: DateFormatter.localizedString(from: item.modified, dateStyle: .medium, timeStyle: .short)
           + (item.draft.topic.map { " · " + $0.displayName } ?? ""),
         images: item.draft.images.map { item.root.appendingPathComponent($0) })
     }
     browsingSavedSessions = true
-    let index = SessionChoiceDialog().run(title: L("Neuložené relace"), choices: rows)
+    let index = SessionChoiceDialog().run(title: L("capture.quick.unsavedSessions"), choices: rows)
     browsingSavedSessions = false
     guard let index else { return }
     presentUnsaved(list[index].draft, root: list[index].root)
@@ -223,12 +227,12 @@ extension AppDelegate {
         // Snímky se nezaseknou: jdou otevřít jako nová relace, nebo počkají.
         NSApp.activate(ignoringOtherApps: true)
         let open = ask(
-          L("Cílovou relaci teď nejde otevřít."),
+          L("capture.quick.targetSessionCannotOpened"),
           error.localizedDescription + "\n\n"
             + L(
-              "Snímky z iPhonu můžeš otevřít jako novou relaci, nebo počkat a zkusit to později z menu Neuložené relace."
+              "capture.quick.openIphoneShotsNew"
             ),
-          buttons: [L("Otevřít jako novou relaci"), L("Počkat")])
+          buttons: [L("capture.quick.openNewSession"), L("capture.quick.wait")])
         guard open == 0 else { return }
         draft.appendTo = nil
       }

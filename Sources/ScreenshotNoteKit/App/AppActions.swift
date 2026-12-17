@@ -16,15 +16,15 @@ enum CaptureOutcome { case captured, cancelled, busy, failed }
     public var localizedStringResource: LocalizedStringResource {
       switch self {
       case .busy:
-        return LocalizedStringResource(stringLiteral: L("Screenshot Note právě snímá, nahrává nebo vybírá relaci."))
-      case .cancelled: return LocalizedStringResource(stringLiteral: L("Snímek byl zrušen."))
-      case .recordingCancelled: return LocalizedStringResource(stringLiteral: L("Záznam obrazovky byl zrušen."))
-      case .recordingFailed: return LocalizedStringResource(stringLiteral: L("Záznam obrazovky se nepodařilo spustit."))
-      case .captureFailed: return LocalizedStringResource(stringLiteral: L("Snímek se nepodařilo pořídit."))
+        return LocalizedStringResource(stringLiteral: L("app.actions.screenshotNoteAlreadyCapturing"))
+      case .cancelled: return LocalizedStringResource(stringLiteral: L("app.actions.screenshotCancelled"))
+      case .recordingCancelled: return LocalizedStringResource(stringLiteral: L("app.actions.screenRecordingCancelled"))
+      case .recordingFailed: return LocalizedStringResource(stringLiteral: L("app.actions.screenRecordingNotStart"))
+      case .captureFailed: return LocalizedStringResource(stringLiteral: L("app.actions.screenshotNotTaken"))
       case .notReady:
-        return LocalizedStringResource(stringLiteral: L("Screenshot Note se ještě spouští, zkus to znovu."))
+        return LocalizedStringResource(stringLiteral: L("app.actions.screenshotNoteStartingTry"))
       case .unknownFolder:
-        return LocalizedStringResource(stringLiteral: L("Složka už neexistuje nebo nemá místní adresář."))
+        return LocalizedStringResource(stringLiteral: L("common.folderNoLongerExists"))
       }
     }
   }

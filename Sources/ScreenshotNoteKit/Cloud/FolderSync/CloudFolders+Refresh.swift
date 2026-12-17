@@ -112,7 +112,7 @@ extension CloudFolders {
     } catch {
       lastError =
         (error as? CloudFailure)?.message
-        ?? L("Cloudové složky se nepodařilo synchronizovat. Místní data zůstávají zachovaná.")
+        ?? L("cloud.folders.notSyncCloudFolders")
       // Potíže serveru nebo sítě prodlužují odstup (Retry-After má přednost); vadná jedna relace ne.
       let cloud = error as? CloudFailure
       let serviceWide = !folderOnly || (cloud.map { $0.status == 401 || $0.status == 429 } ?? false)
@@ -285,7 +285,7 @@ extension CloudFolders {
             index.remove(record)
             notify(
               LF(
-                "Relaci „%@“ nelze obnovit: cloudová kopie byla smazána po konci předplatného. Místní soubory zůstávají.",
+                "cloud.folders.sessionCantRestoredCloudCopy",
                 record.title))
           case .deleted?, .blocked?: index.remove(record)
           }
@@ -295,7 +295,7 @@ extension CloudFolders {
           index.remove(record)
           notify(
             LF(
-              "Relaci „%@“ nelze obnovit v cloudu: v týmové složce ji smí obnovit jen autor nebo správce. Místní soubory zůstávají.",
+              "cloud.folders.sessionCantRestoredCloudTeam",
               record.title))
           continue
         } catch { continue }
@@ -317,14 +317,14 @@ extension CloudFolders {
       defer {
         if retained > 0 {
           let text = LF(
-            "Cloudová kopie byla smazána po konci předplatného, místní soubory jsou v koši složky %@ (.trash).",
+            "cloud.cloudCopyDeletedAfter",
             topic.displayName)
           if !messages.contains(text) { notify(text) }
           onRetained?(topic)
         }
         if blocked > 0 {
           let text = LF(
-            "Relace ve složce %@ není v cloudu dostupná, místní soubory jsou v koši složky (.trash).", topic.displayName
+            "cloud.folders.sessionNotAvailableCloud", topic.displayName
           )
           if !messages.contains(text) { notify(text) }
         }

@@ -49,7 +49,7 @@ public enum ScreenshotNoteApp {
       NSApp.activate(ignoringOtherApps: true)
       let alert = NSAlert()
       alert.messageText = LF(
-        "Už běží jiná verze Screenshot Note (%@). Ukonči ji a zkus to znovu.", environment(other.bundleURL) ?? "?")
+        "app.anotherBuildScreenshotNote", environment(other.bundleURL) ?? "?")
       alert.runModal()
       exit(0)
     }

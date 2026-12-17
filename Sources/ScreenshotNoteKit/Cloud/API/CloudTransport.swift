@@ -48,9 +48,9 @@ struct CloudFailure: LocalizedError {
   }
   // Kvóta účtu (tarif nebo plné úložiště); 413 resource_limit je jen příliš velký požadavek.
   var isQuota: Bool { status == 402 || code == .billingStorageLimit }
-  static var keychain: Self { Self(L("Přístup do Keychain se nezdařil. Připojení nebylo změněno.")) }
+  static var keychain: Self { Self(L("cloud.transport.keychainAccessFailedConnection")) }
   static var invalid: Self {
-    var failure = Self(L("Server vrátil neplatnou odpověď. Lokální data zůstávají zachovaná."))
+    var failure = Self(L("cloud.transport.serverReturnedInvalidResponse"))
     failure.local = .invalidResponse
     return failure
   }
@@ -118,15 +118,15 @@ final class CloudTransport: NSObject, URLSessionTaskDelegate {
   static func message(_ code: CloudErrorCode?, status: Int) -> String {
     guard let code else { return message(status: status) }
     switch code {
-    case .roleForbidden: return L("Na tuto akci nemáš v týmu oprávnění.")
+    case .roleForbidden: return L("cloud.transport.teamRoleDoesntAllow")
     case .billingStorageLimit:
       return L(
-        "V cloudu už pro tuto relaci nezbývá místo. Poznámka zůstává uložená lokálně; uvolni místo nebo zvyš tarif na webu."
+        "cloud.transport.theresNotEnoughCloud"
       )
     case .dailyLimit:
       return L(
-        "Byl překročen denní limit nahrávání do cloudu. Poznámky zůstávají na Macu a synchronizují se další den.")
-    case .tagLimit: return L("Relace už má nejvíc štítků, kolik cloud dovolí. Odeber nějaký štítek a změnu zopakuj.")
+        "cloud.transport.dailyCloudUploadLimit")
+    case .tagLimit: return L("cloud.transport.sessionAlreadyManyTags")
     // Ostatní kódy mají obecný text podle statusu; konkrétní obrazovky (složky, podsložky, AI, sdílení) si ho přepisují.
     case .invalidParameters, .invalidSubfolderName, .invalidLabel, .templateActive, .folderRequired, .imageMismatch,
       .unauthorized, .planRequired, .billingUploadDenied, .deviceForbidden, .notFound, .timeout,
@@ -147,17 +147,17 @@ final class CloudTransport: NSObject, URLSessionTaskDelegate {
   }
   private static func message(status: Int) -> String {
     switch status {
-    case 401, 403: return L("Zařízení nemá přístup. Zkontroluj připojení na webu nebo jej spáruj znovu.")
-    case 402: return L("Nahrávání do cloudu vyžaduje aktivní tarif nebo trial. Poznámka zůstává uložená lokálně.")
+    case 401, 403: return L("cloud.transport.deviceNoAccessCheck")
+    case 402: return L("cloud.transport.uploadingCloudRequiresActive")
     case 413:
       return L(
-        "Požadavek je pro cloud příliš velký (překračuje limit serveru). Opakování nepomůže; poznámka zůstává uložená lokálně."
+        "cloud.transport.requestTooLargeCloud"
       )
-    case 415: return L("Server nepřijal obrázek. Lokální relace zůstává ve frontě.")
-    case 429: return L("Příliš mnoho požadavků. Další pokus počká na povolený interval.")
-    case 503: return L("Cloud je teď nedostupný. Poznámky počkají na Macu a nahrají se později.")
-    case 409, 410: return L("Přenos zatím nelze dokončit. Zkus jej později znovu; lokální data zůstávají zachovaná.")
-    default: return LF("Cloud vrátil chybu HTTP %ld.", status)
+    case 415: return L("cloud.transport.serverDidNotAccept")
+    case 429: return L("cloud.transport.tooManyRequestsNext")
+    case 503: return L("cloud.transport.cloudUnavailableRightNow")
+    case 409, 410: return L("cloud.transport.transferCannotFinishTry")
+    default: return LF("cloud.transport.cloudReturnedHttp", status)
     }
   }
   func request(

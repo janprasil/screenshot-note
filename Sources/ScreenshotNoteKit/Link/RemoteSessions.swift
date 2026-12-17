@@ -111,7 +111,7 @@ extension AppDelegate {
   private func openRemoteSession() -> SessionInfo? {
     guard let composer, !terminatingRemote else { return nil }
     let id = RemoteTargets.openKey(&composer.draft)
-    let title = composer.draft.title.flatMap { $0.isEmpty ? nil : $0 } ?? L("Bez názvu")
+    let title = composer.draft.title.flatMap { $0.isEmpty ? nil : $0 } ?? L("common.untitled")
     if remoteOpenSince?.id != id { remoteOpenSince = (id, Date()) }
     return SessionInfo(
       id: id, title: title, folderID: composer.draft.topic?.id, updatedAt: remoteOpenSince?.date ?? Date(),
@@ -254,7 +254,7 @@ extension AppDelegate {
     let key = root.standardizedFileURL.path
     // Složka, u které běží dotaz nebo obnovení, se neotevře podruhé.
     if restoringRemoteRoots.contains(key) {
-      CloudFolders.shared.notify(L("Snímky z iPhonu čekají na kontrolu. Najdeš je v menu Neuložené relace."))
+      CloudFolders.shared.notify(L("link.remote.iphoneShotsWaitingReview"))
       return true
     }
     guard let old = draft.replacing, let uuid = UUID(uuidString: old),
@@ -267,9 +267,9 @@ extension AppDelegate {
     restoringRemoteRoots.insert(key)
     NSApp.activate(ignoringOtherApps: true)
     let restore = ask(
-      LF("Relace „%@“ je v Koši.", record.title),
-      L("Snímky z iPhonu čekají v nové relaci se stejným názvem. Původní relaci můžeš obnovit a snímky do ní přidat."),
-      buttons: [L("Obnovit původní a sloučit"), L("Nechat novou relaci")])
+      LF("link.remote.sessionTrash", record.title),
+      L("link.remote.iphoneShotsWaitingNew"),
+      buttons: [L("link.remote.restoreOriginalMerge"), L("link.remote.keepNewSession")])
     guard restore == 0 else {
       restoringRemoteRoots.remove(key)
       return false
@@ -300,7 +300,7 @@ extension AppDelegate {
       }
       try? stage(current, root: root)
       guard ready || !restored, self.composer == nil, !self.isBusy else {
-        CloudFolders.shared.notify(L("Snímky z iPhonu čekají na kontrolu. Najdeš je v menu Neuložené relace."))
+        CloudFolders.shared.notify(L("link.remote.iphoneShotsWaitingReview"))
         return
       }
       restoringRemoteRoots.remove(key)
@@ -448,14 +448,14 @@ extension AppDelegate {
       }
       notifyRemote(
         LF(
-          "Snímky z iPhonu se nepodařilo odložit. Zkopíruj si je ze složky %@.",
+          "link.remote.iphoneShotsNotSet",
           fm.fileExists(atPath: kept.path) ? kept.path : root.path))
       return true
     }
     if open {
       openReview(draft, root: kept)
     } else if !terminatingRemote {
-      CloudFolders.shared.notify(L("Snímky z iPhonu čekají na kontrolu. Najdeš je v menu Neuložené relace."))
+      CloudFolders.shared.notify(L("link.remote.iphoneShotsWaitingReview"))
     }
     return true
   }
@@ -467,7 +467,7 @@ extension AppDelegate {
       (try? readDraft(draftRoot)).map { !$0.images.isEmpty || !$0.comment.isEmpty || !($0.title ?? "").isEmpty }
       ?? false
     guard composer == nil, !parked, !isBusy else {
-      CloudFolders.shared.notify(L("Snímky z iPhonu čekají na kontrolu. Najdeš je v menu Neuložené relace."))
+      CloudFolders.shared.notify(L("link.remote.iphoneShotsWaitingReview"))
       return
     }
     // Okno a dotazy až po odpovědi iPhonu; modální dotaz by jinak držel frontu požadavků a hlídače.
@@ -488,7 +488,7 @@ extension AppDelegate {
     guard let found = remoteSessions().first(where: { $0.id == id }) else {
       // Cloudová relace se může ještě stahovat nebo mít pozastavenou synchronizaci; o novou relaci rozhodne uživatel.
       if let topic = draft.topic, topic.cloudFolderID != nil, remoteTopics.contains(where: { $0.id == topic.id }) {
-        throw CloudFailure(L("Relace ještě není stažená nebo je synchronizace pozastavená."))
+        throw CloudFailure(L("link.remote.sessionNotDownloadedSync"))
       }
       var draft = draft
       draft.appendTo = nil

@@ -20,9 +20,9 @@ extension Composer {
     let width: CGFloat = recording ? 230 + 150 : 230
     let compact = DesignSurface(frame: NSRect(x: 0, y: 0, width: width, height: 42))
     let restore = styledButton(
-      L("Rozbalit poznámku"), symbol: "arrow.up.left.and.arrow.down.right", role: .quiet,
+      L("session.expandNote"), symbol: "arrow.up.left.and.arrow.down.right", role: .quiet,
       frame: NSRect(x: 6, y: 5, width: 218, height: 32), target: self, action: #selector(toggleCompact))
-    restore.toolTip = L("Vrátit snímky, nadpis a komentář")
+    restore.toolTip = L("session.restoreScreenshotsTitleComment")
     compact.addSubview(restore)
     if recording {
       let stop = AppButton(title: stopTitle, target: nil, action: nil)

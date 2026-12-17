@@ -17,8 +17,10 @@ enum AppLanguage {
     return Bundle(path: path)
   }
 }
+/// English is the source language: a key missing from the current catalog falls back to English, then to the key.
 func L(_ key: String) -> String {
-  AppLanguage.bundle(AppLanguage.current)?.localizedString(forKey: key, value: key, table: nil) ?? key
+  let english = AppLanguage.bundle("en")?.localizedString(forKey: key, value: key, table: nil) ?? key
+  return AppLanguage.bundle(AppLanguage.current)?.localizedString(forKey: key, value: english, table: nil) ?? english
 }
 func LF(_ key: String, _ arguments: CVarArg...) -> String {
   String(format: L(key), locale: Locale(identifier: AppLanguage.current), arguments: arguments)
@@ -30,7 +32,10 @@ func LP(_ count: Int, _ one: String, _ few: String, _ many: String, _ arguments:
 }
 func localizedImageCount(_ count: Int) -> String {
   if AppLanguage.current == "cs" {
-    return LF(count == 1 ? "%ld snímek" : ((2...4).contains(count) ? "%ld snímky" : "%ld snímků"), count)
+    return LF(
+      count == 1
+        ? "common.screenshots.one" : ((2...4).contains(count) ? "common.screenshots.few" : "common.screenshots.many"),
+      count)
   }
-  return LF(count == 1 ? "%ld snímek" : "%ld snímků", count)
+  return LF(count == 1 ? "common.screenshots.one" : "common.screenshots.many", count)
 }

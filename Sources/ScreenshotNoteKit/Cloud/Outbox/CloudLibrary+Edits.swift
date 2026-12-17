@@ -62,7 +62,7 @@ extension CloudLibrary {
     if stopped(draft.topic?.cloudFolderID, sessionID) { throw Self.stoppedFailure }
     guard draft.images.count == shas.count else {
       throw CloudFailure(
-        L("U cloudové relace lze jen přidávat nové snímky. Původní snímky nelze upravit, odebrat ani přeřadit."))
+        L("cloud.onlyAddNewScreenshots"))
     }
     for (index, filename) in draft.images.enumerated() {
       let url = root.appendingPathComponent(filename)
@@ -74,7 +74,7 @@ extension CloudLibrary {
           })
       else {
         throw CloudFailure(
-          L("U cloudové relace lze jen přidávat nové snímky. Původní snímky nelze upravit, odebrat ani přeřadit."))
+          L("cloud.onlyAddNewScreenshots"))
       }
     }
     let fields = Self.editFields(draft)
@@ -83,13 +83,13 @@ extension CloudLibrary {
     }
     guard valid(fields.title, 500, 2000), valid(fields.comment, 100000, 100000),
       fields.captions.allSatisfy(CloudManifest.captionWithinLimits)
-    else { throw CloudFailure(L("Text relace překračuje cloudový limit. Lokální data zůstávají zachovaná.")) }
+    else { throw CloudFailure(L("cloud.sessionTextExceedsCloud")) }
     // Požadavek po JSON escapování musí projít serverovým stropem.
     guard
       ((try? JSONSerialization.data(withJSONObject: [
         "title": fields.title, "comment": fields.comment, "captions": fields.captions,
       ]).count) ?? .max) <= CloudManifest.requestLimit
-    else { throw CloudFailure(L("Text relace překračuje cloudový limit. Lokální data zůstávají zachovaná.")) }
+    else { throw CloudFailure(L("cloud.sessionTextExceedsCloud")) }
     // Mazání příloh až po ověření textu, aby neplatné uložení nic nesmazalo.
     try enqueueAttachmentRemoval(draft, sessionID: sessionID)
     let file = editsDirectory.appendingPathComponent(sessionID.uuidString.lowercased() + ".json")
@@ -190,17 +190,17 @@ extension CloudLibrary {
           let failure = CloudFailure.of(error)
           let reason: String
           switch cause {
-          case .sessionTrashed: reason = L("Relace je na webu v koši. Úprava zůstala odložená ve frontě.")
+          case .sessionTrashed: reason = L("cloud.sessionWebTrashEdit")
           // Cizí týmová relace: úprava zůstane v místním souboru a znovu se neposílá.
           case .roleForbidden:
             reason = LF(
-              "Relaci „%@“ v týmové složce smí upravit jen autor nebo správce. Úprava zůstala jen v místním souboru.",
+              "cloud.library.onlyAuthorAdminEdit",
               edit.fields.title)
           case .notFound:
             reason = L(
-              "Úpravu relace se nepodařilo nahrát: relace v cloudu už neexistuje. Úprava zůstala odložená ve frontě.")
+              "cloud.sessionEditCouldntUploaded")
           // Odmítnutý obsah (400, 413 mimo kvótu) se opakováním nespraví.
-          default: reason = LF("Server odmítl úpravu relace „%@“: %@", edit.fields.title, failure.message)
+          default: reason = LF("cloud.library.serverRejectedEditSession", edit.fields.title, failure.message)
           }
           if parkEditOrHold(file, edit, reason: reason, error: failure), cause == .roleForbidden {
             onEditConflict?(edit.sessionID, edit.fields)
@@ -218,7 +218,7 @@ extension CloudLibrary {
           let message = (error as? CloudFailure)?.message ?? error.localizedDescription
           if parkIt {
             parkEditOrHold(
-              file, edit, reason: LF("Nahrání relace „%@“ opakovaně selhalo: %@", edit.fields.title, message),
+              file, edit, reason: LF("cloud.uploadingSessionFailedRepeatedly", edit.fields.title, message),
               error: error)
           } else {
             drainFailure = message
@@ -275,7 +275,7 @@ extension CloudLibrary {
     guard let merged = Self.merge(edit.fields, base: edit.base, remote: theirs) else {
       // Konflikt: místní verze zůstane v souboru, cloudová se stáhne vedle jako _cloud.md.
       let reason = LF(
-        "Relace „%@“ byla mezitím změněna jinde. Tvoje úprava zůstala v místním souboru, cloudová verze je vedle jako _cloud.md.",
+        "cloud.library.sessionChangedElsewhereMeantime",
         edit.fields.title)
       if parkEditOrHold(file, edit, reason: reason, error: CloudFailure(reason, status: 409, code: .sessionChanged)) {
         onEditConflict?(edit.sessionID, edit.fields)

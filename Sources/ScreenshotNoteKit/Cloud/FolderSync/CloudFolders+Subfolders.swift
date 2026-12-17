@@ -158,7 +158,7 @@ extension CloudFolders {
       }) {
         try? recycle(url)
       } else {
-        let text = LF("Podsložka %@ už v cloudu není. Místní soubory v ní zůstaly.", url.lastPathComponent)
+        let text = LF("cloud.subfolders.subfolderNoLongerCloud", url.lastPathComponent)
         if !messages.contains(text) { notify(text) }
       }
     }
@@ -305,7 +305,7 @@ extension CloudFolders {
       let inside = SessionIndex.key(actual)
       let relative = inside.hasPrefix(root + "/") ? String(inside.dropFirst(root.count + 1)) : actual.lastPathComponent
       guard let target = subfolder(at: actual, base: base) else {
-        back(record, LF("Adresář %@ není podsložka v cloudu. Vytvoř ji v aplikaci nebo na webu.", relative))
+        back(record, LF("cloud.subfolders.directoryNotCloudSubfolder", relative))
         continue
       }
       // Cizí relaci v týmové složce přesouvá jen autor nebo správce.
@@ -323,7 +323,7 @@ extension CloudFolders {
       guard topic.canManageCloudFolder || (account != nil && author == account?.0.uuidString.lowercased()) else {
         back(
           record,
-          LF("Relaci „%@“ v týmové složce smí přesunout jen autor nebo správce. Vrátil jsem ji na místo.", record.title)
+          LF("cloud.subfolders.onlyAuthorTeamAdmin", record.title)
         )
         continue
       }
@@ -356,18 +356,18 @@ extension CloudFolders {
         index.put(moved)
         _ = relocate(moved, from: expected, to: container(moved.subfolder, base: base), base: base)
         patch(record.id, current.subfolder_id, current.location_revision.value)
-        let text = LF("Relaci „%@“ mezitím přesunul někdo jiný. Je tam, kde ji má cloud.", record.title)
+        let text = LF("cloud.subfolders.someoneElseMovedMeantime", record.title)
         if !messages.contains(text) { notify(text) }
       } catch let failure as CloudFailure where failure.status == 409 && failure.code == .sessionTrashed {
         continue
       } catch let failure as CloudFailure where failure.isRoleForbidden {
         back(
           record,
-          LF("Relaci „%@“ v týmové složce smí přesunout jen autor nebo správce. Vrátil jsem ji na místo.", record.title)
+          LF("cloud.subfolders.onlyAuthorTeamAdmin", record.title)
         )
       }  // Holá 404 (proxy, nasazení) spadne do přechodné chyby níž.
       catch let failure as CloudFailure where [400, 409].contains(failure.status) || failure.isConfirmedNotFound {
-        back(record, LF("Relaci „%@“ nešlo v cloudu přesunout. Vrátil jsem ji na místo.", record.title))
+        back(record, LF("cloud.subfolders.notMovedCloudMoved", record.title))
       } catch {
         guard isCurrent(topic, token: token) else { throw error }
         // Přechodná chyba: soubory zůstávají, přesun se zkusí v dalším průchodu.
@@ -432,23 +432,24 @@ extension CloudFolders {
   static var invalidSubfolderName: CloudFailure {
     CloudFailure(
       L(
-        "Název podsložky může mít 1–100 znaků bez / \\ : * ? \" < > |, nesmí začínat tečkou a „assets“ je vyhrazený pro složku obrázků."
+        "cloud.subfolders.subfolderName1100Characters"
       ), status: 400, code: .invalidSubfolderName)
   }
   static var subfolderForbidden: CloudFailure {
     CloudFailure(
-      L("Podsložky týmové složky spravuje jen vlastník nebo správce týmu."), status: 403, code: .roleForbidden)
+      L("common.onlyTeamOwnersAdmins"), status: 403, code: .roleForbidden)
   }
   static func friendlySubfolder(_ failure: CloudFailure) -> CloudFailure {
     switch failure.code {
-    case .subfolderNameTaken?: return failure.withMessage(L("Podsložka s tímto názvem už existuje."))
-    case .subfolderDepthLimit?: return failure.withMessage(L("Podsložky mohou mít nejvýš dvě úrovně."))
-    case .subfolderLimit?: return failure.withMessage(L("Složka může mít nejvýš 500 podsložek."))
+    case .subfolderNameTaken?: return failure.withMessage(L("common.subfolderNameAlreadyExists"))
+    case .subfolderDepthLimit?: return failure.withMessage(L("cloud.subfolders.subfoldersMostTwoLevels"))
+    case .subfolderLimit?: return failure.withMessage(L("cloud.subfolders.folderMost500Subfolders"))
     case .parentNotFound?, .subfolderConflict?:
-      return failure.withMessage(L("Podsložky se mezitím změnily. Načetl jsem aktuální stav, zkus to znovu."))
+      return failure.withMessage(L("cloud.subfolders.subfoldersChangedMeantimeCurrent"))
     case .invalidSubfolderName?: return failure.withMessage(invalidSubfolderName.message)
     case .roleForbidden?: return failure.withMessage(subfolderForbidden.message)
-    case nil where failure.status == 404: return failure.withMessage(L("Server zatím podsložky nepodporuje."))
+    case nil where failure.status == 404:
+      return failure.withMessage(L("cloud.subfolders.serverDoesntSupportSubfolders"))
     default: return friendly(failure)
     }
   }

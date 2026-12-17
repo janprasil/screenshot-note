@@ -17,7 +17,7 @@ final class ImageNoteEditor: ModalDialog {
     }
     root.addSubview(
       designLabel(
-        L("Poznámka ke snímku"), NSRect(x: headingX, y: 152, width: 532 - headingX, height: 30), size: 20,
+        L("common.screenshotNote"), NSRect(x: headingX, y: 152, width: 532 - headingX, height: 30), size: 20,
         weight: .semibold))
     let input = AdaptiveInputBackground(frame: NSRect(x: 28, y: 88, width: 504, height: 40))
     root.addSubview(input)
@@ -28,23 +28,23 @@ final class ImageNoteEditor: ModalDialog {
     field.textColor = .textColor
     field.usesSingleLineMode = true
     field.lineBreakMode = .byTruncatingTail
-    field.placeholderString = L("Poznámka ke snímku…")
+    field.placeholderString = L("session.imageNote.addNoteScreenshotEllipsis")
     field.markdownText = initial
     field.onExpand = { [weak self] in self?.expand() }
     input.addSubview(field)
     let expand = styledButton(
       "", symbol: "line.3.horizontal", role: .quiet, frame: NSRect(x: 462, y: 4, width: 34, height: 32), target: self,
       action: #selector(expand))
-    expand.toolTip = L("Otevřít Markdown editor")
-    expand.setAccessibilityLabel(L("Otevřít Markdown editor"))
+    expand.toolTip = L("common.openMarkdownEditor")
+    expand.setAccessibilityLabel(L("common.openMarkdownEditor"))
     input.addSubview(expand)
     let cancel = styledButton(
-      L("Zrušit"), role: .quiet, frame: NSRect(x: 28, y: 22, width: 100, height: 34), target: self,
+      L("common.cancel"), role: .quiet, frame: NSRect(x: 28, y: 22, width: 100, height: 34), target: self,
       action: #selector(cancel))
     cancel.keyEquivalent = "\u{1b}"
     root.addSubview(cancel)
     let save = styledButton(
-      L("Uložit"), symbol: "checkmark", role: .primary, frame: NSRect(x: 408, y: 22, width: 124, height: 34),
+      L("common.save"), symbol: "checkmark", role: .primary, frame: NSRect(x: 408, y: 22, width: 124, height: 34),
       target: self, action: #selector(save))
     save.keyEquivalent = "\r"
     root.addSubview(save)
@@ -56,7 +56,7 @@ final class ImageNoteEditor: ModalDialog {
   @objc func expand() {
     window.makeFirstResponder(nil)
     let editor = MarkdownEditor()
-    if let value = editor.run(field.markdownText, title: L("Poznámka ke snímku")) { field.markdownText = value }
+    if let value = editor.run(field.markdownText, title: L("common.screenshotNote")) { field.markdownText = value }
     window.makeKeyAndOrderFront(nil)
   }
   @objc func save() {

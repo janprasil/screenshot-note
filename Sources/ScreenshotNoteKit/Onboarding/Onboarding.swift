@@ -85,7 +85,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
     root.addSubview(content)
     root.addSubview(DesignDivider(NSRect(x: 28, y: 68, width: w - 56, height: 1)))
     back = styledButton(
-      L("Zpět na předchozí krok"), symbol: "chevron.left", role: .quiet,
+      L("onboarding.back"), symbol: "chevron.left", role: .quiet,
       frame: NSRect(x: 28, y: 18, width: 96, height: 34), target: self, action: #selector(goBack))
     root.addSubview(back)
     dots = StepDots(frame: NSRect(x: w / 2 - 70, y: 30, width: 140, height: 10), count: Step.allCases.count)
@@ -93,7 +93,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
     next = styledButton("", role: .primary, frame: .zero, target: self, action: #selector(goNext))
     next.keyEquivalent = "\r"
     root.addSubview(next)
-    secondary = styledButton(L("Hotovo"), frame: .zero, target: self, action: #selector(finishWithoutCapture))
+    secondary = styledButton(L("common.done"), frame: .zero, target: self, action: #selector(finishWithoutCapture))
     root.addSubview(secondary)
     bridgeSwitch.target = self
     bridgeSwitch.action = #selector(toggleBridge)
@@ -120,10 +120,10 @@ final class Onboarding: NSObject, NSWindowDelegate {
     dots.isHidden = step == .finish
     let title: String
     switch step {
-    case .welcome: title = L("Začít")
-    case .cloud: title = connected ? L("Pokračovat") : L("Přeskočit")
-    case .finish: title = L("Začít používat")
-    default: title = L("Pokračovat")
+    case .welcome: title = L("onboarding.getStarted")
+    case .cloud: title = connected ? L("common.continue") : L("common.skip")
+    case .finish: title = L("onboarding.startUsing")
+    default: title = L("common.continue")
     }
     next.title = title
     // Přeskočení cloudu je vedlejší akce; hlavní je přihlášení v obsahu kroku.
@@ -144,79 +144,84 @@ final class Onboarding: NSObject, NSWindowDelegate {
   }
 
   private func welcome() {
-    header(L("Vítej ve Screenshot Note"), L("Za minutu nastavíme vše, co appka potřebuje."))
+    header(L("onboarding.welcomeScreenshotNote"), L("onboarding.letsSetUpEverything"))
     row(
-      "camera.viewfinder", L("Snímky a videa s poznámkou"),
-      L("Výřez, celá obrazovka nebo video a k tomu text pro každý snímek."), y: 262, width: 560)
+      "camera.viewfinder", L("onboarding.screenshotsVideosNotes"),
+      L("onboarding.areaFullScreenVideo"), y: 262, width: 560)
     row(
-      "pencil.and.outline", L("Anotace přímo ve snímku"), L("Šipky, rámečky, texty a číslované komentáře."), y: 184,
+      "pencil.and.outline", L("onboarding.annotationsRightScreenshot"), L("onboarding.arrowsBoxesTextNumbered"), y: 184,
       width: 560)
     row(
-      "folder", L("Složky na disku i v cloudu"), L("Markdown se snímky na Macu, volitelně záloha, web a týmy."), y: 106,
+      "folder", L("onboarding.foldersDiskCloud"), L("onboarding.markdownScreenshotsMacPlus"), y: 106,
       width: 560)
     content.addSubview(
       designLabel(
-        L("Všechno později změníš v Nastavení."), NSRect(x: 28, y: 28, width: 560, height: 20), size: 12,
+        L("onboarding.changeEverythingLaterSettings"), NSRect(x: 28, y: 28, width: 560, height: 20), size: 12,
         color: AppPalette.secondary))
   }
 
   private func permissions() {
     applyRecommendedDefaults()
-    header(L("Oprávnění"), L("Bez záznamu obrazovky appka nic nevyfotí. Ostatní je volitelné."))
+    header(L("onboarding.permissions"), L("onboarding.withoutScreenRecordingApp"))
     let screen = CGPreflightScreenCaptureAccess()
     row(
-      "rectangle.dashed", L("Záznam obrazovky"), L("Snímky a videa obrazovky."), y: 300, tag: L("Nutné"), required: true
+      "rectangle.dashed", L("onboarding.screenRecording"), L("onboarding.screenshotsScreenVideos"), y: 300,
+      tag: L("onboarding.required"), required: true
     )
     accessory(
-      granted: screen, title: screenRequested ? L("Otevřít Nastavení…") : L("Povolit…"), y: 300,
+      granted: screen, title: screenRequested ? L("common.openSettingsEllipsis") : L("onboarding.allowEllipsis"),
+      y: 300,
       action: #selector(requestScreen))
     divider(y: 294)
     row(
-      "hand.point.up.left", L("Zpřístupnění"), L("Najde obsah stránky v okně prohlížeče."), y: 236, tag: L("Volitelné"))
+      "hand.point.up.left", L("onboarding.accessibility"), L("onboarding.findsPageContentBrowser"), y: 236,
+      tag: L("onboarding.optional"))
     accessory(
-      granted: AXIsProcessTrusted(), title: accessibilityRequested ? L("Otevřít Nastavení…") : L("Povolit…"), y: 236,
+      granted: AXIsProcessTrusted(),
+      title: accessibilityRequested ? L("common.openSettingsEllipsis") : L("onboarding.allowEllipsis"), y: 236,
       action: #selector(requestAccessibility))
     divider(y: 230)
-    row("bell", L("Oznámení"), L("Upozorní na přesun starých relací a mazání."), y: 172, tag: L("Volitelné"))
+    row("bell", L("onboarding.notifications"), L("onboarding.letsKnowWhenOld"), y: 172, tag: L("onboarding.optional"))
     let allowed = notifications == .authorized || notifications == .provisional
     accessory(
-      granted: allowed, title: notifications == .denied ? L("Otevřít Nastavení…") : L("Povolit…"), y: 172,
+      granted: allowed,
+      title: notifications == .denied ? L("common.openSettingsEllipsis") : L("onboarding.allowEllipsis"), y: 172,
       action: #selector(requestNotifications))
     divider(y: 166)
     row(
-      "globe", L("Propojení s prohlížečem"), L("Rozšíření pro Chrome přidá adresu a kontext stránky."), y: 108,
-      tag: L("Volitelné"))
+      "globe", L("common.browserConnection"), L("onboarding.chromeExtensionAddsPage"), y: 108,
+      tag: L("onboarding.optional"))
     bridgeSwitch.frame = NSRect(x: Self.width - 34 - 48, y: 115, width: 48, height: 28)
     bridgeSwitch.state = NativeHostRegistration.isEnabled ? .on : .off
     content.addSubview(bridgeSwitch)
     divider(y: 102)
     row(
-      "power", L("Spuštění po přihlášení"), L("Ikona a zkratky budou připravené po startu."), y: 44,
-      tag: L("Doporučeno"))
+      "power", L("common.launchLogin"), L("common.keepMenuIconShortcuts"), y: 44,
+      tag: L("onboarding.recommended"))
     loginSwitch.frame = NSRect(x: Self.width - 34 - 48, y: 51, width: 48, height: 28)
     loginSwitch.state = SMAppService.mainApp.status == .enabled ? .on : .off
     content.addSubview(loginSwitch)
     if screenRequested && !screen {
       let note = NSTextField(
-        wrappingLabelWithString: L("Po povolení může macOS appku zavřít a znovu otevřít. Průvodce pak pokračuje tady."))
+        wrappingLabelWithString: L("onboarding.afterAllowMacosMay"))
       note.font = .systemFont(ofSize: 11)
       note.textColor = AppPalette.secondary
       note.frame = NSRect(x: 28, y: 2, width: 420, height: 30)
       content.addSubview(note)
       content.addSubview(
         styledButton(
-          L("Restartovat appku"), symbol: "arrow.clockwise", role: .quiet,
+          L("onboarding.restartApp"), symbol: "arrow.clockwise", role: .quiet,
           frame: NSRect(x: Self.width - 28 - 170, y: 2, width: 170, height: 30), target: self,
           action: #selector(relaunch)))
     }
   }
 
   private func shortcuts() {
-    header(L("Klávesové zkratky"), L("Snímej odkudkoli. Kliknutím na zkratku ji změníš."))
+    header(L("common.keyboardShortcuts"), L("onboarding.captureAnywhereClickShortcut"))
     for (i, (symbol, title, detail)) in [
-      ("viewfinder", L("Vybraná oblast"), L("Myší vybereš část obrazovky.")),
-      ("display", L("Celá hlavní obrazovka"), L("Vyfotí celou obrazovku najednou.")),
-      ("record.circle", L("Záznam videa (start/stop)"), L("První stisk připraví záznam, další ho zastaví.")),
+      ("viewfinder", L("common.selectedArea"), L("onboarding.selectPartScreenMouse")),
+      ("display", L("common.entireMainScreen"), L("onboarding.capturesWholeScreenOnce")),
+      ("record.circle", L("common.videoRecordingStartStop"), L("onboarding.pressOnceSetUp")),
     ].enumerated() {
       let id = i + 1
       let y = CGFloat(284 - i * 72)
@@ -238,12 +243,12 @@ final class Onboarding: NSObject, NSWindowDelegate {
     content.addSubview(box)
     let mac = macShortcutsTakenOver()
     box.addSubview(
-      designLabel(L("Zkratky macOS"), NSRect(x: 16, y: 50, width: 330, height: 20), size: 14, weight: .medium))
+      designLabel(L("common.macosShortcuts"), NSRect(x: 16, y: 50, width: 330, height: 20), size: 14, weight: .medium))
     let hint = designLabel(
       mac
         ? L(
-          "⇧⌘4, ⇧⌘3 a ⇧⌘5 teď patří Screenshot Note. Vrácením se zapnou systémové zkratky a aplikace použije výchozí.")
-        : L("Screenshot Note převezme ⇧⌘4, ⇧⌘3 a ⇧⌘5 a systémové zkratky pro snímky vypne."),
+          "common.systemShortcutsTakenOver")
+        : L("common.screenshotNoteTakesOver"),
       NSRect(x: 16, y: 10, width: 370, height: 40), size: 11, color: AppPalette.secondary)
     hint.usesSingleLineMode = false
     hint.lineBreakMode = .byWordWrapping
@@ -251,14 +256,14 @@ final class Onboarding: NSObject, NSWindowDelegate {
     box.addSubview(hint)
     box.addSubview(
       styledButton(
-        mac ? L("Vrátit zkratky macOS") : L("Nahradit zkratky macOS"), role: mac ? .selected : .primary,
+        mac ? L("common.giveBackMacosShortcuts") : L("common.useMacosShortcuts"), role: mac ? .selected : .primary,
         frame: NSRect(x: box.bounds.width - 16 - 214, y: 25, width: 214, height: 34), target: self,
         action: #selector(toggleMacShortcuts)))
   }
 
   private var connected: Bool { library.connection?.ownerID != nil && !library.needsRepair }
   private func cloud() {
-    header(L("Cloudová knihovna"), L("Volitelné. Bez účtu se vše ukládá jen na tomto Macu."))
+    header(L("common.cloudLibrary"), L("onboarding.optionalWithoutAccountEverything"))
     let c = library.connection
     let pending = c != nil && c?.ownerID == nil
     let expired = c?.ownerID != nil && library.needsRepair
@@ -274,18 +279,18 @@ final class Onboarding: NSObject, NSWindowDelegate {
           detail, NSRect(x: 86, y: 298, width: Self.width - 120, height: 20), size: 13, color: AppPalette.secondary))
     }
     if connected {
-      hero("checkmark.circle.fill", .systemGreen, L("Mac je připojený"), library.signedInEmail ?? "")
+      hero("checkmark.circle.fill", .systemGreen, L("common.macConnected"), library.signedInEmail ?? "")
       let synced = designLabel(
-        L("Poznámky se automaticky nahrávají do cloudu."), NSRect(x: 28, y: 230, width: Self.width - 56, height: 20),
+        L("common.notesUploadCloudAutomatically"), NSRect(x: 28, y: 230, width: Self.width - 56, height: 20),
         size: 13)
       synced.alignment = .center
       content.addSubview(synced)
       content.addSubview(
         styledButton(
-          L("Otevřít web"), symbol: "safari", frame: NSRect(x: Self.width / 2 - 85, y: 180, width: 170, height: 34),
+          L("common.openWeb"), symbol: "safari", frame: NSRect(x: Self.width / 2 - 85, y: 180, width: 170, height: 34),
           target: self, action: #selector(openWeb)))
     } else if pending {
-      hero("link.circle.fill", AppPalette.accent, L("Čekám na potvrzení"), L("Na webu zkontroluj, že se kód shoduje."))
+      hero("link.circle.fill", AppPalette.accent, L("common.waitingConfirmation"), L("common.webCheckCodeMatches"))
       let box = DesignSurface(
         frame: NSRect(x: 28, y: 214, width: Self.width - 56, height: 58), fill: AppPalette.raised, radius: 10)
       content.addSubview(box)
@@ -300,33 +305,34 @@ final class Onboarding: NSObject, NSWindowDelegate {
       warning.image = NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: nil)?
         .withSymbolConfiguration(.init(hierarchicalColor: .systemOrange))
       centeredLine(
-        warning, L("Potvrzuj jen párování, které jsi právě spustil na tomto Macu."), y: 182, size: 13, weight: .medium,
+        warning, L("common.onlyApprovePairingStarted"), y: 182, size: 13, weight: .medium,
         color: .systemOrange)
       let spinner = NSProgressIndicator()
       spinner.style = .spinning
       spinner.controlSize = .small
       if !isExportingDesign { spinner.startAnimation(nil) }
-      centeredLine(spinner, L("Čekám na potvrzení v prohlížeči…"), y: 148, size: 12, color: AppPalette.secondary)
+      centeredLine(
+        spinner, L("common.waitingConfirmationBrowserEllipsis"), y: 148, size: 12, color: AppPalette.secondary)
       content.addSubview(
         styledButton(
-          L("Otevřít web"), symbol: "safari", frame: NSRect(x: Self.width / 2 - 176, y: 88, width: 170, height: 34),
+          L("common.openWeb"), symbol: "safari", frame: NSRect(x: Self.width / 2 - 176, y: 88, width: 170, height: 34),
           target: self, action: #selector(openWeb)))
       content.addSubview(
         styledButton(
-          L("Zrušit párování"), role: .quiet, frame: NSRect(x: Self.width / 2 + 6, y: 88, width: 170, height: 34),
+          L("common.cancelPairing"), role: .quiet, frame: NSRect(x: Self.width / 2 + 6, y: 88, width: 170, height: 34),
           target: self, action: #selector(cancelPairing)))
     } else {
       hero(
         expired ? "exclamationmark.icloud.fill" : "icloud", expired ? .systemOrange : AppPalette.accent,
-        expired ? L("Připojení vypršelo nebo bylo odvoláno") : L("Mac zatím není připojený"),
-        L("Lokální poznámky fungují i bez účtu."))
+        expired ? L("common.connectionExpiredRevoked") : L("common.macIsntConnected"),
+        L("common.localNotesWorkWithout"))
       // Výhody jako tři karty přes celou šířku, pod nimi vycentrovaná hlavní akce.
       let gap: CGFloat = 12
       let cardWidth = (Self.width - 56 - 2 * gap) / 3
       for (i, (symbol, title, detail)) in [
-        ("icloud.and.arrow.up", L("Záloha a web"), L("Poznámky v bezpečí a dostupné odkudkoli.")),
-        ("link", L("Sdílení odkazem"), L("S tarifem pošleš relaci komukoli odkazem.")),
-        ("person.2", L("Týmové složky"), L("Společné složky a komentáře s kolegy.")),
+        ("icloud.and.arrow.up", L("onboarding.backupWeb"), L("onboarding.notesStaySafeReachable")),
+        ("link", L("onboarding.shareLink"), L("onboarding.paidPlanSendSession")),
+        ("person.2", L("onboarding.teamFolders"), L("onboarding.sharedFoldersCommentsColleagues")),
       ].enumerated() {
         let card = DesignSurface(
           frame: NSRect(x: 28 + CGFloat(i) * (cardWidth + gap), y: 142, width: cardWidth, height: 124),
@@ -353,13 +359,13 @@ final class Onboarding: NSObject, NSWindowDelegate {
         card.addSubview(text)
       }
       let connect = styledButton(
-        expired ? L("Připojit znovu") : L("Přihlásit se a připojit Mac"), symbol: "person.crop.circle", role: .primary,
+        expired ? L("common.reconnect") : L("onboarding.signConnectMac"), symbol: "person.crop.circle", role: .primary,
         frame: NSRect(x: Self.width / 2 - 170, y: 74, width: 340, height: 40), target: self,
         action: #selector(connectCloud))
       connect.isEnabled = !library.connecting && (expired || Date() >= library.retryAt)
       content.addSubview(connect)
       let hint = designLabel(
-        L("Otevře se prohlížeč, kde se přihlásíš nebo založíš účet."),
+        L("onboarding.browserOpensSignCreate"),
         NSRect(x: 28, y: 46, width: Self.width - 56, height: 20), size: 11, color: AppPalette.secondary)
       hint.alignment = .center
       content.addSubview(hint)
@@ -375,12 +381,13 @@ final class Onboarding: NSObject, NSWindowDelegate {
   }
 
   private func folder() {
-    header(L("Kam ukládat poznámky"), L("Každá relace je Markdown se snímky ve složce na disku."))
+    header(L("onboarding.whereSaveNotes"), L("onboarding.eachSessionMarkdownScreenshots"))
     if UserDefaults.standard.object(forKey: "topics") == nil {
-      row("folder", L("Výchozí složka"), (destination.path as NSString).abbreviatingWithTildeInPath, y: 270)
+      row("folder", L("common.defaultFolder"), (destination.path as NSString).abbreviatingWithTildeInPath, y: 270)
       content.addSubview(
         styledButton(
-          L("Změnit…"), frame: NSRect(x: Self.width - 28 - 150, y: 277, width: 150, height: 32), target: self,
+          L("common.changeEllipsis"), frame: NSRect(x: Self.width - 28 - 150, y: 277, width: 150, height: 32),
+          target: self,
           action: #selector(chooseFolder)))
     } else {
       let topic = Topics.defaultTopic
@@ -389,25 +396,26 @@ final class Onboarding: NSObject, NSWindowDelegate {
         topic.savesLocally ? (topic.folder as NSString).abbreviatingWithTildeInPath : topic.storageKind, y: 270)
       content.addSubview(
         styledButton(
-          L("Spravovat…"), frame: NSRect(x: Self.width - 28 - 150, y: 277, width: 150, height: 32), target: self,
+          L("common.manageEllipsis"), frame: NSRect(x: Self.width - 28 - 150, y: 277, width: 150, height: 32),
+          target: self,
           action: #selector(openFolders)))
     }
     divider(y: 260)
     row(
-      "doc.richtext", L("Co se do ní ukládá"),
-      L("Markdown soubor pro každou relaci, snímky leží vedle ve složce assets."), y: 190, width: 560)
+      "doc.richtext", L("onboarding.whatGetsSaved"),
+      L("onboarding.markdownFilePerSession"), y: 190, width: 560)
     row(
-      "plus.rectangle.on.folder", L("Další složky"), L("Projekty a týmy přidáš kdykoli v Nastavení → Složky."), y: 116,
+      "plus.rectangle.on.folder", L("onboarding.moreFolders"), L("onboarding.addProjectsTeamsAnytime"), y: 116,
       width: 560)
     if connected {
       row(
-        "icloud", L("Cloudové složky"), L("Po dokončení se zeptáme, kam na Macu ukládat složky z účtu."), y: 42,
+        "icloud", L("onboarding.cloudFolders"), L("onboarding.whenFinishWellAsk"), y: 42,
         width: 560)
     }
   }
 
   private func finish() {
-    header(L("Hotovo"), L("Screenshot Note je připravený a čeká v liště nahoře vpravo."))
+    header(L("common.done"), L("onboarding.screenshotNoteReadyMenu"))
     let mark = NSImageView(frame: NSRect(x: Self.width / 2 - 36, y: 262, width: 72, height: 72))
     mark.image = NSImage(systemSymbolName: "checkmark.circle.fill", accessibilityDescription: nil)?
       .withSymbolConfiguration(
@@ -415,11 +423,12 @@ final class Onboarding: NSObject, NSWindowDelegate {
           .init(paletteColors: [.white, .systemGreen])))
     content.addSubview(mark)
     let title = designLabel(
-      L("Vše je připravené"), NSRect(x: 28, y: 222, width: Self.width - 56, height: 30), size: 22, weight: .semibold)
+      L("onboarding.youreAllSet"), NSRect(x: 28, y: 222, width: Self.width - 56, height: 30), size: 22,
+      weight: .semibold)
     title.alignment = .center
     content.addSubview(title)
     let hint = designLabel(
-      L("Začni třeba snímkem celé obrazovky. Stiskni:"), NSRect(x: 28, y: 190, width: Self.width - 56, height: 20),
+      L("onboarding.tryFullScreenScreenshot"), NSRect(x: 28, y: 190, width: Self.width - 56, height: 20),
       size: 13, color: AppPalette.secondary)
     hint.alignment = .center
     content.addSubview(hint)
@@ -438,12 +447,12 @@ final class Onboarding: NSObject, NSWindowDelegate {
     label.frame = NSRect(x: 0, y: 12, width: keyWidth, height: 32)
     cap.addSubview(label)
     let others = designLabel(
-      LF("%@ výřez · %@ video", Shortcut.load(1).display, Shortcut.load(3).display),
+      LF("onboarding.areaVideo", Shortcut.load(1).display, Shortcut.load(3).display),
       NSRect(x: 28, y: 82, width: Self.width - 56, height: 20), size: 12, color: AppPalette.secondary)
     others.alignment = .center
     content.addSubview(others)
     let again = designLabel(
-      L("Průvodce znovu spustíš v Nastavení."), NSRect(x: 28, y: 20, width: Self.width - 56, height: 18), size: 11,
+      L("onboarding.runGuideAgainSettings"), NSRect(x: 28, y: 20, width: Self.width - 56, height: 18), size: 11,
       color: .tertiaryLabelColor)
     again.alignment = .center
     content.addSubview(again)
@@ -527,7 +536,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
       content.addSubview(mark)
       content.addSubview(
         designLabel(
-          L("Povoleno"), NSRect(x: right - 66, y: y + 13, width: 66, height: 20), size: 13, weight: .medium,
+          L("onboarding.allowed"), NSRect(x: right - 66, y: y + 13, width: 66, height: 20), size: 13, weight: .medium,
           color: AppPalette.success))
     } else {
       content.addSubview(
@@ -567,7 +576,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
       Task { @MainActor in
         do { try await self.library.refreshConnection() } catch {
           self.library.lastError =
-            (error as? CloudFailure)?.message ?? L("Připojení nelze ověřit. Zkus to později znovu.")
+            (error as? CloudFailure)?.message ?? L("common.connectionNotVerifiedTry")
         }
         self.polling = false
         self.refreshIfChanged()
@@ -647,7 +656,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
       if bridgeSwitch.state == .on && browsers == 0 {
         showError(
           L(
-            "Nenašel jsem Chrome, Edge, Brave, Arc ani Chromium. Propojení se zapíše, až prohlížeč nainstaluješ a znovu spustíš appku."
+            "common.chromeEdgeBraveArc"
           ))
       }
     } catch { showError(error.localizedDescription) }
@@ -711,7 +720,7 @@ final class StepDots: NSView {
   var current = 0 {
     didSet {
       needsDisplay = true
-      setAccessibilityLabel(LF("Krok %ld z %ld", current + 1, count))
+      setAccessibilityLabel(LF("onboarding.step", current + 1, count))
     }
   }
   init(frame: NSRect, count: Int) {

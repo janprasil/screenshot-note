@@ -77,7 +77,7 @@ extension CloudLibrary {
     else { throw CloudFailure.invalid }
     func limited(_ wait: TimeInterval) -> CloudFailure {
       CloudFailure(
-        LF("Příliš mnoho požadavků na sdílení. Zkus to znovu za %ld s.", max(1, Int(ceil(wait)))), status: 429,
+        LF("cloud.share.tooManySharingRequests", max(1, Int(ceil(wait)))), status: 429,
         retryAfter: wait, code: .rateLimited)
     }
     let wait = shareRetryAt.timeIntervalSince(now())
@@ -96,31 +96,31 @@ extension CloudLibrary {
       case (401, _): throw failure
       case (402, .planRequired?):
         message = L(
-          "Veřejné odkazy potřebují aktivní placený tarif, ve zkušebním období nejsou. Tarif vybereš na webu v nastavení."
+          "cloud.share.publicLinksNeedActive"
         )
-      case (403, .roleForbidden?): message = L("V týmové složce můžeš sdílet jen vlastní relace.")
+      case (403, .roleForbidden?): message = L("cloud.share.teamFolderOnlyShare")
       case (403, _):
-        message = L("Tuto relaci nemůžeš sdílet. Zkontroluj na webu, že má tento Mac oprávnění zapisovat do knihovny.")
-      case (404, _): message = L("Relace v cloudu není dostupná nebo je sdílení vypnuté.")
-      case (409, .sessionTrashed?): message = L("Relace je v koši. Obnov ji na webu a odkaz zkopíruj znovu.")
-      case (409, .linkExists?): message = L("Relace už má týmový odkaz. Zkopíruj ho nebo ho změň na webu.")
+        message = L("cloud.share.cantShareSessionCheck")
+      case (404, _): message = L("cloud.share.sessionIsntAvailableCloud")
+      case (409, .sessionTrashed?): message = L("cloud.share.sessionTrashRestoreWeb")
+      case (409, .linkExists?): message = L("cloud.share.sessionAlreadyTeamLink")
       case (409, .shareLinkLimit?):
-        message = L("Je dosažen limit sdílených odkazů. Odvolej nepotřebný odkaz na webu a zkus to znovu.")
+        message = L("cloud.share.youveReachedSharedLink")
       // Web před katalogem kódů hlásí limit odkazů jako 413 resource_limit (stejný kód má i příliš velké tělo,
       // z Macu prakticky nedosažitelné); 413 bez tohoto kódu je příliš velký požadavek.
       // Odstranit, až produkční web posílá 409 share_link_limit (fáze 3 webu).
       case (413, .resourceLimit?):
-        message = L("Je dosažen limit sdílených odkazů. Odvolej nepotřebný odkaz na webu a zkus to znovu.")
+        message = L("cloud.share.youveReachedSharedLink")
       case (413, _): message = failure.message
       case (429, _):
         let delay = failure.retryAfter > 0 ? failure.retryAfter : 30
         shareRetry = (account, now().addingTimeInterval(delay))
         throw failure.withMessage(limited(delay).message, retryAfter: delay)
-      case (0, _), (500..., _): message = L("Sdílení je teď dočasně nedostupné. Zkus to znovu za chvíli.")
-      default: message = LF("Odkaz se nepodařilo vytvořit (HTTP %ld).", failure.status)
+      case (0, _), (500..., _): message = L("cloud.share.sharingTemporarilyUnavailableTry")
+      default: message = LF("cloud.share.couldntCreateLinkHttp", failure.status)
       }
       throw failure.withMessage(message)
-    } catch { throw CloudFailure(L("Odkaz se nepodařilo získat. Zkontroluj připojení k internetu a zkus to znovu.")) }
+    } catch { throw CloudFailure(L("cloud.share.couldntGetLinkCheck")) }
   }
   /// Přijme jen `/s/sn_share_v1_<43 znaků>` na stejném originu jako API (schéma, host bez velikosti písmen, efektivní port).
   static func shareURL(_ raw: String, endpoint: CloudEndpoint) -> URL? {

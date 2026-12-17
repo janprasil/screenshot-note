@@ -63,7 +63,7 @@ final class LiveRemoteCaptureSystem: RemoteCaptureSystem {
       let mode = CGDisplayCopyDisplayMode(id)
       let bounds = CGDisplayBounds(id)
       return RemoteDisplay(
-        id: id, name: names[id] ?? L("Displej") + " \(index+1)", bounds: bounds,
+        id: id, name: names[id] ?? L("link.remote.display") + " \(index+1)", bounds: bounds,
         pixelWidth: mode?.pixelWidth ?? Int(bounds.width), pixelHeight: mode?.pixelHeight ?? Int(bounds.height),
         asleep: CGDisplayIsAsleep(id) != 0)
     }

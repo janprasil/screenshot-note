@@ -11,7 +11,7 @@ final class SessionCommentField: CenteredTextField {
       multilineSource = newValue.rangeOfCharacter(from: .newlines) == nil ? nil : newValue
       stringValue = newValue.components(separatedBy: .newlines).joined(separator: " ")
       isEditable = multilineSource == nil
-      toolTip = multilineSource == nil ? nil : L("Víceřádkový komentář · kliknutím otevřít Markdown editor")
+      toolTip = multilineSource == nil ? nil : L("session.multilineCommentClickOpen")
     }
   }
   override func mouseDown(with event: NSEvent) {
@@ -113,7 +113,7 @@ final class Composer: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     titleField.drawsBackground = false
     titleField.font = .systemFont(ofSize: 27, weight: .semibold)
     titleField.textColor = .labelColor
-    titleField.placeholderString = L("Nadpis poznámky")
+    titleField.placeholderString = L("session.noteTitle")
     titleField.stringValue = draft.title ?? ""
     titleField.delegate = self
     view.addSubview(titleField)
@@ -121,7 +121,7 @@ final class Composer: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     let collapse = styledButton(
       "", symbol: "arrow.down.right.and.arrow.up.left", role: .quiet,
       frame: NSRect(x: 736, y: 506, width: 36, height: 34), target: self, action: #selector(toggleCompact))
-    collapse.toolTip = L("Sbalit poznámku a prohlédnout si okno pod ní")
+    collapse.toolTip = L("session.collapseNoteSeeWindow")
     view.addSubview(collapse)
     for (button, symbol, x, width, action) in [
       (topicLink, "folder", CGFloat(28), CGFloat(400), #selector(chooseConfiguration)),
@@ -140,11 +140,11 @@ final class Composer: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     folderMoreButton.imagePosition = .imageOnly
     folderMoreButton.target = self
     folderMoreButton.action = #selector(showFolderMenu)
-    folderMoreButton.toolTip = L("Další akce se složkou")
-    folderMoreButton.setAccessibilityLabel(L("Další akce se složkou"))
+    folderMoreButton.toolTip = L("session.moreFolderActions")
+    folderMoreButton.setAccessibilityLabel(L("session.moreFolderActions"))
     view.addSubview(folderMoreButton)
     let add = addShotButton
-    add.title = L("Přidat výřez")
+    add.title = L("session.addRegion")
     add.image = NSImage(systemSymbolName: "plus.viewfinder", accessibilityDescription: nil)
     add.imagePosition = .imageLeading
     add.target = self
@@ -165,8 +165,8 @@ final class Composer: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     captureOptions.imagePosition = .imageOnly
     captureOptions.target = self
     captureOptions.action = #selector(showCaptureOptions)
-    captureOptions.toolTip = L("Další možnosti snímání")
-    captureOptions.setAccessibilityLabel(L("Další možnosti snímání"))
+    captureOptions.toolTip = L("session.moreCaptureOptions")
+    captureOptions.setAccessibilityLabel(L("session.moreCaptureOptions"))
     captureGroup.addSubview(captureOptions)
     configureStopButton(stopRecordingButton)
     view.addSubview(stopRecordingButton)
@@ -184,8 +184,8 @@ final class Composer: NSObject, NSWindowDelegate, NSTextFieldDelegate {
       self, selector: #selector(updateShotArrows), name: NSView.boundsDidChangeNotification,
       object: thumbnailScroll.contentView)
     for (arrow, symbol, label, x) in [
-      (previousShots, "chevron.left", L("Předchozí snímky"), CGFloat(14)),
-      (nextShots, "chevron.right", L("Další snímky"), CGFloat(750)),
+      (previousShots, "chevron.left", L("session.previousScreenshots"), CGFloat(14)),
+      (nextShots, "chevron.right", L("session.nextScreenshots"), CGFloat(750)),
     ] {
       arrow.frame = NSRect(x: x, y: 276, width: 36, height: 36)
       arrow.role = .secondary
@@ -206,23 +206,23 @@ final class Composer: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     comment.font = .systemFont(ofSize: 14)
     comment.usesSingleLineMode = true
     comment.lineBreakMode = .byTruncatingTail
-    comment.placeholderString = L("Přidat komentář…")
+    comment.placeholderString = L("session.addCommentEllipsis")
     comment.markdownText = draft.comment
     comment.onExpand = { [weak self] in self?.expandComment() }
     input.addSubview(comment)
     let expand = styledButton(
       "", symbol: "line.3.horizontal", role: .quiet, frame: NSRect(x: 702, y: 4, width: 34, height: 32), target: self,
       action: #selector(expandComment))
-    expand.toolTip = L("Otevřít Markdown editor")
+    expand.toolTip = L("common.openMarkdownEditor")
     input.addSubview(expand)
     view.addSubview(DesignDivider(NSRect(x: 28, y: 78, width: 744, height: 1)))
     let cancel = styledButton(
-      L("Zrušit"), role: .quiet, frame: NSRect(x: 28, y: 22, width: 90, height: 34), target: self,
+      L("common.cancel"), role: .quiet, frame: NSRect(x: 28, y: 22, width: 90, height: 34), target: self,
       action: #selector(cancel))
     cancel.keyEquivalent = "\u{1b}"
     view.addSubview(cancel)
     let save = saveButton
-    save.title = L("Uložit")
+    save.title = L("common.save")
     save.image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil)
     save.imagePosition = .imageLeading
     save.role = .primary
@@ -236,8 +236,8 @@ final class Composer: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     saveMenuButton.target = self
     saveMenuButton.action = #selector(showSaveMenu)
     saveMenuButton.frame = NSRect(x: 742, y: 22, width: 30, height: 34)
-    saveMenuButton.toolTip = L("Další možnosti uložení")
-    saveMenuButton.setAccessibilityLabel(L("Další možnosti uložení"))
+    saveMenuButton.toolTip = L("session.moreSaveOptions")
+    saveMenuButton.setAccessibilityLabel(L("session.moreSaveOptions"))
     view.addSubview(saveMenuButton)
     reloadThumbnails()
     if present { presentScreenshotPanel(window) }
@@ -263,7 +263,7 @@ final class Composer: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     topicPicker.addItems(withTitles: availableTopics.map { $0.displayName })
     // Týmová složka má ikonu týmu.
     for (item, topic) in zip(topicPicker.itemArray, availableTopics) where topic.cloudTeam == true {
-      item.image = NSImage(systemSymbolName: "person.2", accessibilityDescription: L("Týmová složka"))
+      item.image = NSImage(systemSymbolName: "person.2", accessibilityDescription: L("common.teamFolder"))
       item.image?.isTemplate = true
     }
     if let i = availableTopics.firstIndex(where: { $0.id == draft.topic?.id }) { topicPicker.selectItem(at: i) }
@@ -286,7 +286,7 @@ final class Composer: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     let topic = availableTopics[i]
     topicDescription.stringValue =
       topic.detail + (topic.detail.isEmpty ? "" : " · ")
-      + (topic.combined ? L("Jeden společný MD") : L("MD pro každou relaci"))
+      + (topic.combined ? L("session.oneSharedMarkdownFile") : L("session.markdownFileEachSession"))
     topicLink.title = topic.displayName
     topicLink.toolTip = topic.displayName + "\n" + topic.storageKind + (topic.detail.isEmpty ? "" : "\n" + topic.detail)
     topicLink.image = NSImage(systemSymbolName: topic.storageSymbol, accessibilityDescription: topic.storageKind)
@@ -344,7 +344,7 @@ final class Composer: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     recordingState = state
     updateRecordingControls()
   }
-  var stopTitle: String { recordingState == .recording ? L("Zastavit záznam") : L("Zrušit záznam") }
+  var stopTitle: String { recordingState == .recording ? L("common.stopRecording") : L("common.cancelRecording") }
   private func updateRecordingControls() {
     let active = recordingState != .idle
     captureGroup.isHidden = active
@@ -367,12 +367,12 @@ final class Composer: NSObject, NSWindowDelegate, NSTextFieldDelegate {
   }
   // Jediné místo, kde se mění vzhled tlačítka Sdílet odkaz.
   func setCopyLinkState(copied: Bool) {
-    let title = L("Sdílet odkaz…")
+    let title = L("session.shareLinkEllipsis")
     copyLinkButton.title = title
     copyLinkButton.image = NSImage(systemSymbolName: "link", accessibilityDescription: nil)
     copyLinkButton.imagePosition = .imageLeading
     copyLinkButton.role = .quiet
-    copyLinkButton.toolTip = L("Nastavit a zkopírovat odkaz na relaci")
+    copyLinkButton.toolTip = L("session.setUpCopyLink")
     copyLinkButton.setAccessibilityLabel(title)
     copyLinkButton.needsDisplay = true
     layoutContextRow()
@@ -410,11 +410,11 @@ final class Composer: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     let menu = NSMenu()
     menu.autoenablesItems = false
     let fullscreen = NSMenuItem(
-      title: L("Přidat snímek celé obrazovky"), action: #selector(addFullscreenScreenshot), keyEquivalent: "")
+      title: L("session.addFullscreenScreenshot"), action: #selector(addFullscreenScreenshot), keyEquivalent: "")
     fullscreen.target = self
     fullscreen.image = NSImage(systemSymbolName: "display", accessibilityDescription: nil)
     menu.addItem(fullscreen)
-    let record = NSMenuItem(title: L("Nahrát video…"), action: #selector(recordVideo), keyEquivalent: "")
+    let record = NSMenuItem(title: L("common.recordVideoEllipsis"), action: #selector(recordVideo), keyEquivalent: "")
     record.target = self
     record.image = NSImage(systemSymbolName: "record.circle", accessibilityDescription: nil)
     record.isEnabled = onRecord != nil && recordingAvailable()
@@ -477,12 +477,12 @@ final class Composer: NSObject, NSWindowDelegate, NSTextFieldDelegate {
   }
   static func confirmDiscard() -> CancelChoice {
     let alert = NSAlert()
-    alert.messageText = L("Zahodit rozpracovanou poznámku?")
-    alert.informativeText = L("Neuložené snímky a text se ztratí. Můžeš je odložit a později otevřít z menu.")
-    alert.addButton(withTitle: L("Odložit na později"))
-    let discard = alert.addButton(withTitle: L("Zahodit"))
+    alert.messageText = L("session.discardDraftNote")
+    alert.informativeText = L("session.unsavedScreenshotsTextLost")
+    alert.addButton(withTitle: L("session.keepLater"))
+    let discard = alert.addButton(withTitle: L("common.discard"))
     discard.hasDestructiveAction = true
-    let keep = alert.addButton(withTitle: L("Pokračovat v úpravách"))
+    let keep = alert.addButton(withTitle: L("session.keepEditing"))
     keep.keyEquivalent = "\u{1b}"
     alert.window.level = .modalPanel
     switch alert.runModal() {

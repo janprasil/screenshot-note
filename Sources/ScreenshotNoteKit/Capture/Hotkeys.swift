@@ -29,7 +29,8 @@ struct Shortcut: Codable {
     ]
     if let f = functionKeys[key] { return "F\(f)" }
     let special: [UInt32: String] = [
-      36: "↩", 48: "⇥", 49: L("Mezerník"), 51: "⌫", 53: "Esc", 76: "⌤", 114: "Help", 115: "Home", 116: "Page Up",
+      36: "↩", 48: "⇥", 49: L("capture.hotkeys.space"), 51: "⌫", 53: "Esc", 76: "⌤", 114: "Help", 115: "Home",
+      116: "Page Up",
       117: "⌦", 119: "End", 121: "Page Down", 123: "←", 124: "→", 125: "↓", 126: "↑",
     ]
     return special[key] ?? fallback
@@ -134,14 +135,14 @@ func macShortcutsTakenOver() -> Bool { usesMacShortcuts() || SystemScreenshotSho
       SystemScreenshotShortcuts.restore(saved)
       defaults.removeObject(forKey: SystemScreenshotShortcuts.backupKey)
     }
-    showError(L("Zkratky ⇧⌘4, ⇧⌘3 a ⇧⌘5 se nepodařilo převzít. Ponechali jsme předchozí zkratky."))
+    showError(L("capture.hotkeys.notTakeOver4"))
     return false
   }
   // Bez vypnutí systémových zkratek by je macOS dál chytal první; pak je musí vypnout uživatel.
   if !systemOff {
     showError(
       L(
-        "Systémové zkratky pro snímky se nepodařilo vypnout. Vypni je v Nastavení systému → Klávesnice → Klávesové zkratky → Snímky obrazovky; otevřeme ti je."
+        "capture.hotkeys.notTurnOffSystem"
       ))
     if let keyboardSettingsURL { NSWorkspace.shared.open(keyboardSettingsURL) }
   }
@@ -161,7 +162,7 @@ func macShortcutsTakenOver() -> Bool { usesMacShortcuts() || SystemScreenshotSho
   } else {
     showError(
       L(
-        "Systémové zkratky pro snímky se nepodařilo zapnout. Zapni je v Nastavení systému → Klávesnice → Klávesové zkratky → Snímky obrazovky; otevřeme ti je."
+        "capture.hotkeys.notTurnSystemScreenshot"
       ))
     if let keyboardSettingsURL { NSWorkspace.shared.open(keyboardSettingsURL) }
   }
@@ -221,7 +222,7 @@ final class Hotkeys {
       } else if id == 3, UserDefaults.standard.data(forKey: "shortcut3") == nil {
         continue
       } else {
-        errors.append(LF("Zkratka %@ je již obsazená. Změň ji v nastavení.", s.display))
+        errors.append(LF("capture.hotkeys.alreadyUseChangeSettings", s.display))
       }
     }
     monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in

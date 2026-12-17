@@ -114,7 +114,7 @@ final class RegionSelector: NSPanel {
     view.layer?.addSublayer(selection)
     contentView = view
     setFrame(screen.frame, display: true)
-    hint = overlayHint(L("Tažením vyber oblast · Esc zruší"), size: 15)
+    hint = overlayHint(L("capture.recording.dragSelectAreaEsc"), size: 15)
     view.addSubview(hint)
     hint.setFrameOrigin(
       NSPoint(x: (view.bounds.width - hint.frame.width) / 2, y: (view.bounds.height - hint.frame.height) / 2))
@@ -247,7 +247,7 @@ final class CountdownOverlay {
     label.textColor = .white
     label.alignment = .center
     label.frame = NSRect(x: 0, y: 42, width: size.width, height: 120)
-    let hint = NSTextField(labelWithString: L("Esc zruší"))
+    let hint = NSTextField(labelWithString: L("capture.recording.escCancels"))
     hint.font = .systemFont(ofSize: 13, weight: .medium)
     hint.textColor = NSColor.white.withAlphaComponent(0.8)
     hint.alignment = .center
@@ -261,7 +261,7 @@ final class CountdownOverlay {
     panel.contentView = back
     panel.orderFrontRegardless()
     window = panel
-    back.setAccessibilityLabel(LF("Záznam začne za %d s", seconds))
+    back.setAccessibilityLabel(LF("capture.recording.recordingStartsS", seconds))
     var left = seconds
     let tick = Timer(timeInterval: 1, repeats: true) { [weak self] timer in
       left -= 1
@@ -338,7 +338,7 @@ final class RecordingController {
             domain: "ScreenshotNote", code: 44,
             userInfo: [
               NSLocalizedDescriptionKey: L(
-                "Povol Screenshot Note v Nastavení systému → Soukromí a zabezpečení → Záznam obrazovky a spusť záznam znovu."
+                "capture.recording.allowScreenshotNoteSystem"
               )
             ])))
       return
@@ -378,7 +378,7 @@ final class RecordingController {
     if immediate {
       guard let choice = RecordingPreferences.remembered() else {
         reset()
-        onFinish?(.failure(recordingError(L("Obrazovku se nepodařilo najít."))))
+        onFinish?(.failure(recordingError(L("capture.recording.displayNotFound"))))
         return
       }
       proceed(choice)
@@ -406,13 +406,13 @@ final class RecordingController {
       var source: CGRect?
       if target == .window {
         guard let id = window, let scWindow = content.windows.first(where: { $0.windowID == id }) else {
-          throw recordingError(L("Okno v popředí se nepodařilo najít."))
+          throw recordingError(L("capture.recording.frontWindowNotFound"))
         }
         filter = SCContentFilter(desktopIndependentWindow: scWindow)
         points = scWindow.frame.size
       } else {
         guard let display = content.displays.first(where: { $0.displayID == displayID }) ?? content.displays.first
-        else { throw recordingError(L("Obrazovku se nepodařilo najít.")) }
+        else { throw recordingError(L("capture.recording.displayNotFound")) }
         filter = SCContentFilter(display: display, excludingApplications: own, exceptingWindows: [])
         points = CGSize(width: display.width, height: display.height)
         if let region {

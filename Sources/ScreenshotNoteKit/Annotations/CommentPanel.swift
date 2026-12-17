@@ -36,7 +36,8 @@ final class CommentRow: NSControl {
     addSubview(badge)
     let note = NoteEditorBox.oneLine(mark.noteText)
     let text = designLabel(
-      note.isEmpty ? L("Bez komentáře") : note, NSRect(x: 42, y: 4, width: width - 50, height: Self.height - 8),
+      note.isEmpty ? L("annotations.comment.noComment") : note,
+      NSRect(x: 42, y: 4, width: width - 50, height: Self.height - 8),
       size: 12, color: note.isEmpty ? AppPalette.secondary : .labelColor)
     text.maximumNumberOfLines = 2
     text.lineBreakMode = .byTruncatingTail
@@ -134,8 +135,8 @@ final class MarkdownTextArea: NSView {
       frame: NSRect(x: bounds.width - 36, y: bounds.height - 34, width: 30, height: 28), target: self,
       action: #selector(openEditor))
     expand.autoresizingMask = [.minXMargin, .minYMargin]
-    expand.toolTip = L("Otevřít Markdown editor")
-    expand.setAccessibilityLabel(L("Otevřít Markdown editor"))
+    expand.toolTip = L("common.openMarkdownEditor")
+    expand.setAccessibilityLabel(L("common.openMarkdownEditor"))
     shell.addSubview(expand)
   }
   required init?(coder: NSCoder) { nil }
@@ -151,7 +152,7 @@ final class MarkdownTextArea: NSView {
     textView.isEditable = !locked
     textView.isSelectable = !locked
     textView.textColor = locked ? .secondaryLabelColor : .textColor
-    toolTip = locked ? L("Text obsahuje Markdown · kliknutím otevřít Markdown editor") : nil
+    toolTip = locked ? L("annotations.comment.textContainsMarkdownClick") : nil
     window?.invalidateCursorRects(for: textView)
   }
   @objc func openEditor() {
@@ -202,20 +203,21 @@ final class AnnotationCommentPanel: NSView {
     let w = bounds.width
     let top = bounds.height - Self.inset
     let title = designLabel(
-      L("Poznámka ke snímku"), NSRect(x: 0, y: top - 22, width: w, height: 22), size: 13, weight: .semibold)
+      L("common.screenshotNote"), NSRect(x: 0, y: top - 22, width: w, height: 22), size: 13, weight: .semibold)
     title.autoresizingMask = [.width, .minYMargin]
     overview.addSubview(title)
     noteArea.frame = NSRect(x: 0, y: top - 30 - MarkdownTextArea.height, width: w, height: MarkdownTextArea.height)
     noteArea.autoresizingMask = [.width, .minYMargin]
     overview.addSubview(noteArea)
     noteArea.string = note
-    noteView.setAccessibilityLabel(L("Poznámka ke snímku"))
+    noteView.setAccessibilityLabel(L("common.screenshotNote"))
     let below = top - 30 - MarkdownTextArea.height
     let divider = DesignDivider(NSRect(x: 0, y: below - 18, width: w, height: 1))
     divider.autoresizingMask = [.width, .minYMargin]
     overview.addSubview(divider)
     let comments = designLabel(
-      L("Komentáře k anotacím"), NSRect(x: 0, y: below - 52, width: w, height: 22), size: 13, weight: .semibold)
+      L("annotations.comment.annotationComments"), NSRect(x: 0, y: below - 52, width: w, height: 22), size: 13,
+      weight: .semibold)
     comments.autoresizingMask = [.width, .minYMargin]
     overview.addSubview(comments)
     listScroll.frame = NSRect(x: 0, y: 0, width: w, height: max(0, below - 60))
@@ -228,7 +230,7 @@ final class AnnotationCommentPanel: NSView {
     list.autoresizingMask = [.width]
     listScroll.documentView = list
     overview.addSubview(listScroll)
-    empty.stringValue = L("Zatím žádné komentáře. Vyber tvar nástrojem Výběr a v panelu přidej komentář.")
+    empty.stringValue = L("annotations.comment.noCommentsSelectShape")
     empty.font = .systemFont(ofSize: 11)
     empty.textColor = AppPalette.secondary
     empty.frame = NSRect(x: 0, y: below - 108, width: w, height: 48)
@@ -240,7 +242,7 @@ final class AnnotationCommentPanel: NSView {
     let w = bounds.width
     let top = bounds.height - Self.inset
     back = ContextLinkButton(frame: NSRect(x: -8, y: top - 26, width: 200, height: 26))
-    back.title = L("Všechny komentáře")
+    back.title = L("annotations.comment.allComments")
     back.image = NSImage(systemSymbolName: "chevron.left", accessibilityDescription: nil)
     back.target = self
     back.action = #selector(goBack)
@@ -251,7 +253,8 @@ final class AnnotationCommentPanel: NSView {
     detailBadge.autoresizingMask = [.minYMargin]
     detail.addSubview(detailBadge)
     detailTitle = designLabel(
-      L("Komentář k anotaci"), NSRect(x: 36, y: top - 64, width: w - 36, height: 22), size: 14, weight: .semibold)
+      L("annotations.comment.annotationComment"), NSRect(x: 36, y: top - 64, width: w - 36, height: 22), size: 14,
+      weight: .semibold)
     detailTitle.autoresizingMask = [.width, .minYMargin]
     detail.addSubview(detailTitle)
     let field = top - 78 - MarkdownTextArea.height
@@ -267,13 +270,13 @@ final class AnnotationCommentPanel: NSView {
     detail.addSubview(detailText)
     // Uložit hned pod polem: komentář se potvrdí a panel se vrátí na přehled.
     save = styledButton(
-      L("Uložit"), symbol: "checkmark", role: .primary,
+      L("common.save"), symbol: "checkmark", role: .primary,
       frame: NSRect(x: w - 120, y: field - 46, width: 120, height: 34), target: self, action: #selector(finish))
     save.autoresizingMask = [.minXMargin, .minYMargin]
-    save.toolTip = L("Uložit komentář (⌘Enter)")
+    save.toolTip = L("annotations.comment.saveCommentEnter")
     detail.addSubview(save)
     edit = styledButton(
-      L("Přidat komentář"), symbol: "text.bubble", role: .primary,
+      L("annotations.addComment"), symbol: "text.bubble", role: .primary,
       frame: NSRect(x: 0, y: top - 122, width: w, height: 34), target: self, action: #selector(startEdit))
     edit.autoresizingMask = [.width, .minYMargin]
     detail.addSubview(edit)
@@ -309,7 +312,8 @@ final class AnnotationCommentPanel: NSView {
       detailBadge.isHidden = mark.noteNumber == nil
       detailBadge.needsDisplay = true
       detailTitle.frame.origin.x = mark.noteNumber == nil ? 0 : 36
-      detailTitle.stringValue = mark.tool == .element ? L("Popis elementu") : L("Komentář k anotaci")
+      detailTitle.stringValue =
+        mark.tool == .element ? L("annotations.comment.elementDescription") : L("annotations.comment.annotationComment")
       detailText.stringValue = mark.noteText
       detailText.isHidden = editing || mark.noteText.isEmpty
       // Výška textu podle obsahu, tlačítko hned pod ním.
@@ -323,7 +327,8 @@ final class AnnotationCommentPanel: NSView {
       edit.frame.origin.y = mark.noteText.isEmpty ? top - 122 : detailText.frame.minY - 46
       edit.title =
         mark.noteText.isEmpty
-        ? (mark.tool == .element ? L("Přidat popis") : L("Přidat komentář")) : L("Upravit komentář")
+        ? (mark.tool == .element ? L("annotations.comment.addDescription") : L("annotations.addComment"))
+        : L("annotations.editComment")
       return
     }
     overview.isHidden = false

@@ -11,11 +11,13 @@ extension Composer {
     let choices = supported ? subfolderChoices(topic) : []
     if let key = draft.subfolder, !choices.contains(where: { $0.key == key }) { draft.subfolder = nil }
     subfolderLink.isHidden = !supported
-    subfolderLink.title = draft.subfolder.flatMap { subfolderPath($0, in: topic) } ?? L("Bez podsložky")
+    subfolderLink.title =
+      draft.subfolder.flatMap { subfolderPath($0, in: topic) } ?? L("folders.subfolders.noSubfolder")
     subfolderLink.isEnabled = draft.previous == nil
     subfolderLink.toolTip =
-      draft.previous == nil ? L("Podsložka nové relace") : L("Uložená relace zůstává ve své podsložce.")
-    subfolderLink.setAccessibilityLabel(L("Podsložka") + ": " + subfolderLink.title)
+      draft.previous == nil
+      ? L("folders.subfolders.subfolderNewSession") : L("folders.subfolders.savedSessionStaysSubfolder")
+    subfolderLink.setAccessibilityLabel(L("folders.subfolders.subfolder") + ": " + subfolderLink.title)
     subfolderLink.needsDisplay = true
     layoutContextRow()
   }
@@ -32,15 +34,16 @@ extension Composer {
       if key != nil { item.image = NSImage(systemSymbolName: "folder", accessibilityDescription: nil) }
       menu.addItem(item)
     }
-    add(L("Bez podsložky"), nil, depth: 0)
+    add(L("folders.subfolders.noSubfolder"), nil, depth: 0)
     for choice in subfolderChoices(topic) { add(choice.name, choice.key, depth: choice.depth + 1) }
     menu.addItem(.separator())
-    let create = NSMenuItem(title: L("Nová podsložka…"), action: #selector(newSubfolder), keyEquivalent: "")
+    let create = NSMenuItem(
+      title: L("folders.subfolders.newSubfolderEllipsis"), action: #selector(newSubfolder), keyEquivalent: "")
     create.target = self
     create.image = NSImage(systemSymbolName: "folder.badge.plus", accessibilityDescription: nil)
     // Strukturu týmové složky spravuje vlastník nebo správce.
     create.isEnabled = topic.canManageCloudFolder
-    if !create.isEnabled { create.toolTip = L("Podsložky týmové složky spravuje jen vlastník nebo správce týmu.") }
+    if !create.isEnabled { create.toolTip = L("common.onlyTeamOwnersAdmins") }
     menu.addItem(create)
     menu.popUp(below: subfolderLink)
   }
@@ -53,14 +56,14 @@ extension Composer {
   func subfolderAlert(_ topic: Topic) -> (NSAlert, NSTextField, NSPopUpButton, [SubfolderChoice]) {
     let parents = subfolderChoices(topic).filter { $0.depth == 0 }
     let alert = NSAlert()
-    alert.messageText = L("Nová podsložka")
+    alert.messageText = L("folders.subfolders.newSubfolder")
     alert.informativeText =
       topic.cloudFolderID != nil
-      ? L("Podsložka se vytvoří v cloudu a hned potom na tomto Macu.")
-      : L("Podsložka se vytvoří v místním adresáři složky.")
+      ? L("folders.subfolders.subfolderCreatedCloudMac")
+      : L("folders.subfolders.subfolderCreatedFoldersLocal")
     let view = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 94))
     let field = NSTextField(frame: NSRect(x: 0, y: 68, width: 300, height: 24))
-    field.placeholderString = L("Název podsložky")
+    field.placeholderString = L("folders.subfolders.subfolderName")
     view.addSubview(field)
     // Chyba názvu přímo pod polem, Vytvořit jde jen s platným názvem.
     let error = NSTextField(wrappingLabelWithString: "")
@@ -69,8 +72,8 @@ extension Composer {
     error.textColor = .systemRed
     view.addSubview(error)
     let parent = NSPopUpButton(frame: NSRect(x: -2, y: 0, width: 304, height: 26))
-    parent.addItem(withTitle: L("V kořeni složky"))
-    for choice in parents { parent.addItem(withTitle: LF("V podsložce %@", choice.name)) }
+    parent.addItem(withTitle: L("folders.subfolders.folderRoot"))
+    for choice in parents { parent.addItem(withTitle: LF("folders.subfolders.inSubfolder", choice.name)) }
     // Vnořit jde jen do první úrovně; vybraná podsložka je předvolená.
     let current = draft.subfolder.flatMap { key in subfolderChoices(topic).first { $0.key == key } }.flatMap {
       $0.parent ?? $0.key
@@ -78,8 +81,8 @@ extension Composer {
     if let current, let i = parents.firstIndex(where: { $0.key == current }) { parent.selectItem(at: i + 1) }
     view.addSubview(parent)
     alert.accessoryView = view
-    alert.addButton(withTitle: L("Vytvořit"))
-    alert.addButton(withTitle: L("Zrušit"))
+    alert.addButton(withTitle: L("folders.subfolders.create"))
+    alert.addButton(withTitle: L("common.cancel"))
     alert.window.initialFirstResponder = field
     let check = SubfolderNameCheck(field: field, parent: parent, error: error, create: alert.buttons[0]) {
       [weak self] name, index in
@@ -95,13 +98,13 @@ extension Composer {
     if name.isEmpty { return "" }
     guard validNewSubfolderName(name) else {
       return name.lowercased() == "assets"
-        ? L("„assets“ je vyhrazený pro složku obrázků.")
-        : L("Nejvýš 50 písmen, číslic, mezer, pomlček nebo podtržítek.")
+        ? L("folders.subfolders.assetsReservedImagesFolder")
+        : L("folders.subfolders.up50LettersNumbers")
     }
     if subfolderChoices(topic).contains(where: {
       $0.parent == parentKey && subfolderNameKey($0.name) == subfolderNameKey(name)
     }) {
-      return L("Podsložka s tímto názvem už existuje.")
+      return L("common.subfolderNameAlreadyExists")
     }
     return nil
   }
@@ -124,7 +127,7 @@ extension Composer {
       showError(
         problem.isEmpty
           ? L(
-            "Název podsložky: nejvýš 50 písmen, číslic, mezer, pomlček nebo podtržítek. „assets“ je vyhrazený pro složku obrázků."
+            "folders.subfolders.subfolderNameUp50"
           ) : problem)
       return
     }

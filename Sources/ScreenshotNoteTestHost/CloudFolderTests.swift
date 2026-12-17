@@ -616,9 +616,9 @@ import AppKit
   let language = AppLanguage.override
   defer { AppLanguage.override = language }
   let forms = (
-    "Ve složce %@ zmizela %ld relace. Přesunout ji do Koše na webu? Lze ji obnovit 30 dní.",
-    "Ve složce %@ zmizely %ld relace. Přesunout je do Koše na webu? Lze je obnovit 30 dní.",
-    "Ve složce %@ zmizelo %ld relací. Přesunout je do Koše na webu? Lze je obnovit 30 dní."
+    "cloud.folderDialogs.sessionsDisappearedFolderMove.one",
+    "cloud.folderDialogs.sessionsDisappearedFolderMove.few",
+    "cloud.folderDialogs.sessionsDisappearedFolderMove.many"
   )
   AppLanguage.override = "cs"
   assert(

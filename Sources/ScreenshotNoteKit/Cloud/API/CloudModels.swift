@@ -114,12 +114,12 @@ func cloudImage(_ file: URL, density: Bool = true) throws -> Data {
     let width = props[kCGImagePropertyPixelWidth] as? Int, let height = props[kCGImagePropertyPixelHeight] as? Int,
     width > 0, height > 0
   else {
-    throw CloudFailure(L("Snímek nejde načíst jako obrázek. Lokálně zůstává uložený, do cloudu ho nahrát nejde."))
+    throw CloudFailure(L("cloud.api.screenshotCantReadImage"))
   }
   guard width <= 16384, height <= 16384, width * height <= 64_000_000 else {
     throw CloudFailure(
       LF(
-        "Snímek má %ld × %ld px. Cloud přijme nejvýš 16 384 px na stranu a 64 Mpx. Lokálně zůstává uložený.", width,
+        "cloud.api.screenshotPxCloudAccepts", width,
         height))
   }
   guard let image = CGImageSourceCreateImageAtIndex(source, 0, nil), let space = CGColorSpace(name: CGColorSpace.sRGB),
@@ -162,7 +162,7 @@ func cloudImage(_ file: URL, density: Bool = true) throws -> Data {
   }
   guard offset == data.count else { throw CloudFailure.invalid }
   guard clean.count <= 52_428_800 else {
-    throw CloudFailure(L("Snímek je po převodu větší než 50 MB, což je cloudový limit. Lokálně zůstává uložený."))
+    throw CloudFailure(L("cloud.api.afterConversionScreenshotLarger"))
   }
   return clean
 }

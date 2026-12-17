@@ -56,7 +56,7 @@ final class FolderTransfers {
     _ source: Topic, to target: Topic, library: CloudLibrary = .shared, folders: CloudFolders = .shared
   ) async throws -> Bool {
     guard !busy else {
-      throw CloudFailure(L("Přesun složky do cloudu už probíhá. Dokončí se sám, místní složka zůstává dostupná."))
+      throw CloudFailure(L("cloud.transfers.folderMoveCloudAlready"))
     }
     guard let c = library.connection, let owner = c.ownerID, source.cloudFolderID == nil,
       target.cloudOrigin == c.endpoint,
@@ -77,7 +77,7 @@ final class FolderTransfers {
       plan = try JSONDecoder().decode(FolderTransfer.self, from: data)
       guard plan.owner == owner, plan.origin == c.endpoint, plan.source == source,
         plan.target.cloudFolderID == target.cloudFolderID
-      else { throw CloudFailure(L("Pro tuto složku už je rozpracovaný jiný přesun. Nejprve jej dokonči.")) }
+      else { throw CloudFailure(L("cloud.transfers.anotherMoveAlreadyProgress")) }
     } else {
       plan = FolderTransfer(source: source, target: target, owner: owner, origin: c.endpoint)
     }
@@ -125,7 +125,7 @@ final class FolderTransfers {
     let matched = try current.map { session -> (PreviousSession, FolderTransfer.Entry, Bool) in
       let fingerprint = try key(session, source: source)
       guard let found = entry(session, fingerprint) else {
-        throw CloudFailure(L("Obsah místní složky se během přesunu změnil. Spusť kontrolu přesunu znovu."))
+        throw CloudFailure(L("cloud.transfers.localFolderChangedDuring"))
       }
       return (session, found, found.key != fingerprint)
     }

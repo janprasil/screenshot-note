@@ -8,7 +8,7 @@ final class SettingsController: NSObject {
   let browserBridge = NSSwitch()
   let automaticUpdates = NSSwitch()
   let captureSound = NSSwitch()
-  let releaseCandidates = NSButton(checkboxWithTitle: L("Nabízet i testovací verze (RC)"), target: nil, action: nil)
+  let releaseCandidates = NSButton(checkboxWithTitle: L("settings.includeReleaseCandidates"), target: nil, action: nil)
   var hotkeys: Hotkeys
   /// Otevře průvodce prvním spuštěním.
   var showGuide: (() -> Void)?
@@ -42,7 +42,7 @@ final class SettingsController: NSObject {
     window = ScreenshotPanel(
       contentRect: NSRect(x: 0, y: 0, width: 660, height: 512 + extra),
       styleMask: [.titled, .closable, .nonactivatingPanel], backing: .buffered, defer: false)
-    window.title = L("Nastavení")
+    window.title = L("settings.settings")
     window.isReleasedWhenClosed = false
     let view = installDesignRoot(window, headerHeight: 112)
     if let icon = NSImage(contentsOfFile: Bundle.main.path(forResource: "AppIcon", ofType: "icns") ?? "") {
@@ -55,22 +55,27 @@ final class SettingsController: NSObject {
     )
     view.addSubview(
       designLabel(
-        L("Nastavení") + " · "
+        L("settings.settings") + " · "
           + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "4.1"),
         NSRect(x: 88, y: 424 + extra, width: 500, height: 22), size: 12, color: AppPalette.secondary))
     for (symbol, title, detail, y) in [
-      ("folder", L("Složky"), L("Složky a způsob ukládání poznámek."), CGFloat(334)),
-      ("keyboard", L("Klávesové zkratky"), L("Rychlý přístup ke snímání obrazovky."), CGFloat(252)),
-    ].map({ ($0.0, $0.1, $0.2, $0.3 + extra) }) + (phone ? [("iphone", L("iPhone"), "", 252 + lower)] : [])
+      ("folder", L("common.folders"), L("settings.foldersHowNotesSaved"), CGFloat(334)),
+      ("keyboard", L("common.keyboardShortcuts"), L("settings.quickAccessScreenCapture"), CGFloat(252)),
+    ].map({ ($0.0, $0.1, $0.2, $0.3 + extra) }) + (phone ? [("iphone", L("settings.iphone"), "", 252 + lower)] : [])
       + [
-        ("power", L("Spuštění po přihlášení"), L("Ikona a zkratky budou připravené po startu."), CGFloat(170)),
+        ("power", L("common.launchLogin"), L("common.keepMenuIconShortcuts"), CGFloat(170)),
         (
-          "globe", L("Propojení s prohlížečem"), L("Rozšíření pro Chrome přikládá ke snímku kontext stránky."),
+          "globe", L("common.browserConnection"), L("settings.chromeExtensionAttachesPage"),
           CGFloat(88)
-        ), ("speaker.wave.2", L("Zvuk při snímku"), L("Po pořízení snímku zahraje systémový zvuk."), CGFloat(6)),
+        ), ("speaker.wave.2", L("settings.captureSound"), L("settings.playsSystemSoundAfter"), CGFloat(6)),
       ].map({ ($0.0, $0.1, $0.2, $0.3 + lower) })
       + (updates
-        ? [("arrow.triangle.2.circlepath", L("Aktualizace"), L("Automaticky kontrolovat nové verze."), CGFloat(88))]
+        ? [
+          (
+            "arrow.triangle.2.circlepath", L("settings.updates"), L("settings.checkNewVersionsAutomatically"),
+            CGFloat(88)
+          )
+        ]
         : [])
     {
       let badge = DesignSurface(
@@ -94,15 +99,17 @@ final class SettingsController: NSObject {
     if phone {
       view.addSubview(
         styledButton(
-          L("Spravovat iPhony…"), frame: NSRect(x: 446, y: 260 + lower, width: 186, height: 34), target: self,
+          L("settings.manageIphonesEllipsis"), frame: NSRect(x: 446, y: 260 + lower, width: 186, height: 34),
+          target: self,
           action: #selector(showPhones)))
     }
     let topics = styledButton(
-      L("Spravovat…"), frame: NSRect(x: 486, y: 342 + extra, width: 146, height: 34), target: self,
+      L("common.manageEllipsis"), frame: NSRect(x: 486, y: 342 + extra, width: 146, height: 34), target: self,
       action: #selector(showTopics))
     view.addSubview(topics)
     let shortcuts = styledButton(
-      L("Změnit klávesové zkratky…"), frame: NSRect(x: 410, y: 260 + extra, width: 222, height: 34), target: self,
+      L("settings.changeKeyboardShortcutsEllipsis"), frame: NSRect(x: 410, y: 260 + extra, width: 222, height: 34),
+      target: self,
       action: #selector(showShortcuts))
     view.addSubview(shortcuts)
     for y in [CGFloat(318), 236].map({ $0 + extra })
@@ -122,7 +129,7 @@ final class SettingsController: NSObject {
     captureSound.target = self
     captureSound.action = #selector(toggleCaptureSound)
     captureSound.state = CaptureSound.enabled ? .on : .off
-    captureSound.setAccessibilityLabel(L("Zvuk při snímku"))
+    captureSound.setAccessibilityLabel(L("settings.captureSound"))
     view.addSubview(captureSound)
     if updates {
       automaticUpdates.frame = NSRect(x: 584, y: 102, width: 48, height: 28)
@@ -138,14 +145,15 @@ final class SettingsController: NSObject {
     }
     view.addSubview(
       designLabel(
-        L("Zavřením okna zůstane aplikace v systémové liště."), NSRect(x: 28, y: 24, width: 300, height: 22), size: 11,
+        L("settings.closingWindowKeepsApp"), NSRect(x: 28, y: 24, width: 300, height: 22), size: 11,
         color: AppPalette.secondary))
     view.addSubview(
       styledButton(
-        L("Průvodce…"), symbol: "sparkles", role: .quiet, frame: NSRect(x: 342, y: 20, width: 140, height: 32),
+        L("settings.guideEllipsis"), symbol: "sparkles", role: .quiet,
+        frame: NSRect(x: 342, y: 20, width: 140, height: 32),
         target: self, action: #selector(openGuide)))
     let about = styledButton(
-      L("O aplikaci"), symbol: "info.circle", role: .quiet, frame: NSRect(x: 492, y: 20, width: 140, height: 32),
+      L("common.about"), symbol: "info.circle", role: .quiet, frame: NSRect(x: 492, y: 20, width: 140, height: 32),
       target: self, action: #selector(showAbout))
     view.addSubview(about)
     presentAppWindow(window)
@@ -156,7 +164,7 @@ final class SettingsController: NSObject {
     guard LinkFeature.enabled else { return }
     // Export designu nesmí založit skutečné ID Macu.
     let count = isExportingDesign ? 1 : LinkHost.shared.pairedDevices.count
-    phoneDetail.stringValue = LF("Spojení s appkou Screenshot Note pro iPhone. Spárované: %ld.", count)
+    phoneDetail.stringValue = LF("settings.connectionScreenshotNoteIphone", count)
   }
   @objc func showAbout() { AboutController.shared.show() }
   @objc func toggleBrowserBridge() {
@@ -165,7 +173,7 @@ final class SettingsController: NSObject {
       if browserBridge.state == .on && browsers == 0 {
         showError(
           L(
-            "Nenašel jsem Chrome, Edge, Brave, Arc ani Chromium. Propojení se zapíše, až prohlížeč nainstaluješ a znovu spustíš appku."
+            "common.chromeEdgeBraveArc"
           ))
       }
     } catch { showError(error.localizedDescription) }

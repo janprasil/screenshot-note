@@ -83,7 +83,7 @@ import AppKit
     _ = try await store.aiTitle(old)
     assertionFailure("Legacy server accepted")
   } catch let failure as CloudFailure {
-    assert(failure.status == 404 && failure.message == L("Server zatím AI názvy relací nepodporuje."))
+    assert(failure.status == 404 && failure.message == L("cloud.folders.serverNotSupportAi"))
   }
   // Nový server: výchozí vypnuto, zapnutí pošle i verzi potvrzeného textu a uloží se.
   legacy = false
@@ -116,7 +116,7 @@ import AppKit
   } catch let failure as CloudFailure {
     assert(
       failure.code == .planRequired
-        && failure.message == L("AI názvy relací potřebují aktivní cloudový tarif nebo zkušební období."))
+        && failure.message == L("cloud.folders.aiSessionTitlesNeed"))
   }
   assert(store.topics.first { $0.cloudFolderID == personal }!.aiTitle == true)
   for code in [CloudErrorCode.aiDisabled, .aiNoticeOutdated] {
@@ -149,7 +149,7 @@ import AppKit
   let zero = try await store.aiTitle(member)
   assert(
     zero.library_limit == 0 && !zero.includedInPlan && zero.left == 0
-      && TopicSettings.aiTitleQuota(zero) == L("Tarif AI názvy nezahrnuje."))
+      && TopicSettings.aiTitleQuota(zero) == L("folders.settings.titles.planDoesntIncludeAi"))
   print(
     "PASS: AI title folder setting round-trip: legacy server hidden, off by default, PUT {enabled,notice} persisted, kept on folder save, plan error, member cannot change"
   )
@@ -163,7 +163,7 @@ import AppKit
   let old = try decode(#"{"folder_id":"x","enabled":true,"can_change":true,"plan":true,"used":7,"limit":1000}"#)
   assert(old.library_limit == nil && old.remaining == nil && old.scope == nil && old.resetDate == nil)
   assert(old.libraryLimit == 1000 && old.left == 993 && old.includedInPlan && old.available == nil && !old.shared)
-  assert(TopicSettings.aiTitleQuota(old) == LF("Tento měsíc zbývá %ld z %ld AI názvů.", 993, 1000))
+  assert(TopicSettings.aiTitleQuota(old) == LF("folders.settings.titles.aiTitlesLeftMonth", 993, 1000))
   let personal = try decode(
     #"{"enabled":false,"can_change":true,"plan":true,"used":20,"limit":300,"library_limit":300,"remaining":280,"scope":"personal","resets_at":"2027-01-01T00:00:00Z","available":true}"#
   )
@@ -173,30 +173,30 @@ import AppKit
   assert(personal.resetDate == Date(timeIntervalSince1970: 1_798_761_600))
   let personalText = TopicSettings.aiTitleQuota(personal)
   assert(
-    personalText.hasPrefix(LF("Tento měsíc zbývá %ld z %ld AI názvů.", 280, 300))
-      && personalText.count > LF("Tento měsíc zbývá %ld z %ld AI názvů.", 280, 300).count)
+    personalText.hasPrefix(LF("folders.settings.titles.aiTitlesLeftMonth", 280, 300))
+      && personalText.count > LF("folders.settings.titles.aiTitlesLeftMonth", 280, 300).count)
   let team = try decode(
     #"{"enabled":true,"can_change":false,"plan":true,"used":1200,"limit":3000,"library_limit":3000,"remaining":1800,"scope":"team","resets_at":"bad"}"#
   )
   assert(team.shared && team.left == 1800 && team.resetDate == nil)
   assert(
     TopicSettings.aiTitleQuota(team)
-      == LF("Týmu tento měsíc zbývá %ld z %ld AI názvů, sdílí je všichni členové.", 1800, 3000))
+      == LF("folders.settings.titles.teamAiTitlesLeft", 1800, 3000))
   // Nulový limit: server kvůli starším Macům posílá limit 1 a used 1; bez tarifu jiná hláška než s tarifem.
   let zero = try decode(
     #"{"enabled":false,"can_change":true,"plan":false,"used":1,"limit":1,"library_limit":0,"remaining":0,"scope":"personal","resets_at":"2027-01-01T00:00:00Z"}"#
   )
   assert(zero.libraryLimit == 0 && zero.left == 0 && !zero.includedInPlan)
-  assert(TopicSettings.aiTitleQuota(zero) == L("AI názvy potřebují aktivní cloudový tarif nebo zkušební období."))
+  assert(TopicSettings.aiTitleQuota(zero) == L("folders.settings.aiTitlesNeedActive"))
   let excluded = try decode(
     #"{"enabled":true,"can_change":true,"plan":true,"used":1,"limit":1,"library_limit":0,"remaining":0,"scope":"team"}"#
   )
-  assert(TopicSettings.aiTitleQuota(excluded) == L("Tarif AI názvy nezahrnuje."))
+  assert(TopicSettings.aiTitleQuota(excluded) == L("folders.settings.titles.planDoesntIncludeAi"))
   // Globálně vypnuté AI má přednost před limitem.
   let disabled = try decode(
     #"{"enabled":false,"can_change":true,"plan":true,"used":0,"limit":100,"library_limit":100,"remaining":100,"scope":"personal","available":false}"#
   )
-  assert(TopicSettings.aiTitleQuota(disabled) == L("AI názvy relací zatím nejsou dostupné."))
+  assert(TopicSettings.aiTitleQuota(disabled) == L("common.aiSessionTitlesArent"))
   // Přepínač: nulový limit a vypnuto nejde zapnout, zapnuté jde vypnout, nenačtené nastavení se chová jako dřív.
   let toggle = TopicSettings.aiTitleToggleEnabled
   assert(!toggle(true, false, true, false, zero) && toggle(true, false, true, true, zero))

@@ -106,9 +106,9 @@ final class NoteEditorBox: NSView {
     addSubview(scroll)
     for (button, symbol, help, action) in [
       (
-        expandButton, "arrow.up.left.and.arrow.down.right", L("Rozbalit na víceřádkový Markdown"),
+        expandButton, "arrow.up.left.and.arrow.down.right", L("annotations.note.expandMultiLineMarkdown"),
         #selector(toggleExpanded)
-      ), (doneButton, "checkmark.circle.fill", L("Potvrdit komentář (Enter, v rozbaleném ⌘Enter)"), #selector(confirm)),
+      ), (doneButton, "checkmark.circle.fill", L("annotations.note.confirmCommentEnterEnter"), #selector(confirm)),
     ] as [(NSButton, String, String, Selector)] {
       button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: help)
       button.isBordered = false
@@ -184,7 +184,7 @@ final class NoteEditorBox: NSView {
     expandButton.image = NSImage(
       systemSymbolName: value ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
       accessibilityDescription: nil)
-    expandButton.toolTip = value ? L("Sbalit na jeden řádek") : L("Rozbalit na víceřádkový Markdown")
+    expandButton.toolTip = value ? L("annotations.note.collapseOneLine") : L("annotations.note.expandMultiLineMarkdown")
     setFrameSize(NSSize(width: frame.width, height: value ? Self.expandedHeight : Self.collapsedHeight))
   }
   override func setFrameSize(_ newSize: NSSize) {
@@ -251,6 +251,8 @@ extension DrawingView {
     return NSRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!).intersection(
       bounds)
   }
-  func noteButtonTitle(_ mark: Mark) -> String { mark.noteText.isEmpty ? L("Přidat komentář") : L("Upravit komentář") }
+  func noteButtonTitle(_ mark: Mark) -> String {
+    mark.noteText.isEmpty ? L("annotations.addComment") : L("annotations.editComment")
+  }
   @objc func noteButtonPressed() { if let i = selected { startElementNote(i) } }
 }

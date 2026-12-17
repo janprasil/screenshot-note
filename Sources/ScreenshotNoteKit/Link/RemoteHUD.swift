@@ -84,7 +84,7 @@ final class RemoteHUD: NSObject {
     if RemoteSettings.shutterSound { CaptureSound.playAlways() }
     // Dotaz má přednost; karta snímku by ho zakryla.
     guard question == nil else { return }
-    let detail = [LF("%ld. snímek v sérii", index), session].compactMap { $0 }.filter { !$0.isEmpty }.joined(
+    let detail = [LF("link.remote.shotSeries", index), session].compactMap { $0 }.filter { !$0.isEmpty }.joined(
       separator: " · ")
     let card = DesignSurface(
       frame: NSRect(x: 0, y: 0, width: Self.width, height: 64), fill: AppPalette.paper, radius: 14)
@@ -94,7 +94,8 @@ final class RemoteHUD: NSObject {
     icon.contentTintColor = AppPalette.accent
     card.addSubview(icon)
     card.addSubview(
-      designLabel(LF("%@ vyfotil obrazovku", name), NSRect(x: 50, y: 33, width: 296, height: 18), weight: .semibold))
+      designLabel(
+        LF("link.remote.tookScreenshot", name), NSRect(x: 50, y: 33, width: 296, height: 18), weight: .semibold))
     card.addSubview(
       designLabel(detail, NSRect(x: 50, y: 13, width: 296, height: 16), size: 12, color: AppPalette.secondary))
     present(card, interactive: false)
@@ -117,10 +118,10 @@ final class RemoteHUD: NSObject {
     card.addSubview(icon)
     card.addSubview(
       designLabel(
-        LF("%@ si načetl náhled obrazovky", name), NSRect(x: 50, y: 33, width: 296, height: 18), weight: .semibold))
+        LF("link.remote.loadedScreenPreview", name), NSRect(x: 50, y: 33, width: 296, height: 18), weight: .semibold))
     card.addSubview(
       designLabel(
-        L("Malý náhled displejů pro výběr na iPhonu"), NSRect(x: 50, y: 13, width: 296, height: 16), size: 12,
+        L("link.remote.smallDisplayPreviewsChoosing"), NSRect(x: 50, y: 13, width: 296, height: 16), size: 12,
         color: AppPalette.secondary))
     present(card, interactive: false)
     hideTimer?.invalidate()
@@ -160,8 +161,9 @@ final class RemoteHUD: NSObject {
     icon.contentTintColor = AppPalette.accent
     card.addSubview(icon)
     card.addSubview(
-      designLabel(LF("Přijímám z %@", name), NSRect(x: 50, y: 50, width: 296, height: 18), weight: .semibold))
-    let detail = [LF("Položky: %ld", items), session].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+      designLabel(LF("link.remote.receiving", name), NSRect(x: 50, y: 50, width: 296, height: 18), weight: .semibold))
+    let detail = [LF("link.remote.items", items), session].compactMap { $0 }.filter { !$0.isEmpty }.joined(
+      separator: " · ")
     card.addSubview(
       designLabel(detail, NSRect(x: 50, y: 31, width: 296, height: 16), size: 12, color: AppPalette.secondary))
     let bar = NSProgressIndicator(frame: NSRect(x: 50, y: 12, width: 282, height: 12))
@@ -186,11 +188,11 @@ final class RemoteHUD: NSObject {
     let lines = Self.lines(result)
     let title: String
     if result.failure != nil {
-      title = LF("Dávku z %@ se nepodařilo přijmout", name)
+      title = LF("link.remote.couldntReceiveBatch", name)
     } else if result.delivered == 0 {
-      title = LF("Z %@ nepřišlo nic nového", name)
+      title = LF("link.remote.nothingNewCame", name)
     } else {
-      title = LF("Z %@ přišly položky ke kontrole: %ld", name, result.delivered)
+      title = LF("link.remote.itemsReadyReview", name, result.delivered)
     }
     let detail = result.failure == nil ? session : nil
     let height = CGFloat(56 + (detail == nil ? 0 : 18) + lines.count * 18)
@@ -224,19 +226,19 @@ final class RemoteHUD: NSObject {
   static func lines(_ result: BatchResult) -> [String] {
     if let failure = result.failure {
       switch failure {
-      case .diskFull: return [L("Na Macu dochází místo. iPhone to zkusí znovu.")]
-      case .checksumMismatch: return [L("Přenos se poškodil. iPhone dávku pošle znovu.")]
-      case .unknownSession, .noAccess: return [L("Cílová relace není dostupná. Vyber na iPhonu jinou.")]
-      case .internalError: return [L("Položky se nepodařilo převést.")]
+      case .diskFull: return [L("link.remote.macRunningOutSpace")]
+      case .checksumMismatch: return [L("link.remote.transferDamagedIphoneSend")]
+      case .unknownSession, .noAccess: return [L("link.remote.targetSessionIsntAvailable")]
+      case .internalError: return [L("link.remote.itemsCouldntConverted")]
       }
     }
     return result.notices.map { notice in
       switch notice {
-      case .sessionWasTrashed: return L("Relace je v Koši, položky čekají v nové se stejným názvem.")
-      case .folderMissing: return L("Složka už neexistuje, položky čekají ve výchozí složce.")
-      case .subfolderMissing: return L("Podsložka už neexistuje, položky čekají v kořeni složky.")
-      case .duplicatesSkipped: return LF("Přeskočené položky, které už v relaci jsou: %ld", result.skippedDuplicates)
-      case .itemsMissingOnPhone: return L("Některé vybrané položky už v iPhonu nejsou.")
+      case .sessionWasTrashed: return L("link.remote.sessionTrashItemsWait")
+      case .folderMissing: return L("link.remote.folderNoLongerExists")
+      case .subfolderMissing: return L("link.remote.subfolderNoLongerExists")
+      case .duplicatesSkipped: return LF("link.remote.skippedItemsAlreadySession", result.skippedDuplicates)
+      case .itemsMissingOnPhone: return L("link.remote.someSelectedItemsNo")
       }
     }
   }
@@ -257,21 +259,21 @@ final class RemoteHUD: NSObject {
     card.border = AppPalette.stroke
     card.addSubview(
       designLabel(
-        LF("%@ chce vyfotit tuhle obrazovku", name), NSRect(x: 14, y: 80, width: 332, height: 18), weight: .semibold))
+        LF("link.remote.wantsCaptureScreen", name), NSRect(x: 14, y: 80, width: 332, height: 18), weight: .semibold))
     card.addSubview(
       designLabel(
-        L("Zapnuté potvrzování vzdálených snímků."), NSRect(x: 14, y: 60, width: 332, height: 16), size: 12,
+        L("link.remote.confirmingRemoteShots"), NSRect(x: 14, y: 60, width: 332, height: 16), size: 12,
         color: AppPalette.secondary))
     card.addSubview(
       styledButton(
-        L("Odmítnout"), role: .quiet, frame: NSRect(x: 14, y: 12, width: 96, height: 32), target: self,
+        L("link.decline"), role: .quiet, frame: NSRect(x: 14, y: 12, width: 96, height: 32), target: self,
         action: #selector(decline)))
     card.addSubview(
       styledButton(
-        L("Povolit na 10 min"), frame: NSRect(x: 114, y: 12, width: 142, height: 32), target: self,
+        L("link.remote.allow10Min"), frame: NSRect(x: 114, y: 12, width: 142, height: 32), target: self,
         action: #selector(allowForWhile)))
     let allow = styledButton(
-      L("Povolit"), role: .primary, frame: NSRect(x: 260, y: 12, width: 86, height: 32), target: self,
+      L("link.remote.allow"), role: .primary, frame: NSRect(x: 260, y: 12, width: 86, height: 32), target: self,
       action: #selector(allow))
     allow.keyEquivalent = "\r"
     card.addSubview(allow)

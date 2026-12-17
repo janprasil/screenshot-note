@@ -298,7 +298,7 @@ extension CloudFolders {
       _ = try await send(
         endpoint, "/api/v1/folders/" + id.uuidString.lowercased() + "/trash", "POST", c.token, Data("{}".utf8))
     } catch let failure as CloudFailure where failure.status == 404 && failure.code != .notFound {
-      throw CloudFailure(L("Server zatím mazání cloudových složek nepodporuje. Nic se nesmazalo."), status: 404)
+      throw CloudFailure(L("cloud.folders.serverDoesntSupportDeleting"), status: 404)
     } catch let failure as CloudFailure where failure.status == 404 {} catch let failure as CloudFailure {
       throw Self.friendly(failure)
     }

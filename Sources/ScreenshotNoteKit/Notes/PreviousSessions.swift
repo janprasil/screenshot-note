@@ -32,7 +32,7 @@ struct PreviousSession {
   var display: String {
     [
       title, place, localizedImageCount(images.count), URL(fileURLWithPath: target.path).lastPathComponent,
-      LF("Část %ld", section),
+      LF("common.section", section),
     ].compactMap { $0 }.joined(separator: " · ")
   }
 }
@@ -54,7 +54,7 @@ let markdownReadLimit = 67_108_864
 func boundedData(_ url: URL, max: Int) throws -> Data {
   let values = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
   guard values.isRegularFile == true, let size = values.fileSize, size <= max else {
-    throw CloudFailure(L("Soubor je příliš velký nebo není běžný soubor."))
+    throw CloudFailure(L("notes.previous.fileTooLargeNot"))
   }
   return try Data(contentsOf: url, options: .mappedIfSafe)
 }
@@ -475,7 +475,7 @@ func checkedPreviousFile(_ target: PreviousSessionTarget) throws -> String {
       domain: "ScreenshotNote", code: 4,
       userInfo: [
         NSLocalizedDescriptionKey: L(
-          "Původní poznámka se mezitím změnila. Otevři výběr relací a vyber relaci znovu, aby se její nové změny nepřepsaly."
+          "notes.previous.originalNoteChangedOpen"
         )
       ])
   }
@@ -678,7 +678,7 @@ func fallbackFromHiddenFolder(
   next.remote = nil
   folders.notify(
     LF(
-      "Složka %@ už není dostupná. Rozpracovaná relace se uloží do výchozí složky %@.", topic.displayName,
+      "notes.previous.folderNoLongerAvailable", topic.displayName,
       next.topic!.displayName))
   return next
 }

@@ -15,54 +15,54 @@ enum SyncBlock: String, CaseIterable {
   }
   var title: String {
     switch self {
-    case .revoked: return L("Tento Mac je odpojený od cloudu")
-    case .trialEnded: return L("Zkušební období skončilo")
-    case .subscriptionEnded: return L("Předplatné skončilo")
-    case .noPlan: return L("Nahrávání vyžaduje aktivní tarif")
-    case .storageFull: return L("V cloudu není dost místa")
+    case .revoked: return L("cloud.syncBlock.macDisconnectedCloud")
+    case .trialEnded: return L("cloud.syncBlock.trialEnded")
+    case .subscriptionEnded: return L("cloud.syncBlock.subscriptionEnded")
+    case .noPlan: return L("cloud.syncBlock.uploadingNeedsActivePlan")
+    case .storageFull: return L("cloud.syncBlock.notEnoughCloudStorage")
     }
   }
   var message: String {
     switch self {
     case .revoked:
       return L(
-        "Mac byl odebrán z připojených zařízení na webu nebo mu vypršelo připojení. Poznámky ve frontě se nahrají po novém připojení. Nové poznámky do té doby ukládej do lokální složky."
+        "cloud.syncBlock.macRemovedConnectedDevices"
       )
     case .trialEnded:
       return L(
-        "Poznámky do osobních cloudových složek čekají ve frontě na tomto Macu a nahrají se po přechodu na placený plán. Data v cloudu zůstávají. Nebo používej Screenshot Note zdarma jen lokálně."
+        "cloud.syncBlock.notesQueuedUntilPaidPlan"
       )
     case .subscriptionEnded:
       return L(
-        "Platba neproběhla nebo bylo předplatné zrušeno. Poznámky do osobních cloudových složek čekají ve frontě na tomto Macu a nahrají se po obnovení předplatného. Data v cloudu zůstávají."
+        "cloud.syncBlock.paymentFailedSubscriptionCanceled"
       )
     case .noPlan:
       return L(
-        "Poznámky do osobních cloudových složek čekají ve frontě na tomto Macu. Nahrají se, až spustíš zkušební období nebo vybereš plán. Bez cloudu funguje Screenshot Note zdarma."
+        "cloud.syncBlock.notesQueuedUntilTrialOrPlan"
       )
     case .storageFull:
       return L(
-        "Relace se do zbývajícího místa v cloudu nevejde. Poznámky čekají ve frontě na tomto Macu a nahrají se, až uvolníš místo nebo zvýšíš tarif."
+        "cloud.syncBlock.sessionDoesntFitRemaining"
       )
     }
   }
   /// Krátký důvod do menu a okna cloudu.
   var reason: String {
     switch self {
-    case .revoked: return L("Mac je odpojený")
-    case .trialEnded: return L("zkušební období skončilo")
-    case .subscriptionEnded: return L("předplatné skončilo")
-    case .noPlan: return L("chybí tarif")
-    case .storageFull: return L("málo místa v cloudu")
+    case .revoked: return L("cloud.syncBlock.macDisconnected")
+    case .trialEnded: return L("cloud.syncBlock.trialEndedInline")
+    case .subscriptionEnded: return L("cloud.syncBlock.subscriptionEndedInline")
+    case .noPlan: return L("cloud.syncBlock.noPlan")
+    case .storageFull: return L("cloud.syncBlock.lowCloudStorage")
     }
   }
   var primary: String {
     switch self {
-    case .revoked: return L("Připojit znovu")
-    case .trialEnded: return L("Přejít na placený plán")
-    case .subscriptionEnded: return L("Otevřít billing")
-    case .noPlan: return L("Vybrat plán")
-    case .storageFull: return L("Zvýšit tarif")
+    case .revoked: return L("common.reconnect")
+    case .trialEnded: return L("cloud.syncBlock.upgradePaidPlan")
+    case .subscriptionEnded: return L("cloud.syncBlock.openBilling")
+    case .noPlan: return L("cloud.syncBlock.choosePlan")
+    case .storageFull: return L("cloud.syncBlock.upgradePlan")
     }
   }
 }
@@ -137,7 +137,8 @@ final class SyncBlockNotice {
   static func alert(_ block: SyncBlock, localOnly: Bool) -> NSAlert {
     let alert = makeAlert(
       block.title, block.message,
-      buttons: [block.primary] + (localOnly ? [L("Používat jen lokálně")] : []) + [L("Později")], escape: true,
+      buttons: [block.primary] + (localOnly ? [L("cloud.syncBlock.useLocallyOnly")] : []) + [L("common.later")],
+      escape: true,
       onTop: true)
     alert.icon = NSImage(systemSymbolName: "exclamationmark.icloud.fill", accessibilityDescription: nil)?
       .withSymbolConfiguration(
@@ -147,10 +148,10 @@ final class SyncBlockNotice {
   /// Potvrzení odpojení: Odpojit a používat lokálně / Zrušit.
   static func localOnlyConfirmation() -> NSAlert {
     makeAlert(
-      L("Používat Screenshot Note jen lokálně?"),
+      L("cloud.syncBlock.useScreenshotNoteLocally"),
       L(
-        "Mac se odpojí od cloudu. Cloudové složky zůstanou na Macu jako lokální, nic se nesmaže. Poznámky ve frontě zůstanou uložené na Macu. Cloud můžeš kdykoli znovu připojit v Cloudové knihovně."
-      ), buttons: [L("Odpojit a používat lokálně"), L("Zrušit")], escape: true, onTop: true)
+        "cloud.syncBlock.macDisconnectCloudCloud"
+      ), buttons: [L("cloud.syncBlock.disconnectUseLocally"), L("common.cancel")], escape: true, onTop: true)
   }
   static func planURL(_ library: CloudLibrary = .shared) -> URL? {
     library.connection.flatMap { CloudEndpoint($0.endpoint) }?.path("/settings/plan")
@@ -191,7 +192,7 @@ final class SyncBlockNotice {
       outcome = .primary
       if block == .revoked { onReconnect?() } else if let url = Self.planURL(library) { NSWorkspace.shared.open(url) }
     case .alertSecondButtonReturn where localOnly:
-      let busy = L("Cloud právě přenáší data. Zkus odpojení za chvíli znovu.")
+      let busy = L("cloud.syncBlock.cloudTransferringDataRight")
       if library.syncing || library.connecting {
         showError(busy)
         outcome = .busy

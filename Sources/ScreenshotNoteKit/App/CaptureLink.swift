@@ -93,7 +93,7 @@ extension AppDelegate {
       if composer.draft.previous?.session?.lowercased() == id {
         composer.reveal()
       } else {
-        showError(L("Otevřené okno poznámky nejdřív ulož nebo zavři a odkaz z webu otevři znovu."))
+        showError(L("app.link.saveCloseOpenNote"))
       }
       return
     }
@@ -105,7 +105,7 @@ extension AppDelegate {
     if found.topic.cloudFolderID != nil,
       !(UUID(uuidString: id).map { CloudFolders.shared.mayChange($0, topic: found.topic) } ?? false)
     {
-      showError(L("Do této relace nemůžeš přidávat snímky."))
+      showError(L("app.link.cantAddScreenshotsSession"))
       return
     }
     guard !parkedDraftBlocksLink() else { return }
@@ -124,7 +124,7 @@ extension AppDelegate {
   }
 
   static var linkMissing: String {
-    L("Tahle relace na tomto Macu není. Zkontroluj, že je její složka synchronizovaná a stažená, a odkaz otevři znovu.")
+    L("app.link.sessionNotMacCheck")
   }
 
   /// Rozpracovaný koncept má přednost; odkaz ho jen čte, nemění ani neřeší jeho cíl (to dělá běžné otevření z menu).
@@ -136,7 +136,7 @@ extension AppDelegate {
       return true
     }
     if !parked.images.isEmpty || !parked.comment.isEmpty || !(parked.title ?? "").isEmpty {
-      showError(L("Máš rozpracovanou relaci. Ulož ji nebo zahoď a odkaz z webu otevři znovu."))
+      showError(L("app.link.sessionProgressSaveDiscard"))
       return true
     }
     return false
@@ -175,22 +175,23 @@ extension AppDelegate {
         NSApp.activate(ignoringOtherApps: true)
         let choice = ask(
           LF(
-            "Relace „%@“ je ve složce %@, která se na tomto Macu nesynchronizuje.",
-            title.isEmpty ? L("Bez názvu") : title, local.displayName),
+            "app.link.sessionFolderWhichNot",
+            title.isEmpty ? L("common.untitled") : title, local.displayName),
           L(
-            "Po zapnutí synchronizace se relace otevře. Dočasně ji otevřít nejde, změny ve složce bez synchronizace se do cloudu nenahrají."
-          ), buttons: [L("Znovu synchronizovat…"), L("Zrušit")], escape: true)
+            "app.link.turnSyncingSessionOpens"
+          ), buttons: [L("app.link.syncAgainEllipsis"), L("common.cancel")], escape: true)
         guard choice == 0, await FolderDialogs.resumeSync(local) else { return }
         openLinkedSession(id, lookedUp: true)
       case .unmapped(let topic, let title):
         NSApp.activate(ignoringOtherApps: true)
         let choice = ask(
           LF(
-            "Relace „%@“ je ve složce %@, kterou tento Mac nestahuje.", title.isEmpty ? L("Bez názvu") : title,
+            "app.link.sessionFolderWhichMac", title.isEmpty ? L("common.untitled") : title,
             topic.displayName),
           L(
-            "Synchronizace stáhne složku do adresáře na tomto Macu a relaci pak otevře. Můžeš taky otevřít jen tuto relaci: stáhne se do dočasné složky, uložením se změny nahrají do cloudu a po zavření okna se dočasná kopie smaže."
-          ), buttons: [L("Synchronizovat složku…"), L("Otevřít jen tuto relaci"), L("Zrušit")], escape: true)
+            "app.link.syncingDownloadsFolderDirectory"
+          ), buttons: [L("app.link.syncFolderEllipsis"), L("app.link.openOnlySession"), L("common.cancel")],
+          escape: true)
         switch choice {
         case 0:
           guard let mapped = mapLinkedFolder(topic), let folderID = mapped.cloudFolderID else { return }
@@ -225,7 +226,7 @@ extension AppDelegate {
         try FolderDialogs.assign([topic], root: root, folders: .shared)
       } else {
         guard
-          let url = chooseDirectory(message: LF("Vyber místní adresář pro cloudovou složku „%@“.", topic.displayName))
+          let url = chooseDirectory(message: LF("common.chooseLocalDirectoryCloud", topic.displayName))
         else { return nil }
         try CloudFolders.shared.setFolder(topic, path: url.path)
       }
@@ -245,13 +246,13 @@ extension AppDelegate {
       let draft = try await CloudFolders.shared.temporaryCopy(id, topic: topic, root: root)
       guard draft.remote?.mayChange == true else {
         try? fm.removeItem(at: root)
-        showError(L("Do této relace nemůžeš přidávat snímky."))
+        showError(L("app.link.cantAddScreenshotsSession"))
         return
       }
       // Mezitím otevřené okno nebo koncept mají přednost, stejně jako u stažené relace.
       guard composer == nil, !isBusy else {
         try? fm.removeItem(at: root)
-        showError(L("Otevřené okno poznámky nejdřív ulož nebo zavři a odkaz z webu otevři znovu."))
+        showError(L("app.link.saveCloseOpenNote"))
         return
       }
       guard !parkedDraftBlocksLink() else {

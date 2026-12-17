@@ -69,7 +69,7 @@ final class CloudSettings: NSObject, NSWindowDelegate {
     window = panel
     let view = installDesignRoot(panel, headerHeight: 92)
     view.addSubview(
-      designLabel(L("Cloudová knihovna"), NSRect(x: 26, y: 322, width: 510, height: 32), size: 23, weight: .semibold))
+      designLabel(L("common.cloudLibrary"), NSRect(x: 26, y: 322, width: 510, height: 32), size: 23, weight: .semibold))
     subtitle = designLabel("", NSRect(x: 26, y: 292, width: 528, height: 24), size: 12, color: AppPalette.secondary)
     view.addSubview(subtitle)
     // Texty hero, poznámka i stav sdílejí sloupec x84; ikona hero je v okraji.
@@ -100,31 +100,36 @@ final class CloudSettings: NSObject, NSWindowDelegate {
     warningIcon.frame = NSRect(x: 26, y: 110, width: 16, height: 16)
     view.addSubview(warningIcon)
     warning = designLabel(
-      L("Potvrzuj jen párování, které jsi právě spustil na tomto Macu."), NSRect(x: 50, y: 108, width: 504, height: 20),
+      L("common.onlyApprovePairingStarted"), NSRect(x: 50, y: 108, width: 504, height: 20),
       size: 13, weight: .medium, color: .systemOrange)
     view.addSubview(warning)
     view.addSubview(DesignDivider(NSRect(x: 26, y: 68, width: 528, height: 1)))
     connectButton = styledButton(
-      L("Připojit Mac"), role: .primary, frame: .zero, target: self, action: #selector(connect))
-    forget = styledButton(L("Odpojit Mac"), role: .quiet, frame: .zero, target: self, action: #selector(disconnect))
-    retry = styledButton(L("Nahrát teď"), role: .primary, frame: .zero, target: self, action: #selector(sync))
-    browser = styledButton(L("Otevřít web"), frame: .zero, target: self, action: #selector(openBrowser))
+      L("cloud.settings.connectMac"), role: .primary, frame: .zero, target: self, action: #selector(connect))
+    forget = styledButton(
+      L("cloud.settings.disconnectMac"), role: .quiet, frame: .zero, target: self, action: #selector(disconnect))
+    retry = styledButton(
+      L("cloud.settings.uploadNow"), role: .primary, frame: .zero, target: self, action: #selector(sync))
+    browser = styledButton(L("common.openWeb"), frame: .zero, target: self, action: #selector(openBrowser))
     cancel = styledButton(
-      L("Zrušit párování"), role: .quiet, frame: .zero, target: self, action: #selector(cancelPending))
+      L("common.cancelPairing"), role: .quiet, frame: .zero, target: self, action: #selector(cancelPending))
     held = styledButton(
-      L("Zmizelé relace…"), role: .primary, frame: .zero, target: self, action: #selector(resolveHeld))
-    parked = styledButton(L("Odložené…"), role: .primary, frame: .zero, target: self, action: #selector(resolveParked))
+      L("cloud.settings.missingSessionsEllipsis"), role: .primary, frame: .zero, target: self,
+      action: #selector(resolveHeld))
+    parked = styledButton(
+      L("cloud.settings.setAsideEllipsis"), role: .primary, frame: .zero, target: self, action: #selector(resolveParked)
+    )
     plan = styledButton("", role: .primary, frame: .zero, target: self, action: #selector(openPlan))
     for b in [connectButton!, forget!, retry!, browser!, cancel!, held!, parked!, plan!] { view.addSubview(b) }
     setupView.frame = NSRect(x: 0, y: 69, width: 580, height: 219)
     setupView.isHidden = true
     view.addSubview(setupView)
     setupApply = styledButton(
-      L("Synchronizovat"), role: .primary, frame: NSRect(x: 364, y: 20, width: 190, height: 32), target: self,
+      L("common.sync"), role: .primary, frame: NSRect(x: 364, y: 20, width: 190, height: 32), target: self,
       action: #selector(applySetup))
     setupApply.keyEquivalent = "\r"
     setupLater = styledButton(
-      L("Teď ne"), role: .quiet, frame: NSRect(x: 26, y: 20, width: 128, height: 32), target: self,
+      L("common.notNow"), role: .quiet, frame: NSRect(x: 26, y: 20, width: 128, height: 32), target: self,
       action: #selector(skipSetup))
     setupLater.keyEquivalent = "\u{1b}"
     for b in [setupApply!, setupLater!] {
@@ -145,7 +150,7 @@ final class CloudSettings: NSObject, NSWindowDelegate {
         if self.library.connection?.ownerID == nil {
           do { try await self.library.refreshConnection() } catch {
             self.library.lastError =
-              (error as? CloudFailure)?.message ?? L("Připojení nelze ověřit. Zkus to později znovu.")
+              (error as? CloudFailure)?.message ?? L("common.connectionNotVerifiedTry")
           }
         }
         self.refresh()
@@ -169,43 +174,43 @@ final class CloudSettings: NSObject, NSWindowDelegate {
     let teams = SyncBlockNotice.shared.hasTeamFolders()
     switch phase {
     case .disconnected:
-      subtitle.stringValue = L("Zálohuj poznámky do cloudu a měj je i na webu.")
+      subtitle.stringValue = L("cloud.settings.backUpNotesCloud")
       hero.image = symbol("icloud", AppPalette.accent, 34)
-      heroTitle.stringValue = L("Mac zatím není připojený")
-      heroDetail.stringValue = L("Poznámky se ukládají jen na tomto Macu.")
-      footnote.stringValue = L("Lokální poznámky fungují i bez účtu.")
+      heroTitle.stringValue = L("common.macIsntConnected")
+      heroDetail.stringValue = L("cloud.settings.notesStoredOnlyMac")
+      footnote.stringValue = L("common.localNotesWorkWithout")
     case .pending:
-      subtitle.stringValue = L("Dokonči připojení ve webovém prohlížeči.")
+      subtitle.stringValue = L("cloud.settings.finishConnectingWebBrowser")
       hero.image = symbol("link.circle.fill", AppPalette.accent, 34)
-      heroTitle.stringValue = L("Čekám na potvrzení")
-      heroDetail.stringValue = L("Na webu zkontroluj, že se kód shoduje.")
+      heroTitle.stringValue = L("common.waitingConfirmation")
+      heroDetail.stringValue = L("common.webCheckCodeMatches")
       footnote.stringValue = ""
     case .expired:
-      subtitle.stringValue = L("Poznámky ve frontě počkají, dokud Mac znovu nepřipojíš.")
+      subtitle.stringValue = L("cloud.settings.queuedNotesWaitUntil")
       hero.image = symbol("exclamationmark.icloud.fill", .systemOrange, 34)
-      heroTitle.stringValue = L("Připojení vypršelo nebo bylo odvoláno")
+      heroTitle.stringValue = L("common.connectionExpiredRevoked")
       heroDetail.stringValue = library.signedInEmail ?? ""
-      footnote.stringValue = L("Připojit znovu zachová cloudové složky i frontu tohoto Macu.")
+      footnote.stringValue = L("cloud.settings.reconnectingKeepsMacsCloud")
     case .connected:
-      subtitle.stringValue = L("Poznámky se automaticky nahrávají do cloudu.")
+      subtitle.stringValue = L("common.notesUploadCloudAutomatically")
       hero.image = symbol("checkmark.circle.fill", .systemGreen, 34)
-      heroTitle.stringValue = L("Mac je připojený")
+      heroTitle.stringValue = L("common.macConnected")
       heroDetail.stringValue = library.signedInEmail ?? ""
-      footnote.stringValue = L("Odpojení odebere přístup jen z tohoto Macu. Zařízení můžeš odvolat na webu.")
+      footnote.stringValue = L("cloud.settings.disconnectingRemovesAccessOnly")
     }
     if let block {
       // Týmové nahrávání běží dál, jen když žádný tým nečeká na tarif nebo místo.
       subtitle.stringValue =
         !teams
-        ? L("Synchronizace s cloudem je pozastavená.")
+        ? L("cloud.settings.cloudSyncPaused")
         : library.teamBlocked
-          ? L("Nahrávání do osobních složek je pozastavené.")
-          : L("Nahrávání do osobních složek je pozastavené, týmové složky se nahrávají dál.")
+          ? L("cloud.settings.uploadsPersonalFoldersPaused")
+          : L("cloud.settings.uploadsPersonalFoldersPausedTeam")
       hero.image = symbol("exclamationmark.icloud.fill", .systemOrange, 34)
       heroTitle.stringValue = block.title
       footnote.stringValue =
         SyncBlockNotice.shared.offersLocalOnly(block)
-        ? L("Odpojením zůstanou cloudové složky na Macu jako lokální, nic se nesmaže.") : ""
+        ? L("cloud.settings.disconnectingKeepsCloudFolders") : ""
     }
     codeBox.isHidden = phase != .pending
     let raw = phase == .pending ? c?.comparisonCode ?? "" : ""
@@ -231,7 +236,9 @@ final class CloudSettings: NSObject, NSWindowDelegate {
     var tint: NSColor
     var working = false
     if let block {
-      text = block.message + (library.pendingCount > 0 ? "\n" + LF("Čeká na nahrání: %ld", library.pendingCount) : "")
+      text =
+        block.message
+        + (library.pendingCount > 0 ? "\n" + LF("cloud.settings.waitingUpload", library.pendingCount) : "")
       icon = "exclamationmark.triangle.fill"
       tint = .systemOrange
     } else if let error = library.lastError {
@@ -239,31 +246,31 @@ final class CloudSettings: NSObject, NSWindowDelegate {
       icon = "exclamationmark.triangle.fill"
       tint = .systemOrange
     } else if phase == .pending {
-      text = L("Čekám na potvrzení v prohlížeči…")
+      text = L("common.waitingConfirmationBrowserEllipsis")
       icon = ""
       tint = AppPalette.secondary
       working = true
     } else if library.connecting {
-      text = L("Ověřuji připojení…")
+      text = L("cloud.settings.checkingConnectionEllipsis")
       icon = ""
       tint = AppPalette.secondary
       working = true
     } else if phase == .connected && library.syncing {
-      text = L("Nahrávám poznámky…")
+      text = L("cloud.settings.uploadingNotesEllipsis")
       icon = ""
       tint = AppPalette.secondary
       working = true
     } else if phase == .connected && (CloudFolders.shared.syncing || FolderTransfers.shared.busy) {
-      text = L("Synchronizuji složky…")
+      text = L("cloud.settings.syncingFoldersEllipsis")
       icon = ""
       tint = AppPalette.secondary
       working = true
     } else if (phase == .connected || phase == .expired) && library.pendingCount > 0 {
-      text = LF("Čeká na nahrání: %ld", library.pendingCount)
+      text = LF("cloud.settings.waitingUpload", library.pendingCount)
       icon = "clock"
       tint = AppPalette.secondary
     } else if phase == .connected {
-      text = L("Vše je nahrané v cloudu.")
+      text = L("cloud.settings.everythingUploadedCloud")
       icon = "checkmark.icloud"
       tint = .systemGreen
     } else {
@@ -272,7 +279,7 @@ final class CloudSettings: NSObject, NSWindowDelegate {
       tint = AppPalette.secondary
     }
     if parkedCount > 0 {
-      text += (text.isEmpty ? "" : "\n") + LF("Odložené položky: %ld. Vyřeš je tlačítkem Odložené…", parkedCount)
+      text += (text.isEmpty ? "" : "\n") + LF("cloud.settings.setAsideItemsResolve", parkedCount)
       if icon.isEmpty || tint == .systemGreen {
         icon = "exclamationmark.triangle.fill"
         tint = .systemOrange
@@ -282,7 +289,7 @@ final class CloudSettings: NSObject, NSWindowDelegate {
     if library.legacyPendingCount > 0 {
       text +=
         (text.isEmpty ? "" : "\n")
-        + L("Starší nebo nečitelné položky fronty zůstávají lokálně; automaticky se neodesílají.")
+        + L("cloud.settings.olderUnreadableQueuedItems")
     }
     if let error = CloudFolders.shared.lastError { text += (text.isEmpty ? "" : "\n") + error }
     for notice in CloudFolders.shared.notices { text += (text.isEmpty ? "" : "\n") + notice }
@@ -299,7 +306,7 @@ final class CloudSettings: NSObject, NSWindowDelegate {
     let left = NSRect(x: 26, y: 20, width: 128, height: 32)
     connectButton.isHidden = phase != .disconnected && phase != .expired
     connectButton.frame = right
-    connectButton.title = phase == .expired ? L("Připojit znovu") : L("Připojit Mac")
+    connectButton.title = phase == .expired ? L("common.reconnect") : L("cloud.settings.connectMac")
     connectButton.isEnabled = !busy && (phase == .expired || Date() >= library.retryAt)
     cancel.isHidden = phase != .pending
     cancel.frame = left
@@ -428,7 +435,7 @@ final class CloudSettings: NSObject, NSWindowDelegate {
     if !setup.local.isEmpty {
       setupView.addSubview(
         designLabel(
-          L("Nahrát lokální složky do cloudu"), NSRect(x: 26, y: top - 20, width: width, height: 20), size: 13,
+          L("cloud.settings.uploadLocalFoldersCloud"), NSRect(x: 26, y: top - 20, width: width, height: 20), size: 13,
           weight: .semibold))
       let listTop = top - 28
       let listBottom = setup.unmapped.isEmpty ? 14 : 88 as CGFloat
@@ -483,7 +490,7 @@ final class CloudSettings: NSObject, NSWindowDelegate {
     } else {
       let text = NSTextField(
         wrappingLabelWithString: L(
-          "Každá cloudová složka se na tomto Macu ukládá do vlastního adresáře. Vyber nadřazenou složku, podsložky se v ní vytvoří samy."
+          "cloud.settings.eachCloudFolderStored"
         ))
       text.font = .systemFont(ofSize: 13)
       text.textColor = AppPalette.secondary
@@ -505,19 +512,20 @@ final class CloudSettings: NSObject, NSWindowDelegate {
       badge.addSubview(icon)
       let names = setup.unmapped.map(\.displayName).joined(separator: ", ")
       let heading = designLabel(
-        LF("Cloudové složky z účtu (%ld) uložit do", setup.unmapped.count),
+        LF("cloud.settings.saveAccountCloudFolders", setup.unmapped.count),
         NSRect(x: 54, y: 34, width: 300, height: 18), size: 13, weight: .medium)
       heading.toolTip = names
-      heading.setAccessibilityLabel(LF("Cloudové složky z účtu (%ld) uložit do", setup.unmapped.count) + ": " + names)
+      heading.setAccessibilityLabel(LF("cloud.settings.saveAccountCloudFolders", setup.unmapped.count) + ": " + names)
       box.addSubview(heading)
-      let path = setup.root.map { ($0.path as NSString).abbreviatingWithTildeInPath } ?? L("Složka zatím není vybraná.")
+      let path =
+        setup.root.map { ($0.path as NSString).abbreviatingWithTildeInPath } ?? L("cloud.settings.noFolderSelected")
       let detail = designLabel(
         path, NSRect(x: 54, y: 14, width: 300, height: 16), size: 11,
         color: setup.root == nil ? .tertiaryLabelColor : AppPalette.secondary)
       detail.lineBreakMode = .byTruncatingMiddle
       box.addSubview(detail)
       let choose = styledButton(
-        setup.root == nil ? L("Vybrat složku…") : L("Změnit…"),
+        setup.root == nil ? L("cloud.chooseFolderEllipsis") : L("common.changeEllipsis"),
         frame: NSRect(x: width - 14 - 150, y: 15, width: 150, height: 32), target: self, action: #selector(chooseRoot))
       box.addSubview(choose)
       setupRoot = choose
@@ -533,14 +541,14 @@ final class CloudSettings: NSObject, NSWindowDelegate {
       for v: NSView in [hero, heroTitle, heroDetail, footnote, status] { v.isHidden = false }
       return
     }
-    subtitle.stringValue = L("Mac je připojený. Vyber, co se má synchronizovat.")
+    subtitle.stringValue = L("cloud.settings.macConnectedChooseWhat")
     for v: NSView in [
       hero, heroTitle, heroDetail, footnote, codeBox, warning, warningIcon, statusIcon, connectButton, forget, retry,
       browser, cancel, held, parked, plan,
     ] { v.isHidden = true }
     if setup.loading {
       status.isHidden = false
-      status.stringValue = L("Načítám cloudové složky…")
+      status.stringValue = L("cloud.settings.loadingCloudFoldersEllipsis")
       status.textColor = AppPalette.secondary
       status.frame = NSRect(x: 106, y: 184, width: 448, height: 20)
       spinner.frame = NSRect(x: 84, y: 186, width: 16, height: 16)
@@ -574,7 +582,7 @@ final class CloudSettings: NSObject, NSWindowDelegate {
     guard let window else { return }
     let panel = directoryPanel(
       message: L(
-        "V této složce se vytvoří podsložky pojmenované podle cloudových složek. Nové cloudové složky se sem uloží samy; změníš to ve Složkách v menu ⋯."
+        "cloud.subfoldersNamedAfterCloud"
       ))
     panel.beginSheetModal(for: window) { [weak self] response in
       guard let self, response == .OK, let url = panel.url, self.setup != nil else { return }

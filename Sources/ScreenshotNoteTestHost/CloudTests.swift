@@ -495,13 +495,13 @@ func cloudFolderUnitTests() throws {
   let teamLink = await shareFailure("00000000-0000-4000-8000-000000000410")
   assert(
     teamLink?.status == 409 && teamLink?.code == .linkExists
-      && teamLink?.message == L("Relace už má týmový odkaz. Zkopíruj ho nebo ho změň na webu."))
+      && teamLink?.message == L("cloud.share.sessionAlreadyTeamLink"))
   let unpaid = await shareFailure("00000000-0000-4000-8000-000000000402")
   assert(
     unpaid?.status == 402
       && unpaid?.message
         == L(
-          "Veřejné odkazy potřebují aktivní placený tarif, ve zkušebním období nejsou. Tarif vybereš na webu v nastavení."
+          "cloud.share.publicLinksNeedActive"
         )
   )
   let forbidden = await shareFailure("00000000-0000-4000-8000-000000000403")
@@ -509,19 +509,19 @@ func cloudFolderUnitTests() throws {
   let full = await shareFailure("00000000-0000-4000-8000-000000000413")
   assert(
     full?.status == 409 && full?.code == .shareLinkLimit
-      && full?.message == L("Je dosažen limit sdílených odkazů. Odvolej nepotřebný odkaz na webu a zkus to znovu."))
+      && full?.message == L("cloud.share.youveReachedSharedLink"))
   // Web před katalogem kódů posílá limit odkazů jako 413 resource_limit: Mac ho dál hlásí jako limit odkazů.
   // Větev v shareCall zmizí, až produkční web posílá 409 share_link_limit a starší web už nikdo nepoužívá.
   let olderLimit = await shareFailure("00000000-0000-4000-8000-000000000414")
   assert(
     olderLimit?.status == 413 && olderLimit?.code == .resourceLimit
       && olderLimit?.message
-        == L("Je dosažen limit sdílených odkazů. Odvolej nepotřebný odkaz na webu a zkus to znovu.")
+        == L("cloud.share.youveReachedSharedLink")
   )
   let down = await shareFailure("00000000-0000-4000-8000-000000000503")
-  assert(down?.status == 503 && down?.message == L("Sdílení je teď dočasně nedostupné. Zkus to znovu za chvíli."))
+  assert(down?.status == 503 && down?.message == L("cloud.share.sharingTemporarilyUnavailableTry"))
   let bad = await shareFailure("00000000-0000-4000-8000-000000000401")
-  assert(bad?.status == 400 && bad?.message == LF("Odkaz se nepodařilo vytvořit (HTTP %ld).", 400))
+  assert(bad?.status == 400 && bad?.message == LF("cloud.share.couldntCreateLinkHttp", 400))
   let foreign = await shareFailure("00000000-0000-4000-8000-000000000400")
   assert(foreign != nil && foreign?.status == 0)
   let throttled = await shareFailure("00000000-0000-4000-8000-000000000429")
@@ -577,7 +577,8 @@ func cloudFolderUnitTests() throws {
   assert(teamFolders.lastError == nil)
   guard let team = teamFolders.topics.first(where: { $0.cloudTeam == true }) else { throw CloudFailure.invalid }
   assert(
-    team.displayName == LF("%@ · %@", "Fixture tým", "Bugy") && team.cloudRole == "member" && !team.canManageCloudFolder
+    team.displayName == LF("folders.topic.teamFolderName", "Fixture tým", "Bugy") && team.cloudRole == "member"
+      && !team.canManageCloudFolder
       && team.cloudOwnerID != original.ownerID)
   let teamDir = root.appendingPathComponent("team-dir")
   try teamFolders.setFolder(team, path: teamDir.path)

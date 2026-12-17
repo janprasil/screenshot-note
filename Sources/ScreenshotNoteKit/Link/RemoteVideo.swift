@@ -52,7 +52,8 @@ enum RemoteVideo {
         }
         stored.append(
           Part(
-            poster: poster, caption: parts.count > 1 ? LF("Záznam z iPhonu, část %d z %d", index + 1, parts.count) : nil
+            poster: poster,
+            caption: parts.count > 1 ? LF("link.remote.iphoneRecordingPart", index + 1, parts.count) : nil
           ))
       }
     } catch {

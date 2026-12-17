@@ -135,7 +135,7 @@ final class AnnotationEditor: ModalDialog {
         document = try JSONDecoder().decode(AnnotationDocument.self, from: Data(contentsOf: annotationSidecar(url)))
         baseData = document!.base
       } catch {
-        showError(L("Nelze načíst editovatelné anotace: ") + error.localizedDescription)
+        showError(L("annotations.unableLoadEditableAnnotations") + error.localizedDescription)
         return false
       }
     }
@@ -165,15 +165,19 @@ final class AnnotationEditor: ModalDialog {
     let w = min(dimensions.width + notePanel, screen.width - 40)
     let h = note ? min(max(dimensions.height, 540), screen.height - 40) : dimensions.height
     makeWindow(width: w, height: h, style: .resizable)
-    window.title = isVideo ? L("Upravit video") : L("Upravit screenshot")
+    window.title = isVideo ? L("annotations.editVideo") : L("annotations.editScreenshot")
     window.minSize = NSSize(width: min(max(740, notePanel + 460), w), height: min(note ? 540 : 340, h))
     _ = installDesignRoot(window, headerHeight: 62, showClose: false)
-    var labels = [L("Výběr"), L("Kreslit"), L("Šipka"), L("Elipsa"), L("Rámeček"), L("Text"), L("Oříznout")]
+    var labels = [
+      L("annotations.select"), L("annotations.draw"), L("annotations.arrow"), L("annotations.ellipse"),
+      L("annotations.rectangle"), L("annotations.text"), L("annotations.crop"),
+    ]
     var symbols = ["cursorarrow", "pencil.tip", "arrow.up.right", "circle", "rectangle", "textformat", "crop"]
     var helps = [
-      L("Výběr · tažením přesunout, dvojklikem upravit text; komentář přidáš v panelu vpravo"), L("Kreslení"),
-      L("Šipka"), L("Kruh / elipsa"), L("Rámeček"), L("Text přímo do obrázku"),
-      L("Oříznout · tažením označ zachovanou oblast"),
+      L("annotations.selectDragMoveDouble"), L("annotations.drawTooltip"),
+      L("annotations.arrow"), L("annotations.circleEllipse"), L("annotations.rectangle"),
+      L("annotations.typeDirectlyImage"),
+      L("annotations.cropDragSelectArea"),
     ]
     // Video se neořezává; anotace platí pro celý záznam.
     if isVideo {
@@ -188,13 +192,13 @@ final class AnnotationEditor: ModalDialog {
     if !elements.isEmpty {
       tools.append(.element)
       symbols.append("cursorarrow.and.square.on.square.dashed")
-      helps.append(L("Element stránky · klik vybere, opakovaný klik nebo ⌥ rodiče, Esc zruší"))
-      labels.append(L("Element"))
+      helps.append(L("annotations.pageElementClickSelect"))
+      labels.append(L("annotations.element"))
     }
     toolLabels = labels
     let shift = CGFloat(tools.count - 7) * 44
     _ = icon(
-      "arrow.counterclockwise", L("Vrátit poslední úpravu"), #selector(undoMark),
+      "arrow.counterclockwise", L("annotations.undoLastEdit"), #selector(undoMark),
       NSRect(x: 16, y: h - 48, width: 36, height: 34))
     for x in [CGFloat(64), 390 + shift] {
       let divider = DesignDivider(NSRect(x: x, y: h - 43, width: 1, height: 24))
@@ -211,20 +215,22 @@ final class AnnotationEditor: ModalDialog {
       toolButtons.append(b)
     }
     colors.frame = NSRect(x: 406 + shift, y: h - 48, width: 38, height: 34)
-    colors.toolTip = L("Barva vybraného objektu nebo nového tahu")
+    colors.toolTip = L("annotations.colorSelectedObjectNew")
     colors.color = .systemRed
     colors.target = self
     colors.action = #selector(changeColor)
     colors.autoresizingMask = [.minYMargin]
     window.contentView!.addSubview(colors)
     width = icon(
-      "lineweight", L("Tloušťka čáry"), #selector(widthMenu), NSRect(x: 460 + shift, y: h - 48, width: 36, height: 34))
+      "lineweight", L("annotations.lineWidth"), #selector(widthMenu),
+      NSRect(x: 460 + shift, y: h - 48, width: 36, height: 34))
     size = icon(
-      "textformat.size", L("Velikost textu"), #selector(sizeMenu),
+      "textformat.size", L("annotations.textSize"), #selector(sizeMenu),
       NSRect(x: 460 + shift, y: h - 48, width: 36, height: 34))
     textControls.append(size)
-    for (i, pair) in [("bold", L("Tučné písmo")), ("italic", L("Kurzíva")), ("underline", L("Podtržení"))].enumerated()
-    {
+    for (i, pair) in [
+      ("bold", L("common.bold")), ("italic", L("common.italic")), ("underline", L("annotations.underline")),
+    ].enumerated() {
       let b = icon(
         pair.0, pair.1, #selector(changeText(_:)),
         NSRect(x: 504 + shift + CGFloat(i) * 44, y: h - 48, width: 36, height: 34))
@@ -234,7 +240,8 @@ final class AnnotationEditor: ModalDialog {
       textControls.append(b)
     }
     layoutToolbar()
-    let close = icon("xmark", L("Zavřít okno"), #selector(cancel), NSRect(x: w - 56, y: h - 48, width: 36, height: 34))
+    let close = icon(
+      "xmark", L("common.closeWindow"), #selector(cancel), NSRect(x: w - 56, y: h - 48, width: 36, height: 34))
     close.autoresizingMask = [.minXMargin, .minYMargin]
     canvas = DrawingView(
       image: image, frame: NSRect(x: 16, y: 65, width: w - 32 - (note ? notePanel + 12 : 0), height: h - 131))
@@ -271,16 +278,17 @@ final class AnnotationEditor: ModalDialog {
       burnProgress.isDisplayedWhenStopped = false
       burnProgress.frame = NSRect(x: w - 220, y: 27, width: 16, height: 16)
       burnProgress.autoresizingMask = [.minXMargin]
-      burnProgress.setAccessibilityLabel(L("Vkládám anotace do videa…"))
+      burnProgress.setAccessibilityLabel(L("annotations.addingAnnotationsVideoEllipsis"))
       window.contentView!.addSubview(burnProgress)
     }
     let cancel = styledButton(
-      L("Zrušit"), role: .quiet, frame: NSRect(x: 20, y: 18, width: 100, height: 34), target: self,
+      L("common.cancel"), role: .quiet, frame: NSRect(x: 20, y: 18, width: 100, height: 34), target: self,
       action: #selector(cancel))
     cancel.keyEquivalent = "\u{1b}"
     window.contentView!.addSubview(cancel)
     let apply = styledButton(
-      L("Použít úpravy"), symbol: "checkmark", role: .primary, frame: NSRect(x: w - 190, y: 18, width: 170, height: 34),
+      L("annotations.applyChanges"), symbol: "checkmark", role: .primary,
+      frame: NSRect(x: w - 190, y: 18, width: 170, height: 34),
       target: self, action: #selector(apply))
     apply.autoresizingMask = [.minXMargin]
     apply.keyEquivalent = "\r"
@@ -347,7 +355,7 @@ final class AnnotationEditor: ModalDialog {
     guard hasUnsavedChanges else { return }
     guard let url = workingURL, let data = canvas.png() else {
       throw NSError(
-        domain: "ScreenshotNote", code: 6, userInfo: [NSLocalizedDescriptionKey: L("Anotace se nepodařilo uložit.")])
+        domain: "ScreenshotNote", code: 6, userInfo: [NSLocalizedDescriptionKey: L("annotations.notSaveAnnotations")])
     }
     // Video se připraví předem; položka se změní až po zápisu plakátu a anotací.
     let overlay = canvas.overlay()
@@ -416,8 +424,8 @@ final class AnnotationEditor: ModalDialog {
     width.isHidden = ![Tool.pen, .arrow, .ellipse, .rectangle].contains(where: { $0 == context })
     for control in textControls { control.isHidden = !text }
     colors.color = canvas.color
-    width.toolTip = LF("Tloušťka čáry · %ld px", Int(canvas.thickness))
-    size.toolTip = LF("Velikost textu · %ld pt", Int(canvas.fontSize))
+    width.toolTip = LF("annotations.lineWidthPx", Int(canvas.thickness))
+    size.toolTip = LF("annotations.textSizePt", Int(canvas.fontSize))
     for (i, value) in [canvas.bold, canvas.italic, canvas.underline].enumerated() {
       styleButtons[i].state = value ? .on : .off
       styleButtons[i].needsDisplay = true
@@ -436,7 +444,8 @@ final class AnnotationEditor: ModalDialog {
   }
   @objc func widthMenu() {
     if let value = AnnotationValuePicker().run(
-      values: [1, 2, 4, 6, 10, 16], unit: "px", title: L("Tloušťka čáry"), current: canvas.thickness, anchor: width,
+      values: [1, 2, 4, 6, 10, 16], unit: "px", title: L("annotations.lineWidth"), current: canvas.thickness,
+      anchor: width,
       onPresented: onValuePickerPresented)
     {
       canvas.thickness = value
@@ -447,7 +456,8 @@ final class AnnotationEditor: ModalDialog {
   }
   @objc func sizeMenu() {
     if let value = AnnotationValuePicker().run(
-      values: [16, 24, 28, 36, 48, 64], unit: "pt", title: L("Velikost textu"), current: canvas.fontSize, anchor: size,
+      values: [16, 24, 28, 36, 48, 64], unit: "pt", title: L("annotations.textSize"), current: canvas.fontSize,
+      anchor: size,
       onPresented: onValuePickerPresented)
     {
       canvas.fontSize = value

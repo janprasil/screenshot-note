@@ -13,7 +13,7 @@ extension Composer {
       button.tag = i
       button.target = self
       button.action = #selector(edit)
-      button.toolTip = L("Kliknutím zvětšit a upravit")
+      button.toolTip = L("session.thumbnails.clickEnlargeAnnotate")
       thumbnails.addSubview(button)
       buttons.append(button)
       let text = draft.imageNotes?[image] ?? ""
@@ -28,12 +28,12 @@ extension Composer {
       preview.lineBreakMode = .byTruncatingTail
       button.addSubview(preview)
       // Klik na kartu otevře editor anotací a poznámky; hover jen ohraničí kartu.
-      button.setAccessibilityLabel(LF("Snímek %ld · anotace a poznámka", i + 1))
+      button.setAccessibilityLabel(LF("session.thumbnails.screenshotAnnotationsNote", i + 1))
       let remove = styledButton(
         "", symbol: "xmark", role: .quiet, frame: NSRect(x: CGFloat(i) * 238 + 196, y: 198, width: 24, height: 24),
         target: self, action: #selector(removeImage(_:)))
       remove.tag = i
-      remove.toolTip = L("Odebrat tento obrázek z relace")
+      remove.toolTip = L("session.thumbnails.removeScreenshotSession")
       thumbnails.addSubview(remove)
       let video = videoSidecars(root.appendingPathComponent(image))
       let info = fm.fileExists(atPath: video[0].path) ? readVideoInfo(video[1]) : nil
@@ -47,7 +47,7 @@ extension Composer {
           videoDuration(info.durationMs), symbol: "play.rectangle", frame: NSRect(x: x, y: 198, width: 84, height: 24),
           target: self, action: #selector(playVideo(_:)))
         badge.tag = i
-        badge.toolTip = LF("Video %@ – přehrát", videoDuration(info.durationMs))
+        badge.toolTip = LF("session.thumbnails.videoPlay", videoDuration(info.durationMs))
         badge.setAccessibilityLabel(badge.toolTip)
         thumbnails.addSubview(badge)
       }
@@ -55,7 +55,7 @@ extension Composer {
     if draft.images.isEmpty {
       thumbnails.addSubview(
         label(
-          L("Žádný obrázek. Přidej výřez nebo snímek celé obrazovky."), NSRect(x: 8, y: 102, width: 720, height: 24)))
+          L("session.thumbnails.noImageAddRegion"), NSRect(x: 8, y: 102, width: 720, height: 24)))
     }
     laterButton.isEnabled = true
     saveButton.isEnabled = !draft.images.isEmpty
@@ -143,7 +143,7 @@ extension Composer {
           ContextSummary.init)
     }
     let summary = contextSummaries[image] ?? nil
-    let title = L("Kontext")
+    let title = L("common.context")
     let width = min(
       maxWidth,
       (title as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 13, weight: .medium)]).width + 39)
@@ -151,7 +151,7 @@ extension Composer {
       title, symbol: "ladybug", frame: NSRect(x: CGFloat(index) * 238 + 4, y: 198, width: width, height: 24),
       target: self, action: #selector(showContextMenu(_:)))
     badge.tag = index
-    badge.toolTip = L("Kontext z prohlížeče") + (summary.map { ": " + $0.counts } ?? "")
+    badge.toolTip = L("common.browserContext") + (summary.map { ": " + $0.counts } ?? "")
     badge.setAccessibilityLabel(badge.toolTip)
     return badge
   }
@@ -161,13 +161,14 @@ extension Composer {
     menu.autoenablesItems = false
     if let summary = contextSummaries[draft.images[sender.tag]] ?? nil {
       let info = NSMenuItem(
-        title: (summary.url.isEmpty ? L("Kontext z prohlížeče") : summary.url), action: nil, keyEquivalent: "")
+        title: (summary.url.isEmpty ? L("common.browserContext") : summary.url), action: nil, keyEquivalent: "")
       info.isEnabled = false
       info.toolTip = summary.counts
       menu.addItem(info)
       menu.addItem(.separator())
     }
-    let remove = NSMenuItem(title: L("Odebrat kontext"), action: #selector(removeContext(_:)), keyEquivalent: "")
+    let remove = NSMenuItem(
+      title: L("session.thumbnails.removeContext"), action: #selector(removeContext(_:)), keyEquivalent: "")
     remove.target = self
     remove.tag = sender.tag
     remove.image = NSImage(systemSymbolName: "trash", accessibilityDescription: nil)

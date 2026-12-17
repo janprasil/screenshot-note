@@ -11,7 +11,7 @@ final class AboutController: NSObject {
     let panel = ScreenshotPanel(
       contentRect: NSRect(x: 0, y: 0, width: 580, height: 550), styleMask: [.titled, .closable, .nonactivatingPanel],
       backing: .buffered, defer: false)
-    panel.title = L("O aplikaci")
+    panel.title = L("common.about")
     panel.isReleasedWhenClosed = false
     window = panel
     let view = installDesignRoot(panel, headerHeight: 220)
@@ -24,17 +24,18 @@ final class AboutController: NSObject {
     view.addSubview(name)
     let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "4.1"
     let versionLabel = designLabel(
-      LF("Verze %@", version), NSRect(x: 28, y: 346, width: 524, height: 24), size: 12, color: AppPalette.secondary)
+      LF("app.about.version", version), NSRect(x: 28, y: 346, width: 524, height: 24), size: 12,
+      color: AppPalette.secondary)
     versionLabel.alignment = .center
     view.addSubview(versionLabel)
     let subtitle = designLabel(
-      L("Snímky, souvislosti a vaše poznámky."), NSRect(x: 28, y: 290, width: 524, height: 30), size: 17,
+      L("app.about.screenshotsContextNotes"), NSRect(x: 28, y: 290, width: 524, height: 30), size: 17,
       weight: .medium)
     subtitle.alignment = .center
     view.addSubview(subtitle)
     let body = NSTextField(
       wrappingLabelWithString: L(
-        "Screenshot Note uchovává obraz i myšlenku pohromadě. Zachyťte obrazovku, přidejte anotace a uložte relaci jako Markdown do své složky nebo Obsidianu."
+        "app.about.screenshotNoteKeepsImage"
       ))
     body.frame = NSRect(x: 60, y: 209, width: 460, height: 72)
     body.font = .systemFont(ofSize: 13)
@@ -43,8 +44,8 @@ final class AboutController: NSObject {
     view.addSubview(body)
     // Tři body jako jeden blok uprostřed: ikony v jednom sloupci, texty zarovnané vlevo.
     let points = [
-      ("folder", L("Soubory na vašem Macu")), ("doc.plaintext", L("Otevřený formát Markdown")),
-      ("photo.on.rectangle", L("Poznámky u každého snímku")),
+      ("folder", L("app.about.filesMac")), ("doc.plaintext", L("app.about.openMarkdownFormat")),
+      ("photo.on.rectangle", L("app.about.notesEveryScreenshot")),
     ]
     let textWidth =
       points.map { ceil(($0.1 as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12)]).width) + 4 }
@@ -63,14 +64,14 @@ final class AboutController: NSObject {
     view.addSubview(DesignDivider(NSRect(x: 28, y: 78, width: 524, height: 1)))
     view.addSubview(
       styledButton(
-        L("Licence"), role: .quiet, frame: NSRect(x: 22, y: 24, width: 120, height: 34), target: self,
+        L("app.about.licences"), role: .quiet, frame: NSRect(x: 22, y: 24, width: 120, height: 34), target: self,
         action: #selector(openLicences)))
     view.addSubview(
       styledButton(
-        L("Ochrana soukromí"), role: .quiet, frame: NSRect(x: 146, y: 24, width: 170, height: 34), target: self,
+        L("app.about.privacy"), role: .quiet, frame: NSRect(x: 146, y: 24, width: 170, height: 34), target: self,
         action: #selector(openPrivacy)))
     let done = styledButton(
-      L("Hotovo"), role: .primary, frame: NSRect(x: 432, y: 24, width: 120, height: 34), target: self,
+      L("common.done"), role: .primary, frame: NSRect(x: 432, y: 24, width: 120, height: 34), target: self,
       action: #selector(close))
     done.keyEquivalent = "\r"
     view.addSubview(done)

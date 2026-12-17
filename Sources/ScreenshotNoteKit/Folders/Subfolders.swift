@@ -136,7 +136,7 @@ func validLocalSubfolderPath(_ path: String) -> Bool {
 /// Adresář, kam se uloží nová relace místní složky; podsložka se v případě potřeby vytvoří.
 func localSubfolderDirectory(_ topic: Topic, _ key: String?) throws -> URL {
   guard let key, topic.cloudFolderID == nil else { return topic.destination }
-  guard validLocalSubfolderPath(key) else { throw CloudFailure(L("Neplatný název podsložky.")) }
+  guard validLocalSubfolderPath(key) else { throw CloudFailure(L("folders.subfolders.invalidSubfolderName")) }
   let url = topic.destination.appendingPathComponent(key, isDirectory: true)
   try fm.createDirectory(at: url, withIntermediateDirectories: true)
   return url

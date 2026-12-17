@@ -106,7 +106,7 @@ import CryptoKit
     details: Data("{\"a\":1}".utf8))
   original.team = true
   for (failure, message) in [
-    (CloudFolders.friendly(original), L("Byl dosažen limit počtu cloudových složek.")),
+    (CloudFolders.friendly(original), L("cloud.folders.reachedCloudFolderLimit")),
     (original.withMessage("jiný text"), "jiný text"),
   ] {
     assert(

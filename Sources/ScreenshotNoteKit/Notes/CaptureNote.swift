@@ -121,7 +121,7 @@ func readDraft(_ root: URL) throws -> Draft {
   else {
     throw NSError(
       domain: "ScreenshotNote", code: 1,
-      userInfo: [NSLocalizedDescriptionKey: L("Rozpracovaný záznam má chybějící snímky.")])
+      userInfo: [NSLocalizedDescriptionKey: L("notes.someScreenshotsDraftMissing")])
   }
   return draft
 }
@@ -143,12 +143,12 @@ func finish(_ draft: Draft, root: URL, dest: URL, combinedFile: String? = nil, p
   guard !draft.images.isEmpty else {
     throw NSError(
       domain: "ScreenshotNote", code: 2,
-      userInfo: [NSLocalizedDescriptionKey: L("Přidej alespoň jeden screenshot, nebo zvol Pokračovat v relaci.")])
+      userInfo: [NSLocalizedDescriptionKey: L("notes.addLeastOneScreenshot")])
   }
   if let file = combinedFile, URL(fileURLWithPath: file).lastPathComponent != file {
     throw NSError(
       domain: "ScreenshotNote", code: 3,
-      userInfo: [NSLocalizedDescriptionKey: L("Neplatný název společného Markdown souboru.")])
+      userInfo: [NSLocalizedDescriptionKey: L("notes.invalidSharedMarkdownFilename")])
   }
   if let previous = previous { _ = try checkedPreviousFile(previous) }
   let assets = dest.appendingPathComponent("assets", isDirectory: true)

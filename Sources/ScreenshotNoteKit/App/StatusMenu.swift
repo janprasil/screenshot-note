@@ -17,14 +17,14 @@ extension AppDelegate {
     let menu = NSMenu()
     menu.delegate = self
     for (title, symbol, action) in [
-      (L("Vyfotit oblast"), "viewfinder", #selector(area)),
-      (L("Vyfotit celou obrazovku"), "display", #selector(full)),
-      (L("Otevřít relaci"), "square.and.pencil", #selector(resume)),
-      (L("Otevřít složku screenshotů"), "folder", #selector(openFolder(_:))),
-      (L("Cloudová knihovna…"), "icloud", #selector(openCloudSettings)),
-      (L("Nastavení…"), "gearshape", #selector(preferences)),
-      (L("O aplikaci Screenshot Note…"), "info.circle", #selector(aboutApp)),
-      (L("Ukončit"), "power", #selector(quit)),
+      (L("app.menu.captureArea"), "viewfinder", #selector(area)),
+      (L("app.menu.captureFullScreen"), "display", #selector(full)),
+      (L("app.menu.openSession"), "square.and.pencil", #selector(resume)),
+      (L("app.menu.openScreenshotsFolder"), "folder", #selector(openFolder(_:))),
+      (L("app.menu.cloudLibraryEllipsis"), "icloud", #selector(openCloudSettings)),
+      (L("app.menu.settingsEllipsis"), "gearshape", #selector(preferences)),
+      (L("common.aboutScreenshotNoteEllipsis"), "info.circle", #selector(aboutApp)),
+      (L("app.menu.quit"), "power", #selector(quit)),
     ] {
       if symbol == "gearshape" { menu.addItem(.separator()) }
       let entry = NSMenuItem(title: title, action: action, keyEquivalent: "")
@@ -35,7 +35,7 @@ extension AppDelegate {
       menu.addItem(entry)
       if symbol == "info.circle", Updates.shared.isRunning {
         let update = NSMenuItem(
-          title: L("Zkontrolovat aktualizace…"), action: #selector(Updates.checkForUpdates(_:)), keyEquivalent: "")
+          title: L("app.menu.checkUpdatesEllipsis"), action: #selector(Updates.checkForUpdates(_:)), keyEquivalent: "")
         update.target = Updates.shared
         update.image = menuIcon("arrow.triangle.2.circlepath")
         updateEntry = update
@@ -44,7 +44,7 @@ extension AppDelegate {
       if symbol == "icloud" {
         // Odložené položky fronty jsou vidět i bez otevřeného okna cloudu.
         let parked = NSMenuItem(
-          title: L("Odložené cloudové položky…"), action: #selector(openParked), keyEquivalent: "")
+          title: L("app.menu.setAsideCloudItems"), action: #selector(openParked), keyEquivalent: "")
         parked.target = self
         parked.image = menuIcon("exclamationmark.icloud")
         parkedEntry = parked
@@ -61,13 +61,15 @@ extension AppDelegate {
         paused.isHidden = true
         pausedEntry = paused
         menu.addItem(paused)
-        let missing = NSMenuItem(title: L("Chybí adresář složky…"), action: #selector(openMissing), keyEquivalent: "")
+        let missing = NSMenuItem(
+          title: L("app.menu.missingFolderDirectoryEllipsis"), action: #selector(openMissing), keyEquivalent: "")
         missing.target = self
         missing.image = menuIcon("folder.badge.questionmark")
         missing.isHidden = true
         missingEntry = missing
         menu.addItem(missing)
-        let unsaved = NSMenuItem(title: L("Neuložené relace…"), action: #selector(openUnsaved), keyEquivalent: "")
+        let unsaved = NSMenuItem(
+          title: L("app.menu.unsavedSessionsEllipsis"), action: #selector(openUnsaved), keyEquivalent: "")
         unsaved.target = self
         unsaved.image = menuIcon("tray.and.arrow.down")
         unsaved.isHidden = true
@@ -90,13 +92,13 @@ extension AppDelegate {
   @objc func full() { capture(full: true) }
   /// Menu bar: Zastavit záznam (jen během záznamu) a Nahrát video, které otevře nastavení záznamu.
   func addRecordingItems(to menu: NSMenu) {
-    let stop = NSMenuItem(title: L("Zastavit záznam"), action: #selector(stopRecording), keyEquivalent: "")
+    let stop = NSMenuItem(title: L("common.stopRecording"), action: #selector(stopRecording), keyEquivalent: "")
     stop.target = self
     stop.image = menuIcon("stop.circle")
     stop.isHidden = true
     menu.insertItem(stop, at: 0)
     stopEntry = stop
-    let entry = NSMenuItem(title: L("Nahrát video…"), action: #selector(recordFromMenu), keyEquivalent: "")
+    let entry = NSMenuItem(title: L("common.recordVideoEllipsis"), action: #selector(recordFromMenu), keyEquivalent: "")
     entry.target = self
     entry.image = menuIcon("record.circle")
     menu.addItem(entry)
@@ -116,15 +118,17 @@ extension AppDelegate {
     parkedEntry?.isHidden = CloudLibrary.shared.parkedItems.isEmpty
     let block = SyncBlockNotice.shared.current()
     pausedEntry?.isHidden = block == nil
-    if let block { pausedEntry?.title = LF("Synchronizace pozastavena: %@", block.reason) }
+    if let block { pausedEntry?.title = LF("app.menu.syncPaused", block.reason) }
     let missing = FolderDialogs.missingFolders()
     missingEntry?.isHidden = missing.isEmpty
     missingEntry?.title =
-      missing.count == 1 ? LF("Místní adresář složky %@ chybí.", missing[0].displayName) : L("Chybí adresář složky…")
+      missing.count == 1
+      ? LF("common.localDirectoryFolderMissing", missing[0].displayName) : L("app.menu.missingFolderDirectoryEllipsis")
     let unsaved = unsavedQuickSessions().count
     unsavedEntry?.isHidden = unsaved == 0
-    unsavedEntry?.title = LF("Neuložené relace (%d)…", unsaved)
-    updateEntry?.title = Updates.shared.updateWaiting ? L("Nainstalovat aktualizaci…") : L("Zkontrolovat aktualizace…")
+    unsavedEntry?.title = LF("app.menu.unsavedSessionsCountEllipsis", unsaved)
+    updateEntry?.title =
+      Updates.shared.updateWaiting ? L("app.menu.installUpdateEllipsis") : L("app.menu.checkUpdatesEllipsis")
   }
   func updateFolderMenu() {
     guard let entry = folderEntry else { return }
@@ -141,7 +145,7 @@ extension AppDelegate {
       entry.target = self
       entry.representedObject = configuration.folder
     } else {
-      let submenu = NSMenu(title: L("Konfigurace"))
+      let submenu = NSMenu(title: L("common.configurations"))
       submenu.autoenablesItems = false
       for configuration in configurations {
         // Týmová složka má tým v názvu; podtitul říká, kde se ukládá.
@@ -173,12 +177,12 @@ extension AppDelegate {
     if !NSWorkspace.shared.open(folder) {
       throw NSError(
         domain: "ScreenshotNote", code: 47,
-        userInfo: [NSLocalizedDescriptionKey: L("Složku se nepodařilo otevřít: ") + path])
+        userInfo: [NSLocalizedDescriptionKey: L("common.unableOpenFolder") + path])
     }
   }
   @objc func quit() {
     if composer != nil || capturing || recording.state != .idle || deliveringRecording {
-      showError(L("Nejprve ulož nebo zavři rozpracované okno."))
+      showError(L("app.menu.saveCloseCurrentSession"))
       return
     }
     NSApp.terminate(nil)

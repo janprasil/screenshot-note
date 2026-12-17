@@ -14,7 +14,7 @@ extension AppDelegate {
     if request?.saveNow == true {
       do { _ = try quickTopic(request) } catch {
         started?(.failed)
-        notifyLater(L("Uložení se nepodařilo: ") + error.localizedDescription)
+        notifyLater(L("capture.unableSave") + error.localizedDescription)
         return
       }
     }
@@ -57,14 +57,14 @@ extension AppDelegate {
     recordEntry?.isEnabled = !active
     if recording.state == .recording {
       let seconds = Int(recording.elapsed)
-      stopEntry?.title = LF("Zastavit záznam (%@)", videoDuration(seconds * 1000))
+      stopEntry?.title = LF("capture.stopRecording", videoDuration(seconds * 1000))
     } else {
-      stopEntry?.title = L("Zastavit záznam")
+      stopEntry?.title = L("common.stopRecording")
     }
     let symbol = recording.state == .recording ? "record.circle.fill" : active ? "timer" : "camera.viewfinder"
     // Během záznamu barevná ikona (červený kruh, bílá tečka): tint šablony menu bar na tmavém pozadí ignoruje.
     if recording.state == .recording,
-      let image = NSImage(systemSymbolName: symbol, accessibilityDescription: L("Zastavit záznam"))?
+      let image = NSImage(systemSymbolName: symbol, accessibilityDescription: L("common.stopRecording"))?
         .withSymbolConfiguration(
           NSImage.SymbolConfiguration(pointSize: 15, weight: .regular).applying(
             NSImage.SymbolConfiguration(paletteColors: [.white, .systemRed])))
@@ -80,7 +80,7 @@ extension AppDelegate {
       item.menu = active ? nil : statusMenu
       item.button?.target = active ? self : nil
       item.button?.action = active ? #selector(stopRecording) : nil
-      item.button?.toolTip = active ? L("Zastavit záznam") : nil
+      item.button?.toolTip = active ? L("common.stopRecording") : nil
     }
   }
   /// Hotový záznam: poster jako obrázek položky, video a snímky vedle něj, kontext prohlížeče za celou dobu.
@@ -185,7 +185,7 @@ extension AppDelegate {
         }
       } catch {
         if !quick { self.composer?.expandCompact() }
-        showError((quick ? L("Uložení se nepodařilo: ") : "") + error.localizedDescription)
+        showError((quick ? L("capture.unableSave") : "") + error.localizedDescription)
       }
     }
     if let context { context.wait(upTo: 1, deliver) } else { deliver(nil) }
@@ -236,8 +236,8 @@ extension AppDelegate {
     case .stale(let title):
       NSApp.activate(ignoringOtherApps: true)
       let keep = ask(
-        LF("Rozpracovaná relace „%@“ už neexistuje (byla smazána). Co s rozpracovanými změnami?", title),
-        buttons: [L("Uložit jako novou relaci"), L("Zahodit")])
+        LF("capture.draftSessionNoLonger", title),
+        buttons: [L("capture.saveNewSession"), L("common.discard")])
       draft = try applyStaleChoice(draft, keep: keep == 0, root: draftRoot)
     }
     // Složka týmu, ke kterému už přístup není, se vymění za výchozí.
@@ -294,7 +294,7 @@ extension AppDelegate {
       saved += try previousSessions(for: configuration).map { (configuration, $0) }
     }
     saved.sort { $0.1.modified > $1.1.modified }
-    var rows = [SessionChoice(title: L("Nová relace"), detail: L("Vytvořit novou poznámku."))]
+    var rows = [SessionChoice(title: L("common.newSession"), detail: L("common.createNewNote"))]
     rows += saved.map { configuration, session in
       let assets = URL(fileURLWithPath: session.target.path).deletingLastPathComponent().appendingPathComponent(
         "assets")
@@ -304,7 +304,7 @@ extension AppDelegate {
           + (session.comment.isEmpty ? "" : " · " + session.comment),
         images: session.images.map { assets.appendingPathComponent($0) })
     }
-    guard let index = SessionChoiceDialog().run(title: L("Vybrat relaci"), choices: rows) else { return nil }
+    guard let index = SessionChoiceDialog().run(title: L("common.chooseSession"), choices: rows) else { return nil }
     if index == 0 { return Draft(images: [], comment: "", topic: Topics.initialTopic) }
     return try workingDraft(from: saved[index - 1].1, topic: saved[index - 1].0, root: root)
   }
@@ -390,7 +390,7 @@ extension AppDelegate {
       _ = CGRequestScreenCaptureAccess()
       showError(
         L(
-          "Povol Screenshot Note v Nastavení systému → Soukromí a zabezpečení → Záznam obrazovky a spusť snímání znovu."
+          "capture.allowScreenshotNoteSystem"
         ))
       NSWorkspace.shared.open(
         URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
@@ -466,7 +466,7 @@ extension AppDelegate {
             // Výběr oblasti už skončil (Escape řeší selektor), chybějící soubor je selhání.
             finish(.failed)
             if full && status != 0 {
-              showError(L("Screenshot se nepodařilo pořídit. Zkontroluj oprávnění pro záznam obrazovky."))
+              showError(L("capture.unableCaptureScreenCheck"))
             }
             return
           }
@@ -712,8 +712,8 @@ extension AppDelegate {
         }
       } catch {
         showError(
-          L("Uložení se nepodařilo: ") + error.localizedDescription
-            + L("\nOkno zůstává otevřené, můžeš to zkusit znovu."))
+          L("capture.unableSave") + error.localizedDescription
+            + L("capture.windowStayOpenTry"))
         view.window.makeKeyAndOrderFront(nil)
         return
       }
@@ -731,7 +731,7 @@ extension AppDelegate {
           }
         } catch {
           showError(
-            L("Poznámka je uložená lokálně. Cloudovou kopii se nepodařilo připravit.") + " "
+            L("capture.noteSavedLocallyCloud") + " "
               + error.localizedDescription)
         }
       }
@@ -765,7 +765,7 @@ extension AppDelegate {
       else { throw CloudFailure.invalid }
       guard remote.mayChange else {
         throw CloudFailure(
-          L("Do cizí relace v týmové složce smí snímky přidat jen autor nebo správce. Ulož je jako novou relaci."))
+          L("capture.onlyAuthorAdminAdd"))
       }
       if stored.images.count == remote.shas.count {
         try CloudLibrary.shared.enqueueEdit(
@@ -780,21 +780,21 @@ extension AppDelegate {
     }
     guard let (id, shas) = CloudFolders.shared.serverImages(for: previous, topic: topic) else {
       throw CloudFailure(
-        L("Relaci zatím nejde doplnit, protože její cloudová kopie není stažená. Zkus to po synchronizaci."))
+        L("capture.sessionCantExtendedBecause"))
     }
     // Cizí relace v týmové složce: text zůstane jen v místním souboru, snímky přidat nejde.
     if !CloudFolders.shared.mayChange(id, topic: topic) {
       guard stored.images.count == shas.count else {
         throw CloudFailure(
-          L("Do cizí relace v týmové složce smí snímky přidat jen autor nebo správce. Ulož je jako novou relaci."))
+          L("capture.onlyAuthorAdminAdd"))
       }
       CloudFolders.shared.keepLocalEdit(id, CloudLibrary.editFields(stored))
-      CloudFolders.shared.notify(L("Úprava cizí relace v týmové složce zůstala jen v místním souboru."))
+      CloudFolders.shared.notify(L("common.editAnotherMembersTeam"))
     } else if stored.images.count == shas.count {
       // Bez nových snímků jde jen o úpravu textu (PATCH s revizí).
       guard let (original, revision) = CloudFolders.shared.editBase(id, topic: topic) else {
         throw CloudFailure(
-          L("Relaci zatím nejde doplnit, protože její cloudová kopie není stažená. Zkus to po synchronizaci."))
+          L("capture.sessionCantExtendedBecause"))
       }
       try CloudLibrary.shared.enqueueEdit(
         stored, root: root, sessionID: id, base: shas, original: original, revision: revision,
@@ -822,14 +822,14 @@ extension AppDelegate {
       image.lockFocus()
       NSColor.windowBackgroundColor.setFill()
       NSRect(x: 0, y: 0, width: 1000, height: 600).fill()
-      (L("Ukázkový screenshot") as NSString).draw(
+      (L("capture.sampleScreenshot") as NSString).draw(
         at: NSPoint(x: 80, y: 300),
         withAttributes: [.font: NSFont.systemFont(ofSize: 36), .foregroundColor: NSColor.labelColor])
       image.unlockFocus()
       let rep = NSBitmapImageRep(data: image.tiffRepresentation!)!
       try rep.representation(using: .png, properties: [:])!.write(to: root.appendingPathComponent("preview.png"))
       present(
-        Draft(images: ["preview.png"], comment: L("Poznámka k zachycenému obsahu."), title: L("Ukázková poznámka")),
+        Draft(images: ["preview.png"], comment: L("capture.noteAboutCapturedContent"), title: L("capture.sampleNote")),
         root: root)
     } catch { showError(error.localizedDescription) }
   }

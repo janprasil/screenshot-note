@@ -149,7 +149,7 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
     guard writer.canAdd(input) else {
       throw NSError(
         domain: "ScreenshotNote", code: 40,
-        userInfo: [NSLocalizedDescriptionKey: L("Záznam videa se nepodařilo připravit.")])
+        userInfo: [NSLocalizedDescriptionKey: L("capture.recording.videoRecordingNotPrepared")])
     }
     writer.add(input)
   }
@@ -220,7 +220,7 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
       throw failure
         ?? NSError(
           domain: "ScreenshotNote", code: 41,
-          userInfo: [NSLocalizedDescriptionKey: L("Záznam neobsahuje žádný snímek.")])
+          userInfo: [NSLocalizedDescriptionKey: L("capture.recording.recordingContainsNoFrames")])
     }
     let now = CMClockGetTime(CMClockGetHostTimeClock())
     let end = CMTimeMinimum(now, start + CMTime(seconds: limit, preferredTimescale: 600))

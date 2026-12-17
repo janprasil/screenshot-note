@@ -79,7 +79,7 @@ extension CloudFolders {
       if kept > 0 {
         notify(
           LF(
-            "Smazání ve složce %@ zůstává jen na tomto Macu: cizí relace v týmové složce smí do Koše přesunout jen autor nebo správce.",
+            "cloud.folders.deletionsFolderStayMac",
             topic.displayName))
       }
     }
@@ -318,7 +318,7 @@ extension CloudFolders {
       if !ask && location == nil && record.confirmed != true, let post = onTrashedQuietly {
         post(next, topic)
       } else {
-        notify(LF("Relace „%@“ přesunuta do Koše na webu (lze obnovit 30 dní).", record.title))
+        notify(LF("cloud.sessionMovedWebTrash", record.title))
       }
     }
     var remaining = active.filter {

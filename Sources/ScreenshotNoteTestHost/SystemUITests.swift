@@ -77,7 +77,8 @@ func pickerAndAlertTests() {
   let start = fm.temporaryDirectory
   let picker = directoryPanel(message: "m", start: start)
   assert(
-    picker.canChooseDirectories && !picker.canChooseFiles && picker.canCreateDirectories && picker.prompt == L("Vybrat")
+    picker.canChooseDirectories && !picker.canChooseFiles && picker.canCreateDirectories
+      && picker.prompt == L("ui.choose")
       && picker.message == "m" && picker.directoryURL?.standardizedFileURL == start.standardizedFileURL)
   let systemPrompt = NSOpenPanel().prompt
   assert(directoryPanel(prompt: nil).prompt == systemPrompt && directoryPanel(prompt: "p").prompt == "p")

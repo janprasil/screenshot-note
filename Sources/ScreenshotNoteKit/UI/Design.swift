@@ -223,8 +223,8 @@ func installDesignRoot(_ window: NSWindow, headerHeight: CGFloat = 106, showClos
       frame: NSRect(x: root.bounds.width - 44, y: root.bounds.height - 42, width: 28, height: 28),
       target: WindowChromeActions.shared, action: #selector(WindowChromeActions.close(_:)))
     close.autoresizingMask = [.minXMargin, .minYMargin]
-    close.toolTip = L("Zavřít okno")
-    close.setAccessibilityLabel(L("Zavřít okno"))
+    close.toolTip = L("common.closeWindow")
+    close.setAccessibilityLabel(L("common.closeWindow"))
     root.closeControl = close
     root.addSubview(close)
   }

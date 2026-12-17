@@ -2,10 +2,10 @@ import AppIntents
 import ScreenshotNoteKit
 
 // Metadata akcí generuje build.sh (appintentsmetadataprocessor) jen z tohoto modulu.
-// Texty jsou klíče z Localizable.strings (český originál = klíč), systém je překládá z bundlu.
+// Texts are Localizable.strings keys in English (Apple convention); the system translates them from the bundle.
 
 struct FolderEntity: AppEntity {
-  static var typeDisplayRepresentation: TypeDisplayRepresentation = "Složka"
+  static var typeDisplayRepresentation: TypeDisplayRepresentation = "Folder"
   static var defaultQuery = FolderQuery()
   let id: String
   let name: String
@@ -27,15 +27,15 @@ extension FolderEntity {
 }
 
 struct CaptureAreaIntent: AppIntent {
-  static var title: LocalizedStringResource = "Vyfotit oblast"
+  static var title: LocalizedStringResource = "Capture area"
   static var description = IntentDescription(
-    "Vybere oblast obrazovky a přidá snímek do rozpracované relace, nebo ho hned uloží jako novou relaci. Složka platí jen pro novou relaci, nadpis jen pro relaci bez nadpisu."
+    "Selects an area of the screen and adds the screenshot to the current session, or saves it right away as a new session. The folder applies only to a new session, the heading only to a session without one."
   )
   static var openAppWhenRun = true
-  @Parameter(title: "Složka") var folder: FolderEntity?
-  @Parameter(title: "Nadpis") var heading: String?
-  @Parameter(title: "Poznámka ke snímku") var note: String?
-  @Parameter(title: "Hned uložit jako novou relaci", default: false) var saveNow: Bool
+  @Parameter(title: "Folder") var folder: FolderEntity?
+  @Parameter(title: "Title") var heading: String?
+  @Parameter(title: "Screenshot note") var note: String?
+  @Parameter(title: "Save right away as a new session", default: false) var saveNow: Bool
   @MainActor func perform() async throws -> some IntentResult {
     try await AppActions.capture(
       full: false, request: CaptureRequest(folderID: folder?.id, title: heading, note: note, saveNow: saveNow))
@@ -44,15 +44,15 @@ struct CaptureAreaIntent: AppIntent {
 }
 
 struct CaptureFullScreenIntent: AppIntent {
-  static var title: LocalizedStringResource = "Vyfotit celou obrazovku"
+  static var title: LocalizedStringResource = "Capture full screen"
   static var description = IntentDescription(
-    "Vyfotí celou obrazovku stejně jako položka v menu a přidá snímek do rozpracované relace, nebo ho hned uloží jako novou relaci. Složka platí jen pro novou relaci, nadpis jen pro relaci bez nadpisu."
+    "Captures the full screen like the menu item and adds the screenshot to the current session, or saves it right away as a new session. The folder applies only to a new session, the heading only to a session without one."
   )
   static var openAppWhenRun = true
-  @Parameter(title: "Složka") var folder: FolderEntity?
-  @Parameter(title: "Nadpis") var heading: String?
-  @Parameter(title: "Poznámka ke snímku") var note: String?
-  @Parameter(title: "Hned uložit jako novou relaci", default: false) var saveNow: Bool
+  @Parameter(title: "Folder") var folder: FolderEntity?
+  @Parameter(title: "Title") var heading: String?
+  @Parameter(title: "Screenshot note") var note: String?
+  @Parameter(title: "Save right away as a new session", default: false) var saveNow: Bool
   @MainActor func perform() async throws -> some IntentResult {
     try await AppActions.capture(
       full: true, request: CaptureRequest(folderID: folder?.id, title: heading, note: note, saveNow: saveNow))
@@ -68,24 +68,24 @@ enum RecordingLength: Int, AppEnum {
   case s30 = 30
   case s45 = 45
   case s60 = 60
-  static var typeDisplayRepresentation: TypeDisplayRepresentation = "Délka záznamu"
+  static var typeDisplayRepresentation: TypeDisplayRepresentation = "Recording length"
   static var caseDisplayRepresentations: [RecordingLength: DisplayRepresentation] = [
     .s5: "5 s", .s10: "10 s", .s15: "15 s", .s30: "30 s", .s45: "45 s", .s60: "60 s",
   ]
 }
 
 struct RecordScreenIntent: AppIntent {
-  static var title: LocalizedStringResource = "Nahrát video"
+  static var title: LocalizedStringResource = "Record video"
   static var description = IntentDescription(
-    "Nahraje obrazovku. Bez délky záznam ukončíš sám, nejdéle po 60 sekundách. Spustit hned přeskočí nastavení a použije poslední volbu (obrazovka nebo oblast, odpočet)."
+    "Records the screen. Without a length you stop the recording yourself, at most after 60 seconds. Start immediately skips the setup and uses the last choice (screen or area, countdown)."
   )
   static var openAppWhenRun = true
-  @Parameter(title: "Složka") var folder: FolderEntity?
-  @Parameter(title: "Maximální délka") var length: RecordingLength?
-  @Parameter(title: "Spustit hned", default: false) var immediate: Bool
-  @Parameter(title: "Nadpis") var heading: String?
-  @Parameter(title: "Poznámka ke snímku") var note: String?
-  @Parameter(title: "Hned uložit jako novou relaci", default: false) var saveNow: Bool
+  @Parameter(title: "Folder") var folder: FolderEntity?
+  @Parameter(title: "Maximum length") var length: RecordingLength?
+  @Parameter(title: "Start immediately", default: false) var immediate: Bool
+  @Parameter(title: "Title") var heading: String?
+  @Parameter(title: "Screenshot note") var note: String?
+  @Parameter(title: "Save right away as a new session", default: false) var saveNow: Bool
   @MainActor func perform() async throws -> some IntentResult {
     try await AppActions.record(
       request: CaptureRequest(folderID: folder?.id, title: heading, note: note, saveNow: saveNow),
@@ -95,8 +95,8 @@ struct RecordScreenIntent: AppIntent {
 }
 
 struct ResumeDraftIntent: AppIntent {
-  static var title: LocalizedStringResource = "Otevřít relaci"
-  static var description = IntentDescription("Otevře rozpracovanou relaci nebo výběr uložených relací.")
+  static var title: LocalizedStringResource = "Open a session"
+  static var description = IntentDescription("Opens the current session or a list of saved sessions.")
   static var openAppWhenRun = true
   @MainActor func perform() async throws -> some IntentResult {
     try AppActions.resume()
@@ -105,9 +105,9 @@ struct ResumeDraftIntent: AppIntent {
 }
 
 struct OpenFolderIntent: AppIntent {
-  static var title: LocalizedStringResource = "Otevřít složku ve Finderu"
-  static var description = IntentDescription("Otevře místní adresář složky ve Finderu.")
-  @Parameter(title: "Složka") var folder: FolderEntity
+  static var title: LocalizedStringResource = "Open folder in Finder"
+  static var description = IntentDescription("Opens the folder’s local directory in Finder.")
+  @Parameter(title: "Folder") var folder: FolderEntity
   @MainActor func perform() async throws -> some IntentResult {
     try AppActions.openFolder(folder.id)
     return .result()
@@ -119,15 +119,15 @@ struct ScreenshotNoteShortcuts: AppShortcutsProvider {
     AppShortcut(
       intent: CaptureAreaIntent(),
       phrases: ["Capture area with \(.applicationName)", "Screenshot an area with \(.applicationName)"],
-      shortTitle: "Vyfotit oblast", systemImageName: "viewfinder")
+      shortTitle: "Capture area", systemImageName: "viewfinder")
     AppShortcut(
       intent: CaptureFullScreenIntent(), phrases: ["Capture full screen with \(.applicationName)"],
-      shortTitle: "Vyfotit celou obrazovku", systemImageName: "display")
+      shortTitle: "Capture full screen", systemImageName: "display")
     AppShortcut(
-      intent: RecordScreenIntent(), phrases: ["Record video with \(.applicationName)"], shortTitle: "Nahrát video",
+      intent: RecordScreenIntent(), phrases: ["Record video with \(.applicationName)"], shortTitle: "Record video",
       systemImageName: "record.circle")
     AppShortcut(
-      intent: ResumeDraftIntent(), phrases: ["Open a session in \(.applicationName)"], shortTitle: "Otevřít relaci",
+      intent: ResumeDraftIntent(), phrases: ["Open a session in \(.applicationName)"], shortTitle: "Open a session",
       systemImageName: "square.and.pencil")
   }
 }

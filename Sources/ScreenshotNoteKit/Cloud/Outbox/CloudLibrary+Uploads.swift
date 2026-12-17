@@ -139,7 +139,7 @@ extension CloudLibrary {
     try requireAccount()
     guard let c = connection, let owner = c.ownerID else { throw CloudFailure.invalid }
     guard (1...30).contains(draft.images.count) else {
-      throw CloudFailure(L("Cloudová relace může obsahovat 1 až 30 snímků. Lokální ukládání tento limit nemá."))
+      throw CloudFailure(L("cloud.uploads.cloudSessionContain1"))
     }
     let id = sessionID
     let title = draft.title?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -147,13 +147,13 @@ extension CloudLibrary {
     // Nová cloudová relace musí patřit do cloudové složky.
     guard base != nil || draft.topic?.cloudFolderID != nil else {
       throw CloudFailure(
-        L("Do cloudu lze ukládat jen do cloudové složky. Vyber cloudovou složku; poznámka zůstává uložená lokálně."),
+        L("cloud.uploads.cloudSavesNeedCloud"),
         code: .folderRequired)
     }
     if base == nil && isCommitted(id, folder: draft.topic?.cloudFolderID) { return id }
     if let base {
       guard draft.images.count > base.count else {
-        throw CloudFailure(L("Přidej do cloudové relace alespoň jeden nový snímek."))
+        throw CloudFailure(L("cloud.uploads.addLeastOneNew"))
       }
     }
     // Selektor a texty prvků jdou do cloudu jen se zapnutým kontextem složky.
@@ -178,7 +178,7 @@ extension CloudLibrary {
     guard valid(heading, 500, 2000), valid(draft.comment, 100000, 100000), valid(config, 200, 800),
       valid(template, 100000, 100000),
       captions.allSatisfy(CloudManifest.captionWithinLimits)
-    else { throw CloudFailure(L("Text relace překračuje cloudový limit. Lokální data zůstávají zachovaná.")) }
+    else { throw CloudFailure(L("cloud.sessionTextExceedsCloud")) }
     let staging = queue.appendingPathComponent("." + id.uuidString, isDirectory: true)
     try? fm.removeItem(at: staging)
     try fm.createDirectory(at: staging, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -206,14 +206,14 @@ extension CloudLibrary {
         data = raw
         guard sessionFingerprint(data) == base[index] else {
           throw CloudFailure(
-            L("U cloudové relace lze jen přidávat nové snímky. Původní snímky nelze upravit, odebrat ani přeřadit."))
+            L("cloud.onlyAddNewScreenshots"))
         }
       } else {
         data = try cloudImage(root.appendingPathComponent(filename))
       }
       bytes += data.count
       guard bytes <= 100_000_000 else {
-        throw CloudFailure(L("Relace překračuje limit 100 MB pro jeden cloudový přenos."))
+        throw CloudFailure(L("cloud.uploads.sessionExceeds100Mb"))
       }
       try data.write(to: staging.appendingPathComponent("\(index + 1).png"), options: .atomic)
       images.append(.init(index: index + 1, bytes: data.count, sha256: sessionFingerprint(data)))
@@ -252,7 +252,7 @@ extension CloudLibrary {
       {
         throw CloudFailure(
           LF(
-            "Video položky %ld je větší než 16 MB a do cloudu ho nelze nahrát. Ulož ho do místní složky nebo nahraj kratší záznam.",
+            "cloud.uploads.videoItemLarger16",
             index + 1))
       }
       // Nečitelné video se taky nezahodí potichu.
@@ -260,7 +260,7 @@ extension CloudLibrary {
         readVideoInfo(video[1]) == nil || (try? boundedData(video[0], max: CloudAttachment.videoLimit)) == nil
       {
         throw CloudFailure(
-          LF("Video položky %ld se nepodařilo připravit k nahrání. Ulož ho do místní složky.", index + 1))
+          LF("cloud.uploads.videoItemNotPrepared", index + 1))
       }
       if index >= (base?.count ?? 0), let info = readVideoInfo(video[1]),
         let mp4 = try? boundedData(video[0], max: CloudAttachment.videoLimit)
@@ -304,7 +304,7 @@ extension CloudLibrary {
       manifest.subfolder_id = id
     }
     guard manifest.fitsRequest else {
-      throw CloudFailure(L("Text relace překračuje cloudový limit. Lokální data zůstávají zachovaná."))
+      throw CloudFailure(L("cloud.sessionTextExceedsCloud"))
     }
     let job = CloudJob(
       schemaVersion: 1, endpoint: c.endpoint, ownerID: owner, sessionID: id, manifest: manifest,
@@ -317,7 +317,7 @@ extension CloudLibrary {
       else {
         throw base == nil
           ? CloudFailure.invalid
-          : CloudFailure(L("Předchozí doplnění této relace ještě čeká na nahrání. Zkus to znovu po jeho dokončení."))
+          : CloudFailure(L("cloud.previousAdditionSessionWaiting"))
       }
       return id
     }
@@ -333,13 +333,13 @@ extension CloudLibrary {
     let (stop, parkIt) = noteFailure(error, key: key)
     if stop { return true }
     let message =
-      (error as? CloudFailure)?.message ?? L("Přenos se nezdařil. Lokální fronta zůstává zachovaná pro další pokus.")
+      (error as? CloudFailure)?.message ?? L("cloud.transferFailedLocalQueue")
     if parkIt {
       parkJobOrHold(
         directory, job,
         reason: (error as? CloudFailure)?.status == 413
-          ? LF("Relace „%@“ se nenahrála: %@", job.manifest.title, message)
-          : LF("Nahrání relace „%@“ opakovaně selhalo: %@", job.manifest.title, message))
+          ? LF("cloud.uploads.sessionNotUploaded", job.manifest.title, message)
+          : LF("cloud.uploadingSessionFailedRepeatedly", job.manifest.title, message))
     } else {
       drainFailure = message
     }
@@ -425,8 +425,8 @@ extension CloudLibrary {
         // Odmítnutá příloha relaci neblokuje; snímky jsou už v cloudu, uživatel dostane hlášku.
         lastError =
           item.isContext
-          ? LF("Kontext snímku %ld se do cloudu nenahrál: %@", item.index, failure.message)
-          : LF("Video položky %ld se do cloudu nenahrálo: %@", item.index, failure.message)
+          ? LF("cloud.uploads.contextScreenshotNotUploaded", item.index, failure.message)
+          : LF("cloud.uploads.videoItemNotUploaded", item.index, failure.message)
         if item.kind == "video" {
           videoRejected = lastError
           rejectedVideos.insert(item.index)
@@ -491,7 +491,7 @@ extension CloudLibrary {
     let added = Array(job.manifest.images[oldBase...])
     let addedCaptions = Array(job.manifest.captions[oldBase...])
     guard remote.images.count + added.count <= 30 else {
-      throw CloudFailure(L("Relace by po doplnění překročila cloudový limit 30 snímků."))
+      throw CloudFailure(L("cloud.uploads.sessionExceedCloudLimit"))
     }
     // Texty: základ je stažená verze, cizí jsou serverové, naše z úlohy; stejné pole změněné oběma je konflikt.
     let theirs = CloudEdit.Fields(title: remote.title, comment: remote.comment, captions: remote.captions)
@@ -501,7 +501,7 @@ extension CloudLibrary {
     if let base = job.base {
       guard let value = Self.merge(ours, base: base, remote: theirs) else {
         let reason = LF(
-          "Relace „%@“ byla mezitím změněna jinde ve stejném textu. Doplnění se neodeslalo a zůstalo odložené.",
+          "cloud.uploads.sessionChangedElsewhereSame",
           job.manifest.title)
         parkJobOrHold(directory, job, reason: reason)
         return
@@ -549,9 +549,9 @@ extension CloudLibrary {
       title: merged.title, comment: merged.comment, configuration: job.manifest.configuration,
       template: job.manifest.template, captions: merged.captions + addedCaptions, images: images,
       folder_id: job.manifest.folder_id, base_images: remote.images.count, revision: revision)
-    guard manifest.valid else { throw CloudFailure(L("Relace by po doplnění překročila cloudový limit 30 snímků.")) }
+    guard manifest.valid else { throw CloudFailure(L("cloud.uploads.sessionExceedCloudLimit")) }
     guard manifest.fitsRequest else {
-      throw CloudFailure(L("Text relace překračuje cloudový limit. Lokální data zůstávají zachovaná."))
+      throw CloudFailure(L("cloud.sessionTextExceedsCloud"))
     }
     try JSONEncoder().encode(
       CloudJob(

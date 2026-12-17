@@ -2,7 +2,11 @@
 
 Screenshot Note follows the preferred system/application language using `Locale.preferredLanguages`. Czech (`cs`, including `cs-CZ`) and English (`en`, including regional variants) are supported. Unsupported language preferences fall back to English. No user content or configuration names are automatically translated.
 
-Interface strings live in `Localizations/cs.lproj/Localizable.strings` and `Localizations/en.lproj/Localizable.strings`. The original Czech string serves as the stable key. `L` handles static strings; `LF` handles format strings. Both catalogs must have identical keys and compatible format placeholders. The build script copies both localization bundles into the app. `Info.plist` declares the supported localizations.
+Interface strings live in `Localizations/en.lproj/Localizable.strings` and `Localizations/cs.lproj/Localizable.strings`. Keys are semantic, `area.name` in lower camel case (for example `capture.recording.immediately`, `cloud.folderDialogs.downloadAgain`), grouped by feature area with a comment per group. English is the source language and the fallback: when the current language's catalog lacks a key, `L` returns the English text. `L` handles static strings, `LF` format strings and `LP` Czech plural forms (keys ending in `.one`, `.few`, `.many`). Both catalogs must have identical keys and compatible format placeholders. The build script copies both localization bundles into the app. `Info.plist` declares the supported localizations with `en` as the development region.
+
+App Intents and Shortcuts texts in `Sources/ScreenshotNote/Intents.swift` follow the Apple convention: the English text is the key, and the system looks it up in the same catalogs. Shortcut phrases live in `AppShortcuts.strings`.
+
+To add a string: pick a key under the area of the file that shows it (a key shared across areas goes under the common prefix or `common`), add it with the English text to `en.lproj` and with the Czech text to `cs.lproj`, then use `L("area.name")`. `tests/localization-keys.py` (run by `build.sh`) fails when a key used in code is missing from a catalog or is not a semantic key.
 
 Markdown output keeps the Screenshot heading stable and localizes Comment/Komentář. Previous-session discovery accepts both headings, so changing the UI language does not hide old sessions. User titles, comments, folder paths, filenames already saved and configuration names remain as entered.
 

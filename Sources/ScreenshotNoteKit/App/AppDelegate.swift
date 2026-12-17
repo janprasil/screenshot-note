@@ -78,7 +78,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     do {
       if try restoreRecoveredDraft() {
         DispatchQueue.main.async {
-          showError(L("Neuložená poznámka z minulého spuštění byla obnovena. Otevřeš ji v menu Otevřít relaci."))
+          showError(L("app.unsavedNotePreviousRun"))
         }
       }
     } catch { NSLog("Draft recovery failed: %@", error.localizedDescription) }
@@ -221,11 +221,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !UserDefaults.standard.bool(forKey: key) {
           let local = Topics.local
           let answer = FolderListDialog().run(
-            title: L("Synchronizovat lokální složky s cloudem?"),
+            title: L("common.syncLocalFoldersCloud"),
             message: L(
-              "Vybrané složky se nahrají do cloudu a budou dostupné na webu i dalších zařízeních. U shodných názvů vybereš sloučení nebo přejmenování. Místní soubory zůstanou zachované."
+              "common.selectedFoldersUploadedCloud"
             ),
-            folders: local, checkboxes: true, buttons: [L("Synchronizovat"), L("Teď ne")])
+            folders: local, checkboxes: true, buttons: [L("common.sync"), L("common.notNow")])
           UserDefaults.standard.set(true, forKey: key)
           let chosen = zip(local, answer.checked).filter { $0.1 }.map(\.0)
           if answer.choice == 0, !chosen.isEmpty { await FolderDialogs.move(chosen, confirm: false) }
@@ -249,9 +249,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     if composer.hasUnsavedWork?() ?? true {
       do { try persist(composer.draft, root: root) } catch {
         let back = ask(
-          L("Rozpracovanou poznámku nejde uložit."),
-          error.localizedDescription + "\n\n" + L("Po ukončení zůstane jen automatická záloha posledního snímku."),
-          buttons: [L("Zpět k poznámce"), L("Přesto ukončit")])
+          L("app.draftNoteCannotSaved"),
+          error.localizedDescription + "\n\n" + L("app.afterQuittingOnlyAutomatic"),
+          buttons: [L("app.backNote"), L("app.quitAnyway")])
         if back == 0 {
           composer.reveal()
           return .terminateCancel

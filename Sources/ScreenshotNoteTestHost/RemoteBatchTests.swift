@@ -396,7 +396,7 @@ func remoteStagingTests() async throws {
     delivered.last.map { d in d.files.map(\.lastPathComponent).allSatisfy { d.fileKeys[$0] == d.keys.first } } == true,
     "file keys")
   try check(
-    RemoteHUD.lines(results.last!) == [L("Některé vybrané položky už v iPhonu nejsou.")]
+    RemoteHUD.lines(results.last!) == [L("link.remote.someSelectedItemsNo")]
       && RemoteHUD.lines(full).count == 1, "HUD lines")
   print(
     "PASS: the receive HUD gets progress and the result with its notices; each delivered file carries its item key so removing it frees the item"

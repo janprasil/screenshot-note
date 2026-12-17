@@ -78,8 +78,8 @@ extension Composer {
       folderPopover?.close()
       return
     }
-    var rows: [(String, FolderApp, Bool)] = [(LF("Otevřít v %@", OpenIn.current.name), OpenIn.current, false)]
-    if let tool = OpenIn.currentAI { rows.append((LF("Zeptat se v %@", tool.name), tool, true)) }
+    var rows: [(String, FolderApp, Bool)] = [(LF("session.openIn.open", OpenIn.current.name), OpenIn.current, false)]
+    if let tool = OpenIn.currentAI { rows.append((LF("session.openIn.ask", tool.name), tool, true)) }
     let width: CGFloat = 300
     let rowHeight: CGFloat = 34
     let view = NSView(frame: NSRect(x: 0, y: 0, width: width, height: CGFloat(rows.count) * rowHeight + 12))
@@ -98,7 +98,7 @@ extension Composer {
         "", symbol: "chevron.right", role: .quiet, frame: NSRect(x: width - 40, y: y, width: 34, height: rowHeight),
         target: self, action: #selector(showAppChoices(_:)))
       more.tag = row.2 ? 1 : 0
-      more.toolTip = row.2 ? L("Vybrat jiný AI nástroj") : L("Vybrat jinou aplikaci")
+      more.toolTip = row.2 ? L("session.openIn.chooseAnotherAiTool") : L("session.openIn.chooseAnotherApp")
       more.setAccessibilityLabel(more.toolTip)
       view.addSubview(more)
     }
@@ -126,15 +126,15 @@ extension Composer {
     let menu = NSMenu()
     menu.autoenablesItems = false
     let local = openInTarget() != nil
-    let plain = NSMenuItem(title: L("Uložit"), action: #selector(save), keyEquivalent: "")
+    let plain = NSMenuItem(title: L("common.save"), action: #selector(save), keyEquivalent: "")
     plain.target = self
     menu.addItem(plain)
-    var options = [(LF("Uložit a otevřít v %@", OpenIn.current.name), OpenIn.current)]
-    if let tool = OpenIn.currentAI { options.append((LF("Uložit a zeptat se v %@", tool.name), tool)) }
+    var options = [(LF("session.openIn.saveOpen", OpenIn.current.name), OpenIn.current)]
+    if let tool = OpenIn.currentAI { options.append((LF("session.openIn.saveAsk", tool.name), tool)) }
     for (title, app) in options {
       let item = appItem(title, app, action: #selector(saveAndOpen(_:)), current: nil)
       item.isEnabled = local
-      if !local { item.toolTip = L("Složka se ukládá jen do cloudu, na Macu není co otevřít.") }
+      if !local { item.toolTip = L("session.openIn.folderSavesCloudOnly") }
       menu.addItem(item)
     }
     menu.popUp(below: saveMenuButton)

@@ -121,7 +121,7 @@ import AppKit
     try await defaults.save(session: newSession, file: defaultCombinedTemplate)
     assertionFailure("Conflict ignored")
   } catch let failure as CloudFailure {
-    assert(failure.message == L("Změněno jinde. Načetl jsem novou verzi.") && defaults.session == custom)
+    assert(failure.message == L("notes.templates.changedElsewhereILoaded") && defaults.session == custom)
   }
   try await defaults.save(session: newSession, file: defaultCombinedTemplate)
   assert(defaults.session == newSession && defaults.file == nil && remote["revision"] as? String == "6")

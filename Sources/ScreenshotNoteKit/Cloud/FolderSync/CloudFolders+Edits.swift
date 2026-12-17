@@ -99,7 +99,7 @@ extension CloudFolders {
       let foreign = Set(
         changed.filter { UUID(uuidString: ordered[$0].id).map { !mayChange($0, topic: topic) } ?? true })
       if !foreign.isEmpty, foreignTagNotices.insert(path).inserted {
-        notify(L("Úprava cizí relace v týmové složce zůstala jen v místním souboru."))
+        notify(L("common.editAnotherMembersTeam"))
       }
       if !combined && !foreign.isEmpty { continue }
       var queued = Set<Int>()

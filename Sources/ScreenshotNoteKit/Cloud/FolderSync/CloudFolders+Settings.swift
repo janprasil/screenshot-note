@@ -108,7 +108,7 @@ extension CloudFolders {
       where failure.status == 409 && (failure.code == .folderConflict || failure.code == nil)
     {
       await refresh(c)
-      throw CloudFailure(L("Změněno na jiném Macu. Načetl jsem novou verzi."), status: 409, code: .folderConflict)
+      throw CloudFailure(L("cloud.folders.changedAnotherMacNew"), status: 409, code: .folderConflict)
     } catch let failure as CloudFailure { throw Self.friendly(failure) }
     let result = try APIEnvelope<RemoteFolder>.decode(data)
     guard currentConnection()?.token == c.token, result.id == id,
@@ -142,11 +142,11 @@ extension CloudFolders {
   static func friendly(_ failure: CloudFailure) -> CloudFailure {
     switch failure.code {
     case .folderNameTaken?:
-      return failure.withMessage(L("Cloudová složka s tímto názvem už existuje. Zvol jiný název."))
-    case .folderLimit?: return failure.withMessage(L("Byl dosažen limit počtu cloudových složek."))
-    case .notFound?: return failure.withMessage(L("Cloudová složka už na serveru neexistuje."))
+      return failure.withMessage(L("cloud.folders.cloudFolderNameAlready"))
+    case .folderLimit?: return failure.withMessage(L("cloud.folders.reachedCloudFolderLimit"))
+    case .notFound?: return failure.withMessage(L("cloud.folders.cloudFolderNoLonger"))
     case .folderTrashed?:
-      return failure.withMessage(L("Cloudová složka je v Koši na webu. Obnov ji na webu, pak ji půjde upravit."))
+      return failure.withMessage(L("cloud.folders.cloudFolderWebTrash"))
     case .roleForbidden?: return failure.withMessage(forbidden.message)
     default: return failure
     }
@@ -204,16 +204,16 @@ extension CloudFolders {
         data = try await request(endpoint, path, c.token, 4096)
       }
     } catch let failure as CloudFailure where failure.status == 404 && failure.code != .notFound {
-      throw CloudFailure(L("Server zatím AI názvy relací nepodporuje."), status: 404, code: failure.code)
+      throw CloudFailure(L("cloud.folders.serverNotSupportAi"), status: 404, code: failure.code)
     } catch let failure as CloudFailure {
       switch failure.code {
       case .planRequired?:
-        throw failure.withMessage(L("AI názvy relací potřebují aktivní cloudový tarif nebo zkušební období."))
-      case .aiDisabled?: throw failure.withMessage(L("AI názvy relací zatím nejsou dostupné."))
+        throw failure.withMessage(L("cloud.folders.aiSessionTitlesNeed"))
+      case .aiDisabled?: throw failure.withMessage(L("common.aiSessionTitlesArent"))
       case .aiNoticeOutdated?:
         throw failure.withMessage(
-          L("Text o předání dat se změnil. Aktualizuj aplikaci, nebo AI názvy zapni v nastavení složky na webu."))
-      case .aiTitleUnavailable?: throw failure.withMessage(L("AI názvy relací teď nejsou dostupné. Zkus to později."))
+          L("cloud.folders.noticeAboutDataTransfer"))
+      case .aiTitleUnavailable?: throw failure.withMessage(L("cloud.folders.aiSessionTitlesNot"))
       default: throw Self.friendly(failure)
       }
     }
@@ -247,7 +247,7 @@ extension CloudFolders {
         endpoint, "/api/v1/folders/" + id.uuidString.lowercased() + "/default-title", "PUT", c.token,
         try JSONEncoder().encode(["default_title": value]))
     } catch let failure as CloudFailure where failure.status == 404 && failure.code != .notFound {
-      throw CloudFailure(L("Server zatím výchozí název nepodporuje."), status: 404, code: failure.code)
+      throw CloudFailure(L("cloud.folders.serverNotSupportDefault"), status: 404, code: failure.code)
     } catch let failure as CloudFailure { throw Self.friendly(failure) }
     let saved = try APIEnvelope<DefaultTitleSetting>.decode(data).default_title
     guard currentConnection()?.token == c.token, let index = records.firstIndex(where: { matches($0, topic) }) else {
@@ -315,7 +315,7 @@ extension CloudFolders {
   }
   static var forbidden: CloudFailure {
     CloudFailure(
-      L("Týmovou složku může přejmenovat, nastavit nebo smazat jen vlastník nebo správce týmu."), status: 403,
+      L("cloud.folders.onlyTeamOwnerAdmin"), status: 403,
       code: .roleForbidden)
   }
 }

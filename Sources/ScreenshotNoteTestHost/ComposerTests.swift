@@ -95,7 +95,7 @@ func captureControlTests(compose: Composer, remove: NSButton, topic: Topic, dele
   captureProbe.setRecordingState(.recording)
   assert(
     captureProbe.captureGroup.isHidden && !captureProbe.stopRecordingButton.isHidden
-      && captureProbe.stopRecordingButton.title == L("Zastavit záznam"))
+      && captureProbe.stopRecordingButton.title == L("common.stopRecording"))
   captureProbe.stopRecording()
   assert(stops == 1)
   captureProbe.collapseCompact()

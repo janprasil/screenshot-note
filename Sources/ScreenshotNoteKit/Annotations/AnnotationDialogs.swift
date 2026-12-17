@@ -18,7 +18,7 @@ final class AnnotationValuePicker: ModalDialog {
       "", symbol: "xmark", role: .quiet, frame: NSRect(x: width - 38, y: 52, width: 26, height: 26), target: self,
       action: #selector(cancel))
     cancel.keyEquivalent = "\u{1b}"
-    cancel.toolTip = L("Zavřít okno")
+    cancel.toolTip = L("common.closeWindow")
     root.addSubview(cancel)
     var buttons: [NSButton] = []
     for (i, value) in values.enumerated() {
@@ -57,22 +57,23 @@ final class AnnotationCloseDialog: ModalDialog {
     let root = installDesignRoot(window, headerHeight: 0, showClose: false)
     root.addSubview(
       designLabel(
-        L("Uložit změny anotací?"), NSRect(x: 28, y: 140, width: 454, height: 32), size: 20, weight: .semibold))
+        L("annotations.saveAnnotationChanges"), NSRect(x: 28, y: 140, width: 454, height: 32), size: 20,
+        weight: .semibold))
     root.addSubview(
       designLabel(
-        L("Anotace nebo ořez ještě nejsou uložené."), NSRect(x: 28, y: 98, width: 454, height: 28), size: 12,
+        L("annotations.annotationsCropNotSaved"), NSRect(x: 28, y: 98, width: 454, height: 28), size: 12,
         color: AppPalette.secondary))
     let cancel = styledButton(
-      L("Zrušit"), role: .quiet, frame: NSRect(x: 28, y: 24, width: 100, height: 34), target: self,
+      L("common.cancel"), role: .quiet, frame: NSRect(x: 28, y: 24, width: 100, height: 34), target: self,
       action: #selector(cancel))
     cancel.keyEquivalent = "\u{1b}"
     root.addSubview(cancel)
     root.addSubview(
       styledButton(
-        L("Zahodit změny"), frame: NSRect(x: 174, y: 24, width: 172, height: 34), target: self,
+        L("annotations.discardChanges"), frame: NSRect(x: 174, y: 24, width: 172, height: 34), target: self,
         action: #selector(discard)))
     let save = styledButton(
-      L("Uložit"), role: .primary, frame: NSRect(x: 362, y: 24, width: 120, height: 34), target: self,
+      L("common.save"), role: .primary, frame: NSRect(x: 362, y: 24, width: 120, height: 34), target: self,
       action: #selector(save))
     save.keyEquivalent = "\r"
     root.addSubview(save)

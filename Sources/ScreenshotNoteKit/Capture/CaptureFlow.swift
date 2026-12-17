@@ -302,7 +302,11 @@ extension AppDelegate {
         title: session.title,
         detail: configuration.displayName + " · " + session.display
           + (session.comment.isEmpty ? "" : " · " + session.comment),
-        images: session.images.map { assets.appendingPathComponent($0) })
+        images: session.images.map { assets.appendingPathComponent($0) },
+        // Saved annotation notes are part of the image captions.
+        search: [
+          session.title, session.comment, session.images.compactMap { session.imageNotes[$0] }.joined(separator: "\n"),
+        ])
     }
     guard let index = SessionChoiceDialog().run(title: L("common.chooseSession"), choices: rows) else { return nil }
     if index == 0 { return Draft(images: [], comment: "", topic: Topics.initialTopic) }
@@ -696,6 +700,7 @@ extension AppDelegate {
           try self.persist(draft, root: root)
           // The saved draft is newer than the backup; the backup would overwrite it after a crash.
           try? fm.removeItem(at: recoveryRoot)
+          if result == 1 { try parkDraftInUnsaved() }
           if result == 2 {
             let stored = try readDraft(draftRoot)
             if cloudOnly {

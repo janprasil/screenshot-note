@@ -82,6 +82,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
       }
     } catch { NSLog("Draft recovery failed: %@", error.localizedDescription) }
+    // Also moves a draft parked by an older version.
+    do { try parkDraftInUnsaved() } catch { NSLog("Parking the draft failed: %@", error.localizedDescription) }
     TrashNotifier.shared.install()
     // Personal plan or storage: a dialog with a link to the plan, at most once a day.
     // Team folder: a message with the team name, each at most once an hour.
@@ -247,7 +249,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     guard let composer, let root = session else { return .terminateNow }
     composer.snapshotFields()
     if composer.hasUnsavedWork?() ?? true {
-      do { try persist(composer.draft, root: root) } catch {
+      do {
+        try persist(composer.draft, root: root)
+        try parkDraftInUnsaved()
+      } catch {
         let back = ask(
           L("app.draftNoteCannotSaved"),
           error.localizedDescription + "\n\n" + L("app.afterQuittingOnlyAutomatic"),

@@ -70,7 +70,7 @@
 "app.backNote" = "Back to Note";
 "app.draftNoteCannotSaved" = "The draft note cannot be saved.";
 "app.quitAnyway" = "Quit Anyway";
-"app.unsavedNotePreviousRun" = "An unsaved note from the previous run was recovered. Open it from the menu with Open a session.";
+"app.unsavedNotePreviousRun" = "An unsaved note from the previous run was restored. Open it from the Unsaved sessions menu.";
 
 /* app.about: About.swift */
 "app.about.filesMac" = "Files on your Mac";
@@ -532,6 +532,7 @@
 "common.screenshotNote" = "Screenshot note";
 "common.screenshotNoteTakesOver" = "Screenshot Note takes over ⇧⌘4, ⇧⌘3 and ⇧⌘5 and turns off the system screenshot shortcuts.";
 "common.section" = "Section %ld";
+"common.search" = "Search";
 "common.selectedArea" = "Selected area";
 "common.selectedFoldersUploadedCloud" = "Selected folders will be uploaded to the cloud and available on the web and other devices. For matching names you'll choose to merge or rename. Local files are kept.";
 "common.sessionTemplate" = "Session template";

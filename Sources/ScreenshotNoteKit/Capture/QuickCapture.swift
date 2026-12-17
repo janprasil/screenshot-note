@@ -179,14 +179,24 @@ extension AppDelegate {
       }
     }
   }
-  /// Parked unsaved sessions, newest first; a folder without a readable draft.json or without screenshots is skipped.
-  func unsavedQuickSessions() -> [(root: URL, draft: Draft, modified: Date)] {
+  /// "Keep for later", quitting and crash recovery all end in Unsaved sessions; the draft slot stays empty,
+  /// so the next screenshot starts a new session and Open session shows the session list.
+  func parkDraftInUnsaved(from storage: URL = draftRoot, into unsaved: URL = unsavedQuickRoot) throws {
+    let draft = try readDraft(storage)
+    guard !draft.images.isEmpty || !draft.comment.isEmpty || !(draft.title ?? "").isEmpty else { return }
+    try fm.createDirectory(at: unsaved, withIntermediateDirectories: true)
+    try fm.moveItem(at: storage, to: unsaved.appendingPathComponent(UUID().uuidString, isDirectory: true))
+  }
+  /// Parked unsaved sessions, newest first; a folder without a readable draft.json or without content is skipped.
+  func unsavedQuickSessions(in unsaved: URL = unsavedQuickRoot) -> [(root: URL, draft: Draft, modified: Date)] {
     let dirs =
       (try? fm.contentsOfDirectory(
-        at: unsavedQuickRoot, includingPropertiesForKeys: [.contentModificationDateKey], options: [.skipsHiddenFiles]))
+        at: unsaved, includingPropertiesForKeys: [.contentModificationDateKey], options: [.skipsHiddenFiles]))
       ?? []
     return dirs.compactMap { dir in
-      guard let draft = try? readDraft(dir), !draft.images.isEmpty else { return nil }
+      guard let draft = try? readDraft(dir),
+        !draft.images.isEmpty || !draft.comment.isEmpty || !(draft.title ?? "").isEmpty
+      else { return nil }
       return (
         dir, draft,
         (try? dir.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
@@ -207,7 +217,12 @@ extension AppDelegate {
         title: (item.draft.title ?? "").isEmpty ? L("common.untitled") : item.draft.title!,
         detail: DateFormatter.localizedString(from: item.modified, dateStyle: .medium, timeStyle: .short)
           + (item.draft.topic.map { " · " + $0.displayName } ?? ""),
-        images: item.draft.images.map { item.root.appendingPathComponent($0) })
+        images: item.draft.images.map { item.root.appendingPathComponent($0) },
+        search: [
+          item.draft.title ?? "", item.draft.comment,
+          item.draft.images.compactMap { item.draft.imageNotes?[$0] }.joined(separator: "\n"),
+          item.draft.images.map { annotationNotes(item.root.appendingPathComponent($0)) }.joined(separator: "\n"),
+        ])
     }
     let dialog = SessionChoiceDialog()
     dialog.deletable = true

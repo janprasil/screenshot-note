@@ -220,6 +220,13 @@ func elementMarkdownLines(_ marks: [Mark], crop: NSRect?, pageData: Bool = true,
     return (info.number, line)
   }.sorted { $0.0 < $1.0 }.map { $0.1 }.joined(separator: "\n")
 }
+/// Annotation notes of a working-copy image (shape comments and texts), for session search.
+func annotationNotes(_ image: URL) -> String {
+  guard let data = try? Data(contentsOf: annotationSidecar(image)),
+    let document = try? JSONDecoder().decode(ElementSidecar.self, from: data)
+  else { return "" }
+  return document.marks.flatMap { [$0.comment ?? "", $0.text] }.filter { !$0.isEmpty }.joined(separator: "\n")
+}
 /// Image caption with the Element annotation lines from the working copy of the annotations.
 /// Without `pageData` it leaves out the selector and the page text.
 func captionWithElements(_ note: String, image: URL, pageData: Bool = true, areas: Bool = false) -> String {

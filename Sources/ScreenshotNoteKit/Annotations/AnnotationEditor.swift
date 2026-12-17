@@ -1,0 +1,525 @@
+import AppKit
+
+// Explicit modal support is required by the editor's modal event loop.
+final class ModalColorWell: NSColorWell {
+  override func activate(_ exclusive: Bool) {
+    let panel = NSColorPanel.shared
+    panel.worksWhenModal = true
+    prepareScreenshotPanel(panel)
+    super.activate(exclusive)
+    panel.orderFrontRegardless()
+  }
+}
+final class AnnotationToolButton: NSButton {
+  // Hover: světlejší podklad a tenký rámeček, aktivní nástroj zůstává fialový.
+  private var hovered = false
+  private var hoverArea: NSTrackingArea?
+  override func updateTrackingAreas() {
+    super.updateTrackingAreas()
+    if let area = hoverArea { removeTrackingArea(area) }
+    let area = NSTrackingArea(
+      rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self, userInfo: nil)
+    addTrackingArea(area)
+    hoverArea = area
+  }
+  override func viewWillMove(toWindow newWindow: NSWindow?) {
+    super.viewWillMove(toWindow: newWindow)
+    if newWindow == nil, let area = hoverArea {
+      removeTrackingArea(area)
+      hoverArea = nil
+      hovered = false
+    }
+  }
+  override func mouseEntered(with event: NSEvent) {
+    hovered = true
+    needsDisplay = true
+  }
+  override func mouseExited(with event: NSEvent) {
+    hovered = false
+    needsDisplay = true
+  }
+  override func resetCursorRects() {
+    super.resetCursorRects()
+    if isEnabled { addCursorRect(bounds, cursor: .pointingHand) }
+  }
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    needsDisplay = true
+  }
+  /// Popisek vedle ikony; nil = jen ikona.
+  var caption: String? { didSet { needsDisplay = true } }
+  static let captionFont = NSFont.systemFont(ofSize: 13, weight: .semibold)
+  /// Šířka tlačítka s popiskem: okraj, ikona, mezera, text, okraj.
+  static func labeledWidth(_ text: String) -> CGFloat {
+    ceil(10 + 18 + 6 + (text as NSString).size(withAttributes: [.font: captionFont]).width + 12)
+  }
+  override func draw(_ dirtyRect: NSRect) {
+    let active = state == .on
+    let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 6, yRadius: 6)
+    (active
+      ? AppPalette.action.withAlphaComponent(hovered ? 0.88 : 1)
+      : (hovered ? AppPalette.accent.withAlphaComponent(0.16) : AppPalette.raised)).setFill()
+    path.fill()
+    if hovered && !active {
+      AppPalette.accent.withAlphaComponent(0.45).setStroke()
+      path.lineWidth = 1
+      path.stroke()
+    }
+    let color = active ? NSColor.white : NSColor.labelColor
+    if let caption {
+      drawAdaptiveSymbol(image, in: NSRect(x: 10, y: bounds.midY - 9, width: 18, height: 18), color: color)
+      let attributes: [NSAttributedString.Key: Any] = [.font: Self.captionFont, .foregroundColor: color]
+      let size = (caption as NSString).size(withAttributes: attributes)
+      (caption as NSString).draw(at: NSPoint(x: 34, y: bounds.midY - size.height / 2), withAttributes: attributes)
+      return
+    }
+    let glyph = NSRect(x: bounds.midX - 10, y: bounds.midY - 10, width: 20, height: 20)
+    drawAdaptiveSymbol(image, in: glyph, color: color)
+  }
+}
+// 131 = spodní lišta 65 + hlavička 62 + mezera 4; obraz nesmí zasahovat do hlavičky.
+func annotationWindowSize(image: NSSize, available: NSSize) -> NSSize {
+  let maxW = max(400, available.width - 60)
+  let maxH = max(300, available.height - 85)
+  let factor = min(1, (maxW - 32) / image.width, (maxH - 131) / image.height)
+  return NSSize(
+    width: min(maxW, max(740, image.width * factor + 32)), height: min(maxH, max(340, image.height * factor + 131)))
+}
+
+final class AnnotationEditor: ModalDialog {
+  var canvas: DrawingView!
+  var accepted = false
+  /// Panel poznámky ke snímku vpravo (~20 % šířky); `noteResult` je nová hodnota, nil = beze změny.
+  private var noteView: NSTextView?
+  private var initialNote = ""
+  private(set) var noteResult: String?
+  var baseData = Data()
+  var workingURL: URL?
+  var initialMarks: Data?
+  var initialCrop: NSRect?
+  var tools: [Tool] = [.select, .pen, .arrow, .ellipse, .rectangle, .text, .crop]
+  var toolButtons: [NSButton] = []
+  /// Krátké popisky nástrojů a oddělovač za nimi; rozvržení lišty počítá `layoutToolbar`.
+  var toolLabels: [String] = []
+  var toolDivider: NSView?
+  var onValuePickerPresented: ((NSWindow, [NSButton]) -> Void)?
+  /// Položka s videem: anotace se kreslí nad přehrávačem a při uložení se vypálí do MP4.
+  var isVideo = false
+  var videoPlayer: VideoAnnotationPlayer?
+  var burning = false
+  let burnProgress = NSProgressIndicator()
+  let colors = ModalColorWell()
+  var width: NSButton!
+  var size: NSButton!
+  var textControls: [NSView] = []
+  var styleButtons: [NSButton] = []
+  func icon(_ symbol: String, _ help: String, _ action: Selector, _ frame: NSRect) -> NSButton {
+    let b = AnnotationToolButton(
+      image: NSImage(systemSymbolName: symbol, accessibilityDescription: help) ?? NSImage(), target: self,
+      action: action)
+    b.frame = frame
+    b.toolTip = help
+    b.bezelStyle = .texturedRounded
+    b.autoresizingMask = [.minYMargin]
+    window.contentView!.addSubview(b)
+    return b
+  }
+  /// `caption` je popisek obrázku; čísla nových anotací Element navážou na řádky v něm.
+  func run(url: URL, caption: String = "", note: Bool = false) -> Bool {
+    workingURL = url
+    initialNote = caption
+    do { baseData = try Data(contentsOf: url) } catch { return false }
+    var document: AnnotationDocument?
+    if FileManager.default.fileExists(atPath: annotationSidecar(url).path) {
+      do {
+        document = try JSONDecoder().decode(AnnotationDocument.self, from: Data(contentsOf: annotationSidecar(url)))
+        baseData = document!.base
+      } catch {
+        showError(L("Nelze načíst editovatelné anotace: ") + error.localizedDescription)
+        return false
+      }
+    }
+    guard let image = NSImage(data: baseData) else { return false }
+    if let rep = image.representations.first { image.size = NSSize(width: rep.pixelsWide, height: rep.pixelsHigh) }
+    let video = videoSidecars(url)
+    let info = fm.fileExists(atPath: video[0].path) ? readVideoInfo(video[1]) : nil
+    isVideo = info != nil
+    // Bez dokumentu anotací je základem současné video; odložený originál by smazal vypálené anotace.
+    if isVideo, document == nil { try? fm.removeItem(at: videoOriginals(url)) }
+    // Zbytky přerušené výměny ve složce snímků.
+    if isVideo {
+      for name in (try? fm.contentsOfDirectory(atPath: video[1].path)) ?? []
+      where name.hasPrefix(".backup-") || name.hasPrefix(".original-") {
+        try? fm.removeItem(at: video[1].appendingPathComponent(name))
+      }
+    }
+    // Video se neořezává; starší oříznutí plakátu se u videa nepoužije.
+    if isVideo { document?.crop = NSRect(origin: .zero, size: image.size) }
+    let screen =
+      NSApp.keyWindow?.screen?.visibleFrame ?? capturePresentationScreen?.visibleFrame ?? NSScreen.main?.visibleFrame
+      ?? NSRect(x: 0, y: 0, width: 1200, height: 850)
+    let dimensions = annotationWindowSize(image: document?.crop.size ?? image.size, available: screen.size)
+    // S poznámkou se okno rozšíří o panel vpravo, obraz dostane zhruba 80 % šířky.
+    let notePanel: CGFloat = note ? min(320, max(240, round(dimensions.width * 0.25))) : 0
+    // Panel potřebuje výšku pro poznámku i seznam komentářů.
+    let w = min(dimensions.width + notePanel, screen.width - 40)
+    let h = note ? min(max(dimensions.height, 540), screen.height - 40) : dimensions.height
+    makeWindow(width: w, height: h, style: .resizable)
+    window.title = isVideo ? L("Upravit video") : L("Upravit screenshot")
+    window.minSize = NSSize(width: min(max(740, notePanel + 460), w), height: min(note ? 540 : 340, h))
+    _ = installDesignRoot(window, headerHeight: 62, showClose: false)
+    var labels = [L("Výběr"), L("Kreslit"), L("Šipka"), L("Elipsa"), L("Rámeček"), L("Text"), L("Oříznout")]
+    var symbols = ["cursorarrow", "pencil.tip", "arrow.up.right", "circle", "rectangle", "textformat", "crop"]
+    var helps = [
+      L("Výběr · tažením přesunout, dvojklikem upravit text; komentář přidáš v panelu vpravo"), L("Kreslení"),
+      L("Šipka"), L("Kruh / elipsa"), L("Rámeček"), L("Text přímo do obrázku"),
+      L("Oříznout · tažením označ zachovanou oblast"),
+    ]
+    // Video se neořezává; anotace platí pro celý záznam.
+    if isVideo {
+      tools.removeAll { $0 == .crop }
+      symbols.removeLast()
+      helps.removeLast()
+      labels.removeLast()
+    }
+    // Nástroj Element jen u obrázku s mapou elementů z prohlížeče.
+    let elements = elementTargets(
+      mapElements(contextFile: contextSidecars(url)[0], imageSize: image.size), imageHeight: image.size.height)
+    if !elements.isEmpty {
+      tools.append(.element)
+      symbols.append("cursorarrow.and.square.on.square.dashed")
+      helps.append(L("Element stránky · klik vybere, opakovaný klik nebo ⌥ rodiče, Esc zruší"))
+      labels.append(L("Element"))
+    }
+    toolLabels = labels
+    let shift = CGFloat(tools.count - 7) * 44
+    _ = icon(
+      "arrow.counterclockwise", L("Vrátit poslední úpravu"), #selector(undoMark),
+      NSRect(x: 16, y: h - 48, width: 36, height: 34))
+    for x in [CGFloat(64), 390 + shift] {
+      let divider = DesignDivider(NSRect(x: x, y: h - 43, width: 1, height: 24))
+      divider.autoresizingMask = [.minYMargin]
+      window.contentView!.addSubview(divider)
+      if x > 64 { toolDivider = divider }
+    }
+    for i in tools.indices {
+      let b = icon(
+        symbols[i], helps[i], #selector(selectTool(_:)),
+        NSRect(x: 78 + CGFloat(i) * 44, y: h - 48, width: 36, height: 34))
+      b.tag = i
+      b.setButtonType(.toggle)
+      toolButtons.append(b)
+    }
+    colors.frame = NSRect(x: 406 + shift, y: h - 48, width: 38, height: 34)
+    colors.toolTip = L("Barva vybraného objektu nebo nového tahu")
+    colors.color = .systemRed
+    colors.target = self
+    colors.action = #selector(changeColor)
+    colors.autoresizingMask = [.minYMargin]
+    window.contentView!.addSubview(colors)
+    width = icon(
+      "lineweight", L("Tloušťka čáry"), #selector(widthMenu), NSRect(x: 460 + shift, y: h - 48, width: 36, height: 34))
+    size = icon(
+      "textformat.size", L("Velikost textu"), #selector(sizeMenu),
+      NSRect(x: 460 + shift, y: h - 48, width: 36, height: 34))
+    textControls.append(size)
+    for (i, pair) in [("bold", L("Tučné písmo")), ("italic", L("Kurzíva")), ("underline", L("Podtržení"))].enumerated()
+    {
+      let b = icon(
+        pair.0, pair.1, #selector(changeText(_:)),
+        NSRect(x: 504 + shift + CGFloat(i) * 44, y: h - 48, width: 36, height: 34))
+      b.setButtonType(.toggle)
+      b.tag = i
+      styleButtons.append(b)
+      textControls.append(b)
+    }
+    layoutToolbar()
+    let close = icon("xmark", L("Zavřít okno"), #selector(cancel), NSRect(x: w - 56, y: h - 48, width: 36, height: 34))
+    close.autoresizingMask = [.minXMargin, .minYMargin]
+    canvas = DrawingView(
+      image: image, frame: NSRect(x: 16, y: 65, width: w - 32 - (note ? notePanel + 12 : 0), height: h - 131))
+    canvas.density = annotationDensity(baseData)
+    canvas.autoresizingMask = [.width, .height]
+    canvas.elementMap = elements
+    canvas.firstElementNumber = highestElementNumber(in: caption) + 1
+    if let doc = document {
+      canvas.marks = doc.marks
+      canvas.viewport = doc.crop
+    }
+    canvas.changed = { [weak self] in self?.sync() }
+    window.contentView!.addSubview(canvas)
+    if note {
+      addNotePanel(frame: NSRect(x: w - 16 - notePanel, y: 65, width: notePanel, height: h - 131), text: caption)
+    }
+    if let info {
+      // Přehrávač ukazuje původní záznam, jinak by se dřívější anotace zobrazily dvakrát.
+      let original = videoOriginals(url).appendingPathComponent("video.mp4")
+      let source = fm.fileExists(atPath: original.path) ? original : video[0]
+      let player = VideoAnnotationPlayer(source: source, durationMs: info.durationMs)
+      videoPlayer = player
+      canvas.drawsImage = false
+      window.contentView!.addSubview(player.view, positioned: .below, relativeTo: canvas)
+      canvas.layoutChanged = { [weak self] in self?.layoutPlayer() }
+      layoutPlayer()
+      player.playButton.frame = NSRect(x: 132, y: 18, width: 36, height: 34)
+      window.contentView!.addSubview(player.playButton)
+      player.timeline.frame = NSRect(x: 178, y: 24, width: max(40, w - 420), height: 22)
+      player.timeline.autoresizingMask = [.width]
+      window.contentView!.addSubview(player.timeline)
+      burnProgress.style = .spinning
+      burnProgress.controlSize = .small
+      burnProgress.isDisplayedWhenStopped = false
+      burnProgress.frame = NSRect(x: w - 220, y: 27, width: 16, height: 16)
+      burnProgress.autoresizingMask = [.minXMargin]
+      burnProgress.setAccessibilityLabel(L("Vkládám anotace do videa…"))
+      window.contentView!.addSubview(burnProgress)
+    }
+    let cancel = styledButton(
+      L("Zrušit"), role: .quiet, frame: NSRect(x: 20, y: 18, width: 100, height: 34), target: self,
+      action: #selector(cancel))
+    cancel.keyEquivalent = "\u{1b}"
+    window.contentView!.addSubview(cancel)
+    let apply = styledButton(
+      L("Použít úpravy"), symbol: "checkmark", role: .primary, frame: NSRect(x: w - 190, y: 18, width: 170, height: 34),
+      target: self, action: #selector(apply))
+    apply.autoresizingMask = [.minXMargin]
+    apply.keyEquivalent = "\r"
+    window.contentView!.addSubview(apply)
+    recordInitialState()
+    defer { videoPlayer?.stop() }
+    sync()
+    presentScreenshotPanel(window)
+    window.makeFirstResponder(canvas)
+    return runModal(export: "annotations") && accepted
+  }
+  /// Nástroje s popisky, když se lišta vejde do šířky okna; jinak jen ikony s tooltipem.
+  func layoutToolbar() {
+    guard let content = window?.contentView, toolButtons.count == toolLabels.count else { return }
+    let y = content.bounds.height - 48
+    let widths = toolLabels.map { AnnotationToolButton.labeledWidth($0) }
+    // Za nástroji: oddělovač, barva, tloušťka a tři styly textu, vpravo zavření.
+    let labeled = 78 + widths.reduce(0, +) + CGFloat(widths.count - 1) * 6 + 12 + 250 + 60 <= content.bounds.width
+    var x: CGFloat = 78
+    for (i, button) in toolButtons.enumerated() {
+      let w = labeled ? widths[i] : 36
+      (button as? AnnotationToolButton)?.caption = labeled ? toolLabels[i] : nil
+      button.frame = NSRect(x: x, y: y, width: w, height: 34)
+      x += w + (labeled ? 6 : 8)
+    }
+    let end = x - (labeled ? 6 : 8) + 12
+    toolDivider?.frame.origin.x = end
+    colors.frame.origin.x = end + 16
+    width?.frame.origin.x = end + 70
+    size?.frame.origin.x = end + 70
+    for (i, b) in styleButtons.enumerated() { b.frame.origin.x = end + 114 + CGFloat(i) * 44 }
+  }
+  func windowDidResize(_ notification: Notification) { layoutToolbar() }
+  func layoutPlayer() {
+    guard let player = videoPlayer, let content = window?.contentView else { return }
+    player.view.frame = canvas.convert(canvas.imageRect, to: content)
+  }
+  func encodedMarks() throws -> Data {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.sortedKeys]
+    return try encoder.encode(canvas.marks)
+  }
+  func recordInitialState() {
+    initialMarks = try? encodedMarks()
+    initialCrop = canvas.viewport
+  }
+  var hasUnsavedChanges: Bool { initialMarks != (try? encodedMarks()) || initialCrop != canvas.viewport }
+  func requestedCloseChoice(confirm: () -> AnnotationCloseChoice) -> AnnotationCloseChoice {
+    hasUnsavedChanges || noteChanged ? confirm() : .discard
+  }
+  var noteChanged: Bool { noteView.map { $0.string != initialNote } ?? false }
+  /// Pravý panel: poznámka ke snímku a komentáře anotací; pole komentáře se otevírá v něm.
+  func addNotePanel(frame: NSRect, text: String) {
+    guard let content = window.contentView else { return }
+    let panel = AnnotationCommentPanel(frame: frame, note: text)
+    panel.autoresizingMask = [.minXMargin, .height]
+    panel.canvas = canvas
+    canvas.noteHost = panel
+    noteView = panel.noteView
+    content.addSubview(panel)
+    panel.refresh()
+  }
+  func saveWorkingImage() throws {
+    guard hasUnsavedChanges else { return }
+    guard let url = workingURL, let data = canvas.png() else {
+      throw NSError(
+        domain: "ScreenshotNote", code: 6, userInfo: [NSLocalizedDescriptionKey: L("Anotace se nepodařilo uložit.")])
+    }
+    // Video se připraví předem; položka se změní až po zápisu plakátu a anotací.
+    let overlay = canvas.overlay()
+    let side = try JSONEncoder().encode(AnnotationDocument(base: baseData, marks: canvas.marks, crop: canvas.viewport))
+    let old = try Data(contentsOf: url)
+    let oldSide = try? Data(contentsOf: annotationSidecar(url))
+    var prepared: URL?
+    if isVideo { prepared = try whileBurning { try prepareVideoAnnotations(poster: url, overlay: overlay) } }
+    var wroteSide = false
+    // Vrátí plakát; anotace jen pokud se nové zapsaly.
+    func rollback() {
+      try? old.write(to: url, options: .atomic)
+      guard wroteSide else { return }
+      if let oldSide {
+        try? oldSide.write(to: annotationSidecar(url), options: .atomic)
+      } else {
+        try? fm.removeItem(at: annotationSidecar(url))
+      }
+    }
+    do {
+      try data.write(to: url, options: .atomic)
+      try side.write(to: annotationSidecar(url), options: .atomic)
+      wroteSide = true
+      if isVideo { try commitVideoAnnotations(poster: url, prepared: prepared) }
+    } catch {
+      rollback()
+      if let prepared { try? fm.removeItem(at: prepared) }
+      throw error
+    }
+  }
+  /// Vypálení běží mimo hlavní vlákno; okno mezitím ukazuje průběh.
+  func whileBurning<T>(_ work: @escaping () throws -> T) throws -> T {
+    burning = true
+    burnProgress.startAnimation(nil)
+    // Vstup uživatele během vypalování se zahodí; jinak by po zavření editoru dorazil do jiného okna.
+    defer {
+      burning = false
+      burnProgress.stopAnimation(nil)
+      NSApp.discardEvents(
+        matching: [
+          .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .otherMouseDown, .otherMouseUp,
+          .leftMouseDragged, .rightMouseDragged, .otherMouseDragged, .scrollWheel, .keyDown, .keyUp,
+        ], before: nil)
+    }
+    var result: Result<T, Error>?
+    DispatchQueue.global(qos: .userInitiated).async {
+      let value = Result { try work() }
+      DispatchQueue.main.async { result = value }
+    }
+    while result == nil {
+      RunLoop.current.run(mode: RunLoop.current.currentMode ?? .default, before: Date().addingTimeInterval(0.05))
+    }
+    return try result!.get()
+  }
+
+  func sync() {
+    guard canvas != nil else { return }
+    for (i, b) in toolButtons.enumerated() {
+      b.state = tools[i] == canvas.tool ? .on : .off
+      b.needsDisplay = true
+    }
+    let selectedTool = canvas.selected.flatMap { canvas.marks.indices.contains($0) ? canvas.marks[$0].tool : nil }
+    let context = canvas.editingIndex != nil ? Tool.text : (canvas.tool == .select ? selectedTool : canvas.tool)
+    let text = context == .text
+    colors.isHidden = ![Tool.pen, .arrow, .ellipse, .rectangle, .text, .element].contains(where: { $0 == context })
+    width.isHidden = ![Tool.pen, .arrow, .ellipse, .rectangle].contains(where: { $0 == context })
+    for control in textControls { control.isHidden = !text }
+    colors.color = canvas.color
+    width.toolTip = LF("Tloušťka čáry · %ld px", Int(canvas.thickness))
+    size.toolTip = LF("Velikost textu · %ld pt", Int(canvas.fontSize))
+    for (i, value) in [canvas.bold, canvas.italic, canvas.underline].enumerated() {
+      styleButtons[i].state = value ? .on : .off
+      styleButtons[i].needsDisplay = true
+    }
+  }
+
+  @objc func selectTool(_ sender: NSButton) {
+    canvas.finishText()
+    canvas.tool = tools[sender.tag]
+    if canvas.tool != .select { canvas.choose(nil) }
+    sync()
+  }
+  @objc func changeColor() {
+    canvas.color = colors.color
+    canvas.updateSelected()
+  }
+  @objc func widthMenu() {
+    if let value = AnnotationValuePicker().run(
+      values: [1, 2, 4, 6, 10, 16], unit: "px", title: L("Tloušťka čáry"), current: canvas.thickness, anchor: width,
+      onPresented: onValuePickerPresented)
+    {
+      canvas.thickness = value
+      canvas.updateSelected()
+      sync()
+    }
+    window?.makeKeyAndOrderFront(nil)
+  }
+  @objc func sizeMenu() {
+    if let value = AnnotationValuePicker().run(
+      values: [16, 24, 28, 36, 48, 64], unit: "pt", title: L("Velikost textu"), current: canvas.fontSize, anchor: size,
+      onPresented: onValuePickerPresented)
+    {
+      canvas.fontSize = value
+      canvas.updateSelected()
+      sync()
+    }
+    window?.makeKeyAndOrderFront(nil)
+  }
+  @objc func changeText(_ sender: NSButton) {
+    switch sender.tag {
+    case 0: canvas.bold.toggle()
+    case 1: canvas.italic.toggle()
+    default: canvas.underline.toggle()
+    }
+    canvas.updateSelected()
+    sync()
+  }
+  @objc func undoMark() { canvas.undoChange() }
+
+  /// Esc a Enter při výběru elementu patří editoru elementu, ne tlačítkům okna.
+  func elementKey(_ code: UInt16) -> Bool {
+    // Pole komentáře tvaru je otevřené i v nástroji Výběr.
+    guard canvas != nil, canvas.tool == .element || canvas.elementField != nil, let event = NSApp.currentEvent,
+      event.type == .keyDown, event.keyCode == code
+    else { return false }
+    if code == 53, let i = canvas.elementFieldIndex, canvas.marks.indices.contains(i), canvas.marks[i].tool != .element
+    {
+      canvas.dropElementField()
+      return true
+    }
+    if code == 53, canvas.activeElement != nil || canvas.elementField != nil {
+      canvas.cancelActiveElement()
+      return true
+    }
+    // V rozbaleném Markdownu Enter vloží řádek, potvrzuje ⌘Enter.
+    if code == 36 || code == 76, let box = canvas.noteBox, box.expanded, !event.modifierFlags.contains(.command) {
+      box.textView.insertNewline(nil)
+      return true
+    }
+    if code == 36 || code == 76, canvas.elementField != nil {
+      canvas.confirmElementNote()
+      return true
+    }
+    return false
+  }
+  @objc func apply() {
+    if burning { return }
+    if elementKey(36) || elementKey(76) { return }
+    window.makeFirstResponder(nil)
+    canvas.finishText()
+    do { try saveWorkingImage() } catch {
+      showError(error.localizedDescription)
+      return
+    }
+    if noteChanged { noteResult = noteView?.string.trimmingCharacters(in: .whitespacesAndNewlines) }
+    colors.deactivate()
+    NSColorPanel.shared.orderOut(nil)
+    accepted = true
+    NSApp.stopModal()
+  }
+  @objc override func cancel() {
+    if burning { return }
+    if elementKey(53) { return }
+    canvas.finishText()
+    switch requestedCloseChoice(confirm: { AnnotationCloseDialog().run() }) {
+    case .save: apply()
+    case .discard:
+      colors.deactivate()
+      NSColorPanel.shared.orderOut(nil)
+      accepted = false
+      NSApp.stopModal()
+    case .cancel: window.makeKeyAndOrderFront(nil)
+    }
+  }
+}

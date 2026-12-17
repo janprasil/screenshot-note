@@ -371,7 +371,17 @@ import AppKit
     if path == "/api/v1/me" { return (200, ["data": ["id": owner.uuidString]]) }
     guard method == "PATCH" else { return (404, ["error": ["code": "not_found"]]) }
     // Úprava textu projde vždy.
-    if !path.hasSuffix("/tags") { return (200, ["data": ["revision": "2"]]) }
+    if !path.hasSuffix("/tags") {
+      return (
+        200,
+        [
+          "data": [
+            "id": UUID().uuidString, "title": "", "comment": "", "captions": [""], "revision": "2",
+            "images": [["index": 1, "path": "/api/v1/sessions/x/images/1"]],
+          ]
+        ]
+      )
+    }
     // Novější změna štítků uložená během odesílání.
     if let file = late, let data = try? Data(contentsOf: file),
       var edit = try? JSONSerialization.jsonObject(with: data) as? [String: Any]

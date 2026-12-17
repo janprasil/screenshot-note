@@ -113,7 +113,11 @@ func outboxDispositionTableTests() {
   let id = UUID()
   let shas = [sessionFingerprint(png)]
   let editFile = queue.appendingPathComponent(".edits/" + id.uuidString.lowercased() + ".json")
-  var server = ["title": "T0", "comment": "C0", "captions": [""], "revision": "4"] as [String: Any]
+  var server =
+    [
+      "id": UUID().uuidString, "title": "T0", "comment": "C0", "captions": [""], "revision": "4",
+      "images": [["index": 1, "path": "/api/v1/sessions/x/images/1"]],
+    ] as [String: Any]
   var patches: [[String: Any]] = []
   var inFlight: (() -> Void)? = nil
   ReviewStub.handler = { method, path, body in
@@ -297,7 +301,15 @@ func outboxDispositionTableTests() {
       patched += 1
       return (409, ["error": ["code": "session_trashed", "message": "Relace je v koši."]])
     }
-    return (200, ["data": ["title": "T0", "comment": "C0", "captions": [""], "revision": "4"]])
+    return (
+      200,
+      [
+        "data": [
+          "id": UUID().uuidString, "title": "T0", "comment": "C0", "captions": [""], "revision": "4",
+          "images": [["index": 1, "path": "/api/v1/sessions/x/images/1"]],
+        ]
+      ]
+    )
   }
   await pass()
   assert(
@@ -479,7 +491,11 @@ func outboxDispositionTableTests() {
   let t0 = Fields(title: "T0", comment: "C0", captions: [""])
   let t1 = Fields(title: "T1", comment: "C0", captions: [""])
   let s4 = UUID()
-  var server = ["title": "T0", "comment": "C0", "captions": [""], "revision": "4"] as [String: Any]
+  var server =
+    [
+      "id": UUID().uuidString, "title": "T0", "comment": "C0", "captions": [""], "revision": "4",
+      "images": [["index": 1, "path": "/api/v1/sessions/x/images/1"]],
+    ] as [String: Any]
   var patches = 0
   var inFlight: (() -> Void)? = nil
   ReviewStub.handler = { method, path, body in
@@ -519,7 +535,10 @@ func outboxDispositionTableTests() {
   let editFile = queue.appendingPathComponent(".edits/" + s5.uuidString.lowercased() + ".json")
   var conflicts: [CloudLibrary.CloudEdit.Fields] = []
   lib.onEditConflict = { conflicts.append($1) }
-  server = ["title": "T2", "comment": "C0", "captions": [""], "revision": "5"]
+  server = [
+    "id": s5.uuidString, "title": "T2", "comment": "C0", "captions": [""], "revision": "5",
+    "images": [["index": 1, "path": "/api/v1/sessions/x/images/1"]],
+  ]
   patches = 0
   var onGet: (() -> Void)? = nil
   ReviewStub.handler = { method, path, body in

@@ -34,12 +34,6 @@ private struct UploadStatus: Decodable {
   let manifest_digest: String
   let confirmed_indices: [Int]
 }
-private struct EditedSession: Decodable {
-  let title: String
-  let comment: String
-  let captions: [String]
-  let revision: FlexibleString?
-}
 private struct RemoteSession: Decodable {
   struct Image: Decodable {
     let index: Int
@@ -1313,7 +1307,7 @@ final class CloudLibrary {
       bestEffort("edit queue removal") { if fm.fileExists(atPath: file.path) { try fm.removeItem(at: file) } }
       return
     }
-    let revision = (try? APIEnvelope<EditedSession>.decode(response))?.revision?.value
+    let revision = (try? APIEnvelope<RemoteSession>.decode(response))?.revision?.value
     // Bez revize z odpovědi se před dalším PATCH načte stav serveru (rebase).
     current.base = sent.fields
     current.revision = revision.flatMap { CloudManifest.validRevision($0) ? $0 : nil }
@@ -1331,7 +1325,7 @@ final class CloudLibrary {
   @MainActor private func rebaseEdit(
     _ edit: inout CloudEdit, file: URL, path: String, endpoint: CloudEndpoint, token: String
   ) async throws -> Bool {
-    let remote = try APIEnvelope<EditedSession>.decode(
+    let remote = try APIEnvelope<RemoteSession>.decode(
       await CloudTransport.shared.request(endpoint, path, token: token, limit: CloudTransport.jsonLimit))
     guard let revision = remote.revision?.value, CloudManifest.validRevision(revision) else {
       throw CloudFailure.invalid

@@ -29,7 +29,7 @@ let package = Package(
   ],
   dependencies: [
     // App updates; the minor version is bumped by hand after reviewing the changes.
-    .package(url: "https://github.com/sparkle-project/Sparkle", .upToNextMinor(from: "2.10.1")),
+    .package(url: "https://github.com/sparkle-project/Sparkle", .upToNextMinor(from: "2.11.0")),
     // Protocol shared with the iPhone app; the minor version is bumped by hand per the package CHANGELOG.
     .package(url: "https://github.com/janprasil/screenshot-note-ios", .upToNextMinor(from: "0.4.0")),
   ],

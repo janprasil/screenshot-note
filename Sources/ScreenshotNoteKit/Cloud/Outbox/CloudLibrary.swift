@@ -3,7 +3,6 @@ import CryptoKit
 import ImageIO
 import Security
 
-private struct Envelope<T: Decodable>: Decodable { let data: T }
 private struct Pairing: Decodable {
   let id: UUID
   let expires_at: String
@@ -34,12 +33,6 @@ private struct UploadStatus: Decodable {
   let state: String
   let manifest_digest: String
   let confirmed_indices: [Int]
-}
-private struct EditedSession: Decodable {
-  let title: String
-  let comment: String
-  let captions: [String]
-  let revision: FlexibleString?
 }
 private struct RemoteSession: Decodable {
   struct Image: Decodable {
@@ -334,7 +327,7 @@ final class CloudLibrary {
       retryAt = now().addingTimeInterval(max(5, (error as? CloudFailure)?.retryAfter ?? 15))
       throw error
     }
-    let result = try JSONDecoder().decode(Envelope<Pairing>.self, from: data).data
+    let result = try APIEnvelope<Pairing>.decode(data)
     let saved = CloudConnection(
       endpoint: endpoint.url.absoluteString, token: result.device_token, id: result.id,
       comparisonCode: result.comparison_code, verificationURI: result.verification_uri, expiresAt: result.expires_at)
@@ -371,7 +364,7 @@ final class CloudLibrary {
       nextPoll = now().addingTimeInterval(max(30, (error as? CloudFailure)?.retryAfter ?? 30))
       throw error
     }
-    let status = try JSONDecoder().decode(Envelope<PairingStatus>.self, from: data).data
+    let status = try APIEnvelope<PairingStatus>.decode(data)
     nextPoll = now().addingTimeInterval(TimeInterval(max(5, min(3600, status.interval))))
     guard status.state == "active" else {
       if status.state == "pending", current.ownerID == nil, let expiry = Self.date(status.expires_at), expiry > now() {
@@ -382,7 +375,7 @@ final class CloudLibrary {
       throw CloudFailure(L("Párování bylo odmítnuto, odvoláno nebo vypršelo. Připoj zařízení znovu."), status: 403)
     }
     let ownerData = try await CloudTransport.shared.request(endpoint, "/api/v1/me", token: current.token)
-    let owner = try JSONDecoder().decode(Envelope<CloudOwner>.self, from: ownerData).data
+    let owner = try APIEnvelope<CloudOwner>.decode(ownerData)
     guard current.ownerID == nil || current.ownerID == owner.id, let expiry = Self.date(status.expires_at),
       expiry > now()
     else { throw CloudFailure.invalid }
@@ -733,12 +726,10 @@ final class CloudLibrary {
   @MainActor private func currentIndex(
     _ item: AttachmentRemoval, _ target: AttachmentRemoval.Target, endpoint: CloudEndpoint, token: String
   ) async throws -> Int {
-    let remote = try JSONDecoder().decode(
-      Envelope<RemoteNote>.self,
-      from: await CloudTransport.shared.request(
+    let remote = try APIEnvelope<RemoteNote>.decode(
+      await CloudTransport.shared.request(
         endpoint, "/api/v1/sessions/" + item.sessionID.uuidString.lowercased(), token: token,
-        limit: CloudTransport.jsonLimit)
-    ).data
+        limit: CloudTransport.jsonLimit))
     let wanted = Set(target.sha256)
     let scored = remote.images.map { image in
       (
@@ -1316,7 +1307,7 @@ final class CloudLibrary {
       bestEffort("edit queue removal") { if fm.fileExists(atPath: file.path) { try fm.removeItem(at: file) } }
       return
     }
-    let revision = (try? JSONDecoder().decode(Envelope<EditedSession>.self, from: response))?.data.revision?.value
+    let revision = (try? APIEnvelope<RemoteSession>.decode(response))?.revision?.value
     // Bez revize z odpovědi se před dalším PATCH načte stav serveru (rebase).
     current.base = sent.fields
     current.revision = revision.flatMap { CloudManifest.validRevision($0) ? $0 : nil }
@@ -1334,10 +1325,8 @@ final class CloudLibrary {
   @MainActor private func rebaseEdit(
     _ edit: inout CloudEdit, file: URL, path: String, endpoint: CloudEndpoint, token: String
   ) async throws -> Bool {
-    let remote = try JSONDecoder().decode(
-      Envelope<EditedSession>.self,
-      from: await CloudTransport.shared.request(endpoint, path, token: token, limit: CloudTransport.jsonLimit)
-    ).data
+    let remote = try APIEnvelope<RemoteSession>.decode(
+      await CloudTransport.shared.request(endpoint, path, token: token, limit: CloudTransport.jsonLimit))
     guard let revision = remote.revision?.value, CloudManifest.validRevision(revision) else {
       throw CloudFailure.invalid
     }
@@ -1644,7 +1633,7 @@ final class CloudLibrary {
     do {
       let requestedAt = Date()
       let me = try await CloudTransport.shared.request(endpoint, "/api/v1/me", token: c.token)
-      let current = try JSONDecoder().decode(Envelope<CloudOwner>.self, from: me).data
+      let current = try APIEnvelope<CloudOwner>.decode(me)
       guard current.id == owner else { throw CloudFailure.invalid }
       onAccess?(owner, current.cloud, requestedAt)
       var rebased: [UUID: Int] = [:]
@@ -1793,7 +1782,7 @@ final class CloudLibrary {
     let path = "/api/v1/uploads/" + job.sessionID.uuidString.lowercased()
     let created = try await CloudTransport.shared.request(
       endpoint, path, method: "PUT", token: c.token, body: JSONEncoder().encode(job.manifest))
-    var state = try JSONDecoder().decode(Envelope<UploadStatus>.self, from: created).data
+    var state = try APIEnvelope<UploadStatus>.decode(created)
     func validate(_ state: UploadStatus) throws {
       guard state.session_id == job.sessionID,
         state.manifest_digest.range(of: "^[a-f0-9]{64}$", options: .regularExpression) != nil,
@@ -1818,7 +1807,7 @@ final class CloudLibrary {
       }
       let committed = try await CloudTransport.shared.request(
         endpoint, path + "/commit", method: "POST", token: c.token)
-      state = try JSONDecoder().decode(Envelope<UploadStatus>.self, from: committed).data
+      state = try APIEnvelope<UploadStatus>.decode(committed)
       try validate(state)
     }
     guard state.state == "committed", job.manifestDigest == state.manifest_digest,
@@ -1924,10 +1913,8 @@ final class CloudLibrary {
   {
     guard let oldBase = job.manifest.base_images else { throw CloudFailure.invalid }
     let path = "/api/v1/sessions/" + job.sessionID.uuidString.lowercased()
-    let remote = try JSONDecoder().decode(
-      Envelope<RemoteSession>.self,
-      from: await CloudTransport.shared.request(endpoint, path, token: token, limit: CloudTransport.jsonLimit)
-    ).data
+    let remote = try APIEnvelope<RemoteSession>.decode(
+      await CloudTransport.shared.request(endpoint, path, token: token, limit: CloudTransport.jsonLimit))
     guard remote.id == job.sessionID, remote.captions.count == remote.images.count,
       (1...30).contains(remote.images.count), remote.images.count >= oldBase,
       remote.images.enumerated().allSatisfy({
@@ -2316,7 +2303,7 @@ extension CloudLibrary {
   /// Aktivní odkaz relace (nejvýš jeden: veřejný, nebo týmový) s informací, zda ho smím zrušit.
   @MainActor func shareState(_ id: UUID) async throws -> ShareState? {
     let (endpoint, data) = try await shareCall(id, method: "GET")
-    guard let links = try? JSONDecoder().decode(Envelope<[CloudShareLink]>.self, from: data).data else {
+    guard let links = try? APIEnvelope<[CloudShareLink]>.decode(data) else {
       throw CloudFailure.invalid
     }
     guard let link = links.first(where: { $0.audience == ShareAudience.public.rawValue }) ?? links.first,
@@ -2330,7 +2317,7 @@ extension CloudLibrary {
     let body = try JSONSerialization.data(
       withJSONObject: ["audience": audience.rawValue, "replace": replace] as [String: Any])
     let (endpoint, data) = try await shareCall(id, method: "POST", body: body)
-    guard let link = try? JSONDecoder().decode(Envelope<CloudShareLink>.self, from: data).data,
+    guard let link = try? APIEnvelope<CloudShareLink>.decode(data),
       let url = Self.shareURL(link.url, endpoint: endpoint)
     else { throw CloudFailure.invalid }
     return url

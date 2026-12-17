@@ -175,3 +175,9 @@ func cloudDensity(_ props: [CFString: Any]) -> Double? {
   else { return nil }
   return (x / 72).rounded() * 72
 }
+
+/// Cloud API responses wrap their payload in `{"data": ...}`.
+struct APIEnvelope<T: Decodable>: Decodable {
+  let data: T
+  static func decode(_ json: Data) throws -> T { try JSONDecoder().decode(Self.self, from: json).data }
+}

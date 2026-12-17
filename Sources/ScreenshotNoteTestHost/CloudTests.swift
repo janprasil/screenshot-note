@@ -182,6 +182,9 @@ func cloudUnitTests() throws {
   vault.fail = false
   try lib.forgetConnection()
   assert(lib.connection == nil)
+  // API responses unwrap their {"data": ...} envelope; a missing envelope fails instead of decoding partly.
+  assert((try? APIEnvelope<[Int]>.decode(Data(#"{"data":[1,2]}"#.utf8))) == [1, 2])
+  assert((try? APIEnvelope<[Int]>.decode(Data("[1,2]".utf8))) == nil)
   print(
     "PASS: native endpoint/token validation, RGB8 PNG normalization, persistent owner-scoped outbox, legacy preservation and Keychain failure atomicity"
   )

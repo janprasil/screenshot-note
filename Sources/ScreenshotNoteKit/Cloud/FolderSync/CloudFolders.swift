@@ -1,7 +1,6 @@
 import AppKit
 import CryptoKit
 
-private struct FolderEnvelope<T: Decodable>: Decodable { let data: T }
 private struct RemoteFolder: Decodable {
   let id: UUID
   let name: String
@@ -1254,7 +1253,7 @@ final class CloudFolders {
     do {
       data = try await send(endpoint, "/api/v1/folders/" + id.uuidString.lowercased(), "PUT", c.token, body)
     } catch let failure as CloudFailure { throw Self.friendly(failure) }
-    let result = try JSONDecoder().decode(FolderEnvelope<RemoteFolder>.self, from: data).data
+    let result = try APIEnvelope<RemoteFolder>.decode(data)
     guard currentConnection()?.token == c.token, result.id == id, result.name == name else {
       throw CloudFailure.invalid
     }
@@ -1296,7 +1295,7 @@ final class CloudFolders {
       await refresh(c)
       throw CloudFailure(L("Změněno na jiném Macu. Načetl jsem novou verzi."), status: 409, code: .folderConflict)
     } catch let failure as CloudFailure { throw Self.friendly(failure) }
-    let result = try JSONDecoder().decode(FolderEnvelope<RemoteFolder>.self, from: data).data
+    let result = try APIEnvelope<RemoteFolder>.decode(data)
     guard currentConnection()?.token == c.token, result.id == id,
       let index = records.firstIndex(where: { matches($0, topic) })
     else { throw CloudFailure.invalid }
@@ -1403,7 +1402,7 @@ final class CloudFolders {
       default: throw Self.friendly(failure)
       }
     }
-    let setting = try JSONDecoder().decode(FolderEnvelope<AITitleSetting>.self, from: data).data
+    let setting = try APIEnvelope<AITitleSetting>.decode(data)
     guard currentConnection()?.token == c.token, setting.limit >= 0, setting.used >= 0,
       (setting.library_limit ?? 0) >= 0, (setting.remaining ?? 0) >= 0,
       let index = records.firstIndex(where: { matches($0, topic) })
@@ -1435,7 +1434,7 @@ final class CloudFolders {
     } catch let failure as CloudFailure where failure.status == 404 && failure.code != .notFound {
       throw CloudFailure(L("Server zatím výchozí název nepodporuje."), status: 404, code: failure.code)
     } catch let failure as CloudFailure { throw Self.friendly(failure) }
-    let saved = try JSONDecoder().decode(FolderEnvelope<DefaultTitleSetting>.self, from: data).data.default_title
+    let saved = try APIEnvelope<DefaultTitleSetting>.decode(data).default_title
     guard currentConnection()?.token == c.token, let index = records.firstIndex(where: { matches($0, topic) }) else {
       throw CloudFailure.invalid
     }
@@ -1484,7 +1483,7 @@ final class CloudFolders {
         (pending
         ? send(endpoint, path, "PUT", c.token, try JSONEncoder().encode(["default_title": upload]))
         : request(endpoint, path, c.token, 4096)),
-      let remote = try? JSONDecoder().decode(FolderEnvelope<DefaultTitleSetting>.self, from: data).data,
+      let remote = try? APIEnvelope<DefaultTitleSetting>.decode(data),
       currentConnection()?.token == c.token
     else { return }
     // Změna během požadavku má přednost; pošle se při další synchronizaci.
@@ -1554,7 +1553,7 @@ final class CloudFolders {
       // Až 200 složek se šablonami a popisy; limit s rezervou.
       let data = try await request(endpoint, "/api/v1/folders", c.token, 33_554_432)
       guard currentConnection()?.token == c.token else { throw CloudFailure.invalid }
-      let remote = try JSONDecoder().decode(FolderEnvelope<[RemoteFolder]>.self, from: data).data
+      let remote = try APIEnvelope<[RemoteFolder]>.decode(data)
       // Zmizelá týmová složka může znamenat odchod z týmu těsně po /me; /me se ověří znovu.
       let teamIDs: Set<UUID> = Set((libraries ?? []).filter(\.isTeam).map(\.id))
       let listed: Set<[UUID]> = Set(remote.map { [$0.id, $0.owner_id ?? owner] })
@@ -1680,9 +1679,7 @@ final class CloudFolders {
     -> [CloudLibraryRef]?
   {
     let requestedAt = Date()
-    let me = try JSONDecoder().decode(
-      FolderEnvelope<CloudOwner>.self, from: await request(endpoint, "/api/v1/me", token, 524288)
-    ).data
+    let me = try APIEnvelope<CloudOwner>.decode(await request(endpoint, "/api/v1/me", token, 524288))
     guard currentConnection()?.token == token, me.id == owner else { throw CloudFailure.invalid }
     access = (owner, me.cloud, me.libraries?.filter { $0.isTeam && LibraryRole.manages($0.role) } ?? [])
     onAccess?(me.cloud, requestedAt)
@@ -3843,12 +3840,12 @@ final class CloudFolders {
   ) {
     let path = "/api/v1/sessions/" + id.uuidString.lowercased()
     let data = try await request(endpoint, path, token, CloudTransport.jsonLimit)
-    var note = try JSONDecoder().decode(FolderEnvelope<RemoteNote>.self, from: data).data
+    var note = try APIEnvelope<RemoteNote>.decode(data)
     if note.comments?.isEmpty == true { note.comments = nil }
     if note.issues?.isEmpty == true { note.issues = nil }
     if note.tags?.isEmpty == true { note.tags = nil }
     note = Self.normalizedAttachments(note, path: path)
-    let stamp = (try? JSONDecoder().decode(FolderEnvelope<RemoteNoteStamp>.self, from: data))?.data
+    let stamp = try? APIEnvelope<RemoteNoteStamp>.decode(data)
     guard note.id == id, (1...30).contains(note.images.count), note.captions.count == note.images.count,
       note.images.enumerated().allSatisfy({
         $0.element.index == $0.offset + 1 && $0.element.path == path + "/images/\($0.offset+1)"
@@ -4037,17 +4034,13 @@ final class CloudFolders {
 }
 
 // MARK: - Podsložky
-private struct SubfolderEnvelope: Decodable {
-  let data: Created
-  struct Created: Decodable {
-    let id: UUID
-    let parent_id: UUID?
-    let name: String
-    let revision: FlexibleString
-    let subfolders_revision: FlexibleString?
-  }
+private struct CreatedSubfolder: Decodable {
+  let id: UUID
+  let parent_id: UUID?
+  let name: String
+  let revision: FlexibleString
+  let subfolders_revision: FlexibleString?
 }
-private struct MoveResult: Decodable { let data: Location }
 private struct Location: Decodable {
   let subfolder_id: UUID?
   let location_revision: FlexibleString
@@ -4375,7 +4368,7 @@ extension CloudFolders {
       do {
         let data = try await send(endpoint, "/api/v1/sessions/" + record.id + "/move", "POST", token, body)
         guard isCurrent(topic, token: token) else { throw CloudFailure.invalid }
-        let result = try JSONDecoder().decode(MoveResult.self, from: data).data
+        let result = try APIEnvelope<Location>.decode(data)
         guard var next = relocate(record, from: expected, to: actual, base: base) else { continue }
         next.subfolder = result.subfolder_id?.uuidString.lowercased()
         next.location = result.location_revision.value
@@ -4440,7 +4433,7 @@ extension CloudFolders {
       if failure.has(.parentNotFound, .subfolderConflict) { await refresh(c) }
       throw Self.friendlySubfolder(failure)
     }
-    let created = try JSONDecoder().decode(SubfolderEnvelope.self, from: data).data
+    let created = try APIEnvelope<CreatedSubfolder>.decode(data)
     guard currentConnection()?.token == c.token, created.id == id, created.parent_id == parent,
       let i = records.firstIndex(where: { matches($0, topic) })
     else { throw CloudFailure.invalid }
@@ -4517,7 +4510,7 @@ extension CloudFolders {
     else { throw CloudFailure.invalid }
     let data = try await request(
       endpoint, "/api/v1/sessions/" + id.uuidString.lowercased(), c.token, CloudTransport.jsonLimit)
-    let note = try JSONDecoder().decode(FolderEnvelope<LinkedNote>.self, from: data).data
+    let note = try APIEnvelope<LinkedNote>.decode(data)
     guard note.id == id, note.deleting != true, note.trashed_at == nil, let folder = note.folder_id,
       let record = records.first(where: {
         mine($0) && $0.id == folder && $0.remoteDeleted != true && $0.unavailable != true

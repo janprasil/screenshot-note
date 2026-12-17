@@ -368,7 +368,11 @@ import AppKit
   var deletes = 0
   var patches = 0
   var tagPatches = 0
-  var server = ["title": "T0", "comment": "C0", "captions": [""], "revision": "4"] as [String: Any]
+  var server =
+    [
+      "id": UUID().uuidString, "title": "T0", "comment": "C0", "captions": [""], "revision": "4",
+      "images": [["index": 1, "path": "/api/v1/sessions/x/images/1"]],
+    ] as [String: Any]
   ReviewStub.handler = { method, path, body in
     if path == "/api/v1/me" { return (200, ["data": ["id": owner.uuidString]]) }
     if method == "DELETE" {

@@ -371,7 +371,11 @@ import AppKit
   // 9 + 10: úprava bez revize nejdřív načte revizi (nikdy null); po sloučení je základem verze serveru; 400 úpravu odloží.
   let edit = UUID()
   let editPath = "/api/v1/sessions/" + edit.uuidString.lowercased()
-  var server = ["title": "T0", "comment": "C0", "captions": [""], "revision": "4"] as [String: Any]
+  var server =
+    [
+      "title": "T0", "comment": "C0", "captions": [""], "revision": "4",
+      "images": [["index": 1, "path": "/api/v1/sessions/x/images/1"]],
+    ] as [String: Any]
   var patches: [[String: Any]] = []
   var patchStatus: Int? = nil
   var patchCode = "invalid_parameters"

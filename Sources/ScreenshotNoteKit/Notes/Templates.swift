@@ -46,7 +46,6 @@ final class TemplateDefaults {
       }
     }
   }
-  private struct Envelope: Decodable { let data: Remote }
   private let store: UserDefaults
   private let connection: () -> CloudConnection?
   private let request: (CloudEndpoint, String, String) async throws -> Data
@@ -94,7 +93,7 @@ final class TemplateDefaults {
   @MainActor func refresh() async {
     guard let c = connection(), c.ownerID != nil, let endpoint = CloudEndpoint(c.endpoint),
       let data = try? await request(endpoint, "/api/v1/account/templates", c.token),
-      let remote = try? JSONDecoder().decode(Envelope.self, from: data).data
+      let remote = try? APIEnvelope<Remote>.decode(data)
     else { return }
     keep(remote.session_template, remote.file_template, revision: remote.revision)
     store.set(remote.items, forKey: "defaultItemTemplatesRemote")
@@ -128,7 +127,7 @@ final class TemplateDefaults {
         comment_template: commentValue, image_template: imageValue, items: remoteItems))
     do {
       let data = try await send(endpoint, "/api/v1/account/templates", c.token, body)
-      let remote = try JSONDecoder().decode(Envelope.self, from: data).data
+      let remote = try APIEnvelope<Remote>.decode(data)
       keep(remote.session_template, remote.file_template, revision: remote.revision)
       // Starší server šablony položek nezná; zůstanou na tomto Macu.
       keepItems(

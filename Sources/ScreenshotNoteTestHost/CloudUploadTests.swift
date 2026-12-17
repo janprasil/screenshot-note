@@ -343,7 +343,10 @@ import AppKit
       Fields(title: "T", comment: "C", captions: ["Můj", "", ""]), base: three,
       remote: Fields(title: "T", comment: "C", captions: ["", "", "", "Nový"]))
       == Fields(title: "T", comment: "C", captions: ["Můj", "", "", "Nový"]))
-  EditStub.remote = ["id": id.uuidString, "title": "Původní", "comment": "Text", "captions": [""], "revision": "3"]
+  EditStub.remote = [
+    "id": id.uuidString, "title": "Původní", "comment": "Text", "captions": [""], "revision": "3",
+    "images": [["index": 1, "path": "/api/v1/sessions/x/images/1"]],
+  ]
   let unchanged = try library.enqueueEdit(
     Draft(images: ["s.png"], comment: "Text", title: "Původní"), root: shots, sessionID: id, base: shas,
     original: Fields(title: "Původní", comment: "Text", captions: [""]), revision: "3")

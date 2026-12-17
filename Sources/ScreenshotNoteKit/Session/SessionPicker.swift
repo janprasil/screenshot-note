@@ -9,8 +9,7 @@ final class ChoiceRow: AppButton {
   override var isFlipped: Bool { false }
   override func hitTest(_ point: NSPoint) -> NSView? { bounds.contains(convert(point, from: superview)) ? self : nil }
 }
-final class SessionChoiceDialog: NSObject, NSWindowDelegate {
-  var window: NSWindow!
+final class SessionChoiceDialog: ModalDialog {
   var selected: Int?
   var choices: [SessionChoice] = []
   func run(title: String, choices: [SessionChoice], current: Int = 0) -> Int? {
@@ -18,10 +17,7 @@ final class SessionChoiceDialog: NSObject, NSWindowDelegate {
     let heights = choices.map { CGFloat($0.images.isEmpty ? 78 : 154) }
     let contentHeight = min(386, max(156, heights.reduce(0, +)))
     let panelHeight = contentHeight + 174
-    window = ScreenshotPanel(
-      contentRect: NSRect(x: 0, y: 0, width: 680, height: panelHeight), styleMask: [.nonactivatingPanel],
-      backing: .buffered, defer: false)
-    window.delegate = self
+    makeWindow(width: 680, height: panelHeight)
     let view = installDesignRoot(window, headerHeight: 88, showClose: false)
     view.addSubview(
       designLabel(title, NSRect(x: 28, y: panelHeight - 60, width: 624, height: 32), size: 23, weight: .semibold))
@@ -72,22 +68,13 @@ final class SessionChoiceDialog: NSObject, NSWindowDelegate {
     cancel.keyEquivalent = "\u{1b}"
     view.addSubview(cancel)
     presentScreenshotPanel(window)
-    if isExportingDesign {
-      exportDesignWindow(
-        window, name: choices.contains { !$0.images.isEmpty } ? "session-picker" : "configuration-picker")
+    guard runModal(export: choices.contains { !$0.images.isEmpty } ? "session-picker" : "configuration-picker") else {
       return nil
     }
-    NSApp.runModal(for: window)
-    window.orderOut(nil)
     return selected
   }
   @objc func choose(_ sender: NSButton) {
     selected = sender.tag
     NSApp.stopModal()
-  }
-  @objc func cancel() { NSApp.stopModal() }
-  func windowShouldClose(_ sender: NSWindow) -> Bool {
-    cancel()
-    return false
   }
 }

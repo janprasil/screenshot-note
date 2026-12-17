@@ -794,8 +794,7 @@ func annotationWindowSize(image: NSSize, available: NSSize) -> NSSize {
     width: min(maxW, max(740, image.width * factor + 32)), height: min(maxH, max(340, image.height * factor + 131)))
 }
 
-final class AnnotationEditor: NSObject, NSWindowDelegate {
-  var window: NSWindow!
+final class AnnotationEditor: ModalDialog {
   var canvas: DrawingView!
   var accepted = false
   /// Panel poznámky ke snímku vpravo (~20 % šířky); `noteResult` je nová hodnota, nil = beze změny.
@@ -873,11 +872,8 @@ final class AnnotationEditor: NSObject, NSWindowDelegate {
     // Panel potřebuje výšku pro poznámku i seznam komentářů.
     let w = min(dimensions.width + notePanel, screen.width - 40)
     let h = note ? min(max(dimensions.height, 540), screen.height - 40) : dimensions.height
-    window = ScreenshotPanel(
-      contentRect: NSRect(x: 0, y: 0, width: w, height: h),
-      styleMask: [.titled, .closable, .resizable, .nonactivatingPanel], backing: .buffered, defer: false)
+    makeWindow(width: w, height: h, style: .resizable)
     window.title = isVideo ? L("Upravit video") : L("Upravit screenshot")
-    window.delegate = self
     window.minSize = NSSize(width: min(max(740, notePanel + 460), w), height: min(note ? 540 : 340, h))
     _ = installDesignRoot(window, headerHeight: 62, showClose: false)
     var labels = [L("Výběr"), L("Kreslit"), L("Šipka"), L("Elipsa"), L("Rámeček"), L("Text"), L("Oříznout")]
@@ -1002,13 +998,7 @@ final class AnnotationEditor: NSObject, NSWindowDelegate {
     sync()
     presentScreenshotPanel(window)
     window.makeFirstResponder(canvas)
-    if isExportingDesign {
-      exportDesignWindow(window, name: "annotations")
-      return false
-    }
-    NSApp.runModal(for: window)
-    window.orderOut(nil)
-    return accepted
+    return runModal(export: "annotations") && accepted
   }
   /// Nástroje s popisky, když se lišta vejde do šířky okna; jinak jen ikony s tooltipem.
   func layoutToolbar() {
@@ -1226,7 +1216,7 @@ final class AnnotationEditor: NSObject, NSWindowDelegate {
     accepted = true
     NSApp.stopModal()
   }
-  @objc func cancel() {
+  @objc override func cancel() {
     if burning { return }
     if elementKey(53) { return }
     canvas.finishText()
@@ -1240,16 +1230,10 @@ final class AnnotationEditor: NSObject, NSWindowDelegate {
     case .cancel: window.makeKeyAndOrderFront(nil)
     }
   }
-
-  func windowShouldClose(_ sender: NSWindow) -> Bool {
-    cancel()
-    return false
-  }
 }
 
 /// Use a nested modal panel: NSMenu action dispatch is unreliable inside the annotation modal loop.
-final class AnnotationValuePicker: NSObject, NSWindowDelegate {
-  var window: NSWindow!
+final class AnnotationValuePicker: ModalDialog {
   var values: [CGFloat] = []
   var chosen: CGFloat?
   func run(
@@ -1258,16 +1242,13 @@ final class AnnotationValuePicker: NSObject, NSWindowDelegate {
   ) -> CGFloat? {
     self.values = values
     let width = CGFloat(values.count) * 62 + 18
-    window = ScreenshotPanel(
-      contentRect: NSRect(x: 0, y: 0, width: width, height: 88), styleMask: [.nonactivatingPanel], backing: .buffered,
-      defer: false)
-    window.delegate = self
+    makeWindow(width: width, height: 88)
     window.isReleasedWhenClosed = false
     let root = installDesignRoot(window, headerHeight: 0, showClose: false)
     root.addSubview(designLabel(title, NSRect(x: 12, y: 54, width: width - 60, height: 22), size: 12, weight: .medium))
     let cancel = styledButton(
       "", symbol: "xmark", role: .quiet, frame: NSRect(x: width - 38, y: 52, width: 26, height: 26), target: self,
-      action: #selector(close))
+      action: #selector(cancel))
     cancel.keyEquivalent = "\u{1b}"
     cancel.toolTip = L("Zavřít okno")
     root.addSubview(cancel)
@@ -1298,22 +1279,13 @@ final class AnnotationValuePicker: NSObject, NSWindowDelegate {
     chosen = values[sender.tag]
     NSApp.stopModal()
   }
-  @objc func close() { NSApp.stopModal() }
-  func windowShouldClose(_ sender: NSWindow) -> Bool {
-    close()
-    return false
-  }
 }
 
 enum AnnotationCloseChoice { case save, discard, cancel }
-final class AnnotationCloseDialog: NSObject, NSWindowDelegate {
-  var window: NSWindow!
+final class AnnotationCloseDialog: ModalDialog {
   var choice = AnnotationCloseChoice.cancel
   func run() -> AnnotationCloseChoice {
-    window = ScreenshotPanel(
-      contentRect: NSRect(x: 0, y: 0, width: 510, height: 200), styleMask: [.nonactivatingPanel], backing: .buffered,
-      defer: false)
-    window.delegate = self
+    makeWindow(width: 510, height: 200)
     let root = installDesignRoot(window, headerHeight: 0, showClose: false)
     root.addSubview(
       designLabel(
@@ -1337,12 +1309,7 @@ final class AnnotationCloseDialog: NSObject, NSWindowDelegate {
     save.keyEquivalent = "\r"
     root.addSubview(save)
     presentScreenshotPanel(window)
-    if isExportingDesign {
-      exportDesignWindow(window, name: "annotation-close")
-      return .cancel
-    }
-    NSApp.runModal(for: window)
-    window.orderOut(nil)
+    guard runModal(export: "annotation-close") else { return .cancel }
     return choice
   }
   @objc func save() {
@@ -1353,13 +1320,9 @@ final class AnnotationCloseDialog: NSObject, NSWindowDelegate {
     choice = .discard
     NSApp.stopModal()
   }
-  @objc func cancel() {
+  @objc override func cancel() {
     choice = .cancel
     NSApp.stopModal()
-  }
-  func windowShouldClose(_ sender: NSWindow) -> Bool {
-    cancel()
-    return false
   }
 }
 

@@ -1,8 +1,7 @@
 import AppKit
 
 /// Dialog Sdílet odkaz: jeden odkaz relace, veřejný nebo týmový, jako na webu.
-@MainActor final class ShareDialog: NSObject, NSWindowDelegate {
-  private var window: NSWindow!
+@MainActor final class ShareDialog: ModalDialog {
   private var root: NSView!
   private let content = NSView()
   private var id = UUID()
@@ -20,10 +19,7 @@ import AppKit
     self.id = id
     name = title.isEmpty ? L("Relace bez názvu") : title
     self.team = team
-    window = ScreenshotPanel(
-      contentRect: NSRect(x: 0, y: 0, width: 540, height: 360), styleMask: [.nonactivatingPanel], backing: .buffered,
-      defer: false)
-    window.delegate = self
+    makeWindow(width: 540, height: 360)
     root = installDesignRoot(window, headerHeight: 76, showClose: false)
     let heading = designLabel(
       L("Sdílet odkaz"), NSRect(x: 28, y: 304, width: 484, height: 32), size: 21, weight: .semibold)
@@ -33,22 +29,20 @@ import AppKit
     root.addSubview(content)
     render()
     presentScreenshotPanel(window)
-    if isExportingDesign {
-      exportDesignWindow(window, name: "share-dialog")
-      return
+    // The Task runs inside the modal loop below.
+    if !isExportingDesign {
+      Task { @MainActor [weak self] in
+        guard let self else { return }
+        do {
+          let current = try await CloudLibrary.shared.shareState(id)
+          self.state = current
+          self.audience = current?.audience ?? .public
+        } catch { self.message = error.localizedDescription }
+        self.loading = false
+        self.render()
+      }
     }
-    Task { @MainActor [weak self] in
-      guard let self else { return }
-      do {
-        let current = try await CloudLibrary.shared.shareState(id)
-        self.state = current
-        self.audience = current?.audience ?? .public
-      } catch { self.message = error.localizedDescription }
-      self.loading = false
-      self.render()
-    }
-    NSApp.runModal(for: window)
-    window.orderOut(nil)
+    _ = runModal(export: "share-dialog")
   }
 
   /// Obsah se kreslí znovu po každé změně stavu, okno pak sedne na výšku obsahu.
@@ -251,10 +245,5 @@ import AppKit
       self?.busy = false
       self?.render()
     }
-  }
-  @objc private func cancel() { NSApp.stopModal() }
-  func windowShouldClose(_ sender: NSWindow) -> Bool {
-    cancel()
-    return false
   }
 }

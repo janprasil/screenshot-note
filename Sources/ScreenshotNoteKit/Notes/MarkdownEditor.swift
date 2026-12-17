@@ -133,8 +133,7 @@ final class LiveMarkdownView: NSTextView, NSTextViewDelegate {
   }
 
 }
-final class MarkdownEditor: NSObject, NSWindowDelegate {
-  var window: NSWindow!
+final class MarkdownEditor: ModalDialog {
   var text: LiveMarkdownView!
   var accepted = false
   private var hintLabel: NSTextField!
@@ -143,12 +142,7 @@ final class MarkdownEditor: NSObject, NSWindowDelegate {
   private(set) var selectedTab = 0
   func run(_ initial: String, title: String? = nil, hint: String? = nil, apply: String? = nil) -> String? {
     build(initial, title: title, hint: hint, apply: apply)
-    if isExportingDesign {
-      exportDesignWindow(window, name: "comment")
-      return nil
-    }
-    NSApp.runModal(for: window)
-    window.orderOut(nil)
+    guard runModal(export: "comment") else { return nil }
     return accepted ? text.string : nil
   }
   /// Editor s více záložkami, třeba šablona relace a šablona souboru.
@@ -184,13 +178,7 @@ final class MarkdownEditor: NSObject, NSWindowDelegate {
     strip.addSubview(tabLine!)
     markTab(selected)
     guard present else { return nil }
-    if isExportingDesign {
-      exportDesignWindow(window, name: "template-tabs")
-      return nil
-    }
-    NSApp.runModal(for: window)
-    window.orderOut(nil)
-    guard accepted else { return nil }
+    guard runModal(export: "template-tabs"), accepted else { return nil }
     self.tabs[selectedTab].text = text.string
     return self.tabs.map(\.text)
   }
@@ -220,12 +208,9 @@ final class MarkdownEditor: NSObject, NSWindowDelegate {
   }
   private func build(_ initial: String, title: String?, hint: String?, apply applyTitle: String?, present: Bool = true)
   {
-    window = ScreenshotPanel(
-      contentRect: NSRect(x: 0, y: 0, width: 800, height: 640),
-      styleMask: [.titled, .closable, .resizable, .nonactivatingPanel], backing: .buffered, defer: false)
+    makeWindow(width: 800, height: 640, style: .resizable)
     window.title = L("Komentář")
     window.minSize = NSSize(width: 650, height: 460)
-    window.delegate = self
     // Se záložkami je pod nadpisem řada záložek; obsah se posune níž.
     let shift: CGFloat = tabs.isEmpty ? 0 : 40
     let view = installDesignRoot(window, headerHeight: 154 + shift, showClose: false)
@@ -306,10 +291,5 @@ final class MarkdownEditor: NSObject, NSWindowDelegate {
   @objc func apply() {
     accepted = true
     NSApp.stopModal()
-  }
-  @objc func cancel() { NSApp.stopModal() }
-  func windowShouldClose(_ sender: NSWindow) -> Bool {
-    cancel()
-    return false
   }
 }

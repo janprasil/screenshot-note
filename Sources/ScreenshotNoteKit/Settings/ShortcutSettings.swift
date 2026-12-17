@@ -71,19 +71,15 @@ func assignShortcut(_ id: Int, _ candidate: Shortcut, hotkeys: Hotkeys) -> Bool 
   return true
 }
 
-final class ShortcutSettings: NSObject, NSWindowDelegate {
-  var window: NSWindow!
+final class ShortcutSettings: ModalDialog {
   let hotkeys: Hotkeys
   private var shortcutButtons: [ShortcutButton] = []
   private var macButton: AppButton!
   private var macHint: NSTextField!
   init(hotkeys: Hotkeys) { self.hotkeys = hotkeys }
   func show() {
-    window = ScreenshotPanel(
-      contentRect: NSRect(x: 0, y: 0, width: 620, height: 500), styleMask: [.titled, .closable, .nonactivatingPanel],
-      backing: .buffered, defer: false)
+    makeWindow(width: 620, height: 500)
     window.title = L("Klávesové zkratky")
-    window.delegate = self
     let view = installDesignRoot(window, showClose: false)
     view.addSubview(
       designLabel(L("Klávesové zkratky"), NSRect(x: 28, y: 436, width: 560, height: 34), size: 24, weight: .semibold))
@@ -130,16 +126,11 @@ final class ShortcutSettings: NSObject, NSWindowDelegate {
         color: AppPalette.secondary))
     let done = styledButton(
       L("Hotovo"), role: .primary, frame: NSRect(x: 482, y: 22, width: 110, height: 34), target: self,
-      action: #selector(close))
+      action: #selector(cancel))
     done.keyEquivalent = "\r"
     view.addSubview(done)
     presentAppWindow(window)
-    if isExportingDesign {
-      exportDesignWindow(window, name: "shortcuts")
-      return
-    }
-    NSApp.runModal(for: window)
-    window.orderOut(nil)
+    _ = runModal(export: "shortcuts")
   }
   private func refresh() {
     for (i, button) in shortcutButtons.enumerated() where !button.recording {
@@ -157,10 +148,5 @@ final class ShortcutSettings: NSObject, NSWindowDelegate {
     if macShortcutsTakenOver() { restoreMacShortcuts(hotkeys) } else { applyMacShortcuts(hotkeys) }
     refresh()
     window.makeKeyAndOrderFront(nil)
-  }
-  @objc func close() { NSApp.stopModal() }
-  func windowShouldClose(_ sender: NSWindow) -> Bool {
-    close()
-    return false
   }
 }

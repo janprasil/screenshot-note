@@ -78,7 +78,7 @@ func presentAppWindow(_ window: NSWindow) {
   orderFrontFading(window)
 }
 
-/// App-modal dialog: Esc, the close button and `cancel()` all stop the modal loop.
+/// App-modal dialog: the close button and `cancel()` stop the modal loop; each dialog sets its own Esc/Return keys.
 class ModalDialog: NSObject, NSWindowDelegate {
   var window: NSWindow!
   /// `ScreenshotPanel` adds `.nonactivatingPanel` and drops title-bar styles itself; `style` only matters for `.resizable`.

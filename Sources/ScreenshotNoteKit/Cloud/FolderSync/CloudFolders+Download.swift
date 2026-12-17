@@ -1,6 +1,6 @@
 import Foundation
 
-// Účtenka stažení; starší verze byla jen text „otisk\nadresář“.
+// Download receipt; an older version was only the text "fingerprint\ndirectory".
 struct DownloadReceipt: Codable {
   var fingerprint: String
   var name: String
@@ -9,7 +9,7 @@ struct DownloadReceipt: Codable {
   var files: [String: String]? = nil
   var note: RemoteNote? = nil
 }
-// MARK: - Odkaz z webu na relaci mimo stažené složky
+// MARK: - Web link to a session outside the downloaded folders
 private struct LinkedNote: Decodable {
   let id: UUID
   let title: String
@@ -17,8 +17,8 @@ private struct LinkedNote: Decodable {
   let deleting: Bool?
   let trashed_at: String?
 }
-/// Kde je relace z odkazu podle serveru: ve stažené složce (zatím nedorazila), ve složce bez místního adresáře,
-/// ve složce s vypnutou synchronizací (místní kopie), nebo mimo složky, které tento Mac zná.
+/// Where the linked session is according to the server: in a downloaded folder (not arrived yet), in a folder without a local directory,
+/// in a folder with sync turned off (local copy), or outside the folders this Mac knows.
 enum LinkedFolder {
   case synced(Topic)
   case unmapped(Topic, title: String)
@@ -38,7 +38,7 @@ extension CloudFolders {
       owner: topic.cloudOwnerID?.uuidString.lowercased(), origin: topic.cloudOrigin, author: note.author?.name,
       authorID: note.author?.id?.uuidString.lowercased(), tags: note.markdownTags.isEmpty ? nil : note.markdownTags)
   }
-  /// Starší stažení `<uuid>/Note.md` se přejmenuje, pokud ho nikdo neupravil; upravené zůstává na místě.
+  /// An older `<uuid>/Note.md` download is renamed if nobody edited it; an edited one stays in place.
   private func migrateSeparate(
     _ id: UUID, note: RemoteNote, created: String?, topic: Topic, base: URL, endpoint: CloudEndpoint, owner: UUID
   ) -> SessionRecord? {
@@ -100,21 +100,21 @@ extension CloudFolders {
     guard isCurrent(topic, token: token), let owner = topic.cloudOwnerID else { throw CloudFailure.invalid }
     var record = index.cloud(id, base: base)
     if let saved = record, saved.stem != nil { record = nil }
-    // Místně smazaná relace čeká na potvrzení a znovu se nestahuje.
+    // A locally deleted session waits for confirmation and is not downloaded again.
     if let saved = record, saved.missingSince != nil || saved.held == true { return }
-    // Relace přesunutá do .trash čeká na koš na webu; v kořeni se znovu neobjeví.
-    // Vrácená z .trash (soubor tam už není) se stáhne jako dřív, i když seznam koše tento průchod chybí.
+    // A session moved to .trash waits for the web trash; it does not reappear in the root.
+    // One moved back from .trash (the file is no longer there) is downloaded as before, even if the trash list is missing this pass.
     if let saved = record, let pending = saved.trashPending, saved.trashed != true, fm.fileExists(atPath: pending) {
       return
     }
-    // Na webu obnovená relace se vrací z koše.
-    // Přesun z Finderu čeká na server: nic se nestahuje ani nepřesouvá, obrázky zatím leží na starém místě.
+    // A session restored on the web comes back from the trash.
+    // A move from Finder waits for the server: nothing is downloaded or moved, the images still lie in the old place.
     if localMoves.contains(lower), record?.trashed != true { return }
     if let saved = record, saved.trashed == true { record = restoreSeparate(saved, base: base) }
     func exists(_ r: SessionRecord) -> Bool {
       isRoot(r, base) ? fm.fileExists(atPath: r.file) : fm.fileExists(atPath: r.directory.path)
     }
-    // Umístění podle serveru: jiná podsložka znamená přesun souborů (server vyhrává), ne nové stažení.
+    // Location by the server: another subfolder means moving files (the server wins), not a new download.
     let want = container(item.subfolder, base: base)
     if var saved = record {
       if saved.subfolder != item.subfolder
@@ -125,7 +125,7 @@ extension CloudFolders {
         index.put(saved)
         record = saved
       }
-      // Starší server podsložky nezná: umístění na disku zůstává uživateli.
+      // An older server does not know subfolders: the location on disk stays up to the user.
       if topic.subfolders != nil, !localMoves.contains(lower), resolved(item.subfolder, base: base), exists(saved),
         SessionIndex.key(home(saved, base: base)) != SessionIndex.key(want),
         let moved = relocate(saved, from: imageHome(saved, base: base), to: want, base: base)
@@ -136,10 +136,10 @@ extension CloudFolders {
     func present(_ r: SessionRecord) -> Bool {
       !r.files.isEmpty && r.files.keys.allSatisfy { fm.fileExists(atPath: self.fileURL(r, $0, base: base).path) }
     }
-    // Beze změny na serveru se nic nestahuje.
-    // Změněná revize (úprava, komentář, šablona) znamená nové vykreslení i beze změny updated_at.
-    // Relace bez názvu se vykreslí znovu i po změně výchozího názvu.
-    // fallback: nil = starší záznam, "" = server má název, jinak použitý výchozí název.
+    // Nothing is downloaded without a change on the server.
+    // A changed revision (edit, comment, template) means a new rendering even without an updated_at change.
+    // A session without a title is rendered again after a default title change too.
+    // fallback: nil = older record, "" = the server has a title, otherwise the default title used.
     func fallbackCurrent(_ r: SessionRecord) -> Bool {
       guard let f = r.fallback else { return !r.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
       return f.isEmpty || f == DefaultTitle.resolve(topic)
@@ -200,7 +200,7 @@ extension CloudFolders {
     if let saved = record, !isRoot(saved, base), fm.fileExists(atPath: saved.directory.path),
       directoryUnmodified(saved.directory, saved.files)
     {
-      // Starší netknutá podsložka se aktualizuje na místě; při další synchronizaci se zploští.
+      // An older untouched subfolder is updated in place; it is flattened on the next sync.
       let directory = saved.directory
       let markdown = URL(fileURLWithPath: saved.file).lastPathComponent
       let names = note.images.map { "\($0.index).png" }
@@ -259,7 +259,7 @@ extension CloudFolders {
         !note.template.contains("{author}") || saved.author == note.author?.name,
         (saved.tags ?? []) == note.markdownTags
       {
-        // Netknutá kopie se shoduje s cloudem; jen se zapíše otisk serveru.
+        // The untouched copy matches the cloud; only the server fingerprint is written.
         var same = saved
         same.files = saved.files.filter { !sidecar($0.key) }.merging(
           try writeContextAttachments(contexts, names: names, assets: folderAssets, previous: saved.files)
@@ -277,7 +277,7 @@ extension CloudFolders {
         return
       }
       if flat && unmodified {
-        // Netknutá plochá relace se aktualizuje na místě; nové snímky dostanou další -N ve společném assets/.
+        // An untouched flat session is updated in place; new screenshots get the next -N in the shared assets/.
         let body = cloudSessionBody(
           note, images: names, contexts: contexts, assets: folderAssets, fallbackTitle: DefaultTitle.resolve(topic))
         var files = [markdown.lastPathComponent: sessionFingerprint(Data(body.utf8))]
@@ -295,7 +295,7 @@ extension CloudFolders {
         writeSessionTag(markdown, lower)
         return
       }
-      // Upravená místní kopie zůstává; cloudová verze jde vedle jako <název>_cloud.md.
+      // The edited local copy stays; the cloud version goes next to it as <name>_cloud.md.
       var links: [String] = []
       var fresh: [Int: [String: Data]] = [:]
       for (position, (name, bytes)) in zip(names, data).enumerated() {
@@ -316,7 +316,7 @@ extension CloudFolders {
           fresh[position + 1] = contexts[position + 1]
         }
       }
-      // Video a kontext jen k nově zapsaným obrázkům; místní soubory upravené relace se nemění ani nemažou.
+      // Video and context only for newly written images; local files of an edited session are neither changed nor deleted.
       let videoFree = { (position: Int) -> Bool in
         !assetVideoFiles(folderAssets, links[position - 1]).contains { fm.fileExists(atPath: $0.path) }
           && !assetContextFiles(folderAssets, links[position - 1]).contains { fm.fileExists(atPath: $0.path) }
@@ -342,7 +342,7 @@ extension CloudFolders {
       index.put(kept)
       return
     }
-    // Nová relace: „YYYY-MM-DD Název.md“ v kořeni nebo podsložce, obrázky „YYYY-MM-DD Název-N.png“ v jejím assets/.
+    // New session: "YYYY-MM-DD Title.md" in the root or a subfolder, images "YYYY-MM-DD Title-N.png" in its assets/.
     let home = want
     let homeAssets = home.appendingPathComponent("assets")
     try fm.createDirectory(at: homeAssets, withIntermediateDirectories: true)
@@ -377,7 +377,7 @@ extension CloudFolders {
         || fm.fileExists(atPath: self.trashURL(base).appendingPathComponent($0 + ".md").path)
     }
   }
-  /// Starší obrázky `assets/<uuid>/N.png` se přejmenují, pokud je nikdo neupravil.
+  /// Older images `assets/<uuid>/N.png` are renamed if nobody edited them.
   func migrateCombined(
     _ id: UUID, created: String?, topic: Topic, base: URL, endpoint: CloudEndpoint, owner: UUID
   ) -> SessionRecord? {
@@ -423,14 +423,13 @@ extension CloudFolders {
     SessionIndex.shared.put(record)
     return record
   }
-  /// Společný soubor se skládá ze všech aktivních relací; ručně upravený soubor se nepřepíše.
-  /// Otisky obrázků, které server u stažené relace má.
+  /// Image fingerprints the server has for a downloaded session.
   func serverImages(for target: PreviousSessionTarget, topic: Topic) -> (UUID, [String])? {
     guard let id = target.session.flatMap({ UUID(uuidString: $0) }) ?? cloudSessionID(target.original),
       let owner = topic.cloudOwnerID, let origin = topic.cloudOrigin, let endpoint = CloudEndpoint(origin),
       !topic.folder.isEmpty, let base = try? Topics.checkedDestination(topic.folder)
     else { return nil }
-    // Relace známá indexu se nikdy nedoplňuje, pokud je v koši nebo smazaná z disku; stará účtenka to nepřebije.
+    // A session known to the index is never added to if it is in the trash or deleted from disk; an old receipt does not override that.
     if let record = SessionIndex.shared.cloud(id, base: base) {
       return record.trashed != true && record.askDelete != true && record.missingSince == nil
         ? record.shas.map { (id, $0) } : nil
@@ -459,7 +458,7 @@ extension CloudFolders {
     guard let text = String(data: data, encoding: .utf8), let split = text.firstIndex(of: "\n") else { return nil }
     return DownloadReceipt(fingerprint: String(text[..<split]), name: String(text[text.index(after: split)...]))
   }
-  /// Složka relace z detailu na serveru; jen složky aktivního účtu, které aplikace zná.
+  /// Folder of a session from the server detail; only folders of the active account that the app knows.
   @MainActor func linkedFolder(of id: UUID) async throws -> LinkedFolder {
     guard let c = currentConnection(), let endpoint = CloudEndpoint(c.endpoint), let account, account.0 == c.ownerID
     else { throw CloudFailure.invalid }
@@ -471,7 +470,7 @@ extension CloudFolders {
         mine($0) && $0.id == folder && $0.remoteDeleted != true && $0.unavailable != true
       })
     else { return .unknown }
-    // API vrací surový text, server nic neescapuje (CLOUD-REST.md).
+    // The API returns raw text, the server escapes nothing (CLOUD-REST.md).
     let title = note.title.trimmingCharacters(in: .whitespacesAndNewlines)
     if record.stopped == true {
       guard
@@ -484,8 +483,8 @@ extension CloudFolders {
     }
     return record.folder.isEmpty ? .unmapped(record.topic, title: title) : .synced(record.topic)
   }
-  /// Jen tahle relace do dočasné složky root: snímky bajtově jako na serveru (otisky pro doplnění), texty a revize.
-  /// Nic se nezapíše do indexu ani do adresáře složky; uložení jde frontou do cloudu.
+  /// Only this session into the temporary folder root: screenshots byte-identical to the server (fingerprints for additions), texts and revision.
+  /// Nothing is written to the index or the folder directory; saving goes through the queue to the cloud.
   @MainActor func temporaryCopy(
     _ id: UUID, topic: Topic, root: URL,
     queuedEdit: (UUID) -> CloudLibrary.CloudEdit.Fields? = { CloudLibrary.shared.queuedEdit($0) }
@@ -509,11 +508,11 @@ extension CloudFolders {
       for name in names { try? fm.removeItem(at: root.appendingPathComponent(name)) }
       throw error
     }
-    // Týmová relace: doplnit smí autor nebo správce, jako u stažené relace.
+    // Team session: the author or an admin may add to it, as with a downloaded session.
     let mayChange = topic.canManageCloudFolder || note.author?.id == account.0
     let original = CloudLibrary.CloudEdit.Fields(title: note.title, comment: note.comment, captions: note.captions)
     let title = note.title
-    // Cíl bez souboru: okno ho bere jako uloženou relaci (jen přidávat snímky a měnit text), uložení použije remote.
+    // Target without a file: the window treats it as a saved session (only add screenshots and change text); saving uses remote.
     let target = PreviousSessionTarget(
       path: root.appendingPathComponent("cloud-session.md").path, start: 0, length: 0, original: "",
       fingerprint: "remote:" + id.uuidString.lowercased(), session: id.uuidString.lowercased())
@@ -522,7 +521,7 @@ extension CloudFolders {
     draft.remote = RemoteBase(
       title: title.isEmpty ? DefaultTitle.resolve(topic) : title, shas: data.map(sessionFingerprint),
       original: original, revision: stamp?.revision?.value, mayChange: mayChange)
-    // Čekající úprava textu z fronty se zobrazí místo serverové verze, aby se druhou úpravou neztratila.
+    // A waiting text edit from the queue is shown instead of the server version so a second edit does not lose it.
     if let queued = queuedEdit(id), queued.captions.count == names.count {
       draft.title = queued.title
       draft.comment = queued.comment

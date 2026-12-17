@@ -1,7 +1,7 @@
 import AppKit
 
 private struct FolderTransfer: Codable {
-  // local je ID relace v indexu; podle něj se pozná i relace upravená během přesunu.
+  // local is the session ID in the index; it also identifies a session edited during the move.
   struct Entry: Codable {
     let key: String
     let id: UUID
@@ -41,11 +41,11 @@ final class FolderTransfers {
     }
     return sessionFingerprint(Data(value.utf8))
   }
-  /// Relace k nahrání; při návratu do dřívější cloudové složky jen ty, které v ní nikdy nebyly.
+  /// Sessions to upload; when returning to an earlier cloud folder, only those that were never in it.
   private func uploadable(_ source: Topic, target: Topic) throws -> [PreviousSession] {
-    // Vlastní šablona složky pomáhá rozpoznat relace bez indexu.
+    // The folder's custom template helps recognize sessions without an index.
     let sessions = try previousSessions(in: source.destination, template: source.markdownTemplate)
-    // Do jiné cloudové složky se nahrají všechny relace.
+    // All sessions are uploaded to another cloud folder.
     guard let former = source.formerCloudFolderID?.uuidString.lowercased(),
       source.formerCloudFolderID == target.cloudFolderID
     else { return sessions }
@@ -120,7 +120,7 @@ final class FolderTransfers {
       throw CloudFailure.invalid
     }
     guard plan.entries.allSatisfy({ library.isCommitted($0.id, folder: target.cloudFolderID) }) else { return false }
-    // Nová relace přidaná během přesunu se musí nejdřív nahrát.
+    // A new session added during the move must be uploaded first.
     let current = try uploadable(source, target: target)
     let matched = try current.map { session -> (PreviousSession, FolderTransfer.Entry, Bool) in
       let fingerprint = try key(session, source: source)
@@ -129,14 +129,14 @@ final class FolderTransfers {
       }
       return (session, found, found.key != fingerprint)
     }
-    // Nahrané místní soubory se převezmou jako cloudová relace, aby se nestáhly podruhé.
+    // Uploaded local files are taken over as a cloud session so they are not downloaded twice.
     for (session, found, changed) in matched {
       folders.adoptUpload(session, id: found.id, source: source, target: target, changed: changed)
     }
     try folders.finishTransfer(source, to: target)
     return true
   }
-  /// Zahodí rozpracované přesuny do cloudové složky; místní zdrojové složky zůstávají lokální.
+  /// Drops pending moves to a cloud folder; local source folders stay local.
   func dropPlans(target: UUID) {
     for file in ((try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? [])
     where file.pathExtension == "json" {
@@ -165,6 +165,7 @@ final class FolderTransfers {
 extension Notification.Name {
   static let folderSyncWorkChanged = Notification.Name("ScreenshotNoteFolderSyncWorkChanged")
 }
+/// Default and last folder follow the folder after a cloud ↔ local change.
 func rememberMoved(_ mapping: [String: String]) {
   for key in ["defaultTopic", "lastTopic"] {
     if let id = UserDefaults.standard.string(forKey: key), let next = mapping[id] {
@@ -172,4 +173,3 @@ func rememberMoved(_ mapping: [String: String]) {
     }
   }
 }
-/// Systémová notifikace o přesunu do Koše s akcí Obnovit; bez povolení zůstane zpráva v okně Cloudu.

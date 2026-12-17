@@ -1,13 +1,13 @@
 import AppKit
 
-/// Dialog se seznamem složek ve stylu appky; všechny dialogy synchronizace složek mají stejné rozměry.
+/// Dialog with a folder list in the app style; all folder sync dialogs have the same size.
 @MainActor final class FolderListDialog: NSObject, NSWindowDelegate {
   private(set) var window: NSWindow!
   private var choice: Int?
   private var boxes: [NSButton] = []
   private static let width: CGFloat = 540, rowHeight: CGFloat = 46, maxRows = 6
 
-  /// Vrací index tlačítka (0 = hlavní vpravo) a zaškrtnutí; zavření nebo Esc vrací poslední tlačítko.
+  /// Returns the button index (0 = main on the right) and the checkboxes; closing or Esc returns the last button.
   func run(title: String, message: String, folders: [Topic], checkboxes: Bool, buttons: [String]) -> (
     choice: Int, checked: [Bool]
   ) {
@@ -31,7 +31,7 @@ import AppKit
     text.frame = NSRect(x: 28, y: top - textHeight, width: inner, height: textHeight)
     view.addSubview(text)
     top -= textHeight + 16
-    // Karta se složkami: ikona podle úložiště, název a pod ním typ (tým, osobní cloud, jen Mac).
+    // Folder card: icon by storage, name and below it the kind (team, personal cloud, Mac only).
     let card = DesignSurface(
       frame: NSRect(x: 28, y: top - listHeight, width: inner, height: listHeight), fill: AppPalette.paper, radius: 10)
     card.border = AppPalette.stroke
@@ -80,7 +80,7 @@ import AppKit
     document.scroll(NSPoint(x: 0, y: max(0, document.bounds.height - listHeight + 2)))
     card.addSubview(scroll)
     view.addSubview(DesignDivider(NSRect(x: 28, y: 64, width: inner, height: 1)))
-    // Hlavní akce vpravo, další vlevo od ní; odmítnutí (poslední) je tiché vlevo jako v Cloudové knihovně.
+    // Main action on the right, others to its left; the dismissal (last) is quiet on the left as in Cloud Library.
     var right = width - 28
     for (i, label) in buttons.enumerated() {
       let dismiss = i == buttons.count - 1 && i > 0

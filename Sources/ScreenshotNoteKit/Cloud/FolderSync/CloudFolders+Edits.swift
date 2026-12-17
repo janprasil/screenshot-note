@@ -1,7 +1,7 @@
 import Foundation
 
 extension CloudFolders {
-  /// Potvrzeně nahraná místní relace se zapíše jako materializace cloudové relace na svém místě.
+  /// A confirmed uploaded local session is recorded as the materialized cloud session in place.
   func adoptUpload(_ session: PreviousSession, id: UUID, source: Topic, target: Topic, changed: Bool) {
     guard let base = try? Topics.checkedDestination(source.folder) else { return }
     let file = URL(fileURLWithPath: session.target.path)
@@ -17,7 +17,7 @@ extension CloudFolders {
       id: id, title: heading, comment: session.comment, template: template,
       captions: session.images.map { session.imageNotes[$0] ?? "" },
       images: session.images.indices.map { .init(index: $0 + 1, path: path + "/images/\($0+1)") })
-    // Otisk odpovídá souboru vykreslenému šablonami zdrojové složky.
+    // The fingerprint matches the file rendered with the source folder's templates.
     note.comment_template = source.commentTemplate
     note.image_template = source.imageTemplate
     let local = index.records(file: file).first { $0.id == session.target.session && !$0.isCloud }
@@ -28,7 +28,7 @@ extension CloudFolders {
       combined: source.combined, footer: local?.footer ?? "", files: [:], seen: 0, base: SessionIndex.key(base),
       folder: target.cloudFolderID?.uuidString.lowercased(), owner: target.cloudOwnerID?.uuidString.lowercased(),
       origin: target.cloudOrigin)
-    // Změna během přesunu: bez otisku serveru se cloudová verze zapíše vedle jako _cloud.
+    // Changed during the move: without the server fingerprint the cloud version is written next to it as _cloud.
     record.digest = changed ? nil : sessionFingerprint((try? JSONEncoder.sorted.encode(note)) ?? Data())
     record.shas = session.images.map {
       (try? cloudImage(assets.appendingPathComponent($0))).map(sessionFingerprint) ?? ""
@@ -59,7 +59,7 @@ extension CloudFolders {
       writeSessionTag(file, lower)
     }
   }
-  /// Upravit nebo doplnit relaci týmové složky smí autor nebo vlastník/správce; neznámý autor = cizí.
+  /// The author or the owner/admin may edit or add to a team folder session; an unknown author = someone else.
   func mayChange(_ id: UUID, topic: Topic) -> Bool {
     guard !topic.canManageCloudFolder else { return true }
     guard let account, !topic.folder.isEmpty, let base = try? Topics.checkedDestination(topic.folder),
@@ -67,7 +67,7 @@ extension CloudFolders {
     else { return false }
     return record.authorID == account.0.uuidString.lowercased()
   }
-  /// Ručně změněné štítky v .md jdou do fronty jako rozdíl; soubor pak platí za netknutý.
+  /// Hand-edited tags in .md go to the queue as a diff; the file then counts as untouched.
   func captureTagEdits(_ topic: Topic, base: URL, library: CloudLibrary = .shared) {
     guard let folder = topic.cloudFolderID else { return }
     let index = SessionIndex.shared
@@ -95,7 +95,7 @@ extension CloudFolders {
       else { continue }
       let changed = ordered.indices.filter { Set(result.tags[$0]) != Set(ordered[$0].tags ?? []) }
       guard !changed.isEmpty else { continue }
-      // Oprávnění po relacích: cizí relace v týmu zůstane jen v souboru, stejně jako u textu.
+      // Permission per session: someone else's team session stays only in the file, as with text.
       let foreign = Set(
         changed.filter { UUID(uuidString: ordered[$0].id).map { !mayChange($0, topic: topic) } ?? true })
       if !foreign.isEmpty, foreignTagNotices.insert(path).inserted {
@@ -118,7 +118,7 @@ extension CloudFolders {
         queued.insert(i)
       }
       guard !queued.isEmpty else { continue }
-      // Řádek štítků zařazených relací se srovná do zapsané podoby, aby další úprava šla znovu poznat.
+      // The tag line of queued sessions is normalized to the written form so the next edit can be detected again.
       let output = NSMutableString(string: text)
       var ranges = combined ? result.ranges : [NSRange(location: 0, length: (text as NSString).length)]
       for i in queued.sorted().reversed() {
@@ -144,7 +144,7 @@ extension CloudFolders {
       {
         continue
       }
-      // Nezařazená změna (cizí relace, chyba fronty) drží soubor jako ručně upravený.
+      // An unqueued change (someone else's session, queue error) keeps the file marked as hand-edited.
       let local = queued.count < changed.count
       index.batch {
         for (i, record) in ordered.enumerated() {
@@ -162,12 +162,12 @@ extension CloudFolders {
           }
           index.put(next)
         }
-        // Nezařazená změna drží soubor jako ručně upravený (otisk se neposune).
+        // An unqueued change keeps the file marked as hand-edited (the fingerprint does not move).
         if combined && !local { index.setGenerated(file, hash) }
       }
     }
   }
-  /// Server štítky odmítl (změna je v Odložených): řádek v souboru se vrátí do stavu bez ní, aby zachytávání dál fungovalo.
+  /// The server rejected the tags (the change is in Parked): the line in the file goes back to the state without it, so capturing keeps working.
   func tagsRejected(_ id: UUID, _ change: CloudLibrary.TagChange) {
     let index = SessionIndex.shared
     let inverse = CloudLibrary.TagChange(add: change.remove, remove: change.add)
@@ -175,7 +175,7 @@ extension CloudFolders {
       let file = URL(fileURLWithPath: target.file)
       let combined = target.stem != nil
       let group = index.all.filter { $0.isCloud && $0.file == target.file }.sorted { $0.start < $1.start }
-      // Soubor upravený i potom zůstane, jak je; další zachycení ho stejně neověří.
+      // A file edited after that stays as is; the next capture would not verify it anyway.
       guard let baseline = combined ? index.generated(file) : target.files[file.lastPathComponent],
         let data = try? boundedData(file, max: markdownReadLimit),
         sessionFingerprint(data) == baseline, let text = String(data: data, encoding: .utf8),
@@ -225,14 +225,14 @@ extension CloudFolders {
       }
     }
   }
-  /// Původní texty a revize stažené cloudové relace pro úpravu PATCHem.
+  /// Original texts and revision of a downloaded cloud session for a PATCH edit.
   func editBase(_ id: UUID, topic: Topic) -> (CloudLibrary.CloudEdit.Fields, String?)? {
     guard !topic.folder.isEmpty, let base = try? Topics.checkedDestination(topic.folder),
       let r = SessionIndex.shared.cloud(id, base: base), r.trashed != true, r.askDelete != true
     else { return nil }
     return (.init(title: r.title, comment: r.comment, captions: r.images.map { r.notes[$0] ?? "" }), r.revision)
   }
-  /// Při konfliktu úprav zůstane místní text v souboru relace; stahování pak zapíše cloudovou verzi jako _cloud.md.
+  /// On an edit conflict the local text stays in the session file; downloading then writes the cloud version as _cloud.md.
   @discardableResult func keepLocalEdit(_ id: UUID, _ fields: CloudLibrary.CloudEdit.Fields, base: URL? = nil) -> Bool {
     var written = false
     for r in SessionIndex.shared.all
@@ -241,7 +241,7 @@ extension CloudFolders {
     {
       let file = URL(fileURLWithPath: r.file)
       guard fileHash(file) == r.files[file.lastPathComponent], r.images.count == fields.captions.count else { continue }
-      // Beze změny textu soubor zůstane, jak je (i ve starším tvaru), aby přepis nevypadal jako místní úprava.
+      // Without a text change the file stays as is (even in the older form), so the rewrite does not look like a local edit.
       if fields.title == r.title && fields.comment == r.comment
         && fields.captions == r.images.map({ r.notes[$0] ?? "" })
       {
@@ -267,13 +267,13 @@ extension CloudFolders {
     return written
   }
   func finishTransfer(_ source: Topic, to target: Topic) throws {
-    // Cíl je osobní nebo dostupná týmová složka aktivního účtu.
+    // The target is a personal or available team folder of the active account.
     guard let account, source.cloudFolderID == nil, target.cloudOrigin == account.1,
       let index = records.firstIndex(where: { matches($0, target) && $0.unavailable != true })
     else { throw CloudFailure.invalid }
     var updated = records
     if updated[index].folder.isEmpty {
-      // Složka si nese adresář, který už měla; starší vnoření přesun nezablokuje až po nahrání.
+      // The folder keeps the directory it already had; older nesting does not block the move only after the upload.
       try Topics.validateDestination(
         updated[index].topic, folder: source.destination, among: otherTopics.filter { $0.id != source.id }, nested: true
       )

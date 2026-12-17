@@ -12,7 +12,7 @@ struct CloudFolderRecord: Codable {
   let origin: String
   var folder: String = ""
   var migratedLocalIDs: [String]? = nil
-  // Nastavení ze serveru; starší soubory je nemají.
+  // Settings from the server; older files do not have them.
   var revision: String? = nil
   var description: String? = nil
   var combined: Bool? = nil
@@ -21,31 +21,31 @@ struct CloudFolderRecord: Codable {
   var combinedTemplate: String? = nil
   var commentTemplate: String? = nil
   var imageTemplate: String? = nil
-  // Server zná šablony položek; jinak se neposílají.
+  // The server knows item templates; otherwise they are not sent.
   var itemTemplates: Bool? = nil
-  // Složka zmizela z webu a čeká na rozhodnutí uživatele.
+  // The folder disappeared from the web and waits for the user's decision.
   var remoteDeleted: Bool? = nil
-  // Místní nastavení Macu, na server se neposílá.
+  // Local Mac setting, not sent to the server.
   var confirmLocalDeletes: Bool? = nil
-  // Název složky, podle kterého appka pojmenovala místní adresář; nil = adresář vybral uživatel. Jen na Macu.
+  // Folder name the app named the local directory after; nil = the user chose the directory. Mac only.
   var namedAfter: String? = nil
-  // Přihlášený uživatel; owner je library (uživatel nebo tým). Starší záznamy mají account = owner.
+  // Signed-in user; owner is the library (user or team). Older records have account = owner.
   var accountID: UUID? = nil
   var ownerKind: String? = nil
   var ownerName: String? = nil
   var role: String? = nil
-  // Tým zmizel z /me: složka je skrytá, mapování a soubory zůstávají.
+  // The team disappeared from /me: the folder is hidden, mapping and files stay.
   var unavailable: Bool? = nil
-  // AI návrh názvu relace bez názvu; nastavení je na serveru, starší server ho neposílá.
+  // AI title suggestion for a session without a title; the setting is on the server, an older server does not send it.
   var aiTitle: Bool? = nil
-  // Výchozí název relace ze serveru; nil = dědí z účtu.
+  // Default session title from the server; nil = inherited from the account.
   var defaultTitle: String? = nil
-  // Místní stav Macu: adresář složky zmizel, nebo ho uživatel na tomto Macu odpojil.
+  // Local Mac state: the folder directory vanished, or the user detached it on this Mac.
   var missingRoot: Bool? = nil
   var detached: Bool? = nil
-  // Synchronizace na tomto Macu ukončená; místní soubory převzala lokální složka.
+  // Sync ended on this Mac; a local folder took over the local files.
   var stopped: Bool? = nil
-  // Strom podsložek a jeho revize ze serveru; starší server je neposílá.
+  // Subfolder tree and its revision from the server; an older server does not send them.
   var subfolders: [CloudSubfolder]? = nil
   var subfoldersRevision: String? = nil
   var account: UUID { accountID ?? owner }
@@ -79,7 +79,7 @@ struct CloudFolderRecord: Codable {
   }
 }
 
-/// Autor relace; `id` je null u smazaného uživatele.
+/// Session author; `id` is null for a deleted user.
 struct CloudAuthor: Codable, Equatable {
   let id: UUID?
   let name: String?
@@ -94,8 +94,8 @@ struct RemoteNote: Codable, Equatable {
   struct Image: Codable, Equatable {
     let index: Int
     let path: String
-    /// Přílohy kontextu z prohlížeče; prázdný seznam je nil, aby se otisk relací bez kontextu nezměnil.
-    /// media: video {duration_ms,width,height}, snímek {timestamp_ms}; kontext ho nemá.
+    /// Browser context attachments; an empty list is nil so the fingerprint of sessions without context does not change.
+    /// media: video {duration_ms,width,height}, frame {timestamp_ms}; context has none.
     struct Attachment: Codable, Equatable {
       struct Media: Codable, Equatable {
         var duration_ms: Int? = nil
@@ -113,8 +113,8 @@ struct RemoteNote: Codable, Equatable {
     var attachments: [Attachment]? = nil
   }
   var images: [Image]
-  // Komentáře z detailu; prázdný seznam je nil, aby se otisk starších relací nezměnil.
-  // image_index: komentář obrázku (1-based), nil = celá relace; starší server pole neposílá.
+  // Comments from the detail; an empty list is nil so the fingerprint of older sessions does not change.
+  // image_index: image comment (1-based), nil = whole session; an older server does not send the field.
   struct Comment: Codable, Equatable {
     let author_name: String?
     let body: String
@@ -122,39 +122,39 @@ struct RemoteNote: Codable, Equatable {
     var image_index: Int? = nil
   }
   var comments: [Comment]? = nil
-  // Starší server autora neposílá; nil nemění otisk relace.
+  // An older server does not send the author; nil does not change the session fingerprint.
   var author: CloudAuthor? = nil
-  /// Odkaz na issue pro {issues}; label počítá server.
+  /// Issue link for {issues}; the server computes the label.
   struct Issue: Codable, Equatable {
     let url: String
     let label: String
     let title: String?
   }
-  // Šablony položek ze složky (nil = vestavěná) a odkazy; starší server je neposílá.
+  // Item templates from the folder (nil = built-in) and links; an older server does not send them.
   var comment_template: String? = nil
   var image_template: String? = nil
   var issues: [Issue]? = nil
-  /// Štítek z detailu relace; drží se jen popisek, barva a ikona do .md nepatří a otisk nemění.
+  /// Tag from the session detail; only the label is kept, color and icon do not belong in .md and do not change the fingerprint.
   struct Tag: Codable, Equatable {
     let label: String
     init(label: String) { self.label = label }
     enum CodingKeys: String, CodingKey { case label }
   }
-  // Prázdný seznam je nil, aby se otisk relací bez štítků nezměnil.
+  // An empty list is nil so the fingerprint of sessions without tags does not change.
   var tags: [Tag]? = nil
-  /// Platné štítky ze serveru v pořadí pro {tags}.
-  /// Čekající změna z fronty se přidá, aby .md ukazoval sloučené štítky.
+  /// Valid tags from the server in order for {tags}.
+  /// A waiting change from the queue is added so the .md shows merged tags.
   var markdownTags: [String] {
     let server = (tags ?? []).map(\.label).compactMap(validTagLabel)
-    // Neplatné popisky ze serveru se vynechají, čekající místní zůstanou až do odpovědi serveru.
+    // Invalid labels from the server are skipped; waiting local ones stay until the server responds.
     return sortedTags(pendingTagChanges(id).reduce(server) { $1.applied(to: $0) })
   }
 }
 
-/// Čekající změna štítků relace; v testech jde nahradit.
+/// Waiting tag change of a session; replaceable in tests.
 nonisolated(unsafe) var pendingTagChanges: (UUID) -> [CloudLibrary.TagChange] = { CloudLibrary.shared.queuedTags($0) }
 
-/// Revize jako řetězec, i když ji server pošle jako číslo.
+/// Revision as a string, even when the server sends it as a number.
 struct FlexibleString: Decodable {
   let value: String
   init(_ value: String) { self.value = value }
@@ -164,9 +164,9 @@ struct FlexibleString: Decodable {
   }
 }
 
-/// Markdown cloudové relace bez skrytých značek; obrázky podle zadaných názvů v assets/.
-/// Vykreslení je stejné jako webový export (lib/markdown.ts), navíc s kontextem z prohlížeče.
-/// assets: s ním se video, které se teď nestáhlo (video.keep), vykreslí jen při existujícím místním MP4.
+/// Markdown of a cloud session without hidden markers; images by the given names in assets/.
+/// Rendering is the same as the web export (lib/markdown.ts), plus browser context.
+/// assets: with it, a video not downloaded now (video.keep) is rendered only when a local MP4 exists.
 func cloudSessionBody(
   _ note: RemoteNote, images names: [String], contexts: [Int: [String: Data]] = [:], assets: URL? = nil,
   language: String = AppLanguage.current, timeZone: TimeZone = .current, fallbackTitle: String? = nil
@@ -179,13 +179,13 @@ func cloudSessionBody(
   func list(_ items: [RemoteNote.Comment]) -> String {
     renderCommentList(items, template: note.comment_template, language: language, timeZone: timeZone)
   }
-  // Stažený kontext dostane stejný callout s odkazy do assets/ jako lokální export.
+  // Downloaded context gets the same callout with links to assets/ as the local export.
   var items: [(number: Int, summary: ContextSummary, base: String, har: Bool)] = []
   let blocks = zip(names, note.captions.map { escapeServerMarkdown(stripAreas($0)) }).enumerated().map {
     (offset, pair) -> ImageBlock in
     var block = ImageBlock(
       name: pair.0, caption: pair.1, comments: list(comments.filter { $0.image_index == offset + 1 }))
-    // Video se staženými metadaty (video.json z contextAttachments nebo z disku).
+    // Video with downloaded metadata (video.json from contextAttachments or from disk).
     let kept =
       contexts[offset + 1]?["video.keep"] != nil
       && assets.map { fm.fileExists(atPath: assetVideoFiles($0, pair.0)[0].path) } == true
@@ -202,7 +202,7 @@ func cloudSessionBody(
     }
     return block
   }
-  // Komentář obrázku mimo rozsah obrázků (starší data) zůstane u relace.
+  // An image comment outside the image range (older data) stays with the session.
   let sessionComments = list(comments.filter { ($0.image_index ?? 0) < 1 || ($0.image_index ?? 0) > names.count })
   return renderSessionTemplate(
     note.template,
@@ -213,13 +213,13 @@ func cloudSessionBody(
     context: sessionContextMarkdown(items), issues: renderIssueList(note.issues ?? []), tags: note.markdownTags)
 }
 
-/// Kontext uložený v assets/ podle čísla snímku (pro společný soubor, kde se skládá z disku).
+/// Context saved in assets/ by screenshot number (for the combined file, which is assembled from disk).
 func diskContexts(_ names: [String], assets: URL) -> [Int: [String: Data]] {
   var result: [Int: [String: Data]] = [:]
   for (offset, name) in names.enumerated() {
     let files = assetContextFiles(assets, name)
     let video = assetVideoFiles(assets, name)
-    // Video jen jako značka s metadaty; MP4 se do paměti nečte.
+    // Video only as a marker with metadata; the MP4 is not read into memory.
     if fm.fileExists(atPath: video[0].path), let info = readVideoInfo(video[1]),
       let json = try? JSONEncoder().encode(info)
     {
@@ -235,7 +235,7 @@ func diskContexts(_ names: [String], assets: URL) -> [Int: [String: Data]] {
   }
   return result
 }
-/// Tělo a metadata starého staženého souboru se značkami.
+/// Body and metadata of an old downloaded file with markers.
 func legacyCloudBody(_ text: String) -> (String, SessionMetadata)? {
   let expression = try! NSRegularExpression(
     pattern: "\\A<!-- screenshot-note:begin [^ \\n]+ -->\\n([\\s\\S]*)<!-- screenshot-note:v1 ([A-Za-z0-9+/=]+) -->\\n?"
@@ -248,14 +248,14 @@ func legacyCloudBody(_ text: String) -> (String, SessionMetadata)? {
   return (ns.substring(with: match.range(at: 1)), metadata)
 }
 
-/// ID cloudové relace ze začátku uloženého bloku.
+/// Cloud session ID from the start of a saved block.
 func cloudSessionID(_ original: String) -> UUID? {
   let prefix = "<!-- screenshot-note:begin "
   guard original.hasPrefix(prefix) else { return nil }
   return UUID(uuidString: String(original.dropFirst(prefix.count).prefix(36)))
 }
 
-/// Zapíše vygenerovanou kopii (_cloud, _template); ručně upravený soubor se nepřepíše a kopie dostane další volný název.
+/// Writes a generated copy (_cloud, _template); a hand-edited file is not overwritten and the copy gets the next free name.
 @discardableResult func writeGeneratedCopy(_ data: Data, to url: URL) throws -> URL {
   let index = SessionIndex.shared
   let hash = sessionFingerprint(data)

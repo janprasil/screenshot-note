@@ -15,13 +15,13 @@ private struct PairingStatus: Decodable {
 }
 extension CloudLibrary {
   var signedInEmail: String? { connection.flatMap { c in c.ownerID.map { c.email ?? $0.uuidString } } }
-  /// Aktivní připojení, které server odvolal nebo kterému vypršela platnost.
+  /// An active connection the server revoked or that expired.
   var needsRepair: Bool {
     guard let c = connection, c.ownerID != nil else { return false }
     return c.revoked == true || (Self.date(c.expiresAt).map { $0 <= now() } ?? true)
   }
-  /// Po 403 device_forbidden se připojení ověří hned, ne až za 15 minut; true = ověření naplánováno.
-  /// Nejvýš jednou za 5 minut, zařízení bez práva zápisu dostává 403 opakovaně.
+  /// After 403 device_forbidden the connection is verified now, not in 15 minutes; true = verification scheduled.
+  /// At most once every 5 minutes, since a device without write permission gets 403 repeatedly.
   @discardableResult func verifySoon(token: String) -> Bool {
     guard let c = connection, c.ownerID != nil, c.token == token, c.revoked != true,
       lastForcedVerify.map({ now().timeIntervalSince($0) >= 300 }) ?? true
@@ -30,9 +30,9 @@ extension CloudLibrary {
     nextPoll = .distantPast
     return true
   }
-  /// Po 401 nebo zjištěném odvolání se připojení přepne do stavu nového párování.
+  /// After a 401 or a detected revocation the connection switches to the new-pairing state.
   func markRevoked(token: String) {
-    // Pozdní 401 požadavku se starým pověřením nesmí označit nové připojení.
+    // A late 401 of a request with old credentials must not mark the new connection.
     guard var c = connection, c.ownerID != nil, c.token == token else { return }
     c.revoked = true
     try? vault.save(c)
@@ -134,11 +134,11 @@ extension CloudLibrary {
     try vault.save(saved)
     connection = saved
     lastError = nil
-    // Aktivní připojení se ověřuje jen občas, aby se odvolání projevilo bez zátěže serveru.
+    // An active connection is verified only now and then, so a revocation shows without loading the server.
     if current.ownerID != nil {
       nextPoll = now().addingTimeInterval(900)
     }
-    // Nově potvrzené párování: složky a nabídka synchronizace hned, ne až za minutu.
+    // Newly confirmed pairing: folders and the sync menu right away, not in a minute.
     else {
       NotificationCenter.default.post(name: .cloudConnectionActivated, object: nil)
     }
@@ -160,7 +160,7 @@ extension CloudLibrary {
   /// Pairs this Mac (a revoked pairing is forgotten first) and opens the confirmation page; failures go to lastError.
   @MainActor func connectThisMac() async {
     do {
-      // Nové párování po odvolání: staré pověření zmizí, složky a fronta zůstávají.
+      // New pairing after a revocation: the old credentials go, folders and the queue stay.
       if needsRepair { try forgetConnection() }
       try await startPairing(endpoint: endpoint, name: Host.current().localizedName ?? "Mac")
       openInBrowser()

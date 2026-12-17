@@ -1,8 +1,8 @@
 import Foundation
 
 extension CloudFolders {
-  /// Odpojit na tomto Macu: složka zůstává v cloudu, místní kopie se nestahuje.
-  /// Index zůstává, aby nové namapování na stejný adresář nevytvořilo duplikáty.
+  /// Disconnect on this Mac: the folder stays in the cloud, the local copy is not downloaded.
+  /// The index stays so a new mapping to the same directory does not create duplicates.
   func detach(_ topic: Topic) throws {
     guard let i = records.firstIndex(where: { matches($0, topic) && $0.unavailable != true }) else {
       throw CloudFailure.invalid
@@ -28,21 +28,21 @@ extension CloudFolders {
     }
     NotificationCenter.default.post(name: .cloudFoldersChanged, object: nil)
   }
-  /// ID relací složky z indexu (pro frontu).
+  /// Session IDs of the folder from the index (for the queue).
   func sessionIDs(_ topic: Topic) -> Set<UUID> {
     Set(SessionIndex.shared.all.filter { Self.inFolder($0, topic) }.compactMap { UUID(uuidString: $0.id) })
   }
-  /// Záznam složky, jejíž synchronizaci tento Mac ukončil, podle lokální kopie.
+  /// Record of a folder whose sync this Mac ended, by the local copy.
   private func stoppedRecord(_ local: Topic) -> Int? {
     records.firstIndex {
       mine($0) && $0.stopped == true && $0.id == local.formerCloudFolderID && $0.owner == local.formerCloudOwnerID
         && $0.origin == local.formerCloudOrigin
     }
   }
-  /// Lokální kopie složky, jejíž synchronizaci tento Mac ukončil; cloudová složka pořád existuje.
+  /// Local copy of a folder whose sync this Mac ended; the cloud folder still exists.
   func isStopped(_ local: Topic) -> Bool { local.cloudFolderID == nil && stoppedRecord(local) != nil }
-  /// Přestat synchronizovat na tomto Macu: místní soubory převezme lokální složka, cloud zůstává beze změny.
-  /// Index relací zůstává, aby opětovné zapnutí spárovalo relace podle ID. Vrací lokální složku (nil bez adresáře).
+  /// Stop syncing on this Mac: a local folder takes over the local files, the cloud stays unchanged.
+  /// The session index stays so turning sync back on matches sessions by ID. Returns the local folder (nil without a directory).
   @discardableResult func stopSync(_ topic: Topic) throws -> Topic? {
     guard readable,
       let i = records.firstIndex(where: { matches($0, topic) && $0.unavailable != true && $0.stopped != true }),
@@ -60,7 +60,7 @@ extension CloudFolders {
     var moved: [String: String] = [:]
     if !record.folder.isEmpty {
       var value = localCopy(record)
-      // Týmová složka zůstane jako odpojená kopie s názvem týmu.
+      // A team folder stays as a detached copy with the team name.
       if record.isTeam {
         value.detachedCopy = true
         value.formerCloudOwnerName = record.ownerName
@@ -76,7 +76,7 @@ extension CloudFolders {
     try saveLocal(local)
     try persist(updated)
     rememberMoved(moved)
-    // Rozpracovaná mazání z disku se zahodí; nic z nich už nemá jít do cloudu.
+    // Pending deletions from disk are dropped; none of them should go to the cloud anymore.
     if let base = try? Topics.checkedDestination(record.folder), !record.folder.isEmpty {
       let index = SessionIndex.shared
       index.batch {
@@ -93,7 +93,7 @@ extension CloudFolders {
     NotificationCenter.default.post(name: .cloudFoldersChanged, object: nil)
     return copy
   }
-  /// Smaže z cloudu osobní složku, jejíž synchronizaci tento Mac ukončil (30 dní v Koši na webu); místní soubory zůstávají.
+  /// Deletes from the cloud a personal folder whose sync this Mac ended (30 days in the web Trash); local files stay.
   @MainActor func trashStopped(_ local: Topic) async throws {
     guard let i = stoppedRecord(local), let c = currentConnection(), let endpoint = CloudEndpoint(c.endpoint),
       account?.0 == c.ownerID, records[i].origin == c.endpoint
@@ -110,7 +110,7 @@ extension CloudFolders {
     try unlink(record)
     NotificationCenter.default.post(name: .cloudFoldersChanged, object: nil)
   }
-  /// Cloudová složka zmizela: lokální kopie přestane být její kopií, aby se příště nahrála celá.
+  /// The cloud folder disappeared: the local copy stops being its copy, so it is uploaded whole next time.
   private func unlink(_ record: CloudFolderRecord) throws {
     var local = storedLocal()
     for i in local.indices
@@ -126,7 +126,7 @@ extension CloudFolders {
     try saveLocal(local)
     try persist(without([record]))
   }
-  /// Vrátí ukončení synchronizace po nepovedeném znovupropojení.
+  /// Restores the stopped sync after a failed reconnect.
   func restopStopped(_ local: Topic) {
     guard
       let i = records.firstIndex(where: {
@@ -134,12 +134,12 @@ extension CloudFolders {
           && $0.origin == local.formerCloudOrigin && $0.folder.isEmpty
       })
     else { return }
-    // Selhání se zapíše do logu; složka pak zůstane zapnutá jako po úspěšném znovupropojení.
+    // A failure is logged; the folder then stays on as after a successful reconnect.
     var updated = records
     updated[i].stopped = true
     bestEffort("stopped folder restore") { try persist(updated) }
   }
-  /// Úloha fronty patří složce, jejíž synchronizaci tento Mac ukončil (podle složky, jinak podle relace v indexu).
+  /// The queue job belongs to a folder whose sync this Mac ended (by folder, otherwise by session in the index).
   func isStopped(folder: UUID?, session: UUID) -> Bool {
     let ids = Set(records.filter { mine($0) && $0.stopped == true }.map(\.id))
     guard !ids.isEmpty else { return false }
@@ -149,41 +149,41 @@ extension CloudFolders {
       $0.id == lower && $0.isCloud && ($0.folder.flatMap(UUID.init(uuidString:)).map(ids.contains) ?? false)
     }
   }
-  /// Znovu zapnout synchronizaci lokální kopie: cloudová složka se vrátí a spáruje se přes znovupropojení.
+  /// Turns sync back on for a local copy: the cloud folder returns and is matched through reconnecting.
   func resumeStopped(_ local: Topic) throws {
     guard let i = stoppedRecord(local) else { throw CloudFailure.invalid }
     var updated = records
     updated[i].stopped = nil
     try persist(updated)
   }
-  /// Adresáře jiných složek uvnitř kořene (dřívější vnoření); synchronizace ani mazání do nich nelezou.
+  /// Directories of other folders inside the root (earlier nesting); sync and deletion do not go into them.
   func nestedRoots(_ base: URL) -> Set<String> {
     Set(
       otherTopics.filter(\.savesLocally).compactMap { try? Topics.checkedDestination($0.folder) }.filter {
         Topics.inside($0, base)
       }.map { SessionIndex.key($0) })
   }
-  /// Soubory, které zapsala aplikace: Markdown relací, jejich obrázky (v kořeni i v podsložkách) a vygenerované kopie.
+  /// Files the app wrote: session Markdown, its images (in the root and subfolders) and generated copies.
   func knownFiles(_ directory: URL) -> Set<String> {
     let key = SessionIndex.key(directory)
     let nested = nestedRoots(directory)
     var known = Set<String>()
     func add(_ url: URL) { if fm.fileExists(atPath: url.path) { known.insert(SessionIndex.key(url)) } }
-    // Soubory vnořené složky patří jí, ne této složce.
+    // Files of a nested folder belong to it, not to this folder.
     func foreign(_ path: String) -> Bool { nested.contains { path.hasPrefix($0 + "/") } }
     for record in SessionIndex.shared.all
     where record.file.hasPrefix(key + "/") && !record.file.hasPrefix(key + "/.trash/") && !foreign(record.file) {
       let markdown = URL(fileURLWithPath: record.file)
       let parent = markdown.deletingLastPathComponent()
       add(markdown)
-      // Plochá relace má obrázky ve společném assets/, starší podsložka ve vlastním.
+      // A flat session has images in the shared assets/, an older subfolder in its own.
       let flat = record.flat == true || SessionIndex.key(parent) == key
-      // Obrázky leží v assets/ vedle Markdownu (kořen i podsložka).
+      // Images are in assets/ next to the Markdown (root and subfolder).
       for image in record.images {
         let directory = parent.appendingPathComponent("assets")
         add(directory.appendingPathComponent(image))
         for file in assetContextFiles(directory, image) { add(file) }
-        // Video: MP4 a soubory ve složce snímků patří relaci.
+        // Video: the MP4 and files in the frames folder belong to the session.
         let video = assetVideoFiles(directory, image)
         add(video[0])
         for file in regularFiles(video[1]) { add(file) }
@@ -196,7 +196,7 @@ extension CloudFolders {
     }
     return known
   }
-  /// Běžné soubory stromu bez skrytých položek (včetně .trash).
+  /// Regular files of the tree without hidden items (including .trash).
   private func regularFiles(_ url: URL) -> [URL] {
     guard
       let walker = fm.enumerator(at: url, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles])
@@ -205,7 +205,7 @@ extension CloudFolders {
       (try? $0.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true
     }
   }
-  /// Co jde do Koše: podsložka jen se soubory aplikace celá, jinak jednotlivé známé soubory.
+  /// What goes to the Trash: a subfolder with only app files as a whole, otherwise individual known files.
   func knownItems(_ directory: URL) -> [URL] {
     let known = knownFiles(directory)
     var items: [URL] = []
@@ -230,17 +230,17 @@ extension CloudFolders {
     }
     return items
   }
-  /// Adresář (rekurzivně, i assets/ a podsložky) obsahuje soubory, které aplikace nezná.
+  /// The directory (recursively, also assets/ and subfolders) contains files the app does not know.
   func hasUnknownFiles(_ path: String) -> Bool {
     let directory = URL(fileURLWithPath: path, isDirectory: true)
     let known = knownFiles(directory)
     return regularFiles(directory).contains { !known.contains(SessionIndex.key($0)) }
   }
-  /// Celý adresář jde do Koše jen bez cizích souborů; jinak se přesunou jen soubory aplikace.
+  /// The whole directory goes to the Trash only without foreign files; otherwise only the app files are moved.
   func recycleFolder(_ path: String) throws {
     guard !path.isEmpty, fm.fileExists(atPath: path) else { return }
     let directory = URL(fileURLWithPath: path, isDirectory: true)
-    // S vnořenou složkou uvnitř nikdy celý adresář.
+    // Never the whole directory with a nested folder inside.
     if !hasUnknownFiles(path), nestedRoots(directory).isEmpty {
       try recycle(directory)
       return
@@ -251,7 +251,7 @@ extension CloudFolders {
       try recycle(assets)
     }
   }
-  /// Lokální složky, které dřív patřily do cloudu tohoto účtu a ta složka na webu pořád je.
+  /// Local folders that used to belong to this account's cloud and whose folder is still on the web.
   var repairCandidates: [Topic] {
     guard let account else { return [] }
     let hidden = migratedLocalIDs
@@ -268,14 +268,14 @@ extension CloudFolders {
         }
     }
   }
-  /// Znovupropojení: místní relace se nahrají existující cestou přesunu, cloudové se stáhnou.
+  /// Reconnecting: local sessions are uploaded through the existing move path, cloud ones are downloaded.
   @MainActor func repair(_ source: Topic, library: CloudLibrary = .shared, transfers: FolderTransfers = .shared)
     async throws -> Bool
   {
     guard
       let target = topics.first(where: { $0.cloudFolderID != nil && $0.cloudFolderID == source.formerCloudFolderID })
     else { throw CloudFailure.invalid }
-    // Po propojení se každá relace porovná s cloudem znovu, aby rozdílné verze dostaly _cloud.md.
+    // After reconnecting each session is compared with the cloud again, so differing versions get _cloud.md.
     let former = source.formerCloudFolderID!.uuidString.lowercased()
     let index = SessionIndex.shared
     index.batch {
@@ -287,7 +287,7 @@ extension CloudFolders {
     }
     return try await transfers.move(source, to: target, library: library, folders: self)
   }
-  /// Smaže cloudovou složku (30 dní v Koši na webu) a místní adresář přesune do Koše v macOS.
+  /// Deletes the cloud folder (30 days in the web Trash) and moves the local directory to the macOS Trash.
   @MainActor func trashFolder(_ topic: Topic) async throws {
     guard let c = currentConnection(), let endpoint = CloudEndpoint(c.endpoint), let id = topic.cloudFolderID,
       topic.cloudOrigin == c.endpoint, account?.0 == c.ownerID,
@@ -309,7 +309,7 @@ extension CloudFolders {
     try recycleFolder(record.folder)
     NotificationCenter.default.post(name: .cloudFoldersChanged, object: nil)
   }
-  /// Lokální složka zmizí z aplikace a její adresář jde do Koše v macOS.
+  /// The local folder disappears from the app and its directory goes to the macOS Trash.
   func deleteLocalFolder(_ topic: Topic) throws {
     guard topic.cloudFolderID == nil else { throw CloudFailure.invalid }
     try recycleFolder(topic.folder)

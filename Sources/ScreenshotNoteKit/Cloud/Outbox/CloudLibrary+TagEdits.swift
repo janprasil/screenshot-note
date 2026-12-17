@@ -1,33 +1,33 @@
 import Foundation
 
 extension CloudLibrary {
-  /// Přidané a odebrané štítky; pozdější změna stejného štítku vyhrává.
+  /// Added and removed tags; a later change of the same tag wins.
   struct TagChange: Codable, Equatable {
     var add: [String]
     var remove: [String]
     var isEmpty: Bool { add.isEmpty && remove.isEmpty }
-    /// Navazující změna; štítek přidaný a zase odebraný před odesláním z požadavku zmizí.
+    /// A follow-up change; a tag added and removed again before sending disappears from the request.
     func then(_ next: TagChange) -> TagChange {
       let add = Set(add).subtracting(next.remove).union(Set(next.add).subtracting(remove))
       let remove = Set(remove).subtracting(next.add).union(Set(next.remove).subtracting(self.add))
       return TagChange(add: add.sorted(), remove: remove.subtracting(add).sorted())
     }
-    /// Štítky po použití změny na seznam ze serveru.
+    /// Tags after applying the change to the list from the server.
     func applied(to tags: [String]) -> [String] { sortedTags(Array(Set(tags).subtracting(remove).union(add))) }
   }
-  /// Změna štítků z .md ve frontě má stejný formát jako úprava (kvůli Odloženým a ukončení synchronizace).
+  /// A tag change from .md in the queue has the same format as an edit (for Parked and stopping sync).
   typealias TagEdit = CloudEdit
   var tagsDirectory: URL { queue.appendingPathComponent(".tag-edits", isDirectory: true) }
   private func tagFile(_ id: UUID) -> URL { tagsDirectory.appendingPathComponent(id.uuidString.lowercased() + ".json") }
   func tagEdits() -> [(URL, TagEdit)] { queuedEdits(in: tagsDirectory) }
-  /// Čekající změny štítků relace v pořadí použití (pro vykreslení .md se sloučenými štítky).
+  /// Waiting tag changes of a session in apply order (for rendering .md with merged tags).
   func queuedTags(_ id: UUID) -> [TagChange] {
     guard let c = connection, let owner = c.ownerID, let edit = readEdit(tagFile(id)), edit.endpoint == c.endpoint,
       edit.ownerID == owner
     else { return [] }
     return [edit.sending, edit.tags].compactMap { $0 }.filter { !$0.isEmpty }
   }
-  /// Změna štítků z .md jde do fronty; offline počká a opakuje se. Odesílaná část se nesčítá.
+  /// A tag change from .md goes to the queue; offline it waits and retries. The part being sent is not merged.
   @discardableResult func enqueueTags(_ change: TagChange, sessionID: UUID, folder: UUID?, base: CloudEdit.Fields)
     throws -> Bool
   {
@@ -52,10 +52,10 @@ extension CloudLibrary {
     didChange?()
     return true
   }
-  /// Štítky jdou PATCHem /tags; nejdřív odesílaná část, novější změny počkají na další průchod.
+  /// Tags go via PATCH /tags; the part being sent first, newer changes wait for the next pass.
   @MainActor func sendTags(endpoint: CloudEndpoint, token: String) async throws {
     for (file, _) in tagEdits() {
-      // Fronta se mezitím mohla změnit; položka se čte až těsně před odesláním.
+      // The queue may have changed meanwhile; the item is read just before sending.
       guard let original = readEdit(file) else { continue }
       let id = original.sessionID
       let key = "tags:" + id.uuidString.lowercased()
@@ -85,7 +85,7 @@ extension CloudLibrary {
         switch OutboxPolicy.disposition(for: error, operation: .tags) {
         case .park(let cause):
           let rejected = CloudFailure.of(error)
-          // Starší web: limit štítků přijde jako 409 resource_limit s obecným textem.
+          // Older web: the tag limit comes as 409 resource_limit with a generic text.
           let failure =
             rejected.status == 409 && rejected.has(.resourceLimit)
             ? rejected.withMessage(CloudTransport.message(.tagLimit, status: 409)) : rejected
@@ -101,7 +101,7 @@ extension CloudLibrary {
               entry.fields.title)
           default: reason = LF("cloud.tags.serverRejectedTagsSession", entry.fields.title, failure.message)
           }
-          // Neodložená změna zůstává ve frontě s odstupem a hláškou, která netvrdí, že je v Odložených.
+          // An unparked change stays in the queue with a back-off and a message that does not claim it is in Parked.
           guard parkTagEdit(file, entry, change, reason: reason) else {
             holdUnparked(failure, key: key)
             lastError =
@@ -112,7 +112,7 @@ extension CloudLibrary {
           }
           clearFailure(key)
           guard cause != .notFound && cause != .sessionTrashed else { continue }
-          // Novější změna se vztahuje ke stavu bez odmítnutých štítků; jejich odebrání by server znovu odmítl.
+          // A newer change refers to the state without the rejected tags; the server would reject removing them again.
           if var current = readEdit(file), let next = current.tags {
             let rest = CloudLibrary.TagChange(
               add: next.add.filter { !change.remove.contains($0) },
@@ -145,7 +145,7 @@ extension CloudLibrary {
       }
     }
   }
-  /// Odeslaná část je hotová; novější změny ve frontě zůstanou.
+  /// The sent part is done; newer changes stay in the queue.
   private func settleTags(_ file: URL) {
     guard var current = readEdit(file) else { return }
     current.sending = nil
@@ -155,7 +155,7 @@ extension CloudLibrary {
       bestEffort("tag queue write") { try JSONEncoder().encode(current).write(to: file, options: .atomic) }
     }
   }
-  /// Odloží odesílanou změnu štítků; novější změny ve frontě zůstanou.
+  /// Parks the tag change being sent; newer changes stay in the queue.
   @discardableResult private func parkTagEdit(_ file: URL, _ entry: TagEdit, _ change: TagChange, reason: String)
     -> Bool
   {
@@ -163,7 +163,7 @@ extension CloudLibrary {
       endpoint: entry.endpoint, ownerID: entry.ownerID, sessionID: entry.sessionID, fields: entry.fields, revision: nil,
       base: entry.fields)
     parked.tags = change
-    // Bez uložené odložené kopie zůstane změna ve frontě a hláška netvrdí, že je v Odložených.
+    // Without a saved parked copy the change stays in the queue and the message does not claim it is in Parked.
     guard let target = try? parkedLocation("edit-" + entry.sessionID.uuidString.lowercased()) else { return false }
     guard
       bestEffort(

@@ -1,52 +1,52 @@
 import Foundation
 
-/// Fronta outboxu, pro kterou se rozhoduje o chybě API.
+/// Outbox queue the API error decision is made for.
 enum OutboxOperation: Equatable {
-  /// Nahrání relace (PUT /uploads); `addition` = doplnění existující relace, `team` = týmová složka.
+  /// Session upload (PUT /uploads); `addition` = adding to an existing session, `team` = team folder.
   case upload(addition: Bool, team: Bool)
-  /// Úprava textu (PATCH /sessions/{id}).
+  /// Text edit (PATCH /sessions/{id}).
   case edit
-  /// Změna štítků (PATCH /sessions/{id}/tags).
+  /// Tag change (PATCH /sessions/{id}/tags).
   case tags
-  /// Mazání příloh kontextu (DELETE /sessions/{id}/attachments/{index}/{kind}).
+  /// Deleting context attachments (DELETE /sessions/{id}/attachments/{index}/{kind}).
   case removal
-  /// Příloha nahrávané relace (PUT /sessions/{id}/attachments/{index}/{kind}) po commitu.
+  /// Attachment of an uploaded session (PUT /sessions/{id}/attachments/{index}/{kind}) after the commit.
   case attachment
 }
 
-/// Proč se položka odkládá do Odložených; každá fronta k tomu má vlastní hlášku.
+/// Why an item goes to Parked; each queue has its own message for it.
 enum OutboxParkCause: Equatable {
   case sessionTrashed, folderTrashed, notFound, roleForbidden, rejected, folderRequired, teamUnavailable, conflict,
     cannotExtend
 }
 
-/// Co udělat s chybou API. Jedna tabulka pro všechny fronty (nález M1 auditu 15. 12.); rozdíly mezi frontami jsou řádky
-/// v `OutboxPolicy.disposition`, ne rozjeté `catch` větve.
+/// What to do with an API error. One table for all queues (audit finding M1, Dec 15); differences between queues are rows
+/// in `OutboxPolicy.disposition`, not diverging `catch` branches.
 enum OutboxDisposition: Equatable {
-  /// Cíl na serveru ověřeně není; položka je vyřízená (mazání příloh).
+  /// The target is verifiably gone from the server; the item is done (deleting attachments).
   case done
-  /// Odložit do Odložených s důvodem; opakování nepomůže.
+  /// Move to Parked with a reason; retrying will not help.
   case park(OutboxParkCause)
-  /// Tarif nebo úložiště: odstup jen pro knihovnu položky, fronta pokračuje.
+  /// Plan or storage: back off only for the item's library, the queue goes on.
   case cooldown
-  /// Relace se mezitím změnila jinde: načíst ji, sloučit a poslat znovu.
+  /// The session changed elsewhere meanwhile: load it, merge and send again.
   case rebase
-  /// Podsložka nové relace zmizela: nahrát do kořene složky.
+  /// The subfolder of a new session is gone: upload to the folder root.
   case toFolderRoot
-  /// Příloha nahrávané relace se vynechá s hláškou; relace se nahrála bez ní.
+  /// The attachment of an uploaded session is skipped with a message; the session was uploaded without it.
   case skip
-  /// Obecná chyba: odstup podle `CloudLibrary.classify` (zastavení fronty, opakování, po několika pokusech odložení).
+  /// Generic error: back off per `CloudLibrary.classify` (stop the queue, retry, park after several attempts).
   case retry
 }
 
 enum OutboxPolicy {
-  /// Rozhodnutí pro chybu jedné položky fronty. Nezávisí na síti ani na stavu fronty, testuje se jako tabulka.
-  /// Holá nebo HTML 404 a 405 (proxy, nasazení) jsou všude přechodné; konečná je jen ověřená 404 z API (`not_found`).
+  /// Decision for the error of one queue item. Independent of the network and queue state, tested as a table.
+  /// A bare or HTML 404 and 405 (proxy, deploy) are transient everywhere; only a verified API 404 (`not_found`) is final.
   static func disposition(for error: Error, operation: OutboxOperation) -> OutboxDisposition {
     guard let failure = error as? CloudFailure, failure.status != 0 else { return .retry }
     let status = failure.status
     if case .attachment = operation {
-      // Odmítnutí přílohy (i 403 zařízení bez práva, jako dřív) relaci neblokuje: příloha se vynechá.
+      // A rejected attachment (also a 403 for a device without permission, as before) does not block the session: the attachment is skipped.
       return [400, 402, 403, 404, 413, 415].contains(status) || failure.has(.sessionTrashed) ? .skip : .retry
     }
     if failure.isQuota { return operation == .removal ? .retry : .cooldown }
@@ -79,7 +79,7 @@ enum OutboxPolicy {
       switch status {
       case 400: return failure.has(.invalidLabel, .invalidParameters) ? .park(.rejected) : .retry
       case 404 where failure.isConfirmedNotFound: return .park(.notFound)
-      // Limit štítků: web před katalogem kódů posílá 409 resource_limit, nový web 409 tag_limit.
+      // Tag limit: the web before the code catalog sends 409 resource_limit, the new web 409 tag_limit.
       case 409 where failure.has(.groupConflict, .tagLimit, .resourceLimit): return .park(.rejected)
       case 409 where failure.has(.sessionTrashed, .folderTrashed): return .park(.sessionTrashed)
       default: return .retry
@@ -87,18 +87,18 @@ enum OutboxPolicy {
     case .removal:
       switch status {
       case 404 where failure.isConfirmedNotFound: return .done
-      // Rozhodnutí 15. 12.: neplatný požadavek a zařízení bez práva odloží; koš a souběh (409) počkají ve frontě.
+      // Decision Dec 15: an invalid request and a device without permission park; trash and concurrency (409) wait in the queue.
       case 400, 403: return .park(.rejected)
       default: return .retry
       }
-    // Přílohy rozhoduje začátek funkce.
+    // Attachments are decided at the start of the function.
     case .attachment: return .retry
     }
   }
 }
 
 extension CloudFailure {
-  /// Chyba z větví `.park` a `.cooldown`: `OutboxPolicy.disposition` je vrací jen pro `CloudFailure` se statusem.
-  /// Kdyby se to změnilo, fronta nespadne: jiná chyba se zabalí s textem a statusem 0 (místo `as!`).
+  /// Error from the `.park` and `.cooldown` branches: `OutboxPolicy.disposition` returns them only for a `CloudFailure` with a status.
+  /// If that changed, the queue would not crash: another error is wrapped with its text and status 0 (instead of `as!`).
   static func of(_ error: Error) -> CloudFailure { error as? CloudFailure ?? CloudFailure(error.localizedDescription) }
 }

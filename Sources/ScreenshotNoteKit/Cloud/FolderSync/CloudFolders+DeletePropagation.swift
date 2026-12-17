@@ -1,7 +1,7 @@
 import Foundation
 
 extension CloudFolders {
-  /// Adresáře zmapovaného stromu včetně .trash; obrázky a skryté položky se přeskakují.
+  /// Directories of the mapped tree including .trash; images and hidden items are skipped.
   private func treeDirectories(_ base: URL) -> [URL] {
     guard let walker = fm.enumerator(at: base, includingPropertiesForKeys: [.isDirectoryKey], options: []) else {
       return []
@@ -14,7 +14,7 @@ extension CloudFolders {
         walker.skipDescendants()
         continue
       }
-      // Vnořená složka (starší konfigurace) se neprohledává.
+      // A nested folder (older configuration) is not searched.
       if !nested.isEmpty, nested.contains(SessionIndex.key(url)) {
         walker.skipDescendants()
         continue
@@ -37,7 +37,7 @@ extension CloudFolders {
     return files.first { readSessionTag($0) == record.id } ?? files.first { hash != nil && fileHash($0) == hash }
       ?? (files.count == 1 ? files[0] : nil)
   }
-  /// Přesunutý či přejmenovaný adresář relace podle xattr, identity souboru nebo otisku.
+  /// A moved or renamed session directory by xattr, file identity or fingerprint.
   private func findSession(_ record: SessionRecord, among directories: [URL]) -> URL? {
     let expected = URL(fileURLWithPath: record.file).lastPathComponent
     let hash = record.files[expected]
@@ -48,7 +48,7 @@ extension CloudFolders {
           && fileHash($0.appendingPathComponent(expected)) == hash
       }
   }
-  /// Místně smazané relace jdou do Koše na webu; přejmenování jen aktualizuje index.
+  /// Locally deleted sessions go to the web Trash; a rename only updates the index.
   @MainActor func propagateLocalDeletions(
     _ topic: Topic, active: [RemoteNoteList.Note], base: URL, endpoint: CloudEndpoint, token: String
   ) async throws -> [RemoteNoteList.Note] {
@@ -57,7 +57,7 @@ extension CloudFolders {
     let stamp = now().timeIntervalSince1970
     let trash = SessionIndex.key(trashURL(base)) + "/"
     let activeIDs = Set(active.map { $0.id.uuidString.lowercased() })
-    // Člen týmu posílá do Koše jen vlastní relace; cizí smazání zůstane jen na tomto Macu.
+    // A team member sends only their own sessions to the Trash; deleting someone else's stays on this Mac only.
     let authors = Dictionary(
       active.map { ($0.id.uuidString.lowercased(), $0.author?.id) }, uniquingKeysWith: { a, _ in a })
     func mayTrash(_ record: SessionRecord) -> Bool {
@@ -87,7 +87,7 @@ extension CloudFolders {
       $0.trashed != true && activeIDs.contains($0.id) && ($0.stem != nil) == topic.combined
     }
     guard !records.isEmpty else { return active }
-    // Společné soubory kořene a podsložek; smazaný celý soubor se jen znovu vygeneruje.
+    // Combined files of the root and subfolders; a whole deleted file is only generated again.
     var texts: [String: NSString] = [:]
     if topic.combined {
       let name = validCombinedFile(topic.combinedFile) ? topic.combinedFile : defaultCombinedFile
@@ -107,7 +107,7 @@ extension CloudFolders {
       cached = value
       return value
     }
-    // Značky relací v adresářích vnořených složek (do hloubky 3).
+    // Session tags in directories of nested folders (up to depth 3).
     func nestedTags() -> Set<String> {
       if let tags { return tags }
       var found = Set<String>()
@@ -132,7 +132,7 @@ extension CloudFolders {
       var present = false
       var inTrash: URL?
       if topic.combined {
-        // Blok přesunutý do jiné podsložky, který se ještě nezapsal, není smazání.
+        // A block moved to another subfolder that is not written yet is not a deletion.
         if record.length == 0 && record.hash.isEmpty { continue }
         guard let text = texts[record.file] else { continue }
         let lines = Set((text as String).components(separatedBy: "\n"))
@@ -141,7 +141,7 @@ extension CloudFolders {
           || record.images.contains { containsImageLink(text as String, $0) }
           || (!record.heading.isEmpty && lines.contains(record.heading))
       } else if isRoot(record, base) {
-        // Plochá relace: hledá se jen její Markdown v celém stromu, nikdy celý adresář.
+        // Flat session: only its Markdown is searched in the whole tree, never the whole directory.
         let expected = URL(fileURLWithPath: record.file).lastPathComponent
         let hash = record.files[expected]
         let candidates = ([base] + tree()).flatMap {
@@ -164,7 +164,7 @@ extension CloudFolders {
           record.flat = true
           writeSessionTag(moved, record.id)
         }
-        // Markdown přesunutý uživatelem do .trash.
+        // Markdown the user moved to .trash.
         else if let moved = trashed.first(where: { readSessionTag($0) == record.id })
           ?? trashed.first(where: { hash != nil && fileHash($0) == hash })
         {
@@ -177,7 +177,7 @@ extension CloudFolders {
           inTrash = directory
         } else {
           present = true
-          // Přejmenování nebo přesun uvnitř složky jen přepíše cestu v indexu.
+          // A rename or move inside the folder only rewrites the path in the index.
           if let markdown = sessionMarkdown(in: directory, record), SessionIndex.key(markdown) != record.file {
             let old = URL(fileURLWithPath: record.file).lastPathComponent
             if let hash = record.files.removeValue(forKey: old) { record.files[markdown.lastPathComponent] = hash }
@@ -195,7 +195,7 @@ extension CloudFolders {
         record.keptLocal = nil
         record.trashPending = nil
         index.put(record)
-        // Relace v jiném adresáři, než ji má cloud: přesun z Finderu (jen se stromem ze serveru a známou podsložkou).
+        // A session in another directory than the cloud has it: a move from Finder (only with the server tree and a known subfolder).
         if !topic.combined, topic.subfolders != nil, resolved(record.subfolder, base: base) {
           let actual = home(record, base: base)
           let expected = container(record.subfolder, base: base)
@@ -205,7 +205,7 @@ extension CloudFolders {
         }
         continue
       }
-      // Přesun do adresáře vnořené složky není smazání; relace zůstane jen místní.
+      // A move into a nested folder's directory is not a deletion; the session stays local only.
       if record.keptLocal != true, nestedTags().contains(record.id) {
         record.keptLocal = true
         record.missingSince = record.missingSince ?? stamp
@@ -215,9 +215,9 @@ extension CloudFolders {
         index.put(record)
         continue
       }
-      // Smazání, které zůstalo jen místní, se znovu neposílá.
+      // A deletion that stayed local only is not sent again.
       if record.keptLocal == true { continue }
-      // Neodeslané změny relace mají přednost; smazání počká, ale relace se znovu nestáhne.
+      // Unsent session changes take precedence; the deletion waits, but the session is not downloaded again.
       let busy = UUID(uuidString: record.id).map(pending) ?? true
       if let inTrash {
         if !busy { if mayTrash(record) { gone.append((record, inTrash)) } else { keepLocal(record) } }
@@ -230,7 +230,7 @@ extension CloudFolders {
       }
       if stamp - since >= 10 && !busy { if mayTrash(record) { gone.append((record, nil)) } else { keepLocal(record) } }
     }
-    // Hromadné zmizení se posílá až po potvrzení.
+    // A bulk disappearance is sent only after confirmation.
     let deleted = gone.filter { $0.1 == nil && $0.0.confirmed != true }
     if deleted.count > 5 || (deleted.count > 1 && deleted.count * 2 > records.count) {
       for (record, _) in deleted where record.held != true {
@@ -241,7 +241,7 @@ extension CloudFolders {
       let held = Set(deleted.map(\.0.id))
       gone.removeAll { held.contains($0.0.id) }
     }
-    // Smazání z disku (ne přesun do .trash) se nejdřív potvrdí, pokud to složka nemá vypnuté.
+    // A deletion from disk (not a move to .trash) is confirmed first, unless the folder turned that off.
     let ask = topic.confirmLocalDeletes != false
     if ask {
       for (record, location) in gone where location == nil && record.confirmed != true && record.askDelete != true {
@@ -254,7 +254,7 @@ extension CloudFolders {
     var removed = Set<String>()
     var waiting = Set<String>()
     var stopBatch = false
-    // Relace v .trash čeká na koš: stažení ji nevrátí do složky a koš se pošle v dalším průchodu.
+    // A session in .trash waits for the trash: download does not bring it back to the folder and the trash is sent in the next pass.
     func keepPendingTrash(_ record: SessionRecord, _ location: URL?) {
       guard let location else { return }
       var next = record
@@ -267,7 +267,7 @@ extension CloudFolders {
         keepPendingTrash(record, location)
         continue
       }
-      // Čekající koš po přechodné chybě se opakuje s odstupem, ne v každém průchodu.
+      // A pending trash after a transient error retries with a back-off, not on every pass.
       if record.trashPending != nil, let retry = trashRetry[record.id], retry.next > stamp {
         keepPendingTrash(record, location)
         continue
@@ -275,7 +275,7 @@ extension CloudFolders {
       do {
         _ = try await send(endpoint, "/api/v1/sessions/" + record.id + "/trash", "POST", token, Data("{}".utf8))
         trashRetry[record.id] = nil
-      }  // Záznam zahodí jen ověřená 404 z API; holá 404 se zkusí v dalším průchodu.
+      }  // Only a verified API 404 drops the record; a bare 404 is retried in the next pass.
       catch let failure as CloudFailure where failure.isConfirmedNotFound {
         trashRetry[record.id] = nil
         index.remove(record)
@@ -286,11 +286,11 @@ extension CloudFolders {
         keepLocal(record)
         continue
       } catch {
-        // Odmítnutý požadavek (400, 413) ani zařízení bez přístupu (401, 403) opakování nespraví: relace se stáhne zpět jako dřív.
+        // A rejected request (400, 413) or a device without access (401, 403) will not succeed on retry: the session is downloaded back as before.
         let kind = CloudLibrary.classify(error)
         let denied = [401, 403].contains((error as? CloudFailure)?.status ?? 0)
         if kind != .permanent && !denied {
-          // Odstup 15 s, pak dvojnásobný až po hodinu, od chvíle, kdy chyba dorazila; Retry-After má přednost.
+          // Back-off 15 s, then doubling up to an hour, from when the error arrived; Retry-After takes precedence.
           let count = (trashRetry[record.id]?.count ?? 0) + 1
           trashRetry[record.id] = (
             count,
@@ -299,14 +299,14 @@ extension CloudFolders {
           )
           keepPendingTrash(record, location)
         }
-        // Dřív čekající koš se po trvalé chybě vzdá, jinak by relace v .trash uvízla.
+        // A previously pending trash gives up after a permanent error, otherwise the session would be stuck in .trash.
         else if record.trashPending != nil {
           trashRetry[record.id] = nil
           var next = record
           next.trashPending = nil
           index.put(next)
         }
-        // Rate limit nebo výpadek připojení: zbytek dávky počká na další průchod.
+        // Rate limit or lost connection: the rest of the batch waits for the next pass.
         if kind == .stop && !denied { stopBatch = true }
         continue
       }
@@ -314,7 +314,7 @@ extension CloudFolders {
       let next = adoptLocalTrash(record, location: location, topic: topic, base: base)
       index.put(next)
       removed.insert(record.id)
-      // Bez dotazu jde zpráva do systémové notifikace s akcí Obnovit; jinak do stavu v okně Cloudu.
+      // Without a prompt the message goes to a system notification with a Restore action; otherwise to the state in the Cloud window.
       if !ask && location == nil && record.confirmed != true, let post = onTrashedQuietly {
         post(next, topic)
       } else {
@@ -330,7 +330,7 @@ extension CloudFolders {
     }
     return remaining
   }
-  /// Relace potvrzená v koši na webu: index převezme umístění v .trash (u relace z kořene i s obrázky).
+  /// Session confirmed in the web trash: the index takes over its location in .trash (for a root session with its images).
   func adoptLocalTrash(_ record: SessionRecord, location: URL?, topic: Topic, base: URL) -> SessionRecord {
     var next = record
     next.missingSince = nil
@@ -338,7 +338,7 @@ extension CloudFolders {
     next.confirmed = nil
     next.trashPending = nil
     if !topic.combined, isRoot(record, base), let location {
-      // Relace z kořene: s Markdownem do .trash putují i její obrázky.
+      // Root session: its images go to .trash with the Markdown.
       let images = trashImages(record, base: base)
       let name = URL(fileURLWithPath: record.file).lastPathComponent
       if let hash = next.files.removeValue(forKey: name) { next.files[location.lastPathComponent] = hash }
@@ -360,7 +360,7 @@ extension CloudFolders {
     next.askDelete = nil
     return next
   }
-  /// Relace smazané z disku, které čekají na potvrzení, po složkách.
+  /// Sessions deleted from disk waiting for confirmation, by folder.
   var deletePrompts: [(Topic, [SessionRecord])] {
     let asking = SessionIndex.shared.all.filter { $0.askDelete == true && $0.held != true }
     return topics.compactMap { topic in
@@ -368,7 +368,7 @@ extension CloudFolders {
       return list.isEmpty ? nil : (topic, list)
     }
   }
-  /// Odpověď na dotaz: do Koše na webu, nebo znovu stáhnout; volitelně se příště neptat.
+  /// Answer to the prompt: to the web Trash, or download again; optionally do not ask next time.
   func resolveDeletePrompt(_ topic: Topic, trash: Bool, suppress: Bool) {
     let index = SessionIndex.shared
     index.batch {
@@ -391,7 +391,7 @@ extension CloudFolders {
     try persist(updated)
     NotificationCenter.default.post(name: .cloudFoldersChanged, object: nil)
   }
-  /// Obnovení z notifikace: POST /restore a nové stažení.
+  /// Restore from a notification: POST /restore and a new download.
   @MainActor @discardableResult func restoreFromNotification(_ id: UUID) async -> Bool {
     guard let c = currentConnection(), let endpoint = CloudEndpoint(c.endpoint) else { return false }
     do {
@@ -404,7 +404,7 @@ extension CloudFolders {
     await refresh(c)
     return true
   }
-  /// Složky se zadrženým hromadným smazáním.
+  /// Folders with a held bulk deletion.
   var heldFolders: [(Topic, Int)] {
     let held = SessionIndex.shared.all.filter { $0.held == true }
     return topics.compactMap { topic in
@@ -412,7 +412,7 @@ extension CloudFolders {
       return count > 0 ? (topic, count) : nil
     }
   }
-  /// Potvrdí přesun do Koše, nebo relace znovu stáhne.
+  /// Confirms the move to the Trash, or downloads the sessions again.
   func resolveHeld(_ topic: Topic, trash: Bool) {
     let index = SessionIndex.shared
     index.batch {

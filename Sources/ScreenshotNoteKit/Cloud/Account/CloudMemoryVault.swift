@@ -1,6 +1,6 @@
 import Foundation
 
-// Paměťové úložiště přihlášení pro náhledy designu a testy.
+// In-memory credential store for design previews and tests.
 final class CloudMemoryVault: CloudCredentialStore {
   var value: CloudConnection?
   var fail = false

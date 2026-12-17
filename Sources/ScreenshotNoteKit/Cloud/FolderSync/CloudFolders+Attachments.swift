@@ -2,9 +2,9 @@ import Foundation
 import CryptoKit
 
 extension CloudFolders {
-  /// Vykreslení je aktuální; relace bez štítků z verze 4 vypadá stejně a obrázky se znovu nestahují.
+  /// The rendering is current; a session without tags from version 4 looks the same and images are not downloaded again.
   static func renderCurrent(_ record: SessionRecord, _ note: RemoteNote, combined: Bool) -> Bool {
-    // Issue s [ ] \ v názvu nebo štítku se vykreslí znovu (verze 6); bez nich zůstane starší vykreslení.
+    // An issue with [ ] \ in the title or label is rendered again (version 6); without them the older rendering stays.
     let plainIssues =
       combined || (note.issues ?? []).allSatisfy { issueLabelSameAsV5($0.label) && titleSameAsV5($0.title ?? "") }
     guard plainIssues else { return record.render == cloudRenderVersion }
@@ -37,7 +37,7 @@ extension CloudFolders {
         matches($0, topic) && $0.folder == topic.folder && $0.unavailable != true && $0.remoteDeleted != true
       })
   }
-  /// Platné přílohy kontextu a videa; neznámé nebo nesedící záznamy se zahodí, prázdný seznam je nil.
+  /// Valid context and video attachments; unknown or mismatched entries are dropped, an empty list is nil.
   static func normalizedAttachments(_ source: RemoteNote, path: String) -> RemoteNote {
     var note = source
     note.images = note.images.map { image in
@@ -58,7 +58,7 @@ extension CloudFolders {
     }
     return note
   }
-  /// Stáhne přílohy kontextu a ověří velikost a hash; výsledek je index snímku → druh → data.
+  /// Downloads context attachments and checks size and hash; the result is screenshot index → kind → data.
   @MainActor func contextAttachments(_ note: RemoteNote, topic: Topic, endpoint: CloudEndpoint, token: String)
     async throws -> [Int: [String: Data]]
   {
@@ -66,17 +66,17 @@ extension CloudFolders {
     for image in note.images {
       for item in image.attachments ?? [] {
         guard isCurrent(topic, token: token) else { throw CloudFailure.invalid }
-        // Chybějící nebo poškozená příloha neblokuje stažení relace; dočasná chyba ho zopakuje později.
+        // A missing or damaged attachment does not block downloading the session; a temporary error retries it later.
         let data: Data
         do {
           data = try await request(
             endpoint, item.path, token, CloudAttachment(index: 1, kind: item.kind, bytes: 0, sha256: "").sizeLimit + 1)
-        }  // Přílohu bez náhrady přeskočí jen ověřená 404 z API; holá 404 je přechodná a stažení relace se zopakuje.
+        }  // Only a verified API 404 skips the attachment; a bare 404 is transient, the session download retries.
         catch let failure as CloudFailure where failure.isConfirmedNotFound { continue }
         guard data.count == item.bytes, sessionFingerprint(data) == item.sha256 else { continue }
         result[image.index, default: [:]][item.kind] = data
       }
-      // Metadata videa jako video.json do složky snímků (časy z media).
+      // Video metadata as video.json in the frames folder (times from media).
       if result[image.index]?["video"] != nil,
         let json = remoteVideoInfo(image.attachments ?? [], downloaded: Set(result[image.index]?.keys.map { $0 } ?? []))
           .flatMap({ try? JSONEncoder().encode($0) })
@@ -85,7 +85,7 @@ extension CloudFolders {
       } else {
         result[image.index]?["video"] = nil
       }
-      // Video na serveru je, jen se teď nestáhlo: místní kopie zůstane a Markdown na ni dál odkazuje.
+      // The video is on the server but was not downloaded now: the local copy stays and the Markdown keeps linking to it.
       if result[image.index]?["video"] == nil, (image.attachments ?? []).contains(where: { $0.kind == "video" }) {
         result[image.index, default: [:]]["video.keep"] = Data()
         if let json = remoteVideoInfo(image.attachments ?? [], downloaded: []).flatMap({ try? JSONEncoder().encode($0) }
@@ -96,7 +96,7 @@ extension CloudFolders {
     }
     return result
   }
-  /// Zapíše přílohy vedle obrázků v assets/ (`<název>.context.json`, `<název>.har`) a vrátí jejich hashe pro index relace.
+  /// Writes attachments next to the images in assets/ (`<name>.context.json`, `<name>.har`) and returns their hashes for the session index.
   func writeContextAttachments(
     _ contexts: [Int: [String: Data]], names: [String], assets: URL, prefix: String = "assets/",
     previous: [String: String] = [:]
@@ -112,24 +112,24 @@ extension CloudFolders {
             try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: target.path)
           }
           files[key] = sessionFingerprint(data)
-          // Smazat jen přílohu staženou dřív z cloudu; místní soubor zůstává.
+          // Delete only an attachment downloaded earlier from the cloud; a local file stays.
         } else if previous[key] != nil, fm.fileExists(atPath: target.path) {
           try fm.removeItem(at: target)
         }
       }
-      // Video: `<název>.mp4` a `<název>.frames/` (N.png + video.json) vedle posteru.
+      // Video: `<name>.mp4` and `<name>.frames/` (N.png + video.json) next to the poster.
       let video = assetVideoFiles(assets, name)
       let key = prefix + video[0].lastPathComponent
-      // Místně změněné MP4 (jiný hash než při posledním stažení) se nepřepíše ani nesmaže.
+      // A locally changed MP4 (another hash than at the last download) is neither overwritten nor deleted.
       let edited = fm.fileExists(atPath: video[0].path) && fileHash(video[0]) != previous[key]
-      // Cizí MP4 bez záznamu v indexu se nepřebírá (sync ho nikdy nepřepíše ani nesmaže).
+      // A foreign MP4 without an index record is not taken over (sync never overwrites or deletes it).
       if edited {
         if let hash = previous[key] { files[key] = hash }
       } else if let mp4 = contexts[position + 1]?["video"], let json = contexts[position + 1]?["video.json"],
         let info = try? JSONDecoder().decode(VideoInfo.self, from: json)
       {
         if fileHash(video[0]) != sessionFingerprint(mp4) { try replaceFile(video[0], with: mp4, in: assets) }
-        // Snímky se porovnají i obsahem; stejný čas a název neznamená stejný obrázek.
+        // Frames are compared by content too; the same time and name do not mean the same image.
         let current = info.frames.allSatisfy { frame in
           (try? Data(contentsOf: video[1].appendingPathComponent(frame.file)))
             == contexts[position + 1]?["frame-" + frame.file.replacingOccurrences(of: ".png", with: "")]
@@ -171,7 +171,7 @@ extension CloudFolders {
     }
     return files
   }
-  /// Soubor vzniká rovnou jako 0600 a přejmenuje se na místo.
+  /// The file is created as 0600 right away and renamed into place.
   private func replaceFile(_ target: URL, with data: Data, in assets: URL) throws {
     let temporary = assets.appendingPathComponent(".\(UUID().uuidString).tmp")
     guard fm.createFile(atPath: temporary.path, contents: data, attributes: [.posixPermissions: 0o600]) else {

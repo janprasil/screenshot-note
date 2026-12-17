@@ -1,6 +1,7 @@
 import AppKit
 import UserNotifications
 
+/// System notification about a move to the Trash with a Restore action; without permission the message stays in the Cloud window.
 final class TrashNotifier: NSObject, UNUserNotificationCenterDelegate {
   static let shared = TrashNotifier()
   func install() {
@@ -16,7 +17,7 @@ final class TrashNotifier: NSObject, UNUserNotificationCenterDelegate {
     CloudFolders.shared.onTrashedQuietly = { record, _ in TrashNotifier.shared.post(record) }
     CloudFolders.shared.onRetained = { topic in TrashNotifier.shared.postRetained(topic) }
   }
-  /// Bez povolení stačí zpráva v okně Cloudu, kterou synchronizace přidala vždy.
+  /// Without permission the message in the Cloud window, which sync always adds, is enough.
   func postRetained(_ topic: Topic) {
     let text = LF(
       "cloud.cloudCopyDeletedAfter",

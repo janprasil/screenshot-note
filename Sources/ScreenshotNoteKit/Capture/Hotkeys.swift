@@ -90,11 +90,37 @@ enum SystemScreenshotShortcuts {
   @discardableResult static func restore(_ saved: [String: Any]) -> Bool {
     write { all in for id in ids.keys { all[id] = saved[id] } }
   }
+  /// Turns the system shortcuts back on, with the key combinations from the backup where it has them.
+  /// The backup can hold disabled entries (another Screenshot Note build had taken them over first),
+  /// so it is never restored as is.
+  @discardableResult static func turnOn(keeping saved: [String: Any]?) -> Bool {
+    write { all in all.merge(enabledEntries(saved: saved ?? [:], current: all)) { _, new in new } }
+  }
+  /// Entries of the three shortcuts switched on: backup, then current, then the macOS default combination.
+  static func enabledEntries(saved: [String: Any], current: [String: Any]) -> [String: Any] {
+    var result: [String: Any] = [:]
+    for (id, parameters) in ids {
+      var entry = saved[id] as? [String: Any] ?? current[id] as? [String: Any] ?? [:]
+      if entry["value"] == nil { entry["value"] = ["parameters": parameters, "type": "standard"] }
+      entry["enabled"] = true
+      result[id] = entry
+    }
+    return result
+  }
+  /// Live state each shortcut should have: a missing entry or flag means on (the macOS default).
+  static func liveStates(_ all: [String: Any]) -> [Int32: Bool] {
+    var states: [Int32: Bool] = [:]
+    for id in ids.keys { states[Int32(id)!] = ((all[id] as? [String: Any])?["enabled"] as? Bool) ?? true }
+    return states
+  }
   private static func write(_ change: (inout [String: Any]) -> Void) -> Bool {
     var all = (CFPreferencesCopyAppValue(key, domain) as? [String: Any]) ?? [:]
     change(&all)
     CFPreferencesSetAppValue(key, all as CFDictionary, domain)
     guard CFPreferencesAppSynchronize(domain) else { return false }
+    // activateSettings does not reliably apply a change to a running session (macOS 26 keeps the shortcuts off
+    // until the next login), so the session state is set directly too.
+    let live = applyLive(liveStates(all))
     let process = Process()
     process.executableURL = URL(
       fileURLWithPath: "/System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings")
@@ -102,8 +128,17 @@ enum SystemScreenshotShortcuts {
     do {
       try process.run()
       process.waitUntilExit()
-      return process.terminationStatus == 0
-    } catch { return false }
+      return live || process.terminationStatus == 0
+    } catch { return live }
+  }
+  /// Sets the shortcuts in the current login session (CoreGraphics, private API); false when it is unavailable.
+  private static func applyLive(_ states: [Int32: Bool]) -> Bool {
+    typealias SetEnabled = @convention(c) (Int32, Bool) -> Int32
+    guard let framework = dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", RTLD_NOW),
+      let symbol = dlsym(framework, "CGSSetSymbolicHotKeyEnabled")
+    else { return false }
+    let setEnabled = unsafeBitCast(symbol, to: SetEnabled.self)
+    return states.allSatisfy { setEnabled($0.key, $0.value) == 0 }
   }
 }
 
@@ -149,14 +184,13 @@ func macShortcutsTakenOver() -> Bool { usesMacShortcuts() || SystemScreenshotSho
   return true
 }
 
-/// Restores the app's default shortcuts and the system shortcuts from the takeover backup (without a backup, turns them on).
+/// Restores the app's default shortcuts and turns the system shortcuts on (key combinations from the takeover backup).
 @MainActor func restoreMacShortcuts(_ hotkeys: Hotkeys) {
   for id in 1...3 { UserDefaults.standard.removeObject(forKey: "shortcut\(id)") }
   let errors = hotkeys.register()
   if !errors.isEmpty { showError(errors.joined(separator: "\n")) }
-  let restored =
-    SystemScreenshotShortcuts.backup.map { SystemScreenshotShortcuts.restore($0) }
-    ?? SystemScreenshotShortcuts.set(enabled: true)
+  // Undo always gives the system its shortcuts back, even when the backup recorded them as off.
+  let restored = SystemScreenshotShortcuts.turnOn(keeping: SystemScreenshotShortcuts.backup)
   if restored {
     UserDefaults.standard.removeObject(forKey: SystemScreenshotShortcuts.backupKey)
   } else {

@@ -29,7 +29,7 @@ jobs:
           - language: swift
             build-mode: manual
             os: macos-15
-          # Workflow soubory nepotřebují Mac runner.
+          # Workflow files do not need a Mac runner.
           - language: actions
             build-mode: none
             os: ubuntu-latest
@@ -41,7 +41,7 @@ jobs:
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
-      # Analýza potřebuje jen kompilaci; testy a balení .app běží v CI jobu build.
+      # The analysis needs only the compile; tests and .app packaging run in the CI build job.
       - if: matrix.build-mode == 'manual'
         run: swift build
       - uses: github/codeql-action/analyze@v4

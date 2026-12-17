@@ -1,6 +1,6 @@
 name: Appcast
 
-# Sestaví appcast z vydání, podepíše ho a nasadí na GitHub Pages.
+# Builds the appcast from the releases, signs it and deploys it to GitHub Pages.
 on:
   workflow_dispatch:
   workflow_call:
@@ -14,16 +14,16 @@ concurrency:
 
 jobs:
   build:
-    # Feed podepisuje appcast.py přes OpenSSL (formát sign_update), macOS runner není potřeba.
+    # appcast.py signs the feed with OpenSSL (sign_update format); no macOS runner needed.
     runs-on: ubuntu-latest
-    # Klíč Sparkle jen v prostředí release (větve main a release/*).
+    # The Sparkle key only in the release environment (main and release/* branches).
     environment: release
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      # Podpis přes OpenSSL je ověřený testem proti RFC 8032; na Linuxu běží vždy (na macOS s LibreSSL se přeskočí).
+      # The OpenSSL signature is checked by a test against RFC 8032; it always runs on Linux (skipped on macOS with LibreSSL).
       - run: python3 tests/appcast.py
       - env:
           GH_TOKEN: ${{ github.token }}
@@ -34,7 +34,7 @@ jobs:
           [ -n "$SPARKLE_ED_PRIVATE_KEY" ] || { echo "::error::SPARKLE_ED_PRIVATE_KEY is not set"; exit 1; }
           mkdir site
           python3 scripts/appcast.py feed --repo "$REPO" --out site/appcast.xml
-          # Appka vyžaduje podepsaný feed; podpis se ověří veřejným klíčem appky, pak se soubor už nesmí měnit.
+          # The app requires a signed feed; the signature is verified with the app's public key, and the file must not change after that.
           python3 scripts/appcast.py sign site/appcast.xml
       - uses: actions/upload-pages-artifact@v5
         with:

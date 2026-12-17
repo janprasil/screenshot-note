@@ -2,9 +2,9 @@ name: Release
 
 on:
   schedule:
-    - cron: "0 3 * * *" # denní RC
-    - cron: "30 3 * * *" # denní staging build
-    - cron: "0 4 * * 1" # pondělní povýšení RC na stabilní verzi
+    - cron: "0 3 * * *" # daily RC
+    - cron: "30 3 * * *" # daily staging build
+    - cron: "0 4 * * 1" # Monday promotion of the RC to a stable release
   workflow_dispatch:
     inputs:
       mode:
@@ -23,14 +23,14 @@ on:
 permissions:
   contents: read
 
-# Staging běží nezávisle; rc a promote se nesmí míjet kvůli číslování verzí.
+# Staging runs independently; rc and promote must not overlap because of version numbering.
 concurrency:
   group: ${{ (inputs.mode == 'staging' || github.event.schedule == '30 3 * * *') && 'release-staging' || 'release' }}
   cancel-in-progress: false
 
 jobs:
   plan:
-    # Běžná vydání jen z main, hotfix jen z release/*.
+    # Regular releases only from main, hotfixes only from release/*.
     if: (github.ref == 'refs/heads/main' && inputs.mode != 'hotfix') || (inputs.mode == 'hotfix' && startsWith(github.ref, 'refs/heads/release/'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -63,7 +63,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           MODE: ${{ steps.mode.outputs.mode }}
           MIN_AGE: ${{ inputs.min_age_days || '7' }}
-          # Plánovaný staging se přeskočí, pokud vydání už nese tenhle commit; ruční běh staví vždy.
+          # A scheduled staging run is skipped when the release already has this commit; a manual run always builds.
           IF_CHANGED: ${{ github.event_name == 'schedule' && '--if-changed' || '' }}
           FORCE: ${{ inputs.force && '--force' || '' }}
         run: python3 scripts/release.py "$MODE" --head "$GITHUB_SHA" --min-age-days "$MIN_AGE" --notes release-notes.md $IF_CHANGED $FORCE
@@ -77,22 +77,22 @@ jobs:
     needs: plan
     if: needs.plan.outputs.release == 'true' && (needs.plan.outputs.mode == 'rc' || needs.plan.outputs.mode == 'hotfix')
     runs-on: macos-15
-    # Podpisové klíče jen v prostředí release (větve main a release/*).
+    # Signing keys only in the release environment (main and release/* branches).
     environment: release
-    # Notarizace u Applu může trvat i hodiny; 360 minut je strop GitHub runnerů.
+    # Apple notarization can take hours; 360 minutes is the GitHub runner maximum.
     timeout-minutes: 360
     steps:
-      # Build bere commit běhu (github.sha), ze kterého plan počítal verzi.
+      # The build uses the run's commit (github.sha), from which plan computed the version.
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      # Self-testy počítají s češtinou jako jazykem systému.
+      # The self-tests expect Czech as the system language.
       - run: defaults write -g AppleLanguages -array cs en
       - uses: ./.github/actions/signing-keychain
         with:
           p12: ${{ secrets.MACOS_CERT_P12 }}
           password: ${{ secrets.MACOS_CERT_PASSWORD }}
-      # Cizí veřejný klíč v appce by odmítl každou aktualizaci.
+      # A wrong public key in the app would reject every update.
       - env:
           SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
           SPARKLE_ED_PUBLIC_KEY: ${{ vars.SPARKLE_ED_PUBLIC_KEY }}
@@ -107,7 +107,7 @@ jobs:
           set -o pipefail
           ./build.sh | tee build.log
           echo "app=$(sed -n 's/^Vytvořeno: //p' build.log)" >> "$GITHUB_OUTPUT"
-      # Název DMG je bez -rc, aby šel při povýšení použít beze změny.
+      # The DMG name has no -rc so promotion can use it unchanged.
       - env:
           APP: ${{ steps.build.outputs.app }}
           VERSION: ${{ needs.plan.outputs.version }}
@@ -119,7 +119,7 @@ jobs:
           scripts/package-dmg.sh "$APP" "dist/Screenshot-Note-$VERSION.dmg" "Screenshot Note"
           (cd dist && shasum -a 256 "Screenshot-Note-$VERSION.dmg" > "Screenshot-Note-$VERSION.dmg.sha256")
       - uses: ./.github/actions/sparkle-tools
-      # Podpis aktualizace pro appcast, až po notarizaci a staple.
+      # Update signature for the appcast, only after notarization and stapling.
       - env:
           SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
           VERSION: ${{ needs.plan.outputs.version }}
@@ -151,7 +151,7 @@ jobs:
           SHA: ${{ needs.plan.outputs.sha }}
         run: gh release create "$TAG" dist/* -R "$REPO" --target "$SHA" --prerelease --title "Screenshot Note ${TAG#v}" --notes-file release-notes/release-notes.md
 
-  # Hotfix jde rovnou jako stabilní verze, bez týdne v RC.
+  # A hotfix ships directly as a stable release, without a week in RC.
   publish-hotfix:
     needs: [plan, build]
     if: needs.plan.outputs.mode == 'hotfix'
@@ -171,7 +171,7 @@ jobs:
           (cd dist && shasum -a 256 Screenshot-Note.dmg > Screenshot-Note.dmg.sha256)
           gh release create "$TAG" dist/* -R "$REPO" --target "$SHA" --latest --title "Screenshot Note ${TAG#v}" --notes-file release-notes/release-notes.md
 
-  # Staging je samostatný režim: vlastní build s testovacím originem, bez update feedu.
+  # Staging is a separate mode: its own build with the test origin, without an update feed.
   staging:
     needs: plan
     if: needs.plan.outputs.release == 'true' && needs.plan.outputs.mode == 'staging'
@@ -208,7 +208,7 @@ jobs:
           mkdir staging
           scripts/package-dmg.sh "$APP" staging/Screenshot-Note-staging.dmg "Screenshot Note (Staging)"
           (cd staging && shasum -a 256 Screenshot-Note-staging.dmg > Screenshot-Note-staging.dmg.sha256)
-      # Průběžné vydání staging drží stálou URL; soubory se při každém běhu přepíšou.
+      # The rolling staging release keeps a stable URL; its files are overwritten on every run.
       - env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -225,7 +225,7 @@ jobs:
       - if: always()
         run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
 
-  # Po RC i povýšení se appcast sestaví znovu ze všech vydání.
+  # After an RC and after a promotion the appcast is rebuilt from all releases.
   appcast:
     needs: [publish-rc, publish-hotfix, promote]
     if: always() && (needs.publish-rc.result == 'success' || needs.publish-hotfix.result == 'success' || needs.promote.result == 'success')
@@ -247,7 +247,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: release-notes
-      # Stabilní verze nese stejné binárky, jaké týden běžely jako RC.
+      # The stable release has the same binaries that ran as the RC for a week.
       - env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -256,7 +256,7 @@ jobs:
           SHA: ${{ needs.plan.outputs.sha }}
         run: |
           gh release download "$RC_TAG" -R "$REPO" -D dist
-          # Stálý název pro odkaz releases/latest/download/Screenshot-Note.dmg.
+          # Fixed name for the releases/latest/download/Screenshot-Note.dmg link.
           cp dist/Screenshot-Note-*.dmg dist/Screenshot-Note.dmg
           (cd dist && shasum -a 256 Screenshot-Note.dmg > Screenshot-Note.dmg.sha256)
           gh release create "$TAG" dist/* -R "$REPO" --target "$SHA" --latest --title "Screenshot Note ${TAG#v}" --notes-file release-notes.md

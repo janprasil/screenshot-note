@@ -10,7 +10,7 @@ To add a string: pick a key under the area of the file that shows it (a key shar
 
 Phrases with a count are plurals in `Localizable.stringsdict` next to each catalog, one key per phrase (for example `common.screenshots`, used as `LF("common.screenshots", count)`). Czech needs the CLDR categories `one`, `few` and `other`, English `one` and `other`; integer counts never reach Czech `many`. The plural rule follows the app language because `LF` formats with its locale. When the count is not the first argument, the format key names its position (`%2$#@count@`) and the forms use positional placeholders (`%1$@`, `%2$ld`). `tests/localization-keys.py` (run by `build.sh`) fails when a key used in code is missing from a catalog or is not a semantic key, and when the plural keys differ between the languages or lack a category.
 
-Markdown output keeps the Screenshot heading stable and localizes Comment/Komentář. Previous-session discovery accepts both headings, so changing the UI language does not hide old sessions. User titles, comments, folder paths, filenames already saved and configuration names remain as entered.
+Markdown headings come from the folder's template; the built-in template uses the same English headings in both languages. Previous-session discovery still accepts the legacy `## Komentář` and `## Comment` headings, so changing the UI language does not hide old sessions. User titles, comments, folder paths, filenames already saved and configuration names remain as entered.
 
 Regression tests validate system-language selection and every key in both catalogs, then export and rediscover Czech and English Markdown notes without changing user content. You can inspect the effective language without opening a window:
 

@@ -3,7 +3,7 @@ description: Download the pinned Sparkle command line tools, verify the checksum
 runs:
   using: composite
   steps:
-    # Verze odpovídá Sparkle v Package.swift; při jejím zvednutí změň i checksum.
+    # The version matches Sparkle in Package.swift; when you bump it, change the checksum too.
     - shell: bash
       env:
         VERSION: 2.10.1

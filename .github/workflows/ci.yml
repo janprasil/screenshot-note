@@ -20,13 +20,13 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      # Self-testy počítají s češtinou jako jazykem systému.
+      # The self-tests expect Czech as the system language.
       - run: defaults write -g AppleLanguages -array cs en
-      # build.sh spouští i test lokalizací, inventuru testů a self-testy z testovacího hostu.
+      # build.sh also runs the localization test, the test inventory and the self-tests from the test host.
       - run: |
           set -o pipefail
           ./build.sh | tee build.log
-      # Release balí appku do DMG; tady jen ověření bez publikace.
+      # The release job packages the app into a DMG; here we only check that packaging works, without publishing.
       - run: |
           app="$(sed -n 's/^Vytvořeno: //p' build.log)"
           for attempt in 1 2 3; do hdiutil create -volname "Screenshot Note" -srcfolder "$app" -ov -format UDZO dry-run.dmg && exit 0; sleep 5; done
@@ -34,6 +34,6 @@ jobs:
       - run: python3 tests/build-config.py
       - run: python3 tests/release.py
       - run: python3 tests/appcast.py
-      # Loopback REST kontrakt proti testovacímu hostu z build.sh.
+      # Loopback REST contract against the test host from build.sh.
       - run: |
           python3 tests/cloud-rest.py "$(sed -n 's/^Testy: //p' build.log)"

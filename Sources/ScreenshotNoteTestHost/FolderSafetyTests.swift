@@ -199,7 +199,7 @@ import AppKit
     (try? root.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey]))?.volumeSupportsCaseSensitiveNames
     == true
   if !sensitive { assert(Topics.overlaps(checked(root.appendingPathComponent("RODIČ/nové")), checked(parent))) }
-  // Unicode: a decomposed c with caron (U+030C) is the same name.
+  // Unicode: a decomposed c + combining caron (U+030C) is the same name.
   assert(Topics.overlaps(checked(root.appendingPathComponent("Rodic\u{30C}/jiné")), checked(parent)))
   assert(
     Topics.inside(checked(child), URL(fileURLWithPath: "/"))

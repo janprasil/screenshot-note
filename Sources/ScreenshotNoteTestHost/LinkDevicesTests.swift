@@ -150,7 +150,7 @@ func linkDevicesTests() async throws {
     await until { state() == .paired(name: "Testovací iPhone") }, "not paired after the store recovered: \(state())")
   try check(memory.load().map(\.id) == [phoneID], "device not saved")
   onMain { session.close() }
-  // Unloaded Keychain: nothing is overwritten, removal fails, the next pairing opening loads it.
+  // Unloaded Keychain: nothing is overwritten, removal fails, and the next time pairing opens it loads the Keychain.
   let unread = MemoryLinkDeviceStore(macID: UUID(), devices: [stored])
   unread.failLoads = true
   let blocked = LinkHost(store: unread, macName: "Test Mac", advertise: false)
@@ -167,7 +167,7 @@ func linkDevicesTests() async throws {
     "PASS: a failed Keychain write blocks pairing with its own state; an unread Keychain is never overwritten and reloads; the next code pairs"
   )
 
-  // List: connected now, after disconnecting the last connection; removal closes the connection right away, even if the write fails.
+  // List: shows connected while connected, the last connection time after disconnecting; removal closes the connection right away, even if the write fails.
   try check(
     host.deviceStatuses.first.map { !$0.connected && $0.lastSeen == nil } == true,
     "status before connecting: \(host.deviceStatuses)")

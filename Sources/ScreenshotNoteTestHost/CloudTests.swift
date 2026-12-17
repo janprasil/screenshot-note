@@ -769,7 +769,7 @@ func cloudFolderUnitTests() throws {
   assert(kept.count == 1)
   try folders.finishTransfer(source, to: target)
   assert(folders.records.first { $0.id == a.id }?.migratedLocalIDs == [source.id])
-  // A session with only a tag (no index) and an empty description at the end of the file is moved too.
+  // A session with only the session xattr (no index) and an empty description at the end of the file is moved too.
   let customFolder = root.appendingPathComponent("custom")
   let customAssets = customFolder.appendingPathComponent("assets")
   try fm.createDirectory(at: customAssets, withIntermediateDirectories: true)

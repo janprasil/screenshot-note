@@ -40,7 +40,7 @@ import AppKit
   assert(
     stamped.hasPrefix("Bug · ") && stamped.count > "Bug · ".count
       && stamped != timestampedSessionTitle("Bug", at: Date(timeIntervalSince1970: 1_700_000_060)))
-  // New session from the selected one: screenshots taken over from the session leave (by origin), those taken in the window stay even with the same content.
+  // New session from the selected one: screenshots copied from the session leave (by origin); those taken in the window stay, even with the same content.
   let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
   try fm.createDirectory(at: root, withIntermediateDirectories: true)
   defer { try? fm.removeItem(at: root) }
@@ -60,7 +60,7 @@ import AppKit
   assert(
     !fm.fileExists(atPath: root.appendingPathComponent("old.png").path)
       && fm.fileExists(atPath: root.appendingPathComponent("same.png").path))
-  // An older draft without an origin map: the origin comes from the selected session's taken-over screenshots.
+  // An older draft without an origin map: the origin comes from the screenshots copied from the selected session.
   let legacy = Draft(
     images: ["a.png", "b.png"], comment: "",
     previous: PreviousSessionTarget(

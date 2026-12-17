@@ -468,7 +468,7 @@ import AppKit
     fixed.previous?.path.hasSuffix("Přesunuto.md") == true
       && fixed.previous?.imported.values.sorted() == draft.previous?.imported.values.sorted()
       && (try? checkedPreviousFile(fixed.previous!)) != nil)
-  // A deleted file without a replacement: a gone session.
+  // A deleted file without a replacement: the session is stale.
   try fm.removeItem(at: moved)
   guard case .stale(let title) = resolveDraftTarget(draft), title == "Uložená" else { throw CloudFailure.invalid }
   // A cloud session in the web trash is never reopened or added to.

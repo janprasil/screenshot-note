@@ -335,7 +335,7 @@ import VideoToolbox
   let sourceDuration = AVURLAsset(url: source).duration.seconds
   let burnedDuration = AVURLAsset(url: burned).duration.seconds
   assert(abs(sourceDuration - burnedDuration) < 0.15, "\(sourceDuration) \(burnedDuration)")
-  // Item: the original recording and frames are parked in the screenshots folder, the MP4 and key frame get the annotations; without annotations the original comes back.
+  // Item: the original recording and frames are kept aside in the screenshots folder, the MP4 and key frame get the annotations; without annotations the original comes back.
   func apply(_ poster: URL, _ overlay: CGImage?) throws {
     try commitVideoAnnotations(poster: poster, prepared: prepareVideoAnnotations(poster: poster, overlay: overlay))
   }

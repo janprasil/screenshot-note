@@ -729,7 +729,7 @@ func remoteCaptureTests() async throws {
   try check(gone.failure == .displayGone, "unplugged display over the link: \(gone)")
   print("PASS: paired iPhone lists displays and takes remote shots through the listener; errors arrive typed")
 
-  // Saving into a session: the target is verified with the first screenshot, Finish hands over the series with opening.
+  // Saving into a session: the target is verified with the first screenshot; Finish hands over the series and opens it.
   system.list = [builtIn, external]
   var handed: [RemoteCaptureService.Handover] = []
   let existing = SessionRef.existing(id: "s1")

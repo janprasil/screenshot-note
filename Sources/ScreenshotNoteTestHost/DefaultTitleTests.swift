@@ -132,7 +132,7 @@ import AppKit
   try await store.setDefaultTitle(topic, nil)
   assert(
     sent[1].2["default_title"] is NSNull && store.topics.first { $0.cloudFolderID == personal }!.defaultTitle == nil)
-  // A team member does not change the folder's default title; nothing is sent.
+  // A team member cannot change the folder's default title; nothing is sent.
   let member = store.topics.first { $0.cloudFolderID == teamFolder }!
   do {
     try await store.setDefaultTitle(member, "X")

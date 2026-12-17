@@ -157,7 +157,7 @@ import AppKit
   print(
     "PASS: team folder shown as „Tým · Bugy“ after personal ones, library_id listing, {author} rendered, two accounts with different paths download the same notes"
   )
-  // Member: another member's deletion stays local with one notice, our own goes to the Trash.
+  // Member: deleting another member's session stays local with one notice; deleting their own goes to the Trash.
   conn = cA
   await store.refresh(cA)
   try store.setConfirmLocalDeletes(store.topics[1], false)
@@ -185,7 +185,7 @@ import AppKit
   await scan(20)
   assert(posts == ["/api/v1/sessions/" + notes[0].uuidString.lowercased() + "/trash"])
   print("PASS: member keeps deletion of another member's note local with one notice, own note goes to web Trash")
-  // A member does not change team folder settings; the server is not called.
+  // A member cannot change team folder settings; the server is not called.
   do {
     _ = try await store.update(store.topics[1])
     assertionFailure("Member updated team folder")

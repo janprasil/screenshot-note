@@ -8,15 +8,15 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: rc = nový release candidate, staging = jen staging DMG, promote = povýšit RC na stabilní verzi, hotfix = patch z větve release/*
+        description: rc = new release candidate, staging = staging DMG only, promote = promote the RC to a stable version, hotfix = patch from a release/* branch
         type: choice
         options: [rc, staging, promote, hotfix]
         default: rc
       min_age_days:
-        description: Minimální stáří RC pro promote (0 = hotfix hned)
+        description: Minimum RC age for promote (0 = hotfix right away)
         default: "7"
       force:
-        description: Jen rc – vydat i bez commitů feat/fix/perf/revert (např. PR mergnuté bez konvenčního titulku)
+        description: rc only – release even without feat/fix/perf/revert commits (e.g. PRs merged without a conventional title)
         type: boolean
         default: false
 

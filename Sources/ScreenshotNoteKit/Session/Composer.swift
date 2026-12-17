@@ -59,7 +59,7 @@ final class Composer: NSObject, NSWindowDelegate, NSTextFieldDelegate {
   let imageCount = NSTextField(labelWithString: "")
   var childEditorOpen = false
   var subfolderCheck: SubfolderNameCheck?
-  // A screenshot taken over a nested editor collapses the window; it expands again when the editor closes.
+  // A screenshot taken while a nested editor is open collapses the window; it expands again when the editor closes.
   func childEditorClosed() {
     childEditorOpen = false
     if isCompact && recordingState == .idle { expandCompact() }

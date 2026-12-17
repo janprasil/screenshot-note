@@ -1,7 +1,7 @@
 import AppKit
 
 extension TopicSettings {
-  /// Forgets the loaded AI limits; the next time the folder is shown loads them again.
+  /// Forgets the loaded AI limits; they load again the next time the folder is shown.
   func resetAITitleSettings() {
     aiTitleRequested.removeAll()
     aiTitleSettings.removeAll()

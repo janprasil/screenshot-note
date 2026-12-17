@@ -54,13 +54,13 @@ enum KeychainOwnership {
     return (status, data)
   }
 
-  /// Overwrites an own item in place; a foreign one (accessible to all) is deleted and a new app-only one created.
+  /// Overwrites the app's own item in place; a foreign one (accessible to all) is deleted and a new app-only one created.
   static func store(_ query: [String: Any], data: Data, accessible: CFString, label: String) -> OSStatus {
     let current = ownedData(query).status
     if current == errSecSuccess {
       return SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
     }
-    // Does not delete an own item it cannot read (locked Keychain, declined dialog).
+    // Does not delete the app's own item when it cannot be read (locked Keychain, declined dialog).
     guard [errSecItemNotFound, errSecInvalidOwnerEdit, errSecDecode].contains(current) else { return current }
     let deleted = SecItemDelete(query as CFDictionary)
     guard deleted == errSecSuccess || deleted == errSecItemNotFound else { return deleted }

@@ -145,8 +145,8 @@ final class TemplateDefaults {
   func forgetAccount() { store.removeObject(forKey: "defaultTemplatesRevision") }
 }
 
-/// Template variable help for the editor; the only place of the text.
 var tagLineProblem: String { L("notes.templates.tagsLineSingleVariable") }
+/// Template variable help for the editor; the only place these texts are defined.
 var sessionTemplateHint: String {
   L("notes.templates.variablesTitleTagsScreenshots")
 }

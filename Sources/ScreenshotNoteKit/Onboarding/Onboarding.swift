@@ -459,7 +459,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
     DispatchQueue.main.async { if let layer = self.root.layer { celebrate(in: layer) } }
   }
 
-  /// Turns on the browser connection and launch at login once per install; a later turn-off by the user stays.
+  /// Turns on the browser connection and launch at login once per install; if the user turns them off later, they stay off.
   private func applyRecommendedDefaults() {
     let key = Self.defaultsKey
     let defaults = UserDefaults.standard

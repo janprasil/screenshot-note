@@ -322,7 +322,7 @@ func exportDesignPreviews(to directory: URL) throws {
       cloudSeparate.detail = ""
       cloudSeparate.combined = false
       cloudSeparate.folder = "/Users/example/Pictures/Shared"
-      // Choosing sync after pairing: local folders and the cloud folders directory in the same window.
+      // Choosing what to sync after pairing: local folders and the cloud folders directory in the same window.
       let setup = CloudSettings(
         library: CloudLibrary(
           queue: root.appendingPathComponent("preview-cloud-setup"), vault: connectedVault,

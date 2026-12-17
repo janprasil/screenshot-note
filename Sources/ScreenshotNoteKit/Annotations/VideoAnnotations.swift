@@ -129,7 +129,7 @@ func burnVideoOverlay(_ overlay: CGImage, source: URL, to output: URL, bitrate: 
   let reader = try AVAssetReader(asset: asset)
   let frames = AVAssetReaderTrackOutput(
     track: track, outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
-  // The decoded frame is drawn into; an own copy does not touch shared buffers.
+  // The decoded frame is drawn into; a private copy does not touch shared buffers.
   frames.alwaysCopiesSampleData = true
   guard reader.canAdd(frames) else { throw failure() }
   reader.add(frames)

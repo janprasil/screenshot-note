@@ -19,11 +19,11 @@ struct RemoteSubfolder: Decodable {
 
 let maxSubfolders = 500
 
-/// Name rules are the same as on the server (web/lib/subfolder-model.ts).
 /// User input is converted to NFC and trimmed before the check.
 func cleanSubfolderName(_ value: String) -> String {
   value.precomposedStringWithCanonicalMapping.trimmingCharacters(in: .whitespacesAndNewlines)
 }
+/// Name rules are the same as on the server (web/lib/subfolder-model.ts).
 func validSubfolderName(_ name: String) -> Bool {
   let forbidden = CharacterSet(charactersIn: "/\\:*?\"<>|").union(.controlCharacters)
   return (1...100).contains(name.unicodeScalars.count) && name.utf8.count <= 255

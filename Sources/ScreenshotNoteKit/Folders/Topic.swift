@@ -133,7 +133,7 @@ enum Topics {
       $0.id != topic.id && $0.savesLocally && (try? checkedDestination($0.folder)).map { overlaps(target, $0) } == true
     }
   }
-  /// The cloud parent folder must not be a folder or lie inside any folder.
+  /// The cloud parent folder must not be one of the folders or lie inside any of them.
   static func validateParent(_ root: URL, among list: [Topic]) throws {
     let target = try checkedDestination(root.path)
     for other in list where other.savesLocally {

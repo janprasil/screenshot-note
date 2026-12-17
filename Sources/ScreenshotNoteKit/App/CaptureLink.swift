@@ -77,7 +77,7 @@ extension AppDelegate {
   /// lookedUp: the session's folder was already looked up on the server (sync or temporary copy); a session not found then only reports an error.
   func openLinkedSession(_ id: String, attempt: Int = 0, lookedUp: Bool = false) {
     // While capturing (also before a delayed screenshot) nothing is shown; a window or prompt would end up in the screenshot. Try again later.
-    // Likewise wait for a modal dialog to close (e.g. a cloud delete confirmation); a second dialog would push in on it.
+    // Likewise wait for a modal dialog to close (e.g. a cloud delete confirmation); a second dialog would pop up over it.
     if isBusy || !dialogsAllowed {
       // After five minutes the attempt is dropped silently; a message would take focus from the capture or dialog in progress.
       if attempt < 300 {
@@ -159,7 +159,7 @@ extension AppDelegate {
         showError(Self.linkMissing)
         return
       }
-      // Capturing may have started or another window opened during the lookup; the prompt would push in.
+      // Capturing may have started or another window opened during the lookup; the prompt would pop up over it.
       // lookedUp:false: after the capture or dialog ends the offer shows again (lookups no longer holds the ID, the defer runs first).
       guard !isBusy, dialogsAllowed, composer == nil else {
         DispatchQueue.main.async { [weak self] in self?.openLinkedSession(id) }

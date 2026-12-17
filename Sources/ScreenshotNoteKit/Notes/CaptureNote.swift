@@ -35,7 +35,7 @@ struct Draft: Codable {
   var remoteKeys: [String]? = nil
   // File → fingerprint of the Photos item; a removed screenshot releases its item.
   var remoteFileKeys: [String: String]? = nil
-  /// Screenshot origins; an older draft without the map derives them from the selected session's taken-over screenshots.
+  /// Screenshot origins; an older draft without the map derives them from the selected session's copied screenshots.
   var imageOrigins: [String: String] {
     if let origins { return origins }
     guard let previous else { return [:] }
@@ -192,7 +192,7 @@ func finish(_ draft: Draft, root: URL, dest: URL, combinedFile: String? = nil, p
         copied.append(targets[0])
       }
       guard fm.fileExists(atPath: sources[1].path), !fm.fileExists(atPath: targets[1].path) else { return }
-      // The recording without annotations (original/) and temporary files do not go to assets/; annotations may hide something.
+      // The recording without annotations (original/) and temporary files do not go to assets/; annotations may cover up something.
       try fm.createDirectory(at: targets[1], withIntermediateDirectories: false)
       copied.append(targets[1])
       for name in try fm.contentsOfDirectory(atPath: sources[1].path) where name != "original" && !name.hasPrefix(".") {

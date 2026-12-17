@@ -1,6 +1,6 @@
 import AppKit
 
-// Element annotation: picking a page element from the element map (PROTOCOL.md, element mapping).
+// Element annotation: picking a page element from the element map (PROTOCOL.md, "Mapping elements onto the screenshot").
 
 /// Element data stored in the annotation; the number sets the order in the export.
 struct ElementInfo: Codable, Equatable {
@@ -395,7 +395,7 @@ extension DrawingView: NSTextFieldDelegate {
       cancelActiveElement()
     }
   }
-  /// Enter confirms the description; the selection stays active for another click to the parent.
+  /// Enter confirms the description; the selection stays active, so another click moves to the parent.
   func confirmElementNote() {
     commitElementNote()
     activeElement?.confirmed = true

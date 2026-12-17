@@ -20,7 +20,7 @@ extension Composer {
   var loadedSession: PreviousSession? {
     draft.previous.flatMap { target in previousChoices.first { $0.target.id == target.id } }
   }
-  /// Taken-over screenshots with unsaved edits (content, annotations or note differ from the session).
+  /// Copied screenshots with unsaved edits (content, annotations or note differ from the session).
   func editedCopies(_ copies: Set<String>) -> [String] {
     let origins = draft.imageOrigins
     let session = loadedSession
@@ -37,7 +37,7 @@ extension Composer {
   }
   var isKeyEvent: Bool { NSApp.currentEvent?.type == .keyDown }
   func sessionPlace(_ session: PreviousSession) -> String {
-    // In a shared MD file the part number tells sessions apart.
+    // In a combined MD file the part number tells sessions apart.
     let shared = previousChoices.filter { $0.target.path == session.target.path }.count > 1
     return [
       session.place, URL(fileURLWithPath: session.target.path).lastPathComponent,
@@ -217,12 +217,12 @@ extension Composer {
     default: restoreCaret(original)
     }
   }
-  /// Screenshots taken over from saved sessions; those taken in the window are not among them.
+  /// Screenshots copied from saved sessions; those taken in the window are not among them.
   var copiedFromSession: Set<String> {
     let origins = draft.imageOrigins
     return Set(draft.images.filter { origins[$0] != nil })
   }
-  /// A new session with only the screenshots taken now; the saved session's taken-over screenshots leave.
+  /// A new session with only the screenshots taken now; the saved session's copied screenshots are dropped.
   func startNewSessionWithFreshImages(title: String, copies: Set<String>) {
     guard let target = draft.previous else { return }
     // The origins are read before switching; an older draft derives them from the selected session.

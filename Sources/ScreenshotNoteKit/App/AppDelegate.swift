@@ -41,7 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   /// A capture or recording is starting: the session opens before the window, the capture or the recording state exists.
   var browserSessionStarting = false { didSet { syncBrowserSession() } }
   var browserSessionEnd: DispatchWorkItem?
-  /// Cancels the region selection in progress from outside (stopped shortcut); only until the selection, then the screenshot is taken.
+  /// Cancels the region selection in progress from outside (stopped shortcut); works only until a region is chosen, after that the screenshot is already taken.
   var cancelPendingCapture: (() -> Void)?
   /// A capture, session picker or recording is running; a new action would silently not start.
   var isBusy: Bool { capturing || browsingSavedSessions || recording.state != .idle || deliveringRecording }
@@ -94,7 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
           showError(failure.message)
           return
         }
-        // Record only; the refresh tick shows the dialog when nothing is being captured or edited.
+        // Only stored here; the refresh tick shows the dialog when nothing is being captured or edited.
         SyncBlockNotice.shared.record(failure)
         _ = self
       }
@@ -181,7 +181,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   var canNotifySyncBlock: Bool {
     dialogsAllowed && composer == nil && !capturing && !deliveringRecording && recording.state == .idle
   }
-  // Choosing sync in the Cloud Library window replaces the folder dialogs after pairing.
+  // Choosing what to sync in the Cloud Library window replaces the folder dialogs after pairing.
   var dialogsAllowed: Bool { NSApp.modalWindow == nil && !onboarding.isVisible && !cloudSettings.choosingSync }
   func refreshCloudFolders() {
     // Five-second tick; does not wait for folder downloads, snoozing keeps the dialog to once a day.

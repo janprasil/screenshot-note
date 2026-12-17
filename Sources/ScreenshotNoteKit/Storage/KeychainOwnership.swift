@@ -1,9 +1,9 @@
 import Foundation
 import Security
 
-/// Položky Klíčenky jen pro tuto appku. Položku, kterou předem vložil jiný proces s přístupem pro všechny aplikace, appka nepoužije.
+/// Keychain items only for this app. The app does not use an item that another process put there beforehand with access for all apps.
 enum KeychainOwnership {
-  /// Přístup jen pro běžící appku; jiný proces se musí ptát uživatele.
+  /// Access only for the running app; any other process must ask the user.
   static func appOnlyAccess(label: String) -> SecAccess? {
     var me: SecTrustedApplication?
     guard SecTrustedApplicationCreateFromPath(nil, &me) == errSecSuccess, let me else { return nil }
@@ -12,8 +12,8 @@ enum KeychainOwnership {
     return access
   }
 
-  /// Nějaké pravidlo pro čtení obsahu platí pro všechny aplikace (bez seznamu důvěryhodných appek).
-  /// Cizí je položka jen s jasným důkazem; chyba při čtení pravidel položku nezahodí.
+  /// Some rule for reading the content applies to all apps (no list of trusted apps).
+  /// An item counts as foreign only with clear proof; an error while reading the rules does not drop the item.
   static func readableByAnyApp(_ item: SecKeychainItem) -> Bool {
     var access: SecAccess?
     guard SecKeychainItemCopyAccess(item, &access) == errSecSuccess, let access else { return false }
@@ -34,7 +34,7 @@ enum KeychainOwnership {
     return false
   }
 
-  /// Načte data položky; položku přístupnou všem aplikacím odmítne jako cizí.
+  /// Loads the item's data; refuses an item accessible to all apps as foreign.
   static func ownedData(_ query: [String: Any]) -> (status: OSStatus, data: Data?) {
     var q = query
     q[kSecReturnData as String] = true
@@ -54,13 +54,13 @@ enum KeychainOwnership {
     return (status, data)
   }
 
-  /// Vlastní položku přepíše na místě; cizí (přístupnou všem) smaže a založí novou jen pro appku.
+  /// Overwrites an own item in place; a foreign one (accessible to all) is deleted and a new app-only one created.
   static func store(_ query: [String: Any], data: Data, accessible: CFString, label: String) -> OSStatus {
     let current = ownedData(query).status
     if current == errSecSuccess {
       return SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
     }
-    // Nečitelnou vlastní položku (zamčená Klíčenka, odmítnutý dialog) nemaže.
+    // Does not delete an own item it cannot read (locked Keychain, declined dialog).
     guard [errSecItemNotFound, errSecInvalidOwnerEdit, errSecDecode].contains(current) else { return current }
     let deleted = SecItemDelete(query as CFDictionary)
     guard deleted == errSecSuccess || deleted == errSecItemNotFound else { return deleted }

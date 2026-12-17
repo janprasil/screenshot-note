@@ -1,23 +1,23 @@
 import Foundation
 
-// Šablony komentáře a obrázku; stejná pravidla má web (lib/item-templates.ts), výstup se musí shodovat bajt po bajtu.
+// Comment and image templates; the web has the same rules (lib/item-templates.ts), the output must match byte for byte.
 let defaultCommentTemplate = "{text}\n\n`{name}` - `{date}`"
 let defaultImageTemplate = "{image}\n\n{description}\n\n{context}\n\n{comments}"
 let commentPlaceholders = ["date", "name", "text"]
 let imagePlaceholders = ["image", "description", "comments", "number", "context", "elements"]
 let itemTemplateMaxLength = 5000
-/// Verze vykreslení cloudových relací; zvýšení je jednou přerenderuje (4: video, 5: štítky, 6: escapování názvů, jen výběrově).
+/// Render version of cloud sessions; raising it re-renders them once (4: video, 5: tags, 6: title escaping, selectively only).
 let cloudRenderVersion = 6
-/// Název se ve verzi 6 vykreslí stejně jako ve verzi 5 (nic z `\ [ ]` k escapování).
+/// In version 6 the title renders the same as in version 5 (nothing from `\ [ ]` to escape).
 func titleSameAsV5(_ text: String) -> Bool { titleWithoutLinks(text) == serverTitle(text) }
-/// Štítek issue: verze 5 escapovala `[ ]` už dřív.
+/// Issue label: version 5 already escaped `[ ]`.
 func issueLabelSameAsV5(_ label: String) -> Bool {
   titleWithoutLinks(label)
     == serverTitle(label).replacingOccurrences(of: "[", with: "\\[").replacingOccurrences(of: "]", with: "\\]")
 }
-/// Verze 6 escapuje `\ [ ]` v názvech (titleWithoutLinks); starší vykreslení s názvem, kterého se to netýká, je pořád aktuální.
-/// combined: společný soubor zůstane ve verzi 5 (i 4 bez štítků), aby nové vykreslení bez změny na serveru nevytvořilo
-/// kopii _cloud.md u souboru s ruční úpravou jinde; escapování se projeví při další změně relace.
+/// Version 6 escapes `\ [ ]` in titles (titleWithoutLinks); an older render whose title is not affected is still current.
+/// combined: the combined file stays at version 5 (also 4 without tags), so a new render without a change on the server does not create
+/// a _cloud.md copy next to a file edited by hand elsewhere; the escaping applies with the next change of the session.
 func renderUpToDate(_ render: Int?, title: String, combined: Bool) -> Bool {
   render == cloudRenderVersion || (render == 5 && (combined || titleSameAsV5(title)))
 }
@@ -34,7 +34,7 @@ func formatTemplateDate(_ date: Date, language: String = AppLanguage.current, ti
     : "\(monthNames[max(0,(c.month ?? 1)-1)]) \(c.day ?? 0), \(c.year ?? 0), " + time
 }
 
-/// Odstavec jen z prázdných placeholderů se vynechá, ostatní se spojí prázdným řádkem.
+/// A paragraph made only of empty placeholders is left out; the others are joined by an empty line.
 func renderParagraphs(_ template: String, _ values: [String: String]) -> String {
   let expression = try! NSRegularExpression(
     pattern: "\\{(?:" + values.keys.map(NSRegularExpression.escapedPattern(for:)).joined(separator: "|") + ")\\}")
@@ -64,7 +64,7 @@ func renderParagraphs(_ template: String, _ values: [String: String]) -> String 
 
 private let elementLine = try! NSRegularExpression(
   pattern: "^- \\*\\*\\[\\d{1,6}\\] (?:Element|Kresba|Šipka|Kruh|Rámeček|Text|Drawing|Arrow|Circle|Rectangle)\\*\\*")
-/// Řádky anotací na konci popisku; {elements} je z {description} vyjme.
+/// Annotation lines at the end of the caption; {elements} takes them out of {description}.
 func splitElements(_ caption: String) -> (description: String, elements: String) {
   let ns = caption as NSString
   let at = ns.range(of: "\n\n", options: .backwards)
@@ -77,9 +77,9 @@ func splitElements(_ caption: String) -> (description: String, elements: String)
   return (at.location == NSNotFound ? "" : ns.substring(to: at.location), tail)
 }
 
-/// Komentáře šablonou komentáře, oddělené prázdným řádkem; text je už escapovaný.
-/// `author_name` je surové jméno ze serveru. {name} mimo inline kód se escapuje jako název (IN-2: ze jména nevznikne odkaz),
-/// v `…` jen jako serverový text, aby se neukázala zpětná lomítka; backtick ve jménu je vždy `'` (kód neukončí). Stejně jako web.
+/// Comments through the comment template, separated by an empty line; the text is already escaped.
+/// `author_name` is the raw name from the server. {name} outside inline code is escaped like a title (IN-2: the name creates no link),
+/// inside `…` only like server text, so no backslashes show; a backtick in the name is always `'` (it does not end the code). Same as the web.
 func renderCommentList(
   _ comments: [RemoteNote.Comment], template: String?, language: String = AppLanguage.current,
   timeZone: TimeZone = .current
@@ -90,7 +90,7 @@ func renderCommentList(
       parseServerDate(comment.created_at).map { formatTemplateDate($0, language: language, timeZone: timeZone) }
       ?? comment.created_at ?? ""
     let name = comment.author_name ?? ""
-    // .literal: porovnání po znacích, ne po grafémech; jinak backtick s kombinujícím znakem projde (jako web replace).
+    // .literal: compares by character, not by grapheme; otherwise a backtick with a combining character gets through (like the web's replace).
     func quoted(_ text: String) -> String { text.replacingOccurrences(of: "`", with: "'", options: .literal) }
     return renderParagraphs(
       source,
@@ -100,9 +100,9 @@ func renderCommentList(
       ])
   }.joined(separator: "\n\n")
 }
-/// {name} uvnitř inline kódu šablony (`…` na jednom řádku) se vykreslí jako {name-code}.
-/// Šablona s escapovaným backtickem nebo během backticků kód nerozliší spolehlivě: jméno se pak escapuje všude jako název.
-/// Ručně napsané {name-code} je obyčejné {name}.
+/// {name} inside the template's inline code (`…` on one line) renders as {name-code}.
+/// With an escaped backtick or a run of backticks the code cannot be told reliably: the name is then escaped everywhere like a title.
+/// A {name-code} typed by hand is a plain {name}.
 func commentTemplateCodeNames(_ template: String) -> String {
   let template = template.replacingOccurrences(of: "{name-code}", with: "{name}", options: .literal)
   if ["\\`", "``"].contains(where: { template.range(of: $0, options: .literal) != nil }) { return template }
@@ -117,8 +117,8 @@ func commentTemplateCodeNames(_ template: String) -> String {
   return output
 }
 
-/// Jeden obrázek pro {screenshots}; popisek a komentáře jsou připravené pro Markdown.
-/// videoMs: položka je video, {image} odkazuje poster na `<název>.mp4` (web renderImageList).
+/// One image for {screenshots}; the caption and comments are prepared for Markdown.
+/// videoMs: the item is a video, {image} links the poster to `<name>.mp4` (web renderImageList).
 struct ImageBlock {
   var name: String
   var caption: String
@@ -141,7 +141,7 @@ func renderImageBlocks(_ images: [ImageBlock], template: String?) -> String {
   }.joined(separator: "\n\n")
 }
 
-/// {issues}: odrážka s klíčem a odkazem, případně s názvem.
+/// {issues}: a bullet with the key and link, plus the title if any.
 func renderIssueList(_ issues: [RemoteNote.Issue]) -> String {
   issues.map { issue in
     return "- [\(titleWithoutLinks(issue.label))](<\(issue.url)>)"
@@ -149,7 +149,7 @@ func renderIssueList(_ issues: [RemoteNote.Issue]) -> String {
   }.joined(separator: "\n")
 }
 
-/// Kontrola šablony: chyba (prázdná, dlouhá, bez {image}) a neznámé placeholdery jako varování.
+/// Template check: an error (empty, too long, no {image}) and unknown placeholders as a warning.
 func checkItemTemplate(_ kind: String, _ value: String) -> (valid: Bool, unknown: [String]) {
   let known = kind == "comment" ? commentPlaceholders : imagePlaceholders
   let ns = value as NSString
@@ -165,7 +165,7 @@ func checkItemTemplate(_ kind: String, _ value: String) -> (valid: Bool, unknown
   )
 }
 
-/// Vykreslené komentáře obrázků cloudové relace podle názvu obrázku; čtení popisků je přesně vynechá.
+/// Rendered image comments of a cloud session by image name; reading the captions leaves exactly these out.
 func cloudImageComments(
   _ note: RemoteNote, images names: [String], language: String = AppLanguage.current, timeZone: TimeZone = .current
 ) -> [String: String]? {
@@ -184,7 +184,7 @@ func cloudImageComments(
   return result.isEmpty ? nil : result
 }
 
-/// Regex odstavců šablony; odstavec jen z placeholderů může chybět, povinný je ten u {image}.
+/// Regex of the template paragraphs; a paragraph made only of placeholders may be missing, the one with {image} is required.
 private func paragraphPattern(_ paragraphs: [String], imageAtEnd: Bool, capture: Bool = true) -> (
   pattern: String, keys: [String]
 ) {
@@ -210,7 +210,7 @@ private func paragraphPattern(_ paragraphs: [String], imageAtEnd: Bool, capture:
         if capture { keys.append("elements") }
       case "{context}": piece += "> \\[!bug\\]- [^\\n]*(?:\\n> [^\\n]*)*"
       case "{number}": piece += "\\d+"
-      // Komentáře jsou z textu odstraněné předem.
+      // Comments are removed from the text beforehand.
       default: piece += ""
       }
       offset = NSMaxRange(match.range)
@@ -220,7 +220,7 @@ private func paragraphPattern(_ paragraphs: [String], imageAtEnd: Bool, capture:
       pattern += piece
       continue
     }
-    // {number} se vykreslí vždy, jeho odstavec tedy nechybí.
+    // {number} always renders, so its paragraph is never missing.
     let placeholderOnly =
       !matches.isEmpty && !paragraph.contains("{number}")
       && token.stringByReplacingMatches(in: paragraph, range: NSRange(location: 0, length: ns.length), withTemplate: "")
@@ -240,20 +240,20 @@ private func captures(_ regex: NSRegularExpression?, _ keys: [String], in text: 
   }
   return values
 }
-/// Odstraní vykreslené komentáře obrázku na místě {comments} (poslední výskyt) a zbylé prázdné řádky.
-/// lead a trail jsou literály šablony kolem {comments} v jeho odstavci.
+/// Removes the image's rendered comments at the {comments} spot (last occurrence) and the empty lines left over.
+/// lead and trail are the template literals around {comments} in its paragraph.
 private func removing(
   _ comments: String?, from text: String, lead: String = "", trail: String = "", forward: Bool = false
 ) -> String {
   guard let comments, !comments.isEmpty else { return text }
-  // Komentáře před popisem se hledají od začátku, za ním od konce.
+  // Comments before the description are searched from the start, after it from the end.
   var search = forward ? text.startIndex : text.endIndex
   while let range = text.range(
     of: comments, options: forward ? [] : .backwards, range: forward ? search..<text.endIndex : text.startIndex..<search
   ) {
     let before = text[..<range.lowerBound]
     let after = text[range.upperBound...]
-    // Hranice řádku; prázdné řádky kolem jsou v textu i rámečku oříznuté.
+    // Line boundary; the empty lines around are trimmed both in the text and in the frame.
     let starts = before.hasSuffix(lead) && (before.count == lead.count || before.dropLast(lead.count).hasSuffix("\n"))
     let ends = after.hasPrefix(trail) && (after.count == trail.count || after.dropFirst(trail.count).hasPrefix("\n"))
     if starts && ends {
@@ -266,7 +266,7 @@ private func removing(
   }
   return text
 }
-/// Literály kolem {comments} v jeho odstavci; nil, když tam je jiný placeholder.
+/// Literals around {comments} in its paragraph; nil when another placeholder is there.
 private func commentFrame(_ part: String) -> (lead: String, trail: String, forward: Bool)? {
   guard let at = part.range(of: "{comments}") else { return nil }
   let lead = String(part[..<at.lowerBound]).components(separatedBy: "\n").last ?? ""
@@ -276,10 +276,10 @@ private func commentFrame(_ part: String) -> (lead: String, trail: String, forwa
   return lead.contains("{") || trail.contains("{") ? ("", "", forward) : (lead, trail, forward)
 }
 
-/// Popisek obrázku podle šablony obrázku: before = text před odkazem (od předchozího odkazu), after = za ním.
-/// comments = vykreslené komentáře tohoto obrázku (cloud), z popisku se vynechají.
-/// previous = komentáře předchozího obrázku, které mohou ležet v before.
-/// following = komentáře dalšího obrázku, které mohou ležet v after.
+/// Image caption by the image template: before = text before the link (from the previous link), after = after it.
+/// comments = rendered comments of this image (cloud), left out of the caption.
+/// previous = comments of the previous image, which may be in before.
+/// following = comments of the next image, which may be in after.
 func imageCaption(
   _ after: String, before: String = "", template: String?, next: Int?, comments: String? = nil, previous: String? = nil,
   following: String? = nil, first: Bool = true
@@ -288,7 +288,7 @@ func imageCaption(
   let at = source.range(of: "{image}") ?? source.endIndex..<source.endIndex
   let prefix = String(source[..<at.lowerBound])
   let suffix = String(source[at.upperBound...])
-  // Komentáře se hledají jen tam, kam je šablona dává: před obrázkem (vlastní a dalšího obrázku), nebo za ním (vlastní a předchozího).
+  // Comments are searched only where the template puts them: before the image (its own and the next image's), or after it (its own and the previous image's).
   var after = after.trimmingCharacters(in: .newlines)
   var before = before.trimmingCharacters(in: .newlines)
   if let frame = commentFrame(suffix) {
@@ -303,15 +303,15 @@ func imageCaption(
     return stripContextCallout(after).trimmingCharacters(in: .newlines)
   }
   var values: [String: String] = [:]
-  // Pole před obrázkem: od konce předchozího obrázku (jeho generované odstavce se přeskočí).
+  // Fields before the image: from the end of the previous image (its generated paragraphs are skipped).
   if prefix.contains("{description}") || prefix.contains("{elements}") {
     let previous = paragraphPattern(suffix.components(separatedBy: "\n\n"), imageAtEnd: false, capture: false)
     let own = paragraphPattern(prefix.components(separatedBy: "\n\n"), imageAtEnd: true)
-    // Text před odkazem končí tím, čím šablona před {image} (prázdné řádky jsou oříznuté).
+    // Text before the link ends with what the template has before {image} (empty lines are trimmed).
     let source = before + String(prefix.reversed().prefix { $0 == "\n" })
     let regex = try? NSRegularExpression(pattern: "\\A(?:" + previous.pattern + "\\n\\n)?" + own.pattern + "\\z")
-    // Oříznutý začátek: generované odstavce předchozího obrázku začínají prázdným řádkem.
-    // První obrázek žádný předchozí nemá; text před ním patří celý jemu.
+    // Trimmed start: the previous image's generated paragraphs start with an empty line.
+    // The first image has no previous one; all text before it belongs to it.
     if first {
       let anchored = try? NSRegularExpression(pattern: "\\A" + own.pattern + "\\z")
       let lead = String(prefix.prefix { $0 == "\n" })
@@ -325,7 +325,7 @@ func imageCaption(
       ) { a, _ in a }
     }
   }
-  // Pole za obrázkem; konec bloku obsahuje začátek dalšího obrázku (např. nadpis s {number}).
+  // Fields after the image; the end of the block holds the start of the next image (e.g. a heading with {number}).
   var text = after
   let head = prefix.trimmingCharacters(in: .whitespacesAndNewlines)
   if let next, !head.isEmpty, !prefix.contains("{description}"), !prefix.contains("{elements}") {
@@ -336,7 +336,7 @@ func imageCaption(
   }
   if suffix.contains("{description}") || suffix.contains("{elements}") {
     let own = paragraphPattern(suffix.components(separatedBy: "\n\n"), imageAtEnd: false)
-    // Popis před obrázkem: za polem tohoto obrázku následuje popis dalšího.
+    // Description before the image: this image's fields are followed by the next one's description.
     let rest = prefix.contains("{description}") || prefix.contains("{elements}") ? "(?:\\n\\n[\\s\\S]*)?" : ""
     guard
       let found = captures(

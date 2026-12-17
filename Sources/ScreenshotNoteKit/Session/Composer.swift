@@ -27,7 +27,7 @@ final class Composer: NSObject, NSWindowDelegate, NSTextFieldDelegate {
   let titleField = CenteredTextField()
   let comment = SessionCommentField()
   var buttons: [NSButton] = []
-  // Souhrn kontextu podle obrázku; čte se jednou, soubor může mít desítky MiB.
+  // Context summary per image; read once, the file can be tens of MiB.
   var contextSummaries: [String: ContextSummary?] = [:]
   let thumbnails = NSView()
   let thumbnailScroll = NSScrollView()
@@ -52,14 +52,14 @@ final class Composer: NSObject, NSWindowDelegate, NSTextFieldDelegate {
   var expandedContent: NSView?
   var expandedFrame: NSRect?
   var isCompact = false
-  /// Během záznamu: místo snímání tlačítko Zastavit (i ve sbaleném okně); zastavení obslouží AppDelegate.
+  /// While recording: a Stop button instead of capturing (also in the collapsed window); AppDelegate handles the stop.
   var onStopRecording: (() -> Void)?
   private(set) var recordingState: RecordingController.State = .idle
   let stopRecordingButton = AppButton()
   let imageCount = NSTextField(labelWithString: "")
   var childEditorOpen = false
   var subfolderCheck: SubfolderNameCheck?
-  // Snímek pořízený nad vnořeným editorem okno sbalí; po zavření editoru se zase rozbalí.
+  // A screenshot taken over a nested editor collapses the window; it expands again when the editor closes.
   func childEditorClosed() {
     childEditorOpen = false
     if isCompact && recordingState == .idle { expandCompact() }
@@ -67,27 +67,27 @@ final class Composer: NSObject, NSWindowDelegate, NSTextFieldDelegate {
   let sessionPicker = NSPopUpButton()
   var previousChoices: [PreviousSession] = []
   var selectionText: [String: (String, String)] = [:]
-  // Podsložka nové relace vedle výběru složky.
+  // Subfolder of the new session next to the folder picker.
   let subfolderLink = ContextLinkButton()
   private var subfolderTopicID: String?
-  // Otevřít složku v aplikaci: ikona otevře v poslední volbě, šipka nabídne další.
-  // ⋯ za podsložkou: otevřít složku v aplikaci; šipka u Uložit: uložit a otevřít.
+  // Open the folder in an app: the icon opens in the last choice, the arrow offers others.
+  // ⋯ after the subfolder: open the folder in an app; the arrow on Save: save and open.
   let folderMoreButton = AppButton()
   let saveMenuButton = SplitChevronButton()
   var folderPopover: NSPopover?
-  // Návrhy existujících názvů pod polem názvu.
+  // Suggestions of existing titles under the title field.
   let titleSuggestions = SuggestionList()
   var snapshotting = false, resolvingTitle = false, renamePending = false
-  // Aplikace, ve které se relace po uložení otevře; nil = jen uložit.
+  // App the session opens in after saving; nil = save only.
   private var openAfterSave: FolderApp?
-  // Relace za návrhy v seznamu, ve stejném pořadí.
+  // Sessions behind the suggestions in the list, in the same order.
   var suggestedSessions: [PreviousSession] = []
-  // Relace, u kterých uživatel potvrdil přejmenování.
+  // Sessions for which the user confirmed the rename.
   var renameAllowed = Set<String>()
-  /// Rámeček okna, které před snímkem odletělo k Docku; nil = okno zůstalo, jak bylo.
+  /// Frame of the window that flew to the Dock before the screenshot; nil = the window stayed as it was.
   var dockedFrame: NSRect?
   var departProxy: NSWindow?
-  /// Po zrušení nebo „Hned uložit“ dostane okno klávesnici zpět jen, když ji mělo před snímkem.
+  /// After cancel or "Save right away" the window gets the keyboard back only if it had it before the screenshot.
   var dockedWasKey = false
   var returnProxy: NSWindow?
   var returnGeneration = 0
@@ -96,7 +96,7 @@ final class Composer: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     self.draft = draft
     self.root = root
     if self.draft.topic == nil { self.draft.topic = Topics.initialTopic }
-    // Starší koncept: původ snímků se odvodí hned, přepnutí na novou relaci by ho ztratilo.
+    // Older draft: screenshot origins are derived right away; switching to a new session would lose them.
     if self.draft.origins == nil { self.draft.origins = self.draft.imageOrigins }
   }
   func show(present: Bool = true) {
@@ -172,7 +172,7 @@ final class Composer: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     view.addSubview(stopRecordingButton)
     updateRecordingControls()
     refreshTopics()
-    // Snímky se posouvají šipkami (po stránkách, plynule); posuvník je skrytý. Vrstva zrychlí kreslení při posunu.
+    // Screenshots scroll with arrows (by page, smoothly); the scroller is hidden. A layer speeds up drawing while scrolling.
     thumbnailScroll.frame = NSRect(x: 28, y: 180, width: 744, height: 244)
     thumbnailScroll.hasHorizontalScroller = false
     thumbnailScroll.drawsBackground = false
@@ -232,7 +232,7 @@ final class Composer: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     save.trailingInset = 30
     save.keyEquivalent = "\r"
     view.addSubview(save)
-    // Uložit jako rozdělené tlačítko: šipka nabídne uložit a otevřít.
+    // Save as a split button: the arrow offers save and open.
     saveMenuButton.target = self
     saveMenuButton.action = #selector(showSaveMenu)
     saveMenuButton.frame = NSRect(x: 742, y: 22, width: 30, height: 34)
@@ -261,7 +261,7 @@ final class Composer: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     }
     topicPicker.removeAllItems()
     topicPicker.addItems(withTitles: availableTopics.map { $0.displayName })
-    // Týmová složka má ikonu týmu.
+    // A team folder has a team icon.
     for (item, topic) in zip(topicPicker.itemArray, availableTopics) where topic.cloudTeam == true {
       item.image = NSImage(systemSymbolName: "person.2", accessibilityDescription: L("common.teamFolder"))
       item.image?.isTemplate = true
@@ -269,7 +269,7 @@ final class Composer: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     if let i = availableTopics.firstIndex(where: { $0.id == draft.topic?.id }) { topicPicker.selectItem(at: i) }
     changeTopic()
   }
-  /// Složka z akce Zkratek jen pro prázdnou novou relaci; vyplněná nebo uložená si svou ponechá.
+  /// Folder from a Shortcuts action only for an empty new session; a filled-in or saved one keeps its own.
   func useRequestedTopic(_ topic: Topic) {
     guard draft.images.isEmpty, draft.comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
       (draft.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, draft.previous == nil,
@@ -290,7 +290,7 @@ final class Composer: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     topicLink.title = topic.displayName
     topicLink.toolTip = topic.displayName + "\n" + topic.storageKind + (topic.detail.isEmpty ? "" : "\n" + topic.detail)
     topicLink.image = NSImage(systemSymbolName: topic.storageSymbol, accessibilityDescription: topic.storageKind)
-    // Jiná složka: naposledy zvolená podsložka té složky.
+    // Another folder: that folder's last chosen subfolder.
     if subfolderTopicID != topic.id {
       if subfolderTopicID != nil || draft.subfolder == nil { draft.subfolder = LastSubfolder.get(topic) }
       subfolderTopicID = topic.id
@@ -298,7 +298,7 @@ final class Composer: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     refreshSubfolder()
     refreshPreviousSessions()
   }
-  /// Aktuální stav složky (strom podsložek ze serveru), ne kopie uložená v konceptu.
+  /// The folder's current state (subfolder tree from the server), not the copy saved in the draft.
   var liveTopic: Topic? {
     draft.topic.map { topic in
       topic.cloudFolderID == nil ? topic : (CloudFolders.shared.topics.first { $0.id == topic.id } ?? topic)
@@ -306,23 +306,23 @@ final class Composer: NSObject, NSWindowDelegate, NSTextFieldDelegate {
   }
   func layoutContextRow() {
     let available = max(0, (topicLink.superview?.bounds.width ?? window?.contentView?.bounds.width ?? 800) - 56)
-    // Sdílení má pevný text a dostane celou šířku; odkazy si rozdělí zbytek před snímáním.
+    // Sharing has a fixed text and gets its full width; the links split the rest left of the capture buttons.
     let copyWidth = copyLinkButton.isHidden ? 0 : copyLinkWidth(maximum: 240)
     let showsSession = sessionLink.superview != nil && !sessionLink.isHidden
     let links = CGFloat(1 + (subfolderLink.isHidden ? 0 : 1) + (showsSession ? 1 : 0))
     let moreWidth: CGFloat = folderMoreButton.isHidden ? 0 : 32
     let cap = max(0, (available - 174 - 8 - 32 - copyWidth - moreWidth - 4) / links)
     topicLink.frame = NSRect(x: 28, y: 430, width: topicLink.fittingWidth(maximum: cap), height: 36)
-    // Podsložka hned za složkou; skrytá nezabírá místo.
+    // Subfolder right after the folder; when hidden it takes no space.
     subfolderLink.frame = NSRect(
       x: topicLink.frame.maxX + 4, y: 430, width: subfolderLink.isHidden ? 0 : subfolderLink.fittingWidth(maximum: cap),
       height: 36)
     let folderEnd = subfolderLink.isHidden ? topicLink.frame.maxX : subfolderLink.frame.maxX
-    // Odkaz „otevřít složku“ hned za složkou, oddělený tečkou.
+    // The "open folder" link right after the folder, separated by a dot.
     folderMoreButton.frame = NSRect(x: folderEnd + 4, y: 432, width: moreWidth, height: 32)
     let rowEnd = folderMoreButton.isHidden ? folderEnd : folderMoreButton.frame.maxX
     sessionLink.frame = NSRect(x: rowEnd + 16, y: 430, width: sessionLink.fittingWidth(maximum: cap), height: 36)
-    // Odkaz relace se v okně nezobrazuje; kdyby ano, tlačítko jde až za něj.
+    // The session link is not shown in the window; if it were, the button would go after it.
     let anchor = sessionLink.superview == nil || sessionLink.isHidden ? rowEnd : sessionLink.frame.maxX
     copyLinkButton.frame = NSRect(x: anchor + 8, y: 432, width: copyWidth, height: 32)
     let trailing = 28 + available
@@ -339,7 +339,7 @@ final class Composer: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     button.action = #selector(stopRecording)
   }
   @objc func stopRecording() { onStopRecording?() }
-  /// Stav záznamu z AppDelegate: snímání se skryje, místo něj Zastavit (při nastavení a odpočtu Zrušit).
+  /// Recording state from AppDelegate: capturing hides, Stop appears instead (Cancel during setup and countdown).
   func setRecordingState(_ state: RecordingController.State) {
     recordingState = state
     updateRecordingControls()
@@ -365,7 +365,7 @@ final class Composer: NSObject, NSWindowDelegate, NSTextFieldDelegate {
         (copyLinkButton.title as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 13, weight: .medium)])
           .width) + 47)
   }
-  // Jediné místo, kde se mění vzhled tlačítka Sdílet odkaz.
+  // The only place where the Share link button's look changes.
   func setCopyLinkState(copied: Bool) {
     let title = L("session.shareLinkEllipsis")
     copyLinkButton.title = title
@@ -377,7 +377,7 @@ final class Composer: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     copyLinkButton.needsDisplay = true
     layoutContextRow()
   }
-  // Sdílet odkaz otevře dialog jako na webu: publikum, adresa, kopírování a zrušení.
+  // Share link opens a dialog like on the web: audience, address, copying and revoking.
   @objc func copyLink() {
     guard !sharing, let id = shareableSessionID() else { return }
     sharing = true
@@ -401,11 +401,11 @@ final class Composer: NSObject, NSWindowDelegate, NSTextFieldDelegate {
   }
   @objc func addScreenshot() { captureScreenshot(full: false) }
   @objc func addFullscreenScreenshot() { captureScreenshot(full: true) }
-  /// Spuštění záznamu videa z panelu (otevře nastavení záznamu).
+  /// Starts a video recording from the panel (opens the recording setup).
   var onRecord: (() -> Void)?
-  /// Zda jde záznam právě spustit (neběží jiný záznam ani snímání).
+  /// Whether a recording can start now (no other recording or capture is running).
   var recordingAvailable: () -> Bool = { true }
-  /// Menu pod Přidat výřez: snímek celé obrazovky a záznam videa.
+  /// Menu under Add region: full-screen screenshot and video recording.
   func captureOptionsMenu() -> NSMenu {
     let menu = NSMenu()
     menu.autoenablesItems = false
@@ -461,11 +461,11 @@ final class Composer: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     window.orderOut(nil)
     complete?(result, draft)
   }
-  // Vrací true, když by Zrušit ztratilo neuloženou práci.
+  // Returns true when Cancel would lose unsaved work.
   var hasUnsavedWork: (() -> Bool)?
   enum CancelChoice { case keep, later, discard }
-  /// Zrušit s neuloženou prací se nejdřív zeptá; nil znamená pokračovat v úpravách.
-  /// 0 zavře bez změn a odložený koncept nechá, 3 ho výslovně zahodí.
+  /// Cancel with unsaved work asks first; nil means keep editing.
+  /// 0 closes without changes and keeps the parked draft, 3 explicitly discards it.
   func requestedCancel(confirm: () -> CancelChoice) -> Int? {
     snapshotFields()
     guard hasUnsavedWork?() ?? false else { return 0 }
@@ -508,19 +508,19 @@ final class Composer: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     performSave()
   }
   func performSave() {
-    // Enter s vybraným návrhem vybere návrh; kliknutí na Uložit ukládá.
+    // Enter with a selected suggestion picks the suggestion; clicking Save saves.
     if titleSuggestions.isVisible, isKeyEvent, let index = titleSuggestions.selected {
       pickSuggestion(index)
       return
     }
     titleSuggestions.hide()
     guard !renamePending else { return }
-    // Čerstvý seznam relací jen u nové relace nebo změněného názvu; běžné uložení knihovnu neprochází.
+    // A fresh session list only for a new session or a changed title; a normal save does not walk the library.
     if draft.previous == nil || sessionTitleKey(titleField.stringValue) != sessionTitleKey(loadedSession?.title ?? "") {
       refreshPreviousSessions()
     }
     guard confirmUniqueTitle() else { return }
-    // Nová relace bez názvu dostane čas, ať se relace stejného výchozího názvu nepletou; AI název nechá prázdný.
+    // A new untitled session gets the time, so sessions with the same default title are not mixed up; an AI title leaves it empty.
     if draft.previous == nil, titleField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
       draft.topic?.aiTitle != true
     {
@@ -533,7 +533,7 @@ final class Composer: NSObject, NSWindowDelegate, NSTextFieldDelegate {
       }
       titleField.stringValue = title
     }
-    // Po uložení otevřít: cíl se zjistí před uložením, soubor nové relace až po něm.
+    // Open after saving: the target is found before saving, the new session's file after it.
     let app = openAfterSave
     let openAfter = app == nil ? nil : openInTarget()
     let started = Date()

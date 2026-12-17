@@ -11,10 +11,10 @@ extension Composer {
     layoutCompact(
       window,
       animate: window.isVisible && !isExportingDesign && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
-    // Sbalené okno se nesdílí do snímků obrazovky (záznam vlastní aplikaci vynechává i tak).
+    // The collapsed window is not shared into screenshots (recording leaves out the app's own windows anyway).
     window.sharingType = .none
   }
-  /// Obsah sbaleného okna: Rozbalit, během záznamu navíc Zastavit; pravý horní roh zůstává na místě.
+  /// Content of the collapsed window: Expand, plus Stop while recording; the top right corner stays in place.
   func layoutCompact(_ window: NSWindow, animate: Bool) {
     let recording = recordingState != .idle
     let width: CGFloat = recording ? 230 + 150 : 230
@@ -62,7 +62,7 @@ extension Composer {
     expandCompact()
     presentScreenshotPanel(window)
   }
-  /// Okno se ukazuje rovnou (Otevřít relaci): rozjetá animace k Docku i z něj skončí bez kopie navíc a snímek okno už nevrací.
+  /// The window is shown right away (Open session): a running animation to or from the Dock ends without an extra copy, and the screenshot no longer brings the window back.
   func cancelDockReturn() {
     guard returnProxy != nil else { return }
     returnGeneration += 1
@@ -70,13 +70,13 @@ extension Composer {
     returnProxy = nil
   }
   private var dockAnimated: Bool { !isExportingDesign && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
-  /// Před snímkem: okno se zmenší a zprůhlední k Docku, pak zmizí. Ne miniaturize (zdržel by snímek a nechal dlaždici v Docku).
+  /// Before a screenshot: the window shrinks and fades toward the Dock, then disappears. Not miniaturize (it would delay the screenshot and leave a tile in the Dock).
   func departToDock(_ done: @escaping () -> Void) {
     guard let window else {
       done()
       return
     }
-    // Další snímek během návratu z Docku: návrat se zruší a okno zůstane schované.
+    // Another screenshot while returning from the Dock: the return is cancelled and the window stays hidden.
     if returnProxy != nil {
       cancelDockReturn()
       window.orderOut(nil)
@@ -88,7 +88,7 @@ extension Composer {
       done()
       return
     }
-    // Pole se neukládají tady: běžný snímek je uloží v AppDelegate, „Hned uložit“ rozepsaný text nesmí přerušit.
+    // Fields are not saved here: a normal screenshot saves them in AppDelegate, "Save right away" must not interrupt text being typed.
     let frame = window.frame
     dockedFrame = frame
     dockedWasKey = window.isKeyWindow
@@ -107,14 +107,14 @@ extension Composer {
     }
     departProxy = proxy
   }
-  /// Okno právě roste z Docku (skutečné okno je ještě schované).
+  /// The window is growing out of the Dock right now (the real window is still hidden).
   var isReturningFromDock: Bool { returnProxy != nil }
-  /// Po snímku (expand) vyroste z Docku na plnou velikost; po zrušení se vrátí ve stavu před focením.
+  /// After a screenshot (expand) it grows from the Dock to full size; after cancel it returns in the state from before the capture.
   func returnFromDock(expand: Bool) {
     guard let window else { return }
     let docked = dockedFrame != nil
     dockedFrame = nil
-    // Zrušení během odletu: odlétající kopie zmizí hned, ať nejsou vidět dvě.
+    // Cancel during the departure: the departing copy disappears right away, so two are not visible.
     departProxy?.orderOut(nil)
     departProxy = nil
     if expand { expandCompact() }
@@ -123,7 +123,7 @@ extension Composer {
       return
     }
     let focus = expand || dockedWasKey
-    // Okno, které má klávesnici (Nastavení, nastavení záznamu), zůstane nahoře a s klávesnicí.
+    // A window that has the keyboard (Settings, recording setup) stays on top and keeps the keyboard.
     let show = {
       if let key = NSApp.keyWindow, key !== window, key.isVisible {
         window.order(.below, relativeTo: key.windowNumber)

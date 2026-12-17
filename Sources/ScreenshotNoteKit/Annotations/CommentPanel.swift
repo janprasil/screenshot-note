@@ -1,8 +1,8 @@
 import AppKit
 
-// Pravý panel editoru: poznámka ke snímku, seznam komentářů anotací a úprava jednoho komentáře.
+// Editor's right panel: the screenshot note, the list of annotation comments and editing one comment.
 
-/// Kruhový odznak s číslem v barvě anotace.
+/// Round badge with the number in the annotation's color.
 final class CommentBadge: NSView {
   var number: Int?
   var color: NSColor = .systemRed
@@ -20,7 +20,7 @@ final class CommentBadge: NSView {
   }
 }
 
-/// Řádek seznamu: odznak s číslem a komentář, svisle na střed; klik otevře komentář.
+/// List row: number badge and comment, vertically centered; a click opens the comment.
 final class CommentRow: NSControl {
   private var hovered = false, area: NSTrackingArea?
   let index: Int
@@ -86,7 +86,7 @@ final class CommentRow: NSControl {
   }
 }
 
-/// Markdown v textu: s ním se pole zamkne a úpravy jdou přes Markdown editor.
+/// Markdown in the text: the field locks and edits go through the Markdown editor.
 func containsMarkdown(_ text: String) -> Bool {
   text.range(
     of:
@@ -94,8 +94,8 @@ func containsMarkdown(_ text: String) -> Bool {
     options: .regularExpression) != nil
 }
 
-/// Čtyřřádkové pole s tlačítkem ≡ pro Markdown editor, jako komentář relace v okně snímků.
-/// Text s Markdownem je jen ke čtení; klik otevře Markdown editor.
+/// Four-line field with a ≡ button for the Markdown editor, like the session comment in the screenshots window.
+/// Text with Markdown is read-only; a click opens the Markdown editor.
 final class MarkdownTextArea: NSView {
   let textView: NSTextView
   private let scroll = NSScrollView()
@@ -167,7 +167,7 @@ final class MarkdownTextArea: NSView {
   }
 }
 
-/// Dokument seznamu shora dolů.
+/// List document, top to bottom.
 private final class FlippedView: NSView { override var isFlipped: Bool { true } }
 
 final class AnnotationCommentPanel: NSView {
@@ -182,7 +182,7 @@ final class AnnotationCommentPanel: NSView {
   private var back: ContextLinkButton!, save: AppButton!, edit: AppButton!
   private let editorHost = NSView()
   private var lastRows = ""
-  /// Odsazení obsahu od záhlaví okna.
+  /// Content inset from the window header.
   static let inset: CGFloat = 18
 
   init(frame: NSRect, note: String) {
@@ -268,7 +268,7 @@ final class AnnotationCommentPanel: NSView {
     detailText.frame = NSRect(x: 0, y: top - 80 - 150, width: w, height: 150)
     detailText.autoresizingMask = [.width, .minYMargin]
     detail.addSubview(detailText)
-    // Uložit hned pod polem: komentář se potvrdí a panel se vrátí na přehled.
+    // Save right under the field: the comment is confirmed and the panel returns to the overview.
     save = styledButton(
       L("common.save"), symbol: "checkmark", role: .primary,
       frame: NSRect(x: w - 120, y: field - 46, width: 120, height: 34), target: self, action: #selector(finish))
@@ -282,7 +282,7 @@ final class AnnotationCommentPanel: NSView {
     detail.addSubview(edit)
   }
 
-  /// Pole komentáře z plátna se vloží do panelu.
+  /// The comment field from the canvas is placed in the panel.
   func attach(_ box: NoteEditorBox) {
     box.frame = editorHost.bounds
     box.autoresizingMask = [.width, .height]
@@ -290,7 +290,7 @@ final class AnnotationCommentPanel: NSView {
     refresh()
   }
 
-  /// Index anotace v detailu: upravovaná, jinak vybraná v nástroji Výběr.
+  /// Index of the annotation in the detail: the one being edited, otherwise the one selected with the Select tool.
   private var focused: Int? {
     guard let canvas else { return nil }
     if let i = canvas.elementFieldIndex, canvas.noteBox != nil, canvas.marks.indices.contains(i) { return i }
@@ -316,7 +316,7 @@ final class AnnotationCommentPanel: NSView {
         mark.tool == .element ? L("annotations.comment.elementDescription") : L("annotations.comment.annotationComment")
       detailText.stringValue = mark.noteText
       detailText.isHidden = editing || mark.noteText.isEmpty
-      // Výška textu podle obsahu, tlačítko hned pod ním.
+      // Text height follows the content, the button right below it.
       let top = bounds.height - Self.inset
       let size = detailText.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: bounds.width, height: 150)) ?? .zero
       let height = min(150, ceil(size.height))
@@ -333,7 +333,7 @@ final class AnnotationCommentPanel: NSView {
     }
     overview.isHidden = false
     detail.isHidden = true
-    // Seznam se přestaví jen při změně obsahu, jinak by blikal.
+    // The list is rebuilt only when the content changes, otherwise it would flicker.
     let marks = canvas.marks.enumerated().filter { $0.element.noteNumber != nil }.sorted {
       $0.element.noteNumber! < $1.element.noteNumber!
     }
@@ -370,9 +370,9 @@ final class AnnotationCommentPanel: NSView {
     canvas.startElementNote(sender.index)
   }
   @objc private func startEdit() { if let canvas, let i = focused { canvas.startElementNote(i) } }
-  /// Uložit: komentář se potvrdí a panel se vrátí na přehled.
+  /// Save: the comment is confirmed and the panel returns to the overview.
   @objc private func finish() { goBack() }
-  /// Zpět na přehled: rozepsaný komentář se uloží, výběr zruší.
+  /// Back to the overview: the comment being written is saved, the selection cleared.
   @objc private func goBack() {
     guard let canvas else { return }
     canvas.confirmElementNote()

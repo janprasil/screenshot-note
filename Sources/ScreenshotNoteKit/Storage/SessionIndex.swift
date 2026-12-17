@@ -2,7 +2,7 @@ import CryptoKit
 import Darwin
 import Foundation
 
-/// Záznam o relaci, kterou aplikace zapsala do Markdownu; nahrazuje dřívější skrytý komentář.
+/// Record of a session the app wrote to Markdown; replaces the former hidden comment.
 struct SessionRecord: Codable, Equatable {
   var id: String
   var file: String
@@ -17,14 +17,14 @@ struct SessionRecord: Codable, Equatable {
   var notes: [String: String]
   var combined: Bool
   var footer: String
-  // Otisky souborů: u samostatné relace vůči jejímu adresáři, u společného souboru vůči bázi.
+  // File fingerprints: for a standalone session relative to its directory, for a combined file relative to the base.
   var files: [String: String]
   var seen: Double
   var base: String? = nil
   var folder: String? = nil
   var owner: String? = nil
   var origin: String? = nil
-  // Výchozí název použitý u relace bez názvu; jeho změna vynutí nové vykreslení.
+  // Default title used for an untitled session; changing it forces a new render.
   var fallback: String? = nil
   var updated: String? = nil
   var created: String? = nil
@@ -37,41 +37,41 @@ struct SessionRecord: Codable, Equatable {
   var trashNote: String? = nil
   var trashHash: String? = nil
   var noticed: Bool? = nil
-  // Identita adresáře a stav místního smazání.
+  // Directory identity and local deletion state.
   var inode: String? = nil
   var missingSince: Double? = nil
   var held: Bool? = nil
   var confirmed: Bool? = nil
-  // Otisk naposledy zapsané cloudové verze vedle upravené kopie.
+  // Fingerprint of the last written cloud version next to an edited copy.
   var cloudCopy: String? = nil
-  // Šablona obrázku při zápisu (čtení popisků) a verze vykreslení cloudové relace.
+  // Image template at write time (reading captions) and the render version of a cloud session.
   var imageTemplate: String? = nil
   var imageComments: [String: String]? = nil
   var render: Int? = nil
-  // Relace z kořene v .trash: obrázky, které se přesunuly s ní (sdílené zůstaly v assets).
+  // Session from the root in .trash: images that moved with it (shared ones stayed in assets).
   var rootMoved: [String]? = nil
-  // Sdílené obrázky zkopírované do .trash, aby se poznámka v koši zobrazila.
+  // Shared images copied into .trash, so the note in the trash shows them.
   var trashCopies: [String]? = nil
-  // Plochá relace: Markdown kdekoli ve složce, obrázky ve společném <kořen>/assets.
+  // Flat session: Markdown anywhere in the folder, images in the shared <root>/assets.
   var flat: Bool? = nil
-  // Revize relace na serveru pro úpravy textu (PATCH).
+  // Session revision on the server for text edits (PATCH).
   var revision: String? = nil
-  // Smazání z disku čeká na odpověď uživatele (Přesunout do Koše / Obnovit na disku).
+  // Deleting from disk waits for the user's answer (Move to Trash / Restore on disk).
   var askDelete: Bool? = nil
-  // Zobrazované jméno autora pro {author}.
+  // Author display name for {author}.
   var author: String? = nil
   var authorID: String? = nil
-  // Smazání cizí relace v týmové složce zůstalo jen na tomto Macu; znovu se neposílá.
+  // Deleting another member's session in a team folder stayed only on this Mac; it is not sent again.
   var keptLocal: Bool? = nil
-  // Uživatel relaci přesunul do .trash (cesta v .trash), ale koš na webu zatím selhal; stažení ji nevrací do složky a koš se zopakuje.
+  // The user moved the session to .trash (path in .trash), but the web trash has failed so far; a download does not bring it back to the folder and the trash is retried.
   var trashPending: String? = nil
-  // Umístění podle serveru: podsložka (nil = kořen složky) a její revize.
+  // Location by the server: subfolder (nil = folder root) and its revision.
   var subfolder: String? = nil
   var location: String? = nil
-  // Štítky relace: u cloudové poslední synchronizované, u místní přečtené z .md.
+  // Session tags: for a cloud session the last synced ones, for a local one read from the .md.
   var tags: [String]? = nil
   var isCloud: Bool { base != nil }
-  // Cloudové relace a rozpracovaná mazání se z indexu nikdy nevyřazují.
+  // Cloud sessions and deletions in progress are never evicted from the index.
   var pinned: Bool {
     isCloud || trashed == true || missingSince != nil || held == true || askDelete == true || confirmed == true
   }
@@ -93,7 +93,7 @@ final class SessionIndex {
   init(file: URL = draftRoot.deletingLastPathComponent().appendingPathComponent("Session Index.json")) {
     self.file = file
   }
-  // Klíč cesty: existující předek se rozřeší stejně jako hotový soubor (jinak by /private/var a /var nesouhlasily).
+  // Path key: an existing ancestor resolves the same way as a finished file (otherwise /private/var and /var would not match).
   static func key(_ url: URL) -> String {
     let standard = url.standardizedFileURL
     if fm.fileExists(atPath: standard.path) || standard.path == "/" { return standard.resolvingSymlinksInPath().path }
@@ -106,7 +106,7 @@ final class SessionIndex {
       if let loaded { return loaded }
       var value = Store()
       if let data = try? Data(contentsOf: file) {
-        // Poškozený index se odloží stranou, identitu pak doplní xattr.
+        // A damaged index is set aside; xattr then fills in the identity.
         if data.count <= 40_000_000, let full = internalized(data),
           let decoded = try? JSONDecoder().decode(Store.self, from: full)
         {
@@ -125,13 +125,13 @@ final class SessionIndex {
       if depth == 0 { flush() }
     }
   }
-  // Dlouhé texty (poznámky, popisky) leží v souborech vedle indexu podle otisku; index zůstane malý i u relací s MB textu.
+  // Long texts (notes, captions) sit in files next to the index by fingerprint; the index stays small even for sessions with MBs of text.
   private var textsDirectory: URL {
     file.deletingLastPathComponent().appendingPathComponent(
       file.deletingPathExtension().lastPathComponent + " Texts", isDirectory: true)
   }
   private static let textMarker = "\u{0}sn-text:", textMinimum = 16384, textReadLimit = 268_435_456
-  // Nepoužitý text se maže až po chvíli: souběžná instance nebo odložený index na něj ještě mohou odkazovat.
+  // Unused text is deleted only after a while: a concurrent instance or a set-aside index may still refer to it.
   private static let textGrace: TimeInterval = 600
   private func externalized(_ value: Store) -> (Data, Set<String>) {
     guard let encoded = try? JSONEncoder.sorted.encode(value),
@@ -156,7 +156,7 @@ final class SessionIndex {
       return item
     }
     let small = walk(root)
-    // Bez zapsaných textů by index odkazoval na chybějící soubory; zápis se pak nehlásí jako hotový.
+    // Without the texts written the index would point to missing files; the write is then not reported as done.
     guard !failed, let data = try? JSONSerialization.data(withJSONObject: small, options: [.sortedKeys]) else {
       return (Data(), names)
     }
@@ -181,7 +181,7 @@ final class SessionIndex {
       if let object = item as? [String: Any] { return object.mapValues(walk) }
       return item
     }
-    // Chybějící text vyřadí jen svůj záznam (identitu doplní xattr), ne celý index.
+    // A missing text drops only its own record (xattr fills in the identity), not the whole index.
     if let records = root["records"] as? [Any] {
       root["records"] = records.compactMap { record -> Any? in
         missing = false
@@ -204,7 +204,7 @@ final class SessionIndex {
   private func flush() {
     guard var value = loaded else { return }
     dirty = false
-    // Index má pevný strop; nejdřív mizí místní záznamy bez souborů, pak nejstarší místní.
+    // The index has a fixed cap; local records without files go first, then the oldest local ones.
     func evict(_ count: Int) {
       let pinned = value.records.filter(\.pinned)
       let local = value.records.filter { !$0.pinned }.sorted { $0.seen > $1.seen }
@@ -220,14 +220,14 @@ final class SessionIndex {
       (data, texts) = externalized(value)
     }
     loaded = value
-    // Chyba zápisu se hlásí; data v paměti zůstávají a zapíšou se při další změně.
+    // A write error is reported; the data in memory stays and is written on the next change.
     do {
       try fm.createDirectory(
         at: file.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
       guard !data.isEmpty else { throw CocoaError(.fileWriteUnknown) }
       try data.write(to: file, options: .atomic)
       try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
-      // Texty, na které index už neodkazuje, se smažou.
+      // Texts the index no longer refers to are deleted.
       for name in (try? fm.contentsOfDirectory(atPath: textsDirectory.path)) ?? [] where !texts.contains(name) {
         let url = textsDirectory.appendingPathComponent(name)
         let modified = (try? fm.attributesOfItem(atPath: url.path)[.modificationDate] as? Date) ?? Date()
@@ -244,7 +244,7 @@ final class SessionIndex {
       }
     }
   }
-  /// Poslední chyba zápisu indexu; nil po úspěšném zápisu.
+  /// Last index write error; nil after a successful write.
   private(set) var writeError: String?
   static var onWriteFailure: ((String) -> Void)?
   var all: [SessionRecord] { store.records }
@@ -269,7 +269,7 @@ final class SessionIndex {
     if let i = value.records.firstIndex(where: {
       $0.id == next.id && ($0.isCloud ? $0.base == next.base : $0.file == next.file && !next.isCloud)
     }) {
-      // Beze změny se index nepřepisuje.
+      // The index is not rewritten without a change.
       var same = value.records[i]
       same.seen = next.seen
       if same == next { return }
@@ -284,7 +284,7 @@ final class SessionIndex {
     value.records.removeAll { $0.id == record.id && $0.base == record.base && $0.file == record.file }
     store = value
   }
-  /// Po nahrazení bloku posune záznamy za ním ve stejném souboru.
+  /// After a block is replaced, shifts the records after it in the same file.
   func shift(file url: URL, after start: Int, by delta: Int) {
     guard delta != 0 else { return }
     let path = Self.key(url)
@@ -316,7 +316,7 @@ final class SessionIndex {
     value.roots = roots
     store = value
   }
-  /// Adresář podsložky podle ID (klíč kořen|id); identita pozná přejmenování i přesun.
+  /// Subfolder directory by ID (key root|id); the identity detects renames and moves.
   func subfolderLinks(base: URL) -> [UUID: SubfolderLink] {
     let prefix = Self.key(base) + "|"
     return Dictionary(
@@ -333,7 +333,7 @@ final class SessionIndex {
     value.subfolders = all.isEmpty ? nil : all
     store = value
   }
-  /// Přejmenovaný adresář: cesty záznamů, vygenerovaných souborů a vnořených podsložek pod ním se přepíšou.
+  /// Renamed directory: the paths of records, generated files and nested subfolders under it are rewritten.
   func movePaths(from old: String, to new: String) {
     guard old != new else { return }
     var value = store
@@ -347,7 +347,7 @@ final class SessionIndex {
       value.records[i].trashNote = value.records[i].trashNote.map(moved)
     }
     value.generated = Dictionary(value.generated.map { (moved($0.key), $0.value) }, uniquingKeysWith: { a, _ in a })
-    // Odkazy podsložek jsou klíčované kořenem složky (`kořen|id`); přesunutý kořen je přenese.
+    // Subfolder links are keyed by the folder root (`root|id`); a moved root carries them over.
     if let links = value.subfolders {
       value.subfolders = Dictionary(
         links.map { key, link in
@@ -371,13 +371,13 @@ final class SessionIndex {
   }
 }
 
-/// Místní adresář podsložky: poslední cesta a identita.
+/// Local directory of a subfolder: last path and identity.
 struct SubfolderLink: Codable, Equatable {
   var path: String
   var inode: String?
 }
 
-// Sekundární identita v rozšířeném atributu; editory ho mohou zahodit.
+// Secondary identity in an extended attribute; editors may drop it.
 let sessionTagName = "cz.janprasil.screenshotnote.session"
 func readSessionTag(_ url: URL) -> String? {
   let size = getxattr(url.path, sessionTagName, nil, 0, 0, XATTR_NOFOLLOW)
@@ -396,7 +396,7 @@ func sessionTagIDs(_ url: URL) -> [String] {
   if value.hasPrefix("[") { return (try? JSONDecoder().decode([String].self, from: Data(value.utf8))) ?? [] }
   return value.isEmpty ? [] : [value]
 }
-/// Společný soubor nese seznam ID svých relací.
+/// The combined file carries the list of its sessions' IDs.
 func tagCombinedFile(_ url: URL) {
   let ids = SessionIndex.shared.records(file: url).sorted { $0.start < $1.start }.map(\.id)
   if let data = try? JSONEncoder().encode(ids), let text = String(data: data, encoding: .utf8) {
@@ -404,14 +404,14 @@ func tagCombinedFile(_ url: URL) {
   }
 }
 
-/// Čitelný název „YYYY-MM-DD Název“ podle místního data vytvoření.
+/// Readable name "YYYY-MM-DD Title" by the local creation date.
 func readableSessionName(_ title: String, created: Date, fallback: String? = nil) -> String {
   let format = DateFormatter()
   format.locale = Locale(identifier: "en_US_POSIX")
   format.timeZone = .current
   format.dateFormat = "yyyy-MM-dd"
   let forbidden = CharacterSet(charactersIn: "/\\:?*\"<>|[]#^").union(.controlCharacters).union(.newlines)
-  // Výchozí název prochází stejnou úpravou jako zadaný, aby nevznikla cesta ani příliš dlouhé jméno.
+  // The default title goes through the same cleanup as a typed one, so it creates no path or overlong name.
   func clean(_ text: String) -> String {
     var safe = text.precomposedStringWithCanonicalMapping.unicodeScalars.map {
       forbidden.contains($0) ? "_" : String($0)
@@ -435,7 +435,7 @@ func uniqueName(_ name: String, taken: (String) -> Bool) -> String {
     n += 1
   }
 }
-/// Název při sloučení podsložek: obsazený dostane „ (n)“ s nejnižším volným n ≥ 1.
+/// Name when merging subfolders: a taken one gets " (n)" with the lowest free n ≥ 1.
 func mergedName(_ name: String, taken: (String) -> Bool) -> String {
   if !taken(name) { return name }
   var n = 1
@@ -451,7 +451,7 @@ func parseServerDate(_ raw: String?) -> Date? {
   parser.formatOptions = [.withInternetDateTime]
   return parser.date(from: value)
 }
-// Čas serveru včetně zlomků sekundy, pro řazení relací vytvořených ve stejné sekundě.
+// Server time including fractions of a second, to order sessions created in the same second.
 func serverSortTime(_ raw: String?) -> Double? {
   guard let date = parseServerDate(raw) else { return nil }
   let digits = raw?.range(of: "\\.[0-9]+", options: .regularExpression).map { String(raw![$0].dropFirst()) }
@@ -459,7 +459,7 @@ func serverSortTime(_ raw: String?) -> Double? {
 }
 func firstLine(_ text: String) -> String { String(text.prefix { $0 != "\n" }) }
 func fileHash(_ url: URL) -> String? { (try? boundedData(url, max: 52_428_800)).map(sessionFingerprint) }
-/// Adresář odpovídá zapsaným souborům a nic dalšího v něm není.
+/// The directory matches the written files and holds nothing else.
 func directoryUnmodified(_ directory: URL, _ files: [String: String]) -> Bool {
   guard !files.isEmpty,
     let walker = fm.enumerator(
@@ -474,37 +474,37 @@ func directoryUnmodified(_ directory: URL, _ files: [String: String]) -> Bool {
   return found == Set(files.keys) && files.allSatisfy { fileHash(directory.appendingPathComponent($0.key)) == $0.value }
 }
 
-/// Neúspěšné průchody migrace značek podle složky (jen v paměti).
+/// Failed marker migration passes per folder (in memory only).
 private var markerMigrationFailures: [String: Int] = [:]
-/// Po tolika neúspěšných průchodech se migrace složky vzdá; staré značky zůstanou a čtou se dál.
+/// After this many failed passes the folder's migration gives up; the old markers stay and are still read.
 let markerMigrationAttempts = 10
-/// Odstraní staré značky z bloků, které nikdo neupravil, a zapíše je do indexu.
+/// Removes old markers from blocks nobody edited and writes them to the index.
 func migrateLegacyMarkers(in folder: URL, skip: Set<String> = []) {
   let index = SessionIndex.shared
   guard !index.isMigrated(folder), fm.fileExists(atPath: folder.path) else { return }
-  // Nečitelný adresář není prázdný: migrace se zkusí příště.
+  // An unreadable directory is not empty: the migration is tried next time.
   guard
     let listed = try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])
   else { return }
   let files = listed.filter { $0.pathExtension.lowercased() == "md" && !skip.contains($0.lastPathComponent) }
   let pattern = try! NSRegularExpression(pattern: "<!-- screenshot-note:v1 ([A-Za-z0-9+/=]+) -->\\n?")
-  // Složka je hotová, až když se zapsaly všechny soubory; nepovedený zápis se zopakuje při další synchronizaci.
+  // The folder is done only when all files were written; a failed write is retried at the next sync.
   var failed = false
   var unreadable = false
-  // Po vyčerpání pokusů se nezapsatelné soubory už nepřepisují (značky čte starší čtečka); migrace čeká jen na nečitelné.
+  // After the attempts run out, unwritable files are no longer rewritten (the older reader reads the markers); the migration waits only for unreadable ones.
   let key = SessionIndex.key(folder)
   let exhausted = markerMigrationFailures[key, default: 0] >= markerMigrationAttempts
   index.batch {
     for file in files {
-      // Příliš velký soubor a položka, která není běžný soubor (adresář, symlink), se přeskočí jako dřív.
+      // A file that is too large and an item that is not a regular file (directory, symlink) are skipped as before.
       let attributes = try? fm.attributesOfItem(atPath: file.path)
       if let attributes,
         attributes[.type] as? FileAttributeType != .typeRegular || (attributes[.size] as? Int ?? 0) > markdownReadLimit
       {
         continue
       }
-      // Nečitelný soubor (iCloud placeholder, práva) není soubor bez značek: složka se dokončí až po jeho přečtení.
-      // Do pokusů se nepočítá: soubor se může stáhnout kdykoli později a čtení je levné.
+      // An unreadable file (iCloud placeholder, permissions) is not a file without markers: the folder is finished only after it is read.
+      // It does not count toward the attempts: the file can be downloaded any time later and reading is cheap.
       guard let data = try? boundedData(file, max: markdownReadLimit) else {
         unreadable = true
         continue
@@ -563,7 +563,7 @@ func migrateLegacyMarkers(in folder: URL, skip: Set<String> = []) {
         tagCombinedFile(file)
       }
     }
-    // Trvale nezapsatelný soubor nesmí spouštět zápis migrace při každé synchronizaci.
+    // A permanently unwritable file must not trigger a migration write on every sync.
     if failed {
       markerMigrationFailures[key, default: 0] += 1
       if markerMigrationFailures[key, default: 0] == markerMigrationAttempts {
@@ -576,7 +576,7 @@ func migrateLegacyMarkers(in folder: URL, skip: Set<String> = []) {
     index.markMigrated(folder)
   }
 }
-/// Svazek a inode položky; pro rozpoznání přejmenování a výměny kořene.
+/// Volume and inode of the item; to detect renames and a swapped root.
 func itemIdentity(_ url: URL) -> String? {
   guard let attributes = try? fm.attributesOfItem(atPath: url.path),
     let inode = attributes[.systemFileNumber] as? NSNumber

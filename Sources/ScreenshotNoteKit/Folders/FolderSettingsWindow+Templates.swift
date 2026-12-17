@@ -13,7 +13,7 @@ extension TopicSettings {
       item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
       menu.addItem(item)
     }
-    // Nadřazená složka cloudu: nastavená = nové cloudové složky se mapují samy, jinak se appka ptá.
+    // Cloud parent folder: when set, new cloud folders are mapped automatically, otherwise the app asks.
     menu.addItem(.separator())
     let root = NSMenuItem(
       title: L("folders.settings.templates.cloudParentFolderEllipsis"), action: #selector(chooseCloudRoot),
@@ -41,14 +41,14 @@ extension TopicSettings {
     }
     menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
   }
-  /// Výchozí šablony pro nové složky; s účtem se ukládají na server.
+  /// Default templates for new folders; with an account they are saved on the server.
   @objc func editDefaults() {
     var values = [
       defaults.effectiveSession, defaults.effectiveFile, defaults.comment ?? defaultCommentTemplate,
       defaults.image ?? defaultImageTemplate,
     ]
     var selected = 0
-    // Šablona souboru (společný Markdown) je zatím schovaná; její hodnota se ukládá beze změny.
+    // The file template (combined Markdown) is hidden for now; its value is saved unchanged.
     let shown = [0, 3, 2]
     let titles = [
       (L("common.sessionTemplate"), sessionTemplateHint), (L("common.fileTemplate"), fileTemplateHint),
@@ -87,7 +87,7 @@ extension TopicSettings {
     }
     window.makeKeyAndOrderFront(nil)
   }
-  /// Chyba šablon položek pro editor: index záložky (komentář 2, obrázek 3) a text.
+  /// Item template error for the editor: tab index (comment 2, image 3) and text.
   private func itemTemplateProblem(_ comment: String, _ image: String) -> (Int, String)? {
     if !checkItemTemplate("comment", comment).valid {
       return (2, LF("folders.settings.templates.commentTemplateLength", itemTemplateMaxLength))
@@ -95,7 +95,7 @@ extension TopicSettings {
     if !checkItemTemplate("image", image).valid { return (3, L("common.imageTemplateMustContain")) }
     return nil
   }
-  /// Potvrzení změny šablony u existujících relací složky.
+  /// Confirms a template change for the folder's existing sessions.
   func confirmTemplateChange(
     _ original: Topic, template: String?, file: String?, comment: String? = nil, image: String? = nil
   ) -> Bool {
@@ -115,7 +115,7 @@ extension TopicSettings {
     func validSession(_ value: String) -> Bool {
       ["{title}", "{screenshots}", "{text}"].allSatisfy { value.contains($0) }
     }
-    // Záložky: relace, soubor (jen společný soubor), obrázek a komentář (stejně jako na webu).
+    // Tabs: session, file (combined file only), image and comment (same as on the web).
     let combined = mode.indexOfSelectedItem == 1
     let offset = combined ? 1 : 0
     var values =

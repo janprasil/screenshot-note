@@ -1,11 +1,11 @@
 import AppKit
 
 extension TopicSettings {
-  /// Cloudové složky mají kontext ve výchozím stavu vypnutý; zapnutí nahrává přílohy do cloudu.
+  /// Cloud folders have context off by default; turning it on uploads attachments to the cloud.
   func updateContext() {
     guard let contextButton else { return }
     let cloud = editingCloud
-    // Řádky jdou shora od nadpisu Ukládání relací; skrytá volba režimu ani soubor nenechají mezeru.
+    // Rows go down from the Saving sessions heading; the hidden mode choice and file leave no gap.
     let combined = mode.indexOfSelectedItem == 1
     let popupShown = !(mode.superview?.isHidden ?? true)
     var y: CGFloat = 298
@@ -18,7 +18,7 @@ extension TopicSettings {
       file.superview?.frame.origin.y = y - 70
       y -= 70
     }
-    // Volby pod sebou, tlačítka v řadě těsně nad spodní linkou.
+    // Options stacked, buttons in a row just above the bottom line.
     contextToggle.frame.origin.y = y - 30
     contextCaption.frame.origin.y = y - 48
     for button in [templateButton, contextButton, defaultTitleButton] { button?.frame.origin.y = 74 }
@@ -33,9 +33,9 @@ extension TopicSettings {
         ? LF("folders.settings.context.uploadedCloud", contextPolicySummary(contextPolicy))
         : contextPolicySummary(contextPolicy))
       : L("folders.settings.context.browserScreenshotsSavedWithout")
-    // Starší server nastavení nezná (nil); přepínač se pak nezobrazí.
+    // An older server does not know the setting (nil); the toggle is then hidden.
     let current = list.first { $0.id == editingID }
-    // Lokální složka přepínač ukáže zašedlý s ikonou nápovědy; cloudová ho schová jen u starého serveru.
+    // A local folder shows the toggle dimmed with a help icon; a cloud folder hides it only for an old server.
     let localAI = !cloud
     aiTitleToggle.isHidden = localAI ? false : current?.aiTitle == nil
     aiTitleToggle.frame.origin.y = aiY
@@ -44,7 +44,7 @@ extension TopicSettings {
     aiTitleInfo.isHidden = !localAI
     aiTitleInfo.frame = NSRect(x: aiTitleToggle.frame.maxX + 4, y: aiY + 3, width: 16, height: 16)
     let pending = pendingAITitle.flatMap { $0.id == editingID ? $0.value : nil }
-    // AI názvy osobní složky potřebují tarif; týmovou platí tým.
+    // AI titles in a personal folder need a plan; the team pays for a team folder.
     let setting = current.flatMap { aiTitleSettings[$0.id] }
     let planned = current?.cloudTeam == true || CloudFolders.shared.personalCloudAllowed
     aiTitleToggle.state = (pending ?? (current?.aiTitle == true)) ? .on : .off
@@ -61,7 +61,7 @@ extension TopicSettings {
     }
     if let defaultTitleButton {
       defaultTitleButton.isEnabled = !cloud || editingManaged
-      // Hodnota se do tlačítka nemusí vejít, ukáže ji tooltip.
+      // The value may not fit the button; the tooltip shows it.
       defaultTitleButton.title = L("folders.settings.defaultTitleEllipsis")
       defaultTitleButton.toolTip =
         LF("folders.settings.context.defaultTitle", defaultTitleValue ?? DefaultTitle.global ?? builtInSessionTitle)
@@ -92,13 +92,13 @@ extension TopicSettings {
     applyCloudContext()
     updateContext()
   }
-  /// Kontext cloudové složky je místní nastavení Macu; platí hned jako AI názvy.
+  /// The context of a cloud folder is a local setting of the Mac; it applies right away, like AI titles.
   private func applyCloudContext() {
     if let folder = list.first(where: { $0.id == editingID })?.cloudFolderID {
       CloudContextPolicies.set(contextPolicy, for: folder)
     }
   }
-  /// Varování před nahráním kontextu do cloudu; data čte každý člen složky.
+  /// Warning before uploading context to the cloud; every member of the folder reads the data.
   func confirmCloudContext() -> Bool {
     ask(
       L("common.uploadBrowserContextCloud"),
@@ -106,7 +106,7 @@ extension TopicSettings {
         "common.eachChromeScreenshotUploads"
       ), buttons: [L("common.turnOn"), L("common.cancel")]) == 0
   }
-  /// Dialog s tím, co se přikládá a co se skrývá; zamčené položky rozšíření skryje vždy.
+  /// Dialog showing what is attached and what is hidden; the extension always hides locked items.
   @objc func editContext() {
     let policy = contextPolicy
     let width: CGFloat = 420
@@ -177,7 +177,7 @@ extension TopicSettings {
   }
 }
 
-/// Těla závisí na networku a texty na mapě prvků.
+/// Bodies depend on network, texts on the element map.
 final class ContextDependency: NSObject {
   let network: NSButton, bodies: NSButton, elements: NSButton, texts: NSButton
   init(network: NSButton, bodies: NSButton, elements: NSButton, texts: NSButton) {
@@ -191,7 +191,7 @@ final class ContextDependency: NSObject {
     texts.isEnabled = elements.state == .on
   }
 }
-/// Krátký popis politiky pod přepínačem.
+/// Short policy description under the toggle.
 func contextPolicySummary(_ policy: ContextPolicy) -> String {
   let parts = [
     policy.includeConsole ? L("common.console") : nil,

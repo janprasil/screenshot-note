@@ -20,7 +20,7 @@ extension Composer {
     sessionLink.title =
       loadedSession?.title ?? draft.remote?.title ?? L("common.newSession")
     sessionLink.toolTip = sessionLink.title
-    // Relace z dočasné složky (odkaz z webu) zůstává svou relací; jiná na Macu k výběru není.
+    // A session from a temporary folder (link from the web) stays its own session; no other one on the Mac can be picked.
     sessionLink.isEnabled = draft.topic?.savesLocally != false && draft.remote == nil
     topicLink.isEnabled = draft.previous == nil
     topicLink.needsDisplay = true
@@ -47,7 +47,7 @@ extension Composer {
       current: choices.firstIndex { $0.id == draft.topic?.id } ?? 0)
     {
       var chosen = choices[index]
-      // Cloudová složka bez místního adresáře: nejdřív výběr adresáře, jinak se složka nezmění.
+      // A cloud folder without a local directory: pick a directory first, otherwise the folder does not change.
       if Topics.hasNoLocalDirectory(chosen) {
         guard let fixed = MainActor.assumeIsolated({ FolderDialogs.askUnmapped(chosen) }), !fixed.folder.isEmpty else {
           window.makeKeyAndOrderFront(nil)
@@ -75,7 +75,7 @@ extension Composer {
     reloadThumbnails()
   }
   @objc func changePreviousSession() { applyPreviousSession(sessionPicker.indexOfSelectedItem) }
-  /// Index 0 je nová relace, další odpovídají `previousChoices`.
+  /// Index 0 is a new session, the others match `previousChoices`.
   func applyPreviousSession(_ selected: Int) {
     if selected == 0 {
       if draft.previous != nil { switchToNewSession() }
@@ -98,7 +98,7 @@ extension Composer {
       _ = try checkedPreviousFile(chosen.target)
       let assets = URL(fileURLWithPath: chosen.target.path).deletingLastPathComponent().appendingPathComponent("assets")
       for image in chosen.images {
-        // Snímek této relace už v konceptu je (podle původu, ne obsahu): použije se, i s úpravami.
+        // This session's screenshot is already in the draft (by origin, not content): it is used, edits included.
         let source = assets.appendingPathComponent(image)
         if let existing = fresh.first(where: { !reused.contains($0) && origins[$0] == source.path }) {
           reused.insert(existing)
@@ -118,7 +118,7 @@ extension Composer {
         imported[name] = image
         notes[name] = chosen.imageNotes[image]
         if try importAssetContext(assets: assets, image: image, to: target) { contexts[name] = name + ".context.json" }
-        // Video zůstane u položky i po úpravě posteru.
+        // The video stays with the item even after the poster is edited.
         try importAssetVideo(assets: assets, image: image, to: target)
       }
     } catch {
@@ -127,7 +127,7 @@ extension Composer {
       restorePreviousSelection()
       return
     }
-    // Snímky relace v jejím pořadí na začátku (cloud očekává originály první), ostatní za nimi.
+    // The session's screenshots in its order at the start (the cloud expects the originals first), the others after them.
     draft.images = sessionOrder + fresh.filter { !reused.contains($0) }
     draft.imageNotes = notes
     draft.contexts = contexts.isEmpty ? nil : contexts

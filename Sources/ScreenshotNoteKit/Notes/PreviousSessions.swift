@@ -8,7 +8,7 @@ struct PreviousSessionTarget: Codable, Equatable {
   var original: String
   var fingerprint: String
   var imported: [String: String] = [:]
-  // ID relace z indexu nebo ze starého komentáře.
+  // Session ID from the index or from an old marker comment.
   var session: String? = nil
   var id: String { path + "#" + String(start) }
   var cacheKey: String { id + "@" + fingerprint }
@@ -21,13 +21,13 @@ struct PreviousSession {
   var modified: Date
   var section: Int
   var imageNotes: [String: String] = [:]
-  // Štítky z řádku {tags}; bez řádku prázdné.
+  // Tags from the {tags} line; empty without the line.
   var tags: [String] = []
-  // Umístění v podsložce „Složka › Podsložka“; v kořeni nil.
+  // Location in a subfolder "Folder › Subfolder"; nil in the root.
   var place: String? = nil
-  // Název je hodnota z indexu (u cloudu surový text ze serveru), ne text rozparsovaný z Markdownu; neunescapuje se.
+  // The title is the index value (for the cloud, raw text from the server), not text parsed from Markdown; it is not unescaped.
   var titleFromIndex = false
-  // Text a popisky jsou hodnoty z indexu (blok sedí na otisk záznamu); neunescapují se.
+  // Text and captions are index values (the block matches the record fingerprint); they are not unescaped.
   var textFromIndex = false
   var display: String {
     [
@@ -36,7 +36,7 @@ struct PreviousSession {
     ].compactMap { $0 }.joined(separator: " · ")
   }
 }
-/// Název, text, obrázky, popisky obrázků a štítky přečtené z bloku.
+/// Title, text, images, image captions and tags read from the block.
 typealias ParsedSessionValues = (String, String, [String], [String: String], [String])
 struct SessionMetadata: Codable {
   var title: String
@@ -48,8 +48,8 @@ struct SessionMetadata: Codable {
   var sessionID: String
   var template: String
 }
-// Soubory ze složek čteme jen do pevného limitu, obří soubor se přeskočí.
-// Markdown relace: až 30 popisků po 1 MB, poznámka, šablona a značky.
+// Files from folders are read only up to a fixed limit; a huge file is skipped.
+// Session Markdown: up to 30 captions of 1 MB each, the note, the template and markers.
 let markdownReadLimit = 67_108_864
 func boundedData(_ url: URL, max: Int) throws -> Data {
   let values = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
@@ -96,7 +96,7 @@ func previousSessions(in folder: URL, template fallback: String? = nil) throws -
           modified: date, section: recognized.count, imageNotes: values.3, tags: values.4,
           titleFromIndex: titleFromIndex, textFromIndex: textFromIndex))
     }
-    // Starší soubory se značkami zůstávají čitelné.
+    // Older files with markers stay readable.
     for match in text.contains("<!-- screenshot-note:v1 ")
       ? metadataPattern.matches(in: text, range: NSRange(location: 0, length: ns.length)) : []
     {
@@ -118,16 +118,16 @@ func previousSessions(in folder: URL, template fallback: String? = nil) throws -
       guard available(values.2) else { continue }
       add(range, metadata.sessionID, values)
     }
-    // Bez komentáře: nejdřív index, pak xattr.
+    // Without a marker comment: index first, then xattr.
     let records = SessionIndex.shared.records(file: file).filter { $0.trashed != true && !known.contains($0.id) }.sorted
     { $0.start < $1.start }
     for record in records {
       guard var (range, values) = locateSession(record, in: ns, avoid: recognized), available(values.2) else {
         continue
       }
-      // Název bloku odpovídá názvu ze serveru (přesná shoda vrací hodnoty záznamu, jinak starší i nový tvar Markdownu):
-      // vezme se název ze záznamu, takže posunutý nebo místně upravený blok nezmění zpětná lomítka v názvu.
-      // Přesná shoda s otiskem vrací uložené (surové) hodnoty záznamu.
+      // The block title matches the title from the server (an exact match returns the record values, otherwise both the older and new Markdown form):
+      // the title is taken from the record, so a moved or locally edited block does not change the backslashes in the title.
+      // An exact fingerprint match returns the record's stored (raw) values.
       let exact =
         range.length == record.length && sessionFingerprint(Data(ns.substring(with: range).utf8)) == record.hash
       let fromServer =
@@ -197,8 +197,8 @@ func previousSessions(in folder: URL, template fallback: String? = nil) throws -
     return $0.target.start > $1.target.start
   }
 }
-// Čte oba formáty: Obsidian ![[assets/x]] i standardní ![alt](<assets/x>) nebo ![alt](assets/x).
-// Video [![Video m:ss](<assets/x.png>)](<assets/x.mp4>) je jeden odkaz s názvem posteru (skupina 5).
+// Reads both formats: Obsidian ![[assets/x]] and standard ![alt](<assets/x>) or ![alt](assets/x).
+// Video [![Video m:ss](<assets/x.png>)](<assets/x.mp4>) is one link with the poster name (group 5).
 private let linkExpression = try! NSRegularExpression(
   pattern:
     "!\\[\\[assets/([^]\\n]+)\\]\\]|!\\[[^\\]\\n]*\\]\\(<assets/([^>\\n]+)>\\)|!\\[[^\\]\\n]*\\]\\(assets/([^)\\s]+)\\)|\\[!\\[(Video \\d+:\\d{2})\\]\\(<assets/([^>\\n]+)>\\)\\]\\(<assets/[^>\\n]+\\.mp4>\\)"
@@ -206,7 +206,7 @@ private let linkExpression = try! NSRegularExpression(
 func imageLinks(_ text: String) -> [NSTextCheckingResult] {
   linkExpression.matches(in: text, range: NSRange(location: 0, length: (text as NSString).length))
 }
-/// Název obrázku z nalezeného odkazu bez ohledu na formát.
+/// Image name from a found link, whatever the format.
 func linkName(_ match: NSTextCheckingResult, in ns: NSString) -> String {
   for i in [1, 2, 3, 5] where match.range(at: i).location != NSNotFound {
     return ns.substring(with: match.range(at: i))
@@ -221,9 +221,9 @@ func imageLinkRanges(_ name: String, in ns: NSString) -> [NSRange] {
   imageLinks(ns as String).filter { linkName($0, in: ns) == name }.map(\.range)
 }
 func containsImageLink(_ text: String, _ name: String) -> Bool { imageLinkNames(text).contains(name) }
-/// Standardní Markdown odkaz; úhlové závorky kvůli mezerám v názvu.
+/// Standard Markdown link; angle brackets because of spaces in the name.
 func imageMarkdown(_ name: String, _ number: Int) -> String { "![Screenshot \(number)](<assets/\(name)>)" }
-/// Video: poster odkazuje na MP4 se stejným základem názvu.
+/// Video: the poster links to the MP4 with the same base name.
 func videoMarkdown(_ name: String, durationMs: Int) -> String {
   "[![Video \(videoDuration(durationMs))](<assets/\(name)>)](<assets/\((name as NSString).deletingPathExtension).mp4>)"
 }
@@ -232,14 +232,14 @@ func screenshotsMarkdown(_ names: [String], _ captions: [String]) -> String {
     imageMarkdown($0.element.0, $0.offset + 1) + ($0.element.1.isEmpty ? "" : "\n\n" + $0.element.1)
   }.joined(separator: "\n\n")
 }
-/// Přepíše všechny odkazy na obrázky do standardního formátu (s volitelným přejmenováním).
+/// Rewrites all image links to the standard format (with optional renaming).
 func rewriteImageLinks(_ text: String, order: [String], rename: [String: String] = [:]) -> String {
   let ns = text as NSString
   var output = text
   for match in imageLinks(text).reversed() {
     let name = linkName(match, in: ns)
     let number = (order.firstIndex(of: name) ?? 0) + 1
-    // Video zůstane videem; délka se přenese z popisku odkazu.
+    // A video stays a video; the duration is carried over from the link's label.
     let target = rename[name] ?? name
     let replacement =
       match.range(at: 4).location != NSNotFound
@@ -249,8 +249,8 @@ func rewriteImageLinks(_ text: String, order: [String], rename: [String: String]
   }
   return output
 }
-/// Název, komentář, obrázky a popisky z bloku podle šablony.
-/// comments: vykreslené komentáře obrázků cloudové relace (z popisků se vynechají).
+/// Title, comment, images and captions from the block by the template.
+/// comments: rendered image comments of a cloud session (left out of the captions).
 func parsedSession(
   _ template: String, _ body: String, imageTemplate: String? = nil, comments: [String: String]? = nil,
   tags: [String]? = nil
@@ -277,7 +277,7 @@ func parsedSession(
   return (values["{title}"] ?? "", values["{text}"] ?? "", images, notes, parseTagsValue(values["{tags}"] ?? ""))
 }
 private let separator = "\n\n---\n\n"
-/// Úseky společného souboru mezi oddělovači.
+/// Sections of the combined file between separators.
 func sessionSegments(_ ns: NSString) -> [NSRange] {
   var result: [NSRange] = []
   var start = 0
@@ -291,7 +291,7 @@ func sessionSegments(_ ns: NSString) -> [NSRange] {
     start = NSMaxRange(found)
   }
 }
-/// Hledá blok podle šablony; začátek i konec zkouší na hranicích řádků kolem kotvy.
+/// Finds a block by the template; tries the start and end on line boundaries around the anchor.
 func fuzzyBlock(
   _ template: String, _ ns: NSString, segment: NSRange, anchor: Int?, footer: String = "", imageTemplate: String? = nil,
   comments: [String: String]? = nil, tags: [String]? = nil
@@ -336,7 +336,7 @@ func fuzzyBlock(
     for end in ends where end > start {
       let range = NSRange(location: start, length: end - start)
       let text = ns.substring(with: range)
-      // Prázdný popis na konci souboru zkrátí prázdné řádky šablony; doplní se jen pro porovnání.
+      // An empty description at the end of the file shortens the template's empty lines; they are added only for the comparison.
       for pad in end == NSMaxRange(segment) ? ["", "\n", "\n\n", "\n\n\n"] : [""] {
         if let values = parsedSession(
           template, text + pad, imageTemplate: imageTemplate, comments: comments, tags: tags)
@@ -348,7 +348,7 @@ func fuzzyBlock(
   }
   return nil
 }
-/// Najde blok záznamu: přesně, posunutý podle nadpisu, nebo podle nadpisu a odkazů na obrázky.
+/// Finds the record's block: exactly, moved by its heading, or by its heading and image links.
 func locateSession(_ record: SessionRecord, in ns: NSString, avoid: [NSRange]) -> (NSRange, ParsedSessionValues)? {
   let stored: ParsedSessionValues = (record.title, record.comment, record.images, record.notes, record.tags ?? [])
   func free(_ range: NSRange) -> Bool {
@@ -399,7 +399,7 @@ func locateSession(_ record: SessionRecord, in ns: NSString, avoid: [NSRange]) -
   }
   return nil
 }
-// Cloudový společný soubor ukládá obrázky do assets/<uuid relace>/N.png.
+// A cloud combined file stores images in assets/<session uuid>/N.png.
 func safeAssetName(_ name: String) -> Bool {
   !name.contains("\\") && !name.isEmpty && name != "." && name != ".."
     && (!name.contains("/")
@@ -407,7 +407,7 @@ func safeAssetName(_ name: String) -> Bool {
         of: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9]{1,2}\\.png$",
         options: .regularExpression) != nil)
 }
-/// Uložené relace složky včetně stažených cloudových podsložek.
+/// Saved sessions of the folder, including downloaded cloud subfolders.
 func previousSessions(for topic: Topic) throws -> [PreviousSession] {
   guard topic.savesLocally else { return [] }
   let template = topic.markdownTemplate ?? defaultMarkdownTemplate
@@ -416,7 +416,7 @@ func previousSessions(for topic: Topic) throws -> [PreviousSession] {
     migrateImageLinks(in: topic.destination)
   }
   var result = try previousSessions(in: topic.destination, template: template)
-  // Relace v podsložkách (cloud podle mapování, místní složka do hloubky 2).
+  // Sessions in subfolders (cloud by mapping, local folder up to depth 2).
   let nested: [(URL, String)] =
     topic.cloudFolderID != nil
     ? orderedSubfolders(topic.subfolders ?? []).compactMap { item in
@@ -445,7 +445,7 @@ func previousSessions(for topic: Topic) throws -> [PreviousSession] {
   }
   if topic.cloudFolderID != nil || topic.formerCloudFolderID != nil {
     let known = Set(SessionIndex.shared.all.filter { $0.trashed != true }.map { SessionIndex.key($0.directory) })
-    // Podsložky už jsou načtené výše; starší adresáře relací ne.
+    // Subfolders are already loaded above; older session directories are not.
     let subfolders = Set(nested.map { SessionIndex.key($0.0) })
     let children =
       ((try? fm.contentsOfDirectory(
@@ -482,19 +482,19 @@ func checkedPreviousFile(_ target: PreviousSessionTarget) throws -> String {
   return string
 }
 
-/// Read edited user content using the literals surrounding the template's placeholders.
-// {context} bere jen řádky souhrnu kontextu, aby nespolkl obrázky ani text vedle sebe.
+// {context} takes only the context summary lines, so it does not swallow images or text next to them.
 private let contextSummaryLine = "- Screenshot [0-9]+: [^\\n]*\\]\\(<assets/[^>\\n]+\\.context\\.json>\\)"
 private let contextSummaryPattern = "((?:" + contextSummaryLine + "(?:\\n" + contextSummaryLine + ")*)?)"
-/// tags: uložené štítky relace; rozhodnou, když text sedí na šablonu s řádkem štítků i bez něj.
-/// Chybějící řádek štítků znamená žádné štítky a klíč {tags} pak ve výsledku není.
+/// Read edited user content using the literals surrounding the template's placeholders.
+/// tags: the session's saved tags; they decide when the text matches the template both with and without the tag line.
+/// A missing tag line means no tags, and the {tags} key is then not in the result.
 func extractTemplateValues(_ template: String, from body: String, tags hint: [String]? = nil) -> [String: String]? {
   let template = effectiveSessionTemplate(template)
   guard template.contains("{tags}") else { return extractCommentValues(template, from: body) }
   let with = extractCommentValues(template, from: body)
   let without = extractCommentValues(templateWithoutTags(template), from: body)
   guard let with, let without else { return with ?? without }
-  // Obě čtení sedí: nejdřív rozhodnou obrázky, pak řádek s vlastním textem („Tags: “) a jednořádkový název.
+  // Both readings match: first the images decide, then the line with its own text ("Tags: ") and a one-line title.
   let pictured = [with, without].map { !imageLinks($0["{screenshots}"] ?? "").isEmpty }
   if pictured[0] != pictured[1] { return pictured[0] ? with : without }
   let anchored = template.components(separatedBy: "\n").contains {
@@ -502,13 +502,13 @@ func extractTemplateValues(_ template: String, from body: String, tags hint: [St
       && !$0.replacingOccurrences(of: "{tags}", with: "").trimmingCharacters(in: .whitespaces).isEmpty
   }
   if anchored || without["{title}"]?.contains("\n") == true { return with }
-  // Samostatný řádek {tags}: platné popisky jsou štítky, jen u relace uloženě bez štítků zůstávají textem.
+  // A standalone {tags} line: valid labels are tags; they stay text only for a session saved without tags.
   let labels = parseTagsValue(with["{tags}"] ?? "")
   if let hint, Set(labels) == Set(hint) { return with }
   return hint?.isEmpty != true && !labels.isEmpty && labels.allSatisfy { validTagLabel($0) != nil } ? with : without
 }
 private func extractCommentValues(_ template: String, from body: String) -> [String: String]? {
-  // Šablona s {comments} se zkusí i ve tvaru bez komentářů (oříznutý konec).
+  // A template with {comments} is also tried in the form without comments (trimmed end).
   if template.contains("{comments}") {
     if let values = extractTemplateValues(
       template.replacingOccurrences(of: "{comments}", with: "\u{0}"), from: body, comments: true)
@@ -593,14 +593,14 @@ func workingDraft(
   draft.origins = origins
   if !session.tags.isEmpty { draft.tags = session.tags }
   if topic.cloudFolderID != nil {
-    // Cloudová relace: text rozparsovaný z Markdownu se vrátí z escapované podoby (název má tvar titleWithoutLinks).
-    // Hodnoty z indexu jsou surové jako v API (server text neescapuje) a zůstávají beze změny.
+    // Cloud session: text parsed from Markdown is unescaped (the title has the titleWithoutLinks form).
+    // Index values are raw as in the API (the server does not escape text) and stay unchanged.
     if !session.titleFromIndex { draft.title = unescapeTitle(session.title) }
     if !session.textFromIndex {
       draft.comment = unescapeServerMarkdown(session.comment)
       draft.imageNotes = notes.mapValues(unescapeServerMarkdown)
     }
-    // Čekající úprava textu se zobrazí místo stažené verze, aby se druhou úpravou neztratila.
+    // A pending text edit is shown instead of the downloaded version, so a second edit does not lose it.
     if let id = target.session.flatMap(UUID.init(uuidString:)), let queued = queuedEdit(id),
       queued.captions.count == images.count
     {
@@ -613,21 +613,21 @@ func workingDraft(
   return draft
 }
 
-/// Stav rozpracované relace navázané na uloženou: platná (případně s novou cestou), nebo zaniklá.
+/// State of an unfinished session tied to a saved one: valid (possibly with a new path), or gone.
 enum DraftTarget {
   case current(Draft)
   case stale(String)
 }
-/// Ověří cíl rozpracované relace přes index; po migraci cestu opraví, smazanou relaci nikdy znovu neotevře.
+/// Checks the unfinished session's target through the index; fixes the path after a migration and never reopens a deleted session.
 func resolveDraftTarget(_ draft: Draft, folders: CloudFolders = .shared) -> DraftTarget {
-  // Relace z dočasné složky nemá místní soubor; o jejím stavu rozhodne server při uložení (revize, otisky snímků).
+  // A session from a temporary folder has no local file; the server decides its state on save (revision, screenshot fingerprints).
   if draft.remote != nil { return .current(draft) }
   guard let previous = draft.previous, let topic = draft.topic else { return .current(draft) }
   let trimmed = draft.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
   let title = trimmed.isEmpty ? DefaultTitle.resolve(draft.topic) : trimmed
   var current = topic
   if let folder = topic.cloudFolderID {
-    // Cloudová relace musí v indexu existovat, nebýt v koši ani smazaná z disku.
+    // A cloud session must exist in the index and be neither in the trash nor deleted from disk.
     guard
       let live = folders.topics.first(where: { $0.cloudFolderID == folder && $0.cloudOwnerID == topic.cloudOwnerID })
         ?? folders.allTopics.first(where: { $0.cloudFolderID == folder }), !live.folder.isEmpty,
@@ -642,7 +642,7 @@ func resolveDraftTarget(_ draft: Draft, folders: CloudFolders = .shared) -> Draf
     }
   }
   if fm.fileExists(atPath: previous.path), (try? checkedPreviousFile(previous)) != nil { return .current(draft) }
-  // Soubor se přesunul nebo změnil (migrace): relace se najde znovu podle ID.
+  // The file moved or changed (migration): the session is found again by ID.
   guard let session = previous.session,
     let found = (try? previousSessions(for: current))?.first(where: {
       $0.target.session?.lowercased() == session.lowercased()
@@ -656,7 +656,7 @@ func resolveDraftTarget(_ draft: Draft, folders: CloudFolders = .shared) -> Draf
   var next = draft
   next.previous = target
   next.topic = current
-  // Původ snímků ze starého assets/ ukáže na přesunuté soubory.
+  // Screenshot origins from the old assets/ point to the moved files.
   let oldAssets = URL(fileURLWithPath: previous.path).deletingLastPathComponent().appendingPathComponent("assets")
     .standardizedFileURL.path
   let newAssets = URL(fileURLWithPath: found.target.path).deletingLastPathComponent().appendingPathComponent("assets")
@@ -667,7 +667,7 @@ func resolveDraftTarget(_ draft: Draft, folders: CloudFolders = .shared) -> Draf
   }
   return .current(next)
 }
-/// Rozpracovaná relace ve skryté týmové složce (ztráta přístupu) přejde do výchozí složky s upozorněním.
+/// An unfinished session in a hidden team folder (lost access) moves to the default folder with a notice.
 func fallbackFromHiddenFolder(
   _ draft: Draft, folders: CloudFolders = .shared, defaultTopic: @autoclosure () -> Topic = Topics.defaultTopic
 ) -> Draft? {
@@ -682,7 +682,7 @@ func fallbackFromHiddenFolder(
       next.topic!.displayName))
   return next
 }
-/// Volba u zaniklé relace: uložit jako novou (bez vazby), nebo zahodit rozpracované změny.
+/// Choice for a session that is gone: save as new (without the link), or discard the unfinished changes.
 func applyStaleChoice(_ draft: Draft, keep: Bool, root: URL) throws -> Draft {
   if keep {
     var next = draft
@@ -694,7 +694,7 @@ func applyStaleChoice(_ draft: Draft, keep: Bool, root: URL) throws -> Draft {
   clearDraft(draft, root: root)
   return Draft(images: [], comment: "", topic: draft.topic.flatMap { $0.cloudFolderID == nil ? $0 : nil })
 }
-/// Jednorázově přepíše odkazy ![[assets/…]] na standardní Markdown v souborech aplikace, které nikdo neupravil.
+/// One-time rewrite of ![[assets/…]] links to standard Markdown in the app's files that nobody edited.
 func migrateImageLinks(in folder: URL) {
   let index = SessionIndex.shared
   let files =
@@ -707,7 +707,7 @@ func migrateImageLinks(in folder: URL) {
       else { continue }
       let ns = text as NSString
       let records = index.records(file: file).filter { $0.trashed != true }.sorted { $0.start < $1.start }
-      // Jen soubor, jehož všechny bloky přesně odpovídají indexu; upravený zůstává beze změny.
+      // Only a file whose blocks all match the index exactly; an edited one stays unchanged.
       guard !records.isEmpty,
         records.allSatisfy({
           ($0.combined || ($0.start == 0 && $0.length == ns.length)) && $0.start >= 0

@@ -2,20 +2,20 @@ import AVFoundation
 import AVKit
 import AppKit
 
-/// Původní záznam a klíčové snímky bez anotací (`video.mp4`, `N.png`) pro další úpravy.
-/// Leží ve složce snímků, takže je kopie a odebrání položky berou s sebou; export do assets/ je vynechá.
+/// The original recording and key frames without annotations (`video.mp4`, `N.png`) for later edits.
+/// They sit in the screenshots folder, so copying and removing the item take them along; export to assets/ leaves them out.
 func videoOriginals(_ poster: URL) -> URL {
   videoSidecars(poster)[1].appendingPathComponent("original", isDirectory: true)
 }
 
-/// Připraví video a klíčové snímky s anotacemi do dočasné složky vedle položky; položku nemění.
-/// Bez anotací vrátí nil (commit pak vrátí původní záznam). Pomalé, volá se mimo hlavní vlákno.
+/// Prepares the video and key frames with annotations in a temporary folder next to the item; does not change the item.
+/// Returns nil without annotations (commit then restores the original recording). Slow, called off the main thread.
 func prepareVideoAnnotations(poster: URL, overlay: CGImage?) throws -> URL? {
   guard let overlay else { return nil }
   let sides = videoSidecars(poster)
   let originals = videoOriginals(poster)
   let clean = fm.fileExists(atPath: originals.path)
-  // Mimo pracovní složku: po pádu nezůstane v konceptu.
+  // Outside the working folder: nothing stays in the draft after a crash.
   let staging = fm.temporaryDirectory.appendingPathComponent(
     "ScreenshotNote-video-annotations-\(UUID().uuidString)", isDirectory: true)
   try fm.createDirectory(at: staging, withIntermediateDirectories: false)
@@ -23,7 +23,7 @@ func prepareVideoAnnotations(poster: URL, overlay: CGImage?) throws -> URL? {
     let source = clean ? originals.appendingPathComponent("video.mp4") : sides[0]
     let output = staging.appendingPathComponent("video.mp4")
     try burnVideoOverlay(overlay, source: source, to: output)
-    // Překreslený obraz může mít víc dat; nad limitem cloudu se kóduje znovu s nižším bitrate.
+    // The redrawn image can carry more data; over the cloud limit it is encoded again at a lower bitrate.
     if let size = try output.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > CloudAttachment.videoLimit {
       try burnVideoOverlay(
         overlay, source: source, to: output,
@@ -31,7 +31,7 @@ func prepareVideoAnnotations(poster: URL, overlay: CGImage?) throws -> URL? {
     }
     for frame in readVideoInfo(sides[1])?.frames ?? [] {
       let file = (clean ? originals : sides[1]).appendingPathComponent(frame.file)
-      // Nečitelný snímek zastaví úpravu; jinak by v něm zůstaly staré anotace.
+      // An unreadable frame stops the edit; otherwise it would keep the old annotations.
       guard let data = try? Data(contentsOf: file), let image = NSBitmapImageRep(data: data)?.cgImage,
         let context = CGContext(
           data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0,
@@ -58,8 +58,8 @@ func prepareVideoAnnotations(poster: URL, overlay: CGImage?) throws -> URL? {
   return staging
 }
 
-/// Prohodí připravené soubory s položkou; původní záznam a snímky se nejdřív odloží. nil vrátí původní záznam.
-/// Při chybě vrátí položku do stavu před voláním.
+/// Swaps the prepared files with the item; the original recording and frames are parked first. nil restores the original recording.
+/// On error it puts the item back to its state before the call.
 func commitVideoAnnotations(poster: URL, prepared: URL?) throws {
   let sides = videoSidecars(poster)
   let originals = videoOriginals(poster)
@@ -73,7 +73,7 @@ func commitVideoAnnotations(poster: URL, prepared: URL?) throws {
   defer { try? fm.removeItem(at: backup) }
   var replaced: [String] = []
   var createdOriginals = false
-  // Současný soubor jde do zálohy, nový na jeho místo.
+  // The current file goes to the backup, the new one takes its place.
   func place(_ name: String, from source: URL, copy: Bool) throws {
     if fm.fileExists(atPath: target(name).path) {
       try fm.moveItem(at: target(name), to: backup.appendingPathComponent(name))
@@ -101,9 +101,9 @@ func commitVideoAnnotations(poster: URL, prepared: URL?) throws {
       for name in files { try place(name, from: prepared.appendingPathComponent(name), copy: false) }
       try? fm.removeItem(at: prepared)
     } else {
-      // Kopie: odložený originál zůstane, dokud se nevrátí všechny soubory.
+      // Copy: the parked original stays until all files are restored.
       for name in try names(originals) { try place(name, from: originals.appendingPathComponent(name), copy: true) }
-      // Přesun do zálohy je jeden krok; smaže ho až defer po úspěchu.
+      // Moving to the backup is one step; only the defer deletes it after success.
       try fm.moveItem(at: originals, to: backup.appendingPathComponent("original", isDirectory: true))
     }
   } catch {
@@ -116,7 +116,7 @@ func commitVideoAnnotations(poster: URL, prepared: URL?) throws {
   }
 }
 
-/// Překreslí každý snímek s průhledným obrázkem anotací přes celý obraz; kódování stejné jako při záznamu.
+/// Redraws every frame with the transparent annotation image over the whole picture; same encoding as when recording.
 func burnVideoOverlay(_ overlay: CGImage, source: URL, to output: URL, bitrate: Int = RecordingLimits.bitrate) throws {
   func failure(_ error: Error? = nil) -> Error {
     error
@@ -129,7 +129,7 @@ func burnVideoOverlay(_ overlay: CGImage, source: URL, to output: URL, bitrate: 
   let reader = try AVAssetReader(asset: asset)
   let frames = AVAssetReaderTrackOutput(
     track: track, outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
-  // Do dekódovaného snímku se kreslí; vlastní kopie nesahá na sdílené buffery.
+  // The decoded frame is drawn into; an own copy does not touch shared buffers.
   frames.alwaysCopiesSampleData = true
   guard reader.canAdd(frames) else { throw failure() }
   reader.add(frames)
@@ -170,7 +170,7 @@ func burnVideoOverlay(_ overlay: CGImage, source: URL, to output: URL, bitrate: 
           overlay, in: CGRect(x: 0, y: 0, width: CVPixelBufferGetWidth(pixels), height: CVPixelBufferGetHeight(pixels)))
         CVPixelBufferUnlockBaseAddress(pixels, [])
         guard context != nil else { throw failure() }
-        // Zápis mimo reálný čas: čeká se, až kodér převezme další snímek.
+        // Writing is not real time: wait until the encoder takes the next frame.
         while !input.isReadyForMoreMediaData {
           guard writer.status == .writing else { throw failure(writer.error) }
           usleep(2000)
@@ -196,7 +196,7 @@ func burnVideoOverlay(_ overlay: CGImage, source: URL, to output: URL, bitrate: 
   }
 }
 
-/// Přehrávač pod plátnem anotací: obraz videa, tlačítko přehrát/pozastavit a časová osa.
+/// Player under the annotation canvas: the video picture, a play/pause button and a timeline.
 final class VideoAnnotationPlayer: NSObject {
   let player: AVPlayer
   let view = AVPlayerView()
@@ -255,7 +255,7 @@ final class VideoAnnotationPlayer: NSObject {
   private func updateButton() {
     playButton.image = NSImage(systemSymbolName: playing ? "pause.fill" : "play.fill", accessibilityDescription: nil)
   }
-  /// Zastaví přehrávání a uvolní pozorovatele; volá se při zavření editoru.
+  /// Stops playback and releases the observers; called when the editor closes.
   func stop() {
     player.pause()
     if let timeObserver { player.removeTimeObserver(timeObserver) }

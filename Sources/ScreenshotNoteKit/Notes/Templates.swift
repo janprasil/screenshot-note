@@ -1,13 +1,13 @@
 import AppKit
 
-/// Výchozí šablony pro nové složky: lokálně bez účtu, s účtem z /api/v1/account/templates.
+/// Default templates for new folders: locally without an account, with an account from /api/v1/account/templates.
 final class TemplateDefaults {
   static var shared = TemplateDefaults()
   private struct Remote: Codable {
     let session_template: String?
     let file_template: String?
     let revision: String?
-    // Šablony položek; items = server je zná (starší server cizí klíče odmítne).
+    // Item templates; items = the server knows them (an older server rejects unknown keys).
     var comment_template: String? = nil
     var image_template: String? = nil
     var items = false
@@ -34,7 +34,7 @@ final class TemplateDefaults {
       image_template = try c.decodeIfPresent(String.self, forKey: .image_template)
       items = c.contains(.comment_template) && c.contains(.image_template)
     }
-    // Vestavěná šablona se posílá jako explicitní null.
+    // The built-in template is sent as an explicit null.
     func encode(to encoder: Encoder) throws {
       var c = encoder.container(keyedBy: CodingKeys.self)
       try c.encode(session_template, forKey: .session_template)
@@ -64,14 +64,14 @@ final class TemplateDefaults {
     self.request = request
     self.send = send
   }
-  // nil znamená vestavěnou šablonu.
+  // nil means the built-in template.
   var session: String? { store.string(forKey: "defaultSessionTemplate") }
   var file: String? { store.string(forKey: "defaultFileTemplate") }
   var effectiveSession: String { session ?? defaultMarkdownTemplate }
   var effectiveFile: String { file ?? defaultCombinedTemplate }
   var comment: String? { store.string(forKey: "defaultCommentTemplate") }
   var image: String? { store.string(forKey: "defaultImageTemplate") }
-  /// Kopie výchozích šablon pro novou složku (šablona relace, šablona souboru nebo nil).
+  /// Copy of the default templates for a new folder (session template, file template or nil).
   var newFolderTemplates: (String, String?) { (effectiveSession, file) }
   private var revision: String? { store.string(forKey: "defaultTemplatesRevision") }
   private var remoteItems: Bool { store.bool(forKey: "defaultItemTemplatesRemote") }
@@ -89,7 +89,7 @@ final class TemplateDefaults {
     ["{title}", "{screenshots}", "{text}"].allSatisfy { session.contains($0) } && session.count <= 20000
       && validCombinedTemplate(file)
   }
-  /// Účet má přednost; starý server bez endpointu nechá lokální hodnoty.
+  /// The account takes precedence; an old server without the endpoint keeps the local values.
   @MainActor func refresh() async {
     guard let c = connection(), c.ownerID != nil, let endpoint = CloudEndpoint(c.endpoint),
       let data = try? await request(endpoint, "/api/v1/account/templates", c.token),
@@ -99,7 +99,7 @@ final class TemplateDefaults {
     store.set(remote.items, forKey: "defaultItemTemplatesRemote")
     if remote.items { keepItems(remote.comment_template, remote.image_template) }
   }
-  /// Uloží výchozí šablony; vestavěné hodnoty se ukládají jako null.
+  /// Saves the default templates; built-in values are saved as null.
   @MainActor func save(
     session: String, file: String, comment: String = defaultCommentTemplate, image: String = defaultImageTemplate
   ) async throws {
@@ -120,7 +120,7 @@ final class TemplateDefaults {
       keepItems(commentValue, imageValue)
       return
     }
-    // První uložení na účet má revizi "0".
+    // The first save to the account has revision "0".
     let body = try JSONEncoder().encode(
       Remote(
         session_template: sessionValue, file_template: fileValue, revision: revision ?? "0",
@@ -129,23 +129,23 @@ final class TemplateDefaults {
       let data = try await send(endpoint, "/api/v1/account/templates", c.token, body)
       let remote = try APIEnvelope<Remote>.decode(data)
       keep(remote.session_template, remote.file_template, revision: remote.revision)
-      // Starší server šablony položek nezná; zůstanou na tomto Macu.
+      // An older server does not know item templates; they stay on this Mac.
       keepItems(
         remote.items ? remote.comment_template : commentValue, remote.items ? remote.image_template : imageValue)
     } catch let failure as CloudFailure where failure.status == 409 {
       await refresh()
       throw CloudFailure(L("notes.templates.changedElsewhereILoaded"), status: 409, code: failure.code)
-    }  // Server bez výchozích šablon: hodnoty zůstanou aspoň na tomto Macu.
+    }  // Server without default templates: the values stay at least on this Mac.
     catch let failure as CloudFailure where failure.status == 404 {
       keep(sessionValue, fileValue, revision: nil)
       keepItems(commentValue, imageValue)
     }
   }
-  /// Po odhlášení zůstanou poslední hodnoty účtu jako lokální.
+  /// After sign-out the account's last values stay as local ones.
   func forgetAccount() { store.removeObject(forKey: "defaultTemplatesRevision") }
 }
 
-/// Nápověda proměnných šablon pro editor; jediné místo textu.
+/// Template variable help for the editor; the only place of the text.
 var tagLineProblem: String { L("notes.templates.tagsLineSingleVariable") }
 var sessionTemplateHint: String {
   L("notes.templates.variablesTitleTagsScreenshots")
@@ -155,7 +155,7 @@ var imageTemplateHint: String {
   L("notes.templates.variablesImageRequiredDescription")
 }
 var fileTemplateHint: String { L("notes.templates.fileTemplateVariables") }
-/// Počet relací ve složce, kterých se změna šablony týká.
+/// Number of sessions in the folder the template change affects.
 func indexedSessionCount(_ topic: Topic) -> Int {
   let folder = SessionIndex.key(topic.destination)
   if let id = topic.cloudFolderID?.uuidString.lowercased() {
@@ -163,7 +163,7 @@ func indexedSessionCount(_ topic: Topic) -> Int {
   }
   return SessionIndex.shared.all.filter { !$0.isCloud && SessionIndex.key($0.directory) == folder }.count
 }
-/// Přerenderuje relace lokální složky novou šablonou; upravené dostanou vedle soubor _template.md.
+/// Re-renders the local folder's sessions with the new template; edited ones get a _template.md file next to them.
 @discardableResult func rerenderFolder(_ topic: Topic, previous: Topic) -> (updated: Int, edited: Int) {
   guard topic.cloudFolderID == nil else { return (0, 0) }
   migrateLegacyMarkers(in: topic.destination)
@@ -193,7 +193,7 @@ func indexedSessionCount(_ topic: Topic) -> Int {
       else { continue }
       let ns = text as NSString
       let stem = (file.lastPathComponent as NSString).deletingPathExtension
-      // Ručně změněné štítky se převezmou, jiná úprava dál vede na _template.
+      // Tags changed by hand are taken over; any other edit still leads to _template.
       let kept = group.filter { exact($0, ns) }.map { NSRange(location: $0.start, length: $0.length) }
       let blocks = group.map { exact($0, ns) ? $0 : (refreshedTags($0, in: ns, avoid: kept) ?? $0) }.sorted {
         $0.start < $1.start
@@ -221,7 +221,7 @@ func indexedSessionCount(_ topic: Topic) -> Int {
         updated += 1
         continue
       }
-      // Společný soubor se přepíše jen tehdy, když odpovídá přesně tomu, co aplikace zapsala.
+      // The combined file is rewritten only when it matches exactly what the app wrote.
       let (oldHeader, oldFooter) = combinedTemplateParts(
         previous.combinedTemplate ?? defaultCombinedTemplate, folderName: previous.name,
         folderDescription: previous.detail)
@@ -269,15 +269,15 @@ func indexedSessionCount(_ topic: Topic) -> Int {
   return (updated, edited)
 }
 
-/// Záznam místní relace se štítky z disku, když se blok liší jen řádkem {tags}; jinak nil.
+/// Record of a local session with the tags from disk, when the block differs only in the {tags} line; otherwise nil.
 func refreshedTags(_ r: SessionRecord, in ns: NSString, avoid: [NSRange] = []) -> SessionRecord? {
   guard let (range, _) = locateSession(r, in: ns, avoid: avoid) else { return nil }
   let text = ns.substring(with: range)
   guard let values = extractTemplateValues(r.template, from: text, tags: r.tags ?? []) else { return nil }
-  // Chybějící řádek je jiný případ než prázdný řádek „Tags: “.
+  // A missing line is a different case than an empty "Tags: " line.
   let raw = values["{tags}"]
   guard raw.map({ !$0.contains("{") && !$0.contains("\n") }) ?? true else { return nil }
-  // Porovnání s původním zápisem a doslovným řádkem štítků; pořadí se srovná až přegenerováním.
+  // Compared with the original write and the literal tag line; the order is fixed only by regenerating.
   let literal =
     raw.map { effectiveSessionTemplate(r.template).replacingOccurrences(of: "{tags}", with: $0) }
     ?? templateWithoutTags(effectiveSessionTemplate(r.template))

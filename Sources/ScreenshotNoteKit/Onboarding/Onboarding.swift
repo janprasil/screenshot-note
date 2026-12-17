@@ -2,15 +2,15 @@ import AppKit
 import ServiceManagement
 import UserNotifications
 
-/// Průvodce prvním spuštěním: oprávnění, zkratky, cloud, výchozí složka a spuštění po přihlášení.
+/// First-launch guide: permissions, hotkeys, cloud, default folder and launch at login.
 final class Onboarding: NSObject, NSWindowDelegate {
   static let doneKey = "onboardingDone", stepKey = "onboardingStep", defaultsKey = "onboardingDefaultsApplied"
   enum Step: Int, CaseIterable { case welcome, permissions, shortcuts, cloud, folder, finish }
   private static let width: CGFloat = 680, height: CGFloat = 560, header: CGFloat = 116
 
-  /// Nová instalace nebo nedokončený průvodce; stávající instalace se jen označí jako hotová.
+  /// A new install or an unfinished guide; an existing install is only marked as done.
   static func pending(_ defaults: UserDefaults = .standard) -> Bool {
-    // Hotový průvodce už doporučené výchozí nezapíná; otevření z Nastavení nepřepne vypnuté přepínače.
+    // A finished guide no longer turns on the recommended defaults; opening it from Settings does not flip switches that are off.
     if defaults.bool(forKey: doneKey) {
       defaults.set(true, forKey: defaultsKey)
       return false
@@ -30,7 +30,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
 
   private(set) var window: NSWindow?
   private(set) var step: Step = .welcome
-  /// Po dokončení; true znamená, že uživatel chce hned vyfotit první snímek.
+  /// After finishing; true means the user wants to take the first screenshot right away.
   var onFinish: ((Bool) -> Void)?
   var manageFolders: (() -> Void)?
   private let hotkeys: Hotkeys
@@ -126,7 +126,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
     default: title = L("common.continue")
     }
     next.title = title
-    // Přeskočení cloudu je vedlejší akce; hlavní je přihlášení v obsahu kroku.
+    // Skipping the cloud is the secondary action; the main one is signing in within the step content.
     next.role = step == .cloud && !connected ? .secondary : .primary
     let width = max(
       150,
@@ -326,7 +326,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
         expired ? "exclamationmark.icloud.fill" : "icloud", expired ? .systemOrange : AppPalette.accent,
         expired ? L("common.connectionExpiredRevoked") : L("common.macIsntConnected"),
         L("common.localNotesWorkWithout"))
-      // Výhody jako tři karty přes celou šířku, pod nimi vycentrovaná hlavní akce.
+      // Benefits as three full-width cards, the main action centered below them.
       let gap: CGFloat = 12
       let cardWidth = (Self.width - 56 - 2 * gap) / 3
       for (i, (symbol, title, detail)) in [
@@ -432,7 +432,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
       size: 13, color: AppPalette.secondary)
     hint.alignment = .center
     content.addSubview(hint)
-    // Zkratka jako klávesa; výřez a video drobně pod ní.
+    // The hotkey as a key; region and video small below it.
     let keys = Shortcut.load(2).display
     let font = NSFont.monospacedSystemFont(ofSize: 26, weight: .semibold)
     let keyWidth = ceil((keys as NSString).size(withAttributes: [.font: font]).width) + 48
@@ -459,7 +459,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
     DispatchQueue.main.async { if let layer = self.root.layer { celebrate(in: layer) } }
   }
 
-  /// Propojení s prohlížečem a spuštění po přihlášení zapne jednou za instalaci; pozdější vypnutí uživatelem zůstane.
+  /// Turns on the browser connection and launch at login once per install; a later turn-off by the user stays.
   private func applyRecommendedDefaults() {
     let key = Self.defaultsKey
     let defaults = UserDefaults.standard
@@ -477,7 +477,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
     }
   }
 
-  // MARK: Stavební prvky
+  // MARK: Building blocks
 
   private func row(
     _ symbol: String, _ title: String, _ detail: String, y: CGFloat, width: CGFloat = 380, tag: String? = nil,
@@ -511,7 +511,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
     content.addSubview(
       designLabel(detail, NSRect(x: 80, y: y + 4, width: width, height: 18), size: 11, color: AppPalette.secondary))
   }
-  /// Ikona a jednořádkový text vycentrované jako celek.
+  /// Icon and one-line text centered as a whole.
   private func centeredLine(
     _ icon: NSView, _ text: String, y: CGFloat, size: CGFloat, weight: NSFont.Weight = .regular, color: NSColor
   ) {
@@ -560,7 +560,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
     default: return ""
     }
   }
-  /// Sekundový takt: oprávnění z Nastavení systému a potvrzení párování z prohlížeče se projeví hned.
+  /// One-second tick: permissions from System Settings and pairing confirmed from the browser show up right away.
   private func tick() {
     guard isVisible else { return }
     if step == .permissions {
@@ -622,7 +622,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
   }
   private func openSettingsPane(_ url: String) { if let url = URL(string: url) { NSWorkspace.shared.open(url) } }
   @objc private func requestScreen() {
-    // První klik vyvolá systémový dotaz, další otevře Nastavení systému.
+    // The first click triggers the system prompt, the next ones open System Settings.
     if screenRequested {
       openSettingsPane("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
     } else {
@@ -663,7 +663,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
     render()
   }
   @objc private func relaunch() {
-    // Nová instance se spustí až po ukončení této; jinak by jen předala snímání běžící appce.
+    // The new instance starts only after this one quits; otherwise it would just hand the capture to the running app.
     let task = Process()
     task.executableURL = URL(fileURLWithPath: "/bin/sh")
     task.arguments = ["-c", "sleep 1; /usr/bin/open \"$0\"", Bundle.main.bundlePath]
@@ -696,7 +696,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
   @objc private func chooseFolder() {
     guard let url = chooseDirectory(start: destination.deletingLastPathComponent()) else { return }
     do {
-      // Bez uložených složek čte výchozí složka cestu z klíče destination.
+      // Without saved folders the default folder reads its path from the destination key.
       var topic = Topics.storedLocal[0]
       topic.folder = try Topics.checkedDestination(url.path).path
       try Topics.validateDestinations([topic] + CloudFolders.shared.allTopics)
@@ -714,7 +714,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
   }
 }
 
-/// Ukazatel kroků průvodce: aktuální krok jako protáhlá tečka.
+/// Step indicator of the guide: the current step as an elongated dot.
 final class StepDots: NSView {
   let count: Int
   var current = 0 {

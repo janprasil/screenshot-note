@@ -27,7 +27,7 @@ extension Composer {
       preview.maximumNumberOfLines = 1
       preview.lineBreakMode = .byTruncatingTail
       button.addSubview(preview)
-      // Klik na kartu otevře editor anotací a poznámky; hover jen ohraničí kartu.
+      // A click on the card opens the annotation and note editor; hover only outlines the card.
       button.setAccessibilityLabel(LF("session.thumbnails.screenshotAnnotationsNote", i + 1))
       let remove = styledButton(
         "", symbol: "xmark", role: .quiet, frame: NSRect(x: CGFloat(i) * 238 + 196, y: 198, width: 24, height: 24),
@@ -37,7 +37,7 @@ extension Composer {
       thumbnails.addSubview(remove)
       let video = videoSidecars(root.appendingPathComponent(image))
       let info = fm.fileExists(atPath: video[0].path) ? readVideoInfo(video[1]) : nil
-      // S videem dostane odznak kontextu užší místo, přehrání má vždy 84 bodů.
+      // With a video the context badge gets less room; playback always has 84 points.
       let context =
         draft.contexts?[image] != nil ? contextBadge(image, index: i, maxWidth: info == nil ? 188 : 96) : nil
       if let context { thumbnails.addSubview(context) }
@@ -63,7 +63,7 @@ extension Composer {
     updatePreviousAvailability()
     updateShotArrows()
   }
-  /// Šipky jen když se snímky nevejdou; levá je na začátku vypnutá, pravá na konci.
+  /// Arrows only when the screenshots do not fit; the left one is off at the start, the right one at the end.
   @objc func updateShotArrows() {
     let offset = thumbnailScroll.contentView.bounds.origin.x
     let visible = thumbnailScroll.contentView.bounds.width
@@ -76,7 +76,7 @@ extension Composer {
     previousShots.needsDisplay = true
     nextShots.needsDisplay = true
   }
-  /// Posun o tolik celých snímků, kolik se vejde do okna, s krátkou animací.
+  /// Scrolls by as many whole screenshots as fit in the window, with a short animation.
   @objc func scrollShots(_ sender: NSButton) {
     let clip = thumbnailScroll.contentView
     let step = max(238, floor(clip.bounds.width / 238) * 238)
@@ -97,7 +97,7 @@ extension Composer {
         }
       })
   }
-  /// Odebraný snímek z Fotek uvolní otisk své položky, když po ní v konceptu nic nezůstalo (části videa).
+  /// A removed screenshot from Photos releases its item's fingerprint when nothing of the item is left in the draft (video parts).
   private func releaseRemoteItem(_ name: String) {
     guard let key = draft.remoteFileKeys?.removeValue(forKey: name),
       !(draft.remoteFileKeys?.values.contains(key) ?? false)
@@ -108,7 +108,7 @@ extension Composer {
   @discardableResult func appendCapturedImage(_ filename: String, context: Bool = false, request: CaptureRequest? = nil)
     -> Bool
   {
-    // Nadpis z akce Zkratek jen do prázdného pole: rozhoduje text v poli, ne poslední uložený koncept.
+    // The title from a Shortcuts action only into an empty field: the text in the field decides, not the last saved draft.
     var next = draft
     if request?.title != nil { next.title = titleField.stringValue }
     guard (try? next.appendShot(filename, root: root, context: context, request: request)) != nil else { return false }
@@ -130,11 +130,11 @@ extension Composer {
     removeAnnotatedImage(root.appendingPathComponent(name))
     reloadThumbnails()
   }
-  /// Odznak kontextu z prohlížeče: jen „Kontext“, počty chyb v tooltipu, kliknutím nabídka s odebráním.
   @objc func playVideo(_ sender: NSButton) {
     guard draft.images.indices.contains(sender.tag) else { return }
     NSWorkspace.shared.open(videoSidecars(root.appendingPathComponent(draft.images[sender.tag]))[0])
   }
+  /// Browser context badge: just "Context", error counts in the tooltip, a click opens a menu with removal.
   private func contextBadge(_ image: String, index: Int, maxWidth: CGFloat = 188) -> AppButton {
     if contextSummaries[image] == nil {
       contextSummaries[image] =
@@ -179,13 +179,13 @@ extension Composer {
     guard draft.images.indices.contains(sender.tag) else { return }
     removeImageContext(draft.images[sender.tag])
   }
-  /// Smaže soubory kontextu v pracovní složce; u znovuotevřené relace je finish smaže i z assets/.
+  /// Deletes the context files in the working folder; for a reopened session finish deletes them from assets/ too.
   func removeImageContext(_ image: String) {
     dropImageContext(image)
     reloadThumbnails()
   }
   func dropImageContext(_ image: String) {
-    // U obrázku z uložené relace si draft pamatuje původní název, aby export smazal i soubory v assets/.
+    // For an image from a saved session the draft remembers the original name, so the export deletes the files in assets/ too.
     if let original = draft.previous?.imported[image], draft.removedContexts?.contains(original) != true {
       draft.removedContexts = (draft.removedContexts ?? []) + [original]
     }
@@ -200,7 +200,7 @@ extension Composer {
     childEditorOpen = true
     defer { childEditorClosed() }
     let editor = AnnotationEditor()
-    // Editor ukáže vpravo i poznámku ke snímku; změněná poznámka se uloží spolu s anotacemi.
+    // The editor also shows the screenshot note on the right; a changed note is saved together with the annotations.
     if editor.run(url: root.appendingPathComponent(name), caption: draft.imageNotes?[name] ?? "", note: true) {
       if let note = editor.noteResult { setImageNote(note, for: name) } else { reloadThumbnails() }
     }

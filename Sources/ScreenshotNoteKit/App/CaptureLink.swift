@@ -1,15 +1,15 @@
 import AppKit
 
-/// Odkaz z webu „Fotit do relace“: `<schéma>://capture?session=<uuid>` otevře okno uložené relace k doplnění.
-/// Odkaz umí spustit jakákoli stránka: nic neuloží, nenahraje ani nepřepne účet, jen otevře okno, jako by uživatel relaci vybral sám.
+/// Link from the web "Capture into session": `<scheme>://capture?session=<uuid>` opens the saved session's window to add to it.
+/// Any page can trigger the link: it does not save, upload or switch accounts; it only opens the window as if the user picked the session.
 enum CaptureLink {
-  /// Schéma podle prostředí buildu (Info.plist); staging a lokální build mají vlastní.
+  /// Scheme by build environment (Info.plist); staging and local builds have their own.
   static var scheme: String? {
     let types = Bundle.main.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]]
     return (types?.first?["CFBundleURLSchemes"] as? [String])?.first?.lowercased()
   }
 
-  /// ID relace z odkazu; cokoli jiného (cizí schéma, jiná cesta, další parametry) je nil.
+  /// Session ID from the link; anything else (another scheme, another path, extra parameters) is nil.
   static func session(from url: URL, scheme: String?) -> UUID? {
     guard let scheme, url.scheme?.lowercased() == scheme, url.host?.lowercased() == "capture",
       url.path.isEmpty || url.path == "/",
@@ -20,21 +20,21 @@ enum CaptureLink {
     return UUID(uuidString: value)
   }
 
-  /// Odkaz, který spustil appku: AppKit ho může doručit dřív, než doběhne start (cloud, obnova konceptu).
-  /// Čte a mění se jen z hlavního vlákna (delegát aplikace a jeho dispatch na main).
+  /// `pending`: the link that launched the app; AppKit can deliver it before startup finishes (cloud, draft recovery).
+  /// Read and changed only on the main thread (the app delegate and its dispatch to main).
   nonisolated(unsafe) static var ready = false
   nonisolated(unsafe) static var pending: String?
-  /// Relace, jejichž složka se právě zjišťuje na serveru; druhý klik na stejný odkaz nečeká na další dotaz.
+  /// Sessions whose folder is being looked up on the server; a second click on the same link does not wait for another request.
   nonisolated(unsafe) static var lookups = Set<String>()
 }
 
 extension AppDelegate {
   func application(_ application: NSApplication, open urls: [URL]) {
-    // Víc odkazů najednou (dvojklik) otevře jen první platný.
+    // Several links at once (double click) open only the first valid one.
     guard let id = urls.lazy.compactMap({ CaptureLink.session(from: $0, scheme: CaptureLink.scheme) }).first else {
       return
     }
-    // Před koncem startu počká; otevře ho applicationDidFinishLaunching.
+    // Waits until startup ends; applicationDidFinishLaunching opens it.
     guard CaptureLink.ready else {
       CaptureLink.pending = id.uuidString.lowercased()
       return
@@ -42,7 +42,7 @@ extension AppDelegate {
     openLinkedSession(id.uuidString.lowercased())
   }
 
-  /// Volá konec applicationDidFinishLaunching: od teď se odkazy otevírají hned, čekající se otevře.
+  /// Called at the end of applicationDidFinishLaunching: from now on links open right away, and the pending one opens.
   func captureLinksReady() {
     CaptureLink.ready = true
     guard let id = CaptureLink.pending else { return }
@@ -50,13 +50,13 @@ extension AppDelegate {
     DispatchQueue.main.async { [weak self] in self?.openLinkedSession(id) }
   }
 
-  /// Uložená relace s tímto ID v cloudové složce, kam jde ukládat bez dialogu. Odkaz přichází z webu, takže
-  /// lokální kopie (třeba po vypnutí synchronizace) cílem není; cloudové složky se při čtení ani nepřevádějí.
+  /// Saved session with this ID in a cloud folder that can be saved to without a dialog. The link comes from the web, so
+  /// a local copy (e.g. after sync was turned off) is not a target; cloud folders are not converted while reading either.
   private func linkedSession(_ id: String) -> (topic: Topic, session: PreviousSession)? {
     let topics = Topics.all.filter {
       $0.cloudFolderID != nil && $0.savesLocally && !Topics.hasNoLocalDirectory($0) && !FolderDialogs.isMissing($0)
     }
-    // Nejdřív index: čte se (a případně převádí na nový formát) jen složka, kde relace je, ne všechny.
+    // Index first: only the folder holding the session is read (and converted to the new format if needed), not all of them.
     let file = SessionIndex.shared.all.first { $0.id.lowercased() == id }.map {
       URL(fileURLWithPath: $0.file).standardizedFileURL.path
     }
@@ -64,7 +64,7 @@ extension AppDelegate {
       file.map { path in
         topics.filter { path.hasPrefix(URL(fileURLWithPath: $0.folder).standardizedFileURL.path + "/") }
       } ?? []
-    // Index může ukazovat na starou složku (přesun ve Finderu); pak se projdou i ostatní.
+    // The index may point to an old folder (moved in Finder); then the others are searched too.
     for topic in likely + topics.filter({ topic in !likely.contains { $0.id == topic.id } }) {
       if let found = ((try? previousSessions(for: topic)) ?? []).first(where: { $0.target.session?.lowercased() == id })
       {
@@ -74,12 +74,12 @@ extension AppDelegate {
     return nil
   }
 
-  /// lookedUp: složka relace už se zjišťovala na serveru (synchronizace nebo dočasná kopie); nenalezená relace pak jen hlásí chybu.
+  /// lookedUp: the session's folder was already looked up on the server (sync or temporary copy); a session not found then only reports an error.
   func openLinkedSession(_ id: String, attempt: Int = 0, lookedUp: Bool = false) {
-    // Během snímání (i před zpožděným snímkem) se nic neukazuje, okno ani dotaz by skončily ve snímku; zkusí se znovu.
-    // Stejně se počká na zavření modálního dialogu (třeba potvrzení smazání v cloudu); druhý dialog by se mu vnutil.
+    // While capturing (also before a delayed screenshot) nothing is shown; a window or prompt would end up in the screenshot. Try again later.
+    // Likewise wait for a modal dialog to close (e.g. a cloud delete confirmation); a second dialog would push in on it.
     if isBusy || !dialogsAllowed {
-      // Po pěti minutách se pokus potichu zahodí; hláška by vzala fokus rozpracovanému snímání nebo dialogu.
+      // After five minutes the attempt is dropped silently; a message would take focus from the capture or dialog in progress.
       if attempt < 300 {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
           self?.openLinkedSession(id, attempt: attempt + 1, lookedUp: lookedUp)
@@ -88,7 +88,7 @@ extension AppDelegate {
       return
     }
     NSApp.activate(ignoringOtherApps: true)
-    // Otevřené okno té relace se jen ukáže; cizí rozpracované okno se nemění.
+    // An open window of that session is just shown; another session's unfinished window is not changed.
     if let composer {
       if composer.draft.previous?.session?.lowercased() == id {
         composer.reveal()
@@ -101,7 +101,7 @@ extension AppDelegate {
       if lookedUp { showError(Self.linkMissing) } else { openUnsyncedSession(id) }
       return
     }
-    // V týmové složce smí do cizí relace přidávat jen autor nebo správce.
+    // In a team folder only the author or an admin may add to another member's session.
     if found.topic.cloudFolderID != nil,
       !(UUID(uuidString: id).map { CloudFolders.shared.mayChange($0, topic: found.topic) } ?? false)
     {
@@ -127,8 +127,8 @@ extension AppDelegate {
     L("app.link.sessionNotMacCheck")
   }
 
-  /// Rozpracovaný koncept má přednost; odkaz ho jen čte, nemění ani neřeší jeho cíl (to dělá běžné otevření z menu).
-  /// Nečitelný koncept se nebere jako prázdný: odkaz by ho mohl nechat přepsat.
+  /// An unfinished draft takes precedence; the link only reads it, never changes it or resolves its target (opening from the menu does that).
+  /// An unreadable draft is not treated as empty: the link could let it be overwritten.
   func parkedDraftBlocksLink() -> Bool {
     let parked: Draft
     do { parked = try readDraft(draftRoot) } catch {
@@ -142,8 +142,8 @@ extension AppDelegate {
     return false
   }
 
-  /// Relace z odkazu, která na Macu není: složku zjistí ze serveru a nabídne její synchronizaci, nebo otevře jen tuto relaci
-  /// v dočasné složce (snímky ze serveru, uložení jde frontou do cloudu, po zavření okna se složka smaže).
+  /// Session from a link that is not on this Mac: looks up its folder on the server and offers to sync it, or opens only this session
+  /// in a temporary folder (screenshots from the server, saving goes to the cloud via the queue, the folder is deleted when the window closes).
   func openUnsyncedSession(_ id: String) {
     guard let uuid = UUID(uuidString: id), CloudLibrary.shared.connection != nil else {
       showError(Self.linkMissing)
@@ -159,8 +159,8 @@ extension AppDelegate {
         showError(Self.linkMissing)
         return
       }
-      // Během zjišťování mohlo začít snímání nebo se otevřít jiné okno; dotaz by se vnutil.
-      // lookedUp:false: po skončení snímání nebo dialogu se nabídka zobrazí znovu (lookups už ID nedrží, defer proběhne dřív).
+      // Capturing may have started or another window opened during the lookup; the prompt would push in.
+      // lookedUp:false: after the capture or dialog ends the offer shows again (lookups no longer holds the ID, the defer runs first).
       guard !isBusy, dialogsAllowed, composer == nil else {
         DispatchQueue.main.async { [weak self] in self?.openLinkedSession(id) }
         return
@@ -168,7 +168,7 @@ extension AppDelegate {
       switch folder {
       case .unknown: showError(Self.linkMissing)
       case .synced(let topic):
-        // Složka se stahuje, relace ještě nedorazila: stáhne se jen tahle složka a zkusí se znovu.
+        // The folder is downloading and the session has not arrived yet: only this folder is downloaded, then try again.
         if let folderID = topic.cloudFolderID { await syncLinkedFolder(id, folder: folderID) }
         openLinkedSession(id, lookedUp: true)
       case .stopped(_, let local, let title):
@@ -204,8 +204,8 @@ extension AppDelegate {
     }
   }
 
-  /// Stažení složky z odkazu. Běžící průchod si požadavek jen zapamatuje a vrátí se hned; počká se na jeho konec
-  /// (i s odloženým průchodem této složky), každý ze tří pokusů nejvýš 40 s.
+  /// Downloads the folder from a link. A running pass only remembers the request and returns right away; we wait for it to end
+  /// (including the deferred pass for this folder), at most 40 s for each of three attempts.
   @MainActor func syncLinkedFolder(_ id: String, folder: UUID) async {
     let store = CloudFolders.shared
     for _ in 0..<3 {
@@ -219,7 +219,7 @@ extension AppDelegate {
     }
   }
 
-  /// Adresář pro cloudovou složku: podsložka v nastavené nadřazené složce, jinak výběr. nil = zrušeno nebo chyba.
+  /// Directory for a cloud folder: a subfolder in the configured parent folder, otherwise a picker. nil = cancelled or error.
   @MainActor func mapLinkedFolder(_ topic: Topic) -> Topic? {
     do {
       if let root = FolderDialogs.cloudRoot, fm.fileExists(atPath: root.path) {
@@ -238,7 +238,7 @@ extension AppDelegate {
     return CloudFolders.shared.allTopics.first { $0.id == topic.id }
   }
 
-  /// Jen tahle relace v dočasné složce; okno je stejné jako u uložené relace (přidat snímky, upravit text).
+  /// Only this session in a temporary folder; the window is the same as for a saved session (add screenshots, edit text).
   @MainActor func openTemporarySession(_ id: UUID, topic: Topic) async {
     let root = fm.temporaryDirectory.appendingPathComponent("ScreenshotNote-" + UUID().uuidString)
     do {
@@ -249,7 +249,7 @@ extension AppDelegate {
         showError(L("app.link.cantAddScreenshotsSession"))
         return
       }
-      // Mezitím otevřené okno nebo koncept mají přednost, stejně jako u stažené relace.
+      // A window or draft opened in the meantime takes precedence, as for a downloaded session.
       guard composer == nil, !isBusy else {
         try? fm.removeItem(at: root)
         showError(L("app.link.saveCloseOpenNote"))

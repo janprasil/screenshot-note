@@ -16,7 +16,7 @@ struct Mark: Codable {
   var textWidth: CGFloat?
   var textHeight: CGFloat?
   var element: ElementInfo?
-  /// Číslovaný komentář k tvaru (mimo Element, ten má popis v `text`).
+  /// Numbered comment on a shape (not Element, which has its description in `text`).
   var comment: String?
   var number: Int?
   enum CodingKeys: String, CodingKey {
@@ -119,7 +119,7 @@ struct AnnotationDocument: Codable {
   var crop: NSRect
 }
 func annotationSidecar(_ image: URL) -> URL { image.appendingPathExtension("annotations.json") }
-// Kopíruje i kontext z prohlížeče a video, které leží v pracovní složce vedle obrázku.
+// Also copies the browser context and the video, which sit in the working folder next to the image.
 func copyAnnotationSidecar(from: URL, to: URL) throws {
   for (side, target) in zip(
     [annotationSidecar(from)] + contextSidecars(from) + videoSidecars(from),
@@ -131,7 +131,7 @@ func removeAnnotatedImage(_ image: URL) {
     try? FileManager.default.removeItem(at: url)
   }
 }
-/// Měřítko z DPI podkladu; bez údaje 1 (72 dpi jako dřív).
+/// Scale from the base image's DPI; 1 when missing (72 dpi as before).
 func annotationDensity(_ data: Data) -> CGFloat {
   guard let source = CGImageSourceCreateWithData(data as CFData, nil),
     let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any], let dpi = cloudDensity(props)

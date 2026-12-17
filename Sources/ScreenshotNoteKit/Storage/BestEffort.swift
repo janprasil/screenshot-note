@@ -4,10 +4,10 @@ import os
 
 let stateLog = Logger(subsystem: AppEnvironment.current.bundleID, category: "state")
 
-/// Zápis stavu, jehož selhání nemá zastavit práci (fronta, index, migrace Markdownu).
-/// Chyba se zapíše do logu (Console.app, kategorie `state`) a volající podle výsledku rozhodne, zda pokračovat.
-/// Pravidlo, kdy stačí `try?`, je v CONTRIBUTING.md.
-/// Popisek je pevný text bez uživatelských dat (StaticString), proto smí být v logu veřejně; text chyby zůstává soukromý.
+/// A state write whose failure should not stop the work (queue, index, Markdown migration).
+/// The error is logged (Console.app, category `state`) and the caller decides from the result whether to continue.
+/// The rule for when `try?` is enough is in CONTRIBUTING.md.
+/// The label is fixed text without user data (StaticString), so it may be public in the log; the error text stays private.
 @discardableResult func bestEffort(_ what: StaticString, _ body: () throws -> Void) -> Bool {
   do {
     try body()
@@ -19,8 +19,8 @@ let stateLog = Logger(subsystem: AppEnvironment.current.bundleID, category: "sta
   }
 }
 
-/// Přesune všechny dvojice, nebo žádnou: při chybě vrátí už přesunuté zpět. Chybějící zdroj se přeskočí.
-/// Index se má měnit až po `true` (M11).
+/// Moves all pairs or none: on error it moves back the ones already moved. A missing source is skipped.
+/// The index should change only after `true` (M11).
 func moveAll(_ pairs: [(URL, URL)], _ what: StaticString) -> Bool {
   var moved: [(URL, URL)] = []
   for (from, to) in pairs where FileManager.default.fileExists(atPath: from.path) {
@@ -32,7 +32,7 @@ func moveAll(_ pairs: [(URL, URL)], _ what: StaticString) -> Bool {
   }
   return true
 }
-/// Vrátí přesuny v opačném pořadí; selhání se jen zapíše do logu.
+/// Reverts the moves in reverse order; a failure is only logged.
 func moveBack(_ moved: [(URL, URL)]) {
   for (from, to) in moved.reversed() {
     bestEffort("move rollback") { try FileManager.default.moveItem(at: to, to: from) }

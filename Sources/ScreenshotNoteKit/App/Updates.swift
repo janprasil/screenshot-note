@@ -1,18 +1,18 @@
 import AppKit
 import Sparkle
 
-/// Aktualizace přes Sparkle; bez feedu v Info.plist (lokální a testovací buildy) updater nestartuje.
+/// Updates through Sparkle; without a feed in Info.plist (local and test builds) the updater does not start.
 final class Updates: NSObject, SPUUpdaterDelegate, SPUStandardUserDriverDelegate, NSMenuItemValidation {
   static let shared = Updates()
-  /// Testovací host updater nikdy nespouští.
+  /// The test host never starts the updater.
   static var disabled = false
   static let releaseCandidatesKey = "updates.release-candidates"
   private var controller: SPUStandardUpdaterController?
-  /// Plánovaná kontrola našla verzi; menu ji nabídne, okno Sparkle se nevnucuje do popředí.
+  /// A scheduled check found a version; the menu offers it, the Sparkle window is not forced to the front.
   private(set) var updateWaiting = false
   var isRunning: Bool { controller != nil }
 
-  /// Feed jen z produkčního buildu s HTTPS adresou a veřejným klíčem, nikdy v testovacích bězích.
+  /// Feed only from a production build with an HTTPS URL and a public key, never in test runs.
   static func feedURL(info: [String: Any]?, arguments: [String]) -> URL? {
     guard info?["ScreenshotNoteEnvironment"] as? String == "production", info?["SUPublicEDKey"] is String,
       let raw = info?["SUFeedURL"] as? String, let url = URL(string: raw), url.scheme == "https", url.host != nil
@@ -59,7 +59,7 @@ final class Updates: NSObject, SPUUpdaterDelegate, SPUStandardUserDriverDelegate
 
   // MARK: SPUStandardUserDriverDelegate
   var supportsGentleScheduledUpdateReminders: Bool { true }
-  /// Plánovanou kontrolu ukáže jen menu; okno otevře až uživatel.
+  /// A scheduled check is shown only in the menu; the user opens the window.
   func standardUserDriverShouldHandleShowingScheduledUpdate(
     _ update: SUAppcastItem, andInImmediateFocus immediateFocus: Bool
   ) -> Bool { false }

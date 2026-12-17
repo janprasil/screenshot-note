@@ -1,7 +1,7 @@
 import AppKit
 
 extension Composer {
-  /// Složka relace na disku: soubor vybrané relace, podsložka, nebo kořen složky.
+  /// The session's folder on disk: the selected session's file, the subfolder, or the folder root.
   func openInTarget() -> (folder: URL, file: URL?)? {
     guard let topic = liveTopic, topic.savesLocally else { return nil }
     if let previous = draft.previous {
@@ -21,13 +21,13 @@ extension Composer {
     return (topic.destination, nil)
   }
   func refreshOpenIn() {
-    // Bez zobrazeného okna (testy mimo hlavní vlákno) se ovládání nemění.
+    // Without a shown window (tests off the main thread) the controls do not change.
     guard window != nil else { return }
     let hidden = openInTarget() == nil
     folderMoreButton.isHidden = hidden
     saveMenuButton.isEnabled = saveButton.isEnabled
   }
-  /// Markdown, který uložení právě zapsalo (nová relace nemá známou cestu).
+  /// The Markdown the save just wrote (a new session has no known path).
   func newestMarkdown(in folder: URL, since: Date) -> URL? {
     let files =
       (try? fm.contentsOfDirectory(
@@ -43,7 +43,7 @@ extension Composer {
       self?.window?.makeKeyAndOrderFront(nil)
     }
   }
-  /// Položka aplikace s ikonou; `action` rozhodne, jestli otevře hned, nebo jen po uložení.
+  /// App item with an icon; `action` decides whether it opens right away or only after saving.
   func appItem(_ title: String, _ app: FolderApp, action: Selector, current: FolderApp?) -> NSMenuItem {
     let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
     item.target = self
@@ -52,7 +52,7 @@ extension Composer {
     if let current { item.state = app == current ? .on : .off }
     return item
   }
-  /// Podnabídka aplikací (editory, Finder poslední) nebo AI nástrojů; ✓ u poslední volby.
+  /// Submenu of apps (editors, Finder last) or AI tools; ✓ at the last choice.
   func appsMenu(ai: Bool, action: Selector) -> NSMenu {
     let menu = NSMenu()
     menu.autoenablesItems = false
@@ -72,7 +72,7 @@ extension Composer {
   func app(for item: NSMenuItem) -> FolderApp? {
     (item.representedObject as? String).flatMap { id in (OpenIn.known + OpenIn.ai).first { $0.bundleID == id } }
   }
-  /// ⋯ u složky: popover s řádky Otevřít v / Zeptat se v; klik otevře v poslední volbě, › nabídne jinou (otevře a zapamatuje).
+  /// ⋯ at the folder: a popover with Open in / Ask in rows; a click opens in the last choice, › offers another (opens and remembers it).
   @objc func showFolderMenu() {
     if folderPopover?.isShown == true {
       folderPopover?.close()
@@ -115,13 +115,13 @@ extension Composer {
     folderPopover?.close()
     if let app = sender.tag == 1 ? OpenIn.currentAI : OpenIn.current { open(in: app) }
   }
-  /// › u řádku: seznam aplikací nebo AI s ✓ u poslední volby.
+  /// › at a row: list of apps or AI tools with ✓ at the last choice.
   @objc func showAppChoices(_ sender: NSButton) {
     let menu = appsMenu(ai: sender.tag == 1, action: #selector(pickOpenInApp(_:)))
     menu.popUp(
       positioning: nil, at: NSPoint(x: sender.bounds.maxX, y: sender.isFlipped ? 0 : sender.bounds.maxY), in: sender)
   }
-  /// Šipka u Uložit: uložit, uložit a otevřít, uložit a zeptat se (poslední volby).
+  /// The arrow at Save: save, save and open, save and ask (last choices).
   @objc func showSaveMenu() {
     let menu = NSMenu()
     menu.autoenablesItems = false
@@ -141,7 +141,7 @@ extension Composer {
   }
   @objc func pickOpenInApp(_ sender: NSMenuItem) {
     guard let app = app(for: sender) else { return }
-    // Otevře hned a volbu zapamatuje pro příště (i pro Uložit a otevřít).
+    // Opens right away and remembers the choice for next time (also for Save and open).
     folderPopover?.close()
     OpenIn.remember(app)
     open(in: app)

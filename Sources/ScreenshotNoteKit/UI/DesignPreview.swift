@@ -114,7 +114,7 @@ func exportDesignPreviews(to directory: URL) throws {
         exportDesignWindow(composer.window, name: "capture-hover")
         thumbnail.setHovered(false)
       }
-      // Návrhy existujících relací pod polem názvu.
+      // Suggestions of existing sessions under the title field.
       composer.titleField.stringValue = L("ui.preview.checkout")
       composer.titleSuggestions.show(
         [
@@ -125,7 +125,7 @@ func exportDesignPreviews(to directory: URL) throws {
       if let panel = composer.titleSuggestions.window { exportDesignWindow(panel, name: "capture-suggestions") }
       composer.titleSuggestions.hide()
       composer.titleField.stringValue = L("ui.preview.checkoutReview")
-      // Podsložka nové relace vedle složky a dialog nové podsložky.
+      // Subfolder of the new session next to the folder, and the new subfolder dialog.
       var tree = demo
       tree.id = "preview-subfolders"
       tree.cloudFolderID = UUID()
@@ -189,7 +189,7 @@ func exportDesignPreviews(to directory: URL) throws {
           endpoint: CloudEndpoint("https://screenshotnote.com")!))
       cloud.show()
       exportDesignWindow(cloud.window!, name: "cloud-pairing")
-      // Připojený stav: ikona stavu v okraji, text a poznámka na stejné hraně.
+      // Connected state: status icon in the margin, text and note on the same edge.
       let connectedVault = CloudMemoryVault()
       var connected = cloudVault.value!
       connected.ownerID = UUID()
@@ -201,7 +201,7 @@ func exportDesignPreviews(to directory: URL) throws {
           endpoint: CloudEndpoint("https://screenshotnote.com")!))
       linked.show()
       exportDesignWindow(linked.window!, name: "cloud-connected")
-      // Pozastavená synchronizace: okno cloudu se skončeným trialem a dialog pro každý důvod.
+      // Paused sync: the cloud window with an ended trial and a dialog for each reason.
       let paused = CloudSettings(
         library: CloudLibrary(
           queue: root.appendingPathComponent("preview-cloud-paused"), vault: connectedVault,
@@ -226,7 +226,7 @@ func exportDesignPreviews(to directory: URL) throws {
       confirm.window.displayIfNeeded()
       exportDesignWindow(confirm.window, name: "sync-paused-local-only")
       confirm.window.orderOut(nil)
-      // Dialogy synchronizace složek: stejná šířka pro zaškrtávání i výpis.
+      // Folder sync dialogs: the same width for the checkbox list and the plain list.
       MainActor.assumeIsolated {
         _ = FolderListDialog().run(
           title: L("common.syncLocalFoldersCloud"),
@@ -255,7 +255,7 @@ func exportDesignPreviews(to directory: URL) throws {
       let settings = SettingsController(hotkeys: hotkeys)
       settings.show()
       exportDesignWindow(settings.window, name: "settings")
-      // Párování iPhonu: QR, kód, výsledek a zamítnutá Místní síť.
+      // iPhone pairing: QR, code, result and denied Local Network.
       let previewHost = LinkHost(store: MemoryLinkDeviceStore(macID: UUID()), macName: "MacBook Pro", advertise: false)
       let request = LinkPairingRequest(phoneID: UUID(), phoneName: "iPhone 15 Pro", code: "482 913")
       let now = Date()
@@ -283,7 +283,7 @@ func exportDesignPreviews(to directory: URL) throws {
           w.orderOut(nil)
         }
       }
-      // Průvodce prvním spuštěním: všechny kroky a čekání na párování.
+      // First-launch guide: all steps and waiting for pairing.
       let guide = Onboarding(
         hotkeys: hotkeys,
         library: CloudLibrary(
@@ -322,7 +322,7 @@ func exportDesignPreviews(to directory: URL) throws {
       cloudSeparate.detail = ""
       cloudSeparate.combined = false
       cloudSeparate.folder = "/Users/example/Pictures/Shared"
-      // Výběr synchronizace po spárování: lokální složky a adresář cloudových složek ve stejném okně.
+      // Choosing sync after pairing: local folders and the cloud folders directory in the same window.
       let setup = CloudSettings(
         library: CloudLibrary(
           queue: root.appendingPathComponent("preview-cloud-setup"), vault: connectedVault,
@@ -359,7 +359,7 @@ func exportDesignPreviews(to directory: URL) throws {
       exportDesignWindow(topics.window, name: "folder-rename")
       topics.addTopic()
       exportDesignWindow(topics.window, name: "folder-new")
-      // Starší vnořená složka: varování v seznamu i pod formulářem.
+      // Older nested folder: warning in the list and under the form.
       var nested = second
       nested.id = "preview-nested"
       nested.name = L("ui.preview.archive")
@@ -368,8 +368,8 @@ func exportDesignPreviews(to directory: URL) throws {
       topics.editingID = nested.id
       topics.reloadFolders()
       exportDesignWindow(topics.window, name: "folder-nested")
-      // Chybějící adresář složky: cloudová a lokální varianta dotazu.
-      // Přestat synchronizovat: nastavení cloudové složky, odpojená týmová kopie a varianty potvrzení.
+      // Missing folder directory: cloud and local variant of the prompt.
+      // Stop syncing: cloud folder settings, a detached team copy and confirmation variants.
       topics.list = [demo, cloudTopic, cloudSeparate]
       topics.editingID = cloudSeparate.id
       topics.reloadFolders()
@@ -432,7 +432,7 @@ func exportDesignPreviews(to directory: URL) throws {
       fileTab.window.orderOut(nil)
       let shortcuts = ShortcutSettings(hotkeys: hotkeys)
       shortcuts.show()
-      // Lišta nastavení záznamu bez překryvů displejů.
+      // Recording setup bar without display overlays.
       let recordingSetup = RecordingSetup { _ in }
       recordingSetup.refresh()
       exportDesignWindow(recordingSetup.bar, name: "recording-bar")
@@ -461,7 +461,7 @@ func exportDesignPreviews(to directory: URL) throws {
       editor.canvas.marks[0].rotation = .pi / 9
       editor.canvas.choose(0)
       exportDesignWindow(editor.window, name: "annotation-transform")
-      // Panel komentářů: přehled se seznamem a úprava komentáře tvaru.
+      // Comment panel: overview with the list and editing a shape's comment.
       let commented = AnnotationEditor()
       _ = commented.run(
         url: root.appendingPathComponent("sample-\(language)-0.png"), caption: L("common.screenshotNote"), note: true)

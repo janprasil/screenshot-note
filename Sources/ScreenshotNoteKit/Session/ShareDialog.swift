@@ -1,6 +1,6 @@
 import AppKit
 
-/// Dialog Sdílet odkaz: jeden odkaz relace, veřejný nebo týmový, jako na webu.
+/// Share link dialog: one session link, public or team, like on the web.
 @MainActor final class ShareDialog: ModalDialog {
   private var root: NSView!
   private let content = NSView()
@@ -45,13 +45,13 @@ import AppKit
     _ = runModal(export: "share-dialog")
   }
 
-  /// Obsah se kreslí znovu po každé změně stavu, okno pak sedne na výšku obsahu.
+  /// The content is redrawn after every state change, then the window fits the content height.
   private func render() {
     layout()
     fit()
   }
 
-  /// Výška okna podle obsahu: tlačítka dole zůstanou 20 bodů pod nejnižším prvkem.
+  /// Window height by content: the buttons at the bottom stay 20 points below the lowest element.
   private func fit() {
     let bottomBar: CGFloat = 60
     let gap: CGFloat = 20
@@ -117,14 +117,14 @@ import AppKit
       return
     }
     if let state, state.audience == audience {
-      // Aktivní odkaz zvoleného publika: adresa, kopírování a zrušení.
+      // The chosen audience's active link: address, copying and revoking.
       let field = NSTextField(labelWithString: state.url.absoluteString)
       field.isSelectable = true
       field.lineBreakMode = .byTruncatingMiddle
       field.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
       field.setAccessibilityLabel(audience == .team ? L("session.share.teamLink") : L("session.share.publicLink"))
       inputShell(field, frame: NSRect(x: 28, y: top - 38, width: 314, height: 38), in: content)
-      // Popisek má přirozenou výšku řádku; svisle na střed pole.
+      // The label has its natural line height; vertically centered in the field.
       let line = ceil(field.intrinsicContentSize.height)
       field.frame = NSRect(x: 12, y: floor((38 - line) / 2), width: 314 - 24, height: line)
       let copy = styledButton(
@@ -169,7 +169,7 @@ import AppKit
       return
     }
     if let state {
-      // Jiné publikum než aktivní odkaz: výměna v jedné transakci.
+      // An audience other than the active link's: swapped in one transaction.
       let warn = designLabel(
         LF(
           "session.share.currentLinkStopsWorking",

@@ -1,12 +1,12 @@
 import AppKit
 
 extension TopicSettings {
-  /// Zapomene načtené AI limity; další zobrazení složky je načte znovu.
+  /// Forgets the loaded AI limits; the next time the folder is shown loads them again.
   func resetAITitleSettings() {
     aiTitleRequested.removeAll()
     aiTitleSettings.removeAll()
   }
-  /// Dialog výchozího názvu; nil = zrušeno, .some(nil) = převzít nadřazenou hodnotu.
+  /// Default title dialog; nil = cancelled, .some(nil) = use the parent value.
   func promptDefaultTitle(_ message: String, current: String?, inherited: String) -> String?? {
     let alert = NSAlert()
     alert.messageText = message
@@ -33,7 +33,7 @@ extension TopicSettings {
         L("folders.settings.titles.globalDefaultTitle"), current: DefaultTitle.global, inherited: builtInSessionTitle)
     else { return }
     DefaultTitle.global = chosen
-    // S cloudovým účtem se hodnota pošle na server při další synchronizaci.
+    // With a cloud account the value is sent to the server at the next sync.
     MainActor.assumeIsolated { CloudFolders.shared.markDefaultTitlePending() }
     refreshCloud()
     updateContext()
@@ -54,7 +54,7 @@ extension TopicSettings {
     }
     defaultTitleButton.isEnabled = false
     Task { @MainActor in
-      // Výsledek patří jen ke složce, která je pořád vybraná.
+      // The result belongs only to the folder that is still selected.
       do {
         try await CloudFolders.shared.setDefaultTitle(current, chosen)
         self.list = Topics.all
@@ -83,7 +83,7 @@ extension TopicSettings {
         if pendingAITitle?.id == topic.id { pendingAITitle = nil }
         updateContext()
       }
-      // Výsledek patří složce, která požadavek spustila; jiná vybraná složka se jen překreslí.
+      // The result belongs to the folder that started the request; another selected folder is only redrawn.
       do {
         let setting = try await CloudFolders.shared.aiTitle(topic, enable: enable)
         aiTitleSettings[topic.id] = setting
@@ -102,7 +102,7 @@ extension TopicSettings {
       updateContext()
     }
   }
-  /// Načte AI nastavení složky; chyba kromě nepodporovaného serveru dovolí další pokus.
+  /// Loads the folder's AI settings; an error other than an unsupported server allows another attempt.
   func loadAITitle(_ topic: Topic) {
     Task { @MainActor in
       do {
@@ -117,14 +117,14 @@ extension TopicSettings {
       updateContext()
     }
   }
-  /// Přepínač AI názvů: zapnout jen s tarifem, limitem knihovny a globálně dostupným AI; zapnutý jde vždy vypnout.
+  /// AI title toggle: turning on only with a plan, library limit and AI available globally; when on it can always be turned off.
   static func aiTitleToggleEnabled(
     managed: Bool, pending: Bool, planned: Bool, on: Bool, setting: CloudFolders.AITitleSetting?
   ) -> Bool {
     let canEnable = planned && setting?.includedInPlan != false && setting?.available != false
     return managed && !pending && (canEnable || on)
   }
-  /// Zbývající AI názvy knihovny; u týmu sdílené všemi členy, s datem obnovení.
+  /// Remaining AI titles of the library; for a team shared by all members, with the reset date.
   static func aiTitleQuota(_ setting: CloudFolders.AITitleSetting) -> String {
     if setting.available == false { return L("common.aiSessionTitlesArent") }
     guard setting.includedInPlan else {
@@ -136,7 +136,7 @@ extension TopicSettings {
       ? LF("folders.settings.titles.teamAiTitlesLeft", setting.left, setting.libraryLimit)
       : LF("folders.settings.titles.aiTitlesLeftMonth", setting.left, setting.libraryLimit)
     guard let reset = setting.resetDate else { return left }
-    // Limit se obnovuje o půlnoci UTC, datum se proto ukazuje v UTC.
+    // The limit resets at midnight UTC, so the date is shown in UTC.
     let format = DateFormatter()
     format.locale = Locale(identifier: AppLanguage.current)
     format.timeZone = TimeZone(identifier: "UTC")
@@ -144,7 +144,7 @@ extension TopicSettings {
     format.timeStyle = .none
     return left + " " + LF("folders.settings.titles.limitResets", format.string(from: reset))
   }
-  /// Před zapnutím AI názvu: co se posílá, komu, že se zpracuje v EU a že jde vypnout; změna textu = nová verze `aiTitleNotice`.
+  /// Before turning on AI titles: what is sent, to whom, that it is processed in the EU and that it can be turned off; changing the text = new `aiTitleNotice` version.
   func confirmAITitle() -> Bool {
     ask(
       L("folders.settings.titles.suggestSessionTitlesAi"),

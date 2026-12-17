@@ -1,6 +1,6 @@
 import AppKit
 
-/// Podsložka cloudové složky ze serveru; parent nil = první úroveň, nejvýš dvě úrovně.
+/// Subfolder of a cloud folder from the server; parent nil = first level, at most two levels.
 struct CloudSubfolder: Codable, Equatable {
   let id: UUID
   var parent: UUID?
@@ -8,7 +8,7 @@ struct CloudSubfolder: Codable, Equatable {
   var revision: String
 }
 
-/// Podsložka v odpovědi API (revize jako řetězec nebo číslo).
+/// Subfolder in the API response (revision as a string or a number).
 struct RemoteSubfolder: Decodable {
   let id: UUID
   let parent_id: UUID?
@@ -19,8 +19,8 @@ struct RemoteSubfolder: Decodable {
 
 let maxSubfolders = 500
 
-/// Pravidla názvu stejná jako na serveru (web/lib/subfolder-model.ts).
-/// Vstup od uživatele se před kontrolou převede do NFC a ořízne.
+/// Name rules are the same as on the server (web/lib/subfolder-model.ts).
+/// User input is converted to NFC and trimmed before the check.
 func cleanSubfolderName(_ value: String) -> String {
   value.precomposedStringWithCanonicalMapping.trimmingCharacters(in: .whitespacesAndNewlines)
 }
@@ -31,18 +31,18 @@ func validSubfolderName(_ name: String) -> Bool {
     && !name.hasPrefix(" ") && !name.hasSuffix(" ") && !name.unicodeScalars.contains(where: { forbidden.contains($0) })
     && !name.hasPrefix(".") && name.lowercased() != "assets"
 }
-/// Přísnější pravidlo jen pro název zadaný uživatelem: do 50 znaků, písmena, číslice, mezera, - a _. Starší názvy dál platí.
+/// Stricter rule only for a name the user types: up to 50 characters, letters, digits, space, - and _. Older names stay valid.
 func validNewSubfolderName(_ name: String) -> Bool {
   let allowed = CharacterSet.letters.union(.decimalDigits).union(.nonBaseCharacters).union(
     CharacterSet(charactersIn: " -_"))
   return validSubfolderName(name) && name.count <= 50 && name.unicodeScalars.allSatisfy { allowed.contains($0) }
 }
-/// Porovnání názvů jako výchozí svazek macOS (bez ohledu na velikost písmen a skládání znaků).
+/// Compares names like the default macOS volume (ignoring case and character composition).
 func subfolderNameKey(_ name: String) -> String {
   name.precomposedStringWithCanonicalMapping.folding(options: [.caseInsensitive], locale: nil)
 }
 
-/// Platná část stromu: známý rodič první úrovně, platné a v rodiči unikátní názvy; zbytek se zahodí.
+/// The valid part of the tree: a known first-level parent, valid names unique within the parent; the rest is dropped.
 func validSubfolderTree(_ list: [CloudSubfolder]) -> [CloudSubfolder] {
   var seen = Set<UUID>()
   var names = Set<String>()
@@ -61,7 +61,7 @@ func validSubfolderTree(_ list: [CloudSubfolder]) -> [CloudSubfolder] {
   }
   return result
 }
-/// Strom v pořadí zobrazení: první úroveň podle názvu, pod každou její děti.
+/// The tree in display order: first level by name, each followed by its children.
 func orderedSubfolders(_ list: [CloudSubfolder]) -> [(CloudSubfolder, Int)] {
   func sorted(_ items: [CloudSubfolder]) -> [CloudSubfolder] {
     items.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
@@ -71,7 +71,7 @@ func orderedSubfolders(_ list: [CloudSubfolder]) -> [(CloudSubfolder, Int)] {
   }
 }
 
-/// Volba podsložky pro snímání: klíč je ID (cloud) nebo relativní cesta (místní složka).
+/// Subfolder choice for capture: the key is the ID (cloud) or a relative path (local folder).
 struct SubfolderChoice: Equatable {
   let key: String
   let name: String
@@ -79,7 +79,7 @@ struct SubfolderChoice: Equatable {
   let parent: String?
 }
 
-/// Místní podsložky do hloubky 2 (bez assets a skrytých položek).
+/// Local subfolders up to depth 2 (without assets and hidden items).
 func localSubfolders(_ base: URL) -> [SubfolderChoice] {
   func children(_ url: URL) -> [URL] {
     let list =
@@ -105,7 +105,7 @@ func localSubfolders(_ base: URL) -> [SubfolderChoice] {
   return Array(result.prefix(maxSubfolders))
 }
 
-/// Podsložky složky pro výběr ve snímání.
+/// Subfolders of the folder for the capture picker.
 func subfolderChoices(_ topic: Topic) -> [SubfolderChoice] {
   if topic.cloudFolderID != nil {
     return orderedSubfolders(topic.subfolders ?? []).map {
@@ -120,20 +120,20 @@ func subfolderChoices(_ topic: Topic) -> [SubfolderChoice] {
   return localSubfolders(base)
 }
 
-/// Čitelná cesta podsložky „Rodič › Dítě“; neznámý klíč je nil.
+/// Readable subfolder path "Parent › Child"; an unknown key is nil.
 func subfolderPath(_ key: String?, in topic: Topic) -> String? {
   guard let key, let choice = subfolderChoices(topic).first(where: { $0.key == key }) else { return nil }
   let parent = choice.parent.flatMap { p in subfolderChoices(topic).first { $0.key == p }?.name }
   return [parent, choice.name].compactMap { $0 }.joined(separator: " › ")
 }
 
-/// Relativní cesta místní podsložky: jen platné názvy, nejvýš dvě úrovně, bez `..`.
+/// Relative path of a local subfolder: only valid names, at most two levels, no `..`.
 func validLocalSubfolderPath(_ path: String) -> Bool {
   let parts = path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
   return (1...2).contains(parts.count) && parts.allSatisfy(validSubfolderName)
 }
 
-/// Adresář, kam se uloží nová relace místní složky; podsložka se v případě potřeby vytvoří.
+/// Directory where a new session of a local folder is saved; the subfolder is created if needed.
 func localSubfolderDirectory(_ topic: Topic, _ key: String?) throws -> URL {
   guard let key, topic.cloudFolderID == nil else { return topic.destination }
   guard validLocalSubfolderPath(key) else { throw CloudFailure(L("folders.subfolders.invalidSubfolderName")) }
@@ -142,7 +142,7 @@ func localSubfolderDirectory(_ topic: Topic, _ key: String?) throws -> URL {
   return url
 }
 
-/// Naposledy zvolená podsložka podle složky.
+/// Last chosen subfolder per folder.
 enum LastSubfolder {
   static let key = "lastSubfolder"
   static func get(_ topic: Topic) -> String? {

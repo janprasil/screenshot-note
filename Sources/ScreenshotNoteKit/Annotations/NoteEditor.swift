@@ -1,12 +1,12 @@
 import AppKit
 
-// Komentář anotace: plovoucí pole nad tvarem, rozbalitelné na víceřádkový Markdown.
+// Annotation comment: a floating field over the shape, expandable to multi-line Markdown.
 
-/// Text view rozbaleného komentáře: ⌘Enter potvrdí, Esc zruší, Enter vloží řádek.
+/// Text view of the expanded comment: ⌘Enter confirms, Esc cancels, Enter inserts a line.
 final class NoteTextView: NSTextView {
   var onConfirm: (() -> Void)?
   var onCancel: (() -> Void)?
-  /// Klik do zamčeného pole (text s Markdownem) otevře Markdown editor.
+  /// A click into the locked field (text with Markdown) opens the Markdown editor.
   var onLockedClick: (() -> Void)?
   override func mouseDown(with event: NSEvent) {
     if !isEditable, let onLockedClick {
@@ -35,7 +35,7 @@ final class NoteTextView: NSTextView {
   }
 }
 
-/// Plovoucí editor komentáře: ikona, pole, rozbalení na Markdown a potvrzení.
+/// Floating comment editor: icon, field, expanding to Markdown and confirming.
 final class NoteEditorBox: NSView {
   static let collapsedHeight: CGFloat = 34, expandedHeight: CGFloat = 150
   let field = NSTextField(frame: .zero)
@@ -45,9 +45,9 @@ final class NoteEditorBox: NSView {
   let expandButton = NSButton(frame: .zero)
   let doneButton = NSButton(frame: .zero)
   private(set) var expanded = false
-  /// V panelu editoru: jen víceřádkové pole přes celou plochu, ovládání dává panel.
+  /// In the editor panel: only the multi-line field over the whole area; the panel provides the controls.
   private(set) var embedded = false
-  /// Pole v panelu: stejné jako poznámka ke snímku (4 řádky, ≡ otevře Markdown editor).
+  /// Field in the panel: the same as the screenshot note (4 lines, ≡ opens the Markdown editor).
   private(set) var area: MarkdownTextArea?
   func embed() {
     let text = value
@@ -126,7 +126,7 @@ final class NoteEditorBox: NSView {
     layoutParts()
   }
   required init?(coder: NSCoder) { nil }
-  // Klik do plochy pole (mimo prvky) nesmí propadnout do plátna, to by komentář zavřelo.
+  // A click into the field's area (outside its controls) must not fall through to the canvas, which would close the comment.
   override func mouseDown(with event: NSEvent) {
     if embedded { return }
     window?.makeFirstResponder(editor)
@@ -142,9 +142,9 @@ final class NoteEditorBox: NSView {
       self.layer?.borderColor = AppPalette.accent.withAlphaComponent(0.55).cgColor
     }
   }
-  /// Text rozbaleného editoru; mimo okno se drží stranou (NSTextView bez okna sahá na vstupní metody).
+  /// Text of the expanded editor; while out of a window it is kept aside (NSTextView without a window reaches for input methods).
   private var detachedText = ""
-  /// Sbalené pole ukazuje víceřádkový text na jednom řádku; beze změny v poli se ukládá původní text s řádky.
+  /// The collapsed field shows multi-line text on one line; if the field is unchanged, the original text with its lines is saved.
   private var fullText = "", collapsedDisplay = ""
   static func oneLine(_ text: String) -> String {
     text.components(separatedBy: .newlines).filter { !$0.isEmpty }.joined(separator: " ")
@@ -160,7 +160,7 @@ final class NoteEditorBox: NSView {
     super.viewDidMoveToWindow()
     if window != nil, area == nil, expanded, textView.string != detachedText { textView.string = detachedText }
   }
-  /// Aktuální text: z rozbaleného editoru, jinak z jednořádkového pole.
+  /// Current text: from the expanded editor, otherwise from the one-line field.
   var value: String { expanded ? markdown : (field.stringValue == collapsedDisplay ? fullText : field.stringValue) }
   var editor: NSView { expanded ? textView : field }
   @objc func toggleExpanded() {
@@ -206,13 +206,13 @@ final class NoteEditorBox: NSView {
 }
 
 extension DrawingView {
-  /// Velikost odznaku: roste s obrázkem, aby číslo bylo čitelné i u velkých snímků.
+  /// Badge size: grows with the image so the number stays readable on large screenshots.
   func badgeSize(_ mark: Mark) -> CGFloat {
     max(24, mark.width * 6, round(min(viewport.width, viewport.height) * 0.03))
   }
-  /// Tlačítko „Komentář“ u vybraného tvaru v nástroji Výběr.
+  /// The "Comment" button on the shape selected with the Select tool.
   func updateNoteButton() {
-    // Bez okna (testy, export) se tlačítko nevytváří.
+    // No button without a window (tests, export).
     noteHost?.refresh()
     guard window != nil, noteHost == nil, tool == .select, elementField == nil, editingIndex == nil, let i = selected,
       marks.indices.contains(i)
@@ -243,7 +243,7 @@ extension DrawingView {
     origin.x = max(bounds.minX + 4, min(origin.x, bounds.maxX - button.frame.width - 4))
     button.setFrameOrigin(origin)
   }
-  /// Obrys anotace na obrazovce včetně otočení; tlačítko ani pole ho nepřekryjí.
+  /// Annotation outline on screen including rotation; neither the button nor the field covers it.
   func noteAnchorRect(_ mark: Mark) -> NSRect {
     let corners = selectionCorners(mark)
     let xs = corners.map(\.x)

@@ -1,15 +1,15 @@
 import AppKit
 
-/// Složka nabízená akcím Zkratek; jen složky s místním adresářem.
+/// Folder offered to Shortcuts actions; only folders with a local directory.
 public struct AppFolder: Equatable {
   public let id: String
   public let name: String
 }
 
-/// Výsledek jednoho snímku; akce Zkratek čeká, až snímek dorazí do relace.
+/// Result of one capture; the Shortcuts action waits until the screenshot reaches the session.
 enum CaptureOutcome { case captured, cancelled, busy, failed }
 
-/// Akce appky pro App Intents (executable target); stejné cesty jako menu a zkratky.
+/// App actions for App Intents (executable target); the same paths as the menu and the hotkeys.
 @MainActor public enum AppActions {
   public enum Failure: Error, CustomLocalizedStringResourceConvertible {
     case notReady, unknownFolder, busy, cancelled, captureFailed, recordingFailed, recordingCancelled
@@ -37,7 +37,7 @@ enum CaptureOutcome { case captured, cancelled, busy, failed }
     let app = try delegate()
     if let folderID = request.folderID { _ = try topic(folderID) }
     try Task.checkCancellation()
-    // Zastavená zkratka zavře výběr oblasti; pořízený snímek už doručí.
+    // A stopped shortcut closes the region selection; a screenshot already taken is still delivered.
     let outcome = await withTaskCancellationHandler {
       await withCheckedContinuation { continuation in
         app.capture(full: full, request: request) { continuation.resume(returning: $0) }
@@ -52,7 +52,7 @@ enum CaptureOutcome { case captured, cancelled, busy, failed }
     case .failed: throw Failure.captureFailed
     }
   }
-  /// Čeká na začátek záznamu (po nastavení nebo odpočtu), ne na jeho konec; zrušená zkratka čekající záznam zastaví.
+  /// Waits for the recording to start (after setup or countdown), not for it to end; a cancelled shortcut stops a pending recording.
   public static func record(request: CaptureRequest, maxSeconds: Int?, immediate: Bool) async throws {
     let app = try delegate()
     guard !app.isBusy else { throw Failure.busy }
@@ -60,7 +60,7 @@ enum CaptureOutcome { case captured, cancelled, busy, failed }
     try Task.checkCancellation()
     let outcome: RecordingController.StartOutcome = await withTaskCancellationHandler {
       await withCheckedContinuation { continuation in
-        // Výsledek přijde právě jednou: ze záznamu, nebo hned, když se záznam vůbec nespustil.
+        // The result comes exactly once: from the recording, or right away when the recording did not start at all.
         var resumed = false
         let finish = { (value: RecordingController.StartOutcome) in
           if !resumed {
@@ -71,11 +71,11 @@ enum CaptureOutcome { case captured, cancelled, busy, failed }
         app.startRecording(
           request: request, maxDuration: maxSeconds.map { TimeInterval(max(1, $0)) }, immediate: immediate,
           started: finish)
-        // Bez oprávnění k záznamu obrazovky zůstane stav idle a appka ukáže vlastní chybu.
+        // Without screen recording permission the state stays idle and the app shows its own error.
         if app.recording.state == .idle { finish(.failed) }
       }
     } onCancel: {
-      // Jen nastavení nebo odpočet; běžící záznam už zkratce nepatří.
+      // Only setup or countdown; a running recording no longer belongs to the shortcut.
       Task { @MainActor in if [.preparing, .counting].contains(app.recording.state) { app.recording.stop() } }
     }
     switch outcome {
@@ -92,13 +92,13 @@ enum CaptureOutcome { case captured, cancelled, busy, failed }
   public static func openFolder(_ id: String) throws {
     let app = try delegate()
     let folder = try topic(id)
-    // Přesunutou složku znovu nevytvářet, jinak by zmizelo upozornění „Chybí adresář složky“.
+    // Do not recreate a moved folder, otherwise the "folder directory missing" warning would disappear.
     guard !FolderDialogs.isMissing(folder) else { throw Failure.unknownFolder }
     try app.openFolderPath(folder.folder)
   }
 
   private static func delegate() throws -> AppDelegate {
-    // Bez dokončeného startu (nastavení, menu) by akce narazila na neinicializovaný stav.
+    // Before startup finishes (setup, menu) the action would hit uninitialized state.
     guard let app = NSApp.delegate as? AppDelegate, app.settings != nil else { throw Failure.notReady }
     return app
   }

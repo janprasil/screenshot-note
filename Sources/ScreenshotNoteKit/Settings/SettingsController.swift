@@ -10,10 +10,9 @@ final class SettingsController: NSObject {
   let captureSound = NSSwitch()
   let releaseCandidates = NSButton(checkboxWithTitle: L("settings.includeReleaseCandidates"), target: nil, action: nil)
   var hotkeys: Hotkeys
-  /// Otevře průvodce prvním spuštěním.
   var showGuide: (() -> Void)?
   let topicSettings = TopicSettings()
-  /// Řádek iPhone a okno párování jen v buildech s flagem.
+  /// The iPhone row and the pairing window only in builds with the flag.
   private lazy var linkPairing = LinkPairingWindow()
   private let phoneDetail = designLabel(
     "", NSRect(x: 78, y: 0, width: 330, height: 20), size: 11, color: AppPalette.secondary)
@@ -33,10 +32,10 @@ final class SettingsController: NSObject {
       presentAppWindow(w)
       return
     }
-    // Řádek aktualizací jen u buildů s feedem; ostatní řádky se posunou nahoru.
+    // The updates row only in builds with a feed; the other rows move up.
     let updates = Updates.shared.isRunning
     let lower: CGFloat = (updates ? 82 : 0) + 82
-    // Řádek iPhone je pod zkratkami; řádky nad ním se posunou nahoru.
+    // The iPhone row is under the hotkeys; the rows above it move up.
     let phone = LinkFeature.enabled
     let extra = lower + (phone ? 82 : 0)
     window = ScreenshotPanel(
@@ -162,7 +161,7 @@ final class SettingsController: NSObject {
   @objc func showPhones() { linkPairing.show() }
   private func updatePhoneDetail() {
     guard LinkFeature.enabled else { return }
-    // Export designu nesmí založit skutečné ID Macu.
+    // The design export must not create a real Mac ID.
     let count = isExportingDesign ? 1 : LinkHost.shared.pairedDevices.count
     phoneDetail.stringValue = LF("settings.connectionScreenshotNoteIphone", count)
   }

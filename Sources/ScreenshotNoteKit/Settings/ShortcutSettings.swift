@@ -52,7 +52,7 @@ final class ShortcutButton: AppButton {
   }
 }
 
-/// Uloží zkratku, když nekoliduje s ostatními a jde zaregistrovat; jinak ukáže chybu a vrátí false.
+/// Saves the hotkey when it does not collide with the others and can be registered; otherwise shows an error and returns false.
 func assignShortcut(_ id: Int, _ candidate: Shortcut, hotkeys: Hotkeys) -> Bool {
   let others = (1...3).filter { $0 != id }.map(Shortcut.load)
   guard !others.contains(where: { candidate.key == $0.key && candidate.modifiers == $0.modifiers }) else {
@@ -108,7 +108,7 @@ final class ShortcutSettings: ModalDialog {
       shortcutButtons.append(button)
       view.addSubview(DesignDivider(NSRect(x: 28, y: y - 16, width: 564, height: 1)))
     }
-    // Přepínač mezi zkratkami macOS (⇧⌘4/3/5) a výchozími zkratkami aplikace.
+    // Switch between the macOS hotkeys (⇧⌘4/3/5) and the app's default hotkeys.
     view.addSubview(
       designLabel(L("common.macosShortcuts"), NSRect(x: 28, y: 118, width: 290, height: 23), size: 14, weight: .medium))
     macHint = designLabel("", NSRect(x: 28, y: 72, width: 300, height: 44), size: 11, color: AppPalette.secondary)

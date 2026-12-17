@@ -77,6 +77,19 @@ func outboxDispositionTableTests() {
   )
 }
 
+/// The shared reason.txt write of every park path: written next to the parked item; a missing directory only logs.
+func writeParkedReasonTests() {
+  let dir = fm.temporaryDirectory.appendingPathComponent("ScreenshotNote-ParkedReason-" + UUID().uuidString)
+  try! fm.createDirectory(at: dir, withIntermediateDirectories: true)
+  defer { try? fm.removeItem(at: dir) }
+  writeParkedReason("Důvod „x“", to: dir)
+  assert((try? String(contentsOf: dir.appendingPathComponent("reason.txt"), encoding: .utf8)) == "Důvod „x“")
+  let missing = dir.appendingPathComponent("missing")
+  writeParkedReason("y", to: missing)
+  assert(!fm.fileExists(atPath: missing.appendingPathComponent("reason.txt").path))
+  print("PASS: parked reason is written next to the parked item; a missing directory leaves no file")
+}
+
 /// Odložené nálezy z review fáze 2: souběh úprav, identita mazaných příloh, fronta po účtech, device_forbidden, nezapsané odložení.
 @MainActor func outboxFollowupTests() async throws {
   let language = AppLanguage.override

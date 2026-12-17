@@ -118,7 +118,6 @@ final class CloudFolders {
   private(set) var records: [CloudFolderRecord] = []
   private(set) var account: (UUID, String)?
   private(set) var readable = true
-  var isReadable: Bool { readable }
   var syncing = false
   // Adresáře podsložek podle kořene z posledního průchodu.
   var resolvedSubfolders: [String: [UUID: URL]] = [:]
@@ -602,7 +601,7 @@ final class CloudFolders {
     }
     return true
   }
-  func say(_ message: String) {
+  func notify(_ message: String) {
     messages.append(message)
     if messages.count > 5 { messages.removeFirst() }
   }

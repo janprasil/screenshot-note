@@ -77,7 +77,7 @@ extension CloudFolders {
     }
     defer {
       if kept > 0 {
-        say(
+        notify(
           LF(
             "Smazání ve složce %@ zůstává jen na tomto Macu: cizí relace v týmové složce smí do Koše přesunout jen autor nebo správce.",
             topic.displayName))
@@ -318,7 +318,7 @@ extension CloudFolders {
       if !ask && location == nil && record.confirmed != true, let post = onTrashedQuietly {
         post(next, topic)
       } else {
-        say(LF("Relace „%@“ přesunuta do Koše na webu (lze obnovit 30 dní).", record.title))
+        notify(LF("Relace „%@“ přesunuta do Koše na webu (lze obnovit 30 dní).", record.title))
       }
     }
     var remaining = active.filter {
@@ -360,7 +360,6 @@ extension CloudFolders {
     next.askDelete = nil
     return next
   }
-  func notify(_ message: String) { say(message) }
   /// Relace smazané z disku, které čekají na potvrzení, po složkách.
   var deletePrompts: [(Topic, [SessionRecord])] {
     let asking = SessionIndex.shared.all.filter { $0.askDelete == true && $0.held != true }
@@ -399,7 +398,7 @@ extension CloudFolders {
       _ = try await send(
         endpoint, "/api/v1/sessions/" + id.uuidString.lowercased() + "/restore", "POST", c.token, Data("{}".utf8))
     } catch {
-      say((error as? CloudFailure)?.message ?? error.localizedDescription)
+      notify((error as? CloudFailure)?.message ?? error.localizedDescription)
       return false
     }
     await refresh(c)

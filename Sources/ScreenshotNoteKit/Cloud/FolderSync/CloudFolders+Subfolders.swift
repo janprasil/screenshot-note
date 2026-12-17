@@ -159,7 +159,7 @@ extension CloudFolders {
         try? recycle(url)
       } else {
         let text = LF("Podsložka %@ už v cloudu není. Místní soubory v ní zůstaly.", url.lastPathComponent)
-        if !messages.contains(text) { say(text) }
+        if !messages.contains(text) { notify(text) }
       }
     }
   }
@@ -291,7 +291,7 @@ extension CloudFolders {
     func back(_ record: SessionRecord, _ message: String?) {
       let expected = container(record.subfolder, base: base)
       _ = relocate(record, from: expected, to: expected, base: base)
-      if let message, !messages.contains(message) { say(message) }
+      if let message, !messages.contains(message) { notify(message) }
     }
     func patch(_ id: String, _ subfolder: UUID?, _ revision: String) {
       if let i = active.firstIndex(where: { $0.id.uuidString.lowercased() == id }) {
@@ -357,7 +357,7 @@ extension CloudFolders {
         _ = relocate(moved, from: expected, to: container(moved.subfolder, base: base), base: base)
         patch(record.id, current.subfolder_id, current.location_revision.value)
         let text = LF("Relaci „%@“ mezitím přesunul někdo jiný. Je tam, kde ji má cloud.", record.title)
-        if !messages.contains(text) { say(text) }
+        if !messages.contains(text) { notify(text) }
       } catch let failure as CloudFailure where failure.status == 409 && failure.code == .sessionTrashed {
         continue
       } catch let failure as CloudFailure where failure.isRoleForbidden {

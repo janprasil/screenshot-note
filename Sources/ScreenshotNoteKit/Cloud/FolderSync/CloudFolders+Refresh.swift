@@ -283,7 +283,7 @@ extension CloudFolders {
           case .unknown?, nil: continue
           case .retention?:
             index.remove(record)
-            say(
+            notify(
               LF(
                 "Relaci „%@“ nelze obnovit: cloudová kopie byla smazána po konci předplatného. Místní soubory zůstávají.",
                 record.title))
@@ -293,7 +293,7 @@ extension CloudFolders {
         }  // Cizí relaci v týmu obnovit nelze; soubory zůstanou a znovu se to nezkouší.
         catch let failure as CloudFailure where failure.isRoleForbidden {
           index.remove(record)
-          say(
+          notify(
             LF(
               "Relaci „%@“ nelze obnovit v cloudu: v týmové složce ji smí obnovit jen autor nebo správce. Místní soubory zůstávají.",
               record.title))
@@ -319,14 +319,14 @@ extension CloudFolders {
           let text = LF(
             "Cloudová kopie byla smazána po konci předplatného, místní soubory jsou v koši složky %@ (.trash).",
             topic.displayName)
-          if !messages.contains(text) { say(text) }
+          if !messages.contains(text) { notify(text) }
           onRetained?(topic)
         }
         if blocked > 0 {
           let text = LF(
             "Relace ve složce %@ není v cloudu dostupná, místní soubory jsou v koši složky (.trash).", topic.displayName
           )
-          if !messages.contains(text) { say(text) }
+          if !messages.contains(text) { notify(text) }
         }
       }
       // Nejdřív dosud nekontrolované, pak nejdéle nekontrolované; pořadí indexu rozhoduje při shodě.

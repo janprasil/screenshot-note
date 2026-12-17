@@ -9,13 +9,12 @@ import ScreenshotNoteLink
 
 func remoteIndicatorTests() {
   // Remote screenshot indicator: a prompt, approval for 10 min, without an answer a decline.
-  let saved = (
-    UserDefaults.standard.object(forKey: RemoteSettings.confirmKey),
-    UserDefaults.standard.object(forKey: RemoteSettings.soundKey)
-  )
+  // Own suite: a failed assert kills the process before any defer, so the app's settings stay untouched.
+  let suite = "ScreenshotNoteTests.\(UUID().uuidString)"
+  RemoteSettings.defaults = UserDefaults(suiteName: suite)!
   defer {
-    UserDefaults.standard.set(saved.0, forKey: RemoteSettings.confirmKey)
-    UserDefaults.standard.set(saved.1, forKey: RemoteSettings.soundKey)
+    RemoteSettings.defaults.removePersistentDomain(forName: suite)
+    RemoteSettings.defaults = .standard
   }
   RemoteSettings.shutterSound = false
   let hud = RemoteHUD()

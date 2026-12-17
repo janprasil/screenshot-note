@@ -4,15 +4,17 @@ import ScreenshotNoteLink
 /// Settings for remote screenshots from an iPhone.
 enum RemoteSettings {
   static let confirmKey = "remoteConfirmEachShot", soundKey = "remoteShutterSound"
+  /// Tests swap in their own suite: the test host shares the app's bundle id and its defaults.
+  static var defaults = UserDefaults.standard
   /// The Mac asks before each iPhone screenshot; off by default.
   static var confirmEach: Bool {
-    get { UserDefaults.standard.bool(forKey: confirmKey) }
-    set { UserDefaults.standard.set(newValue, forKey: confirmKey) }
+    get { defaults.bool(forKey: confirmKey) }
+    set { defaults.set(newValue, forKey: confirmKey) }
   }
   /// Shutter sound after an iPhone screenshot; on by default.
   static var shutterSound: Bool {
-    get { UserDefaults.standard.object(forKey: soundKey) as? Bool ?? true }
-    set { UserDefaults.standard.set(newValue, forKey: soundKey) }
+    get { defaults.object(forKey: soundKey) as? Bool ?? true }
+    set { defaults.set(newValue, forKey: soundKey) }
   }
 }
 

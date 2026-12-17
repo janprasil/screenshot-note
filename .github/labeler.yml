@@ -1,0 +1,19 @@
+# Critical zones: a pull request that touches them needs Jan's explicit approval before merge.
+kritická zóna:
+  - changed-files:
+      - any-glob-to-any-file:
+          # Cloud sync and sign-in tokens.
+          - Sources/ScreenshotNoteKit/Cloud/**
+          # iPhone pairing.
+          - Sources/ScreenshotNoteKit/Link/**
+          # Browser extension and native messaging.
+          - Sources/ScreenshotNoteKit/BrowserBridge/**
+          - Sources/ScreenshotNoteBridge/**
+          - Sources/BridgeWire/**
+          # Release, signing, updates and CI.
+          - .github/**
+          - build.sh
+          - scripts/**
+          - Info.plist
+          - Package.swift
+          - Package.resolved

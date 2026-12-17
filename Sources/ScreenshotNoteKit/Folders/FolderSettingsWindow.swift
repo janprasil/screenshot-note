@@ -1,0 +1,770 @@
+import AppKit
+
+final class StarButton: AppButton {
+  var isOn = false { didSet { needsDisplay = true } }
+  override func draw(_ dirtyRect: NSRect) {
+    if hovered || isHighlighted {
+      AppPalette.raised.setFill()
+      NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 8, yRadius: 8).fill()
+    }
+    let symbol = NSImage(systemSymbolName: isOn ? "star.fill" : "star", accessibilityDescription: nil)?
+      .withSymbolConfiguration(.init(pointSize: 16, weight: .medium))
+    drawAdaptiveSymbol(
+      symbol, in: NSRect(x: bounds.midX - 9, y: bounds.midY - 9, width: 18, height: 18),
+      color: isOn ? .systemYellow : AppPalette.secondary)
+  }
+}
+final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, NSWindowDelegate {
+  /// O kolik je okno vyšší než původních 620 px; horní část formuláře se posouvá o stejnou hodnotu.
+  static let lift: CGFloat = 32
+  var window: NSWindow!
+  var list = Topics.all
+  var editingID: String?
+  let table = NSTableView()
+  private let connection: () -> CloudConnection?
+  var signedIn: Bool { connection()?.ownerID != nil }
+  var rows: [Topic] { list }
+  // Náhledy designu nemění skutečnou výchozí složku.
+  var previewDefaultID: String?
+  var defaultID: String { previewDefaultID ?? Topics.defaultTopic.id }
+  init(connection: @escaping () -> CloudConnection? = { CloudLibrary.shared.connection }) {
+    self.connection = connection
+  }
+  var editingCloud: Bool { list.first { $0.id == editingID }?.cloudFolderID != nil }
+  private(set) var deleteButton: AppButton!
+  // Viditelné jen u cloudové složky, kde uživatel dotaz před smazáním vypnul.
+  let askBeforeDelete = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+  private(set) var syncButton: AppButton!
+  let syncMenuButton = SplitChevronButton()
+  private var saveButton: AppButton!
+  private var addButton: AppButton!
+  var templateButton: AppButton!
+  private var chooseFolderButton: AppButton!
+  private(set) var pencil: AppButton!
+  let star = StarButton()
+  private let nameShell = AdaptiveInputBackground(frame: .zero)
+  private let nameClick = NSClickGestureRecognizer()
+  var fileLabel: NSTextField!
+  private(set) var syncCaption: NSTextField!
+  // Náhled stromu podsložek; spravuje se ve snímání nebo na webu.
+  let name = CenteredTextField(), detail = CenteredTextField(), folder = CenteredTextField(), file = CenteredTextField()
+  var template = defaultMarkdownTemplate
+  var fileTemplate: String?
+  var commentTemplate: String?
+  var imageTemplate: String?
+  var pendingDefault = false
+  // Nová složka dostane kopii výchozích šablon.
+  var defaults = TemplateDefaults.shared
+  let saveStatus = NSTextField(labelWithString: "")
+  // Politika kontextu z prohlížeče; uloží se spolu se složkou.
+  var contextPolicy = ContextPolicy()
+  let contextToggle = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+  private(set) var contextButton: AppButton!
+  private(set) var contextCaption: NSTextField!
+  // AI návrh názvu jen u cloudové složky; mění ho vlastník nebo správce, platí hned na serveru.
+  let aiTitleToggle = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+  // Ikona s vysvětlením, proč je přepínač AI názvů vypnutý.
+  let aiTitleInfo = NSImageView()
+  // Výchozí název relace bez názvu; u cloudové složky platí hned na serveru, u místní s uložením.
+  private(set) var defaultTitleButton: AppButton!
+  var defaultTitleValue: String? = nil
+  let mode = NSPopUpButton()
+  // Stav formuláře po načtení složky; rozdíl znamená neuložené změny.
+  private var loadedForm: [String]?
+  // Zapínání AI názvu čeká na server; mezitím přepínač drží zvolenou hodnotu.
+  var pendingAITitle: (id: String, value: Bool)?
+  // AI nastavení a limit složky se dotáže nejvýš jednou za otevření okna; chyba dotaz uvolní.
+  var aiTitleRequested = Set<String>()
+  // Poslední známý limit AI názvů podle složky.
+  var aiTitleSettings: [String: CloudFolders.AITitleSetting] = [:]
+  func show(present: Bool = true, reload: Bool = true) {
+    resetAITitleSettings()
+    if let w = window {
+      if !isExportingDesign && reload { list = Topics.all }
+      reloadFolders()
+      if present { presentAppWindow(w) }
+      return
+    }
+    if !isExportingDesign && reload { list = Topics.all }
+    window = ScreenshotPanel(
+      contentRect: NSRect(x: 0, y: 0, width: 900, height: 620 + Self.lift),
+      styleMask: [.titled, .closable, .nonactivatingPanel], backing: .buffered, defer: false)
+    window.title = L("Konfigurace")
+    window.isReleasedWhenClosed = false
+    window.delegate = self
+    let view = installDesignRoot(window, headerHeight: 108)
+    let sidebar = DesignSurface(frame: NSRect(x: 0, y: 0, width: 240, height: 620 + Self.lift), fill: AppPalette.raised)
+    view.addSubview(sidebar)
+    sidebar.addSubview(
+      designLabel(L("Složky"), NSRect(x: 20, y: 562, width: 200, height: 30), size: 19, weight: .semibold))
+    let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("topic"))
+    column.width = 208
+    table.addTableColumn(column)
+    table.headerView = nil
+    table.rowHeight = 58
+    table.intercellSpacing = NSSize(width: 0, height: 3)
+    table.delegate = self
+    table.dataSource = self
+    table.style = .plain
+    table.backgroundColor = AppPalette.raised
+    table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
+    let scroll = NSScrollView(frame: NSRect(x: 12, y: 68, width: 216, height: 478))
+    scroll.drawsBackground = false
+    scroll.hasVerticalScroller = true
+    scroll.autohidesScrollers = true
+    table.frame = NSRect(x: 0, y: 0, width: 216, height: 470)
+    scroll.documentView = table
+    table.frame.size.width = scroll.contentSize.width
+    table.autoresizingMask = [.width]
+    sidebar.addSubview(scroll)
+    // Úzký překryvný posuvník; čára odděluje seznam od tlačítek dole.
+    scroll.scrollerStyle = .overlay
+    scroll.verticalScroller?.controlSize = .small
+    sidebar.addSubview(DesignDivider(NSRect(x: 16, y: 64, width: 208, height: 1)))
+    // Dole jen Nová složka; výchozí název a šablony jsou v menu „⋯“.
+    addButton = styledButton(
+      L("Nová složka"), symbol: "plus", frame: NSRect(x: 16, y: 16, width: 160, height: 34), target: self,
+      action: #selector(addTopic))
+    sidebar.addSubview(addButton)
+    let more = styledButton(
+      "", symbol: "ellipsis", role: .quiet, frame: NSRect(x: 184, y: 16, width: 40, height: 34), target: self,
+      action: #selector(showDefaultsMenu(_:)))
+    more.toolTip = L("Výchozí název a šablony")
+    more.setAccessibilityLabel(L("Výchozí název a šablony"))
+    sidebar.addSubview(more)
+    // Název je nadpis; tužka nebo klik ho přepne do úprav.
+    nameShell.isHidden = true
+    view.addSubview(nameShell)
+    name.isBordered = false
+    name.drawsBackground = false
+    name.font = .systemFont(ofSize: 23, weight: .semibold)
+    name.textColor = .labelColor
+    name.usesSingleLineMode = true
+    name.lineBreakMode = .byTruncatingTail
+    name.isEditable = false
+    name.isSelectable = false
+    name.delegate = self
+    name.placeholderString = L("Název složky")
+    nameClick.target = self
+    nameClick.action = #selector(beginNameEdit)
+    name.addGestureRecognizer(nameClick)
+    view.addSubview(name)
+    pencil = styledButton(
+      "", symbol: "pencil", role: .quiet, frame: .zero, target: self, action: #selector(beginNameEdit))
+    pencil.toolTip = L("Přejmenovat složku")
+    pencil.setAccessibilityLabel(pencil.toolTip)
+    view.addSubview(pencil)
+    star.target = self
+    star.action = #selector(toggleDefault)
+    star.role = .quiet
+    view.addSubview(star)
+    view.addSubview(
+      designLabel(
+        L("Určete, kam a jak se budou relace ukládat."), NSRect(x: 272, y: 530, width: 560, height: 22), size: 12,
+        color: AppPalette.secondary))
+    view.addSubview(sectionLabel(L("Popis"), NSRect(x: 272, y: 478, width: 600, height: 18)))
+    inputShell(detail, frame: NSRect(x: 272, y: 436, width: 600, height: 36), in: view)
+    detail.placeholderString = L("Krátký popis pro snazší výběr")
+    view.addSubview(sectionLabel(L("Složka"), NSRect(x: 272, y: 406, width: 600, height: 18)))
+    inputShell(folder, frame: NSRect(x: 272, y: 364, width: 450, height: 36), in: view)
+    folder.placeholderString = L("Vyber místní adresář")
+    chooseFolderButton = styledButton(
+      L("Vybrat…"), symbol: "folder", frame: NSRect(x: 736, y: 365, width: 136, height: 34), target: self,
+      action: #selector(chooseFolder))
+    view.addSubview(chooseFolderButton)
+    syncButton = styledButton(
+      L("Synchronizovat s cloudem"), symbol: "icloud.and.arrow.up",
+      frame: NSRect(x: 272, y: 314, width: 250, height: 34), target: self, action: #selector(syncSelected))
+    view.addSubview(syncButton)
+    // Šipka u cloudové složky nabídne synchronizaci hned a odpojení na tomto Macu.
+    syncMenuButton.frame = NSRect(x: 492, y: 314, width: 30, height: 34)
+    syncMenuButton.ink = AppPalette.success
+    syncMenuButton.target = self
+    syncMenuButton.action = #selector(showSyncMenu)
+    syncMenuButton.toolTip = L("Možnosti synchronizace")
+    syncMenuButton.setAccessibilityLabel(L("Možnosti synchronizace"))
+    view.addSubview(syncMenuButton)
+    syncCaption = designLabel("", NSRect(x: 536, y: 320, width: 336, height: 22), size: 11, color: AppPalette.secondary)
+    view.addSubview(syncCaption)
+    view.addSubview(DesignDivider(NSRect(x: 272, y: 296, width: 600, height: 1)))
+    view.addSubview(sectionLabel(L("Ukládání relací"), NSRect(x: 272, y: 266, width: 600, height: 18)))
+    mode.addItems(withTitles: [L("Samostatný Markdown pro každou relaci"), L("Všechny relace v jednom Markdownu")])
+    mode.target = self
+    mode.action = #selector(updateMode)
+    inputShell(mode, frame: NSRect(x: 272, y: 224, width: 600, height: 36), in: view)
+    templateButton = styledButton(
+      L("Šablona Markdownu…"), symbol: "doc.text", frame: NSRect(x: 272, y: 98, width: 192, height: 34), target: self,
+      action: #selector(editTemplate))
+    view.addSubview(templateButton)
+    askBeforeDelete.title = L("Ptát se před smazáním v cloudu")
+    askBeforeDelete.frame = NSRect(x: 272, y: 104, width: 600, height: 22)
+    askBeforeDelete.target = self
+    askBeforeDelete.action = #selector(toggleAskBeforeDelete)
+    askBeforeDelete.isHidden = true
+    view.addSubview(askBeforeDelete)
+    fileLabel = sectionLabel(L("Společný soubor"), NSRect(x: 272, y: 196, width: 600, height: 18))
+    view.addSubview(fileLabel)
+    inputShell(file, frame: NSRect(x: 272, y: 154, width: 600, height: 36), in: view)
+    contextToggle.title = L("Přikládat kontext z prohlížeče")
+    contextToggle.frame = NSRect(x: 272, y: 120, width: 380, height: 22)
+    contextToggle.target = self
+    contextToggle.action = #selector(toggleContext)
+    view.addSubview(contextToggle)
+    contextCaption = designLabel(
+      "", NSRect(x: 292, y: 138, width: 580, height: 16), size: 11, color: AppPalette.secondary)
+    view.addSubview(contextCaption)
+    contextCaption.lineBreakMode = .byTruncatingTail
+    contextButton = styledButton(
+      L("Nastavení kontextu…"), symbol: "slider.horizontal.3", frame: NSRect(x: 476, y: 98, width: 192, height: 34),
+      target: self, action: #selector(editContext))
+    view.addSubview(contextButton)
+    aiTitleToggle.title = L("Navrhovat názvy relací pomocí AI")
+    aiTitleToggle.frame = NSRect(x: 272, y: 122, width: 380, height: 22)
+    aiTitleToggle.target = self
+    aiTitleToggle.action = #selector(toggleAITitle)
+    aiTitleToggle.isHidden = true
+    view.addSubview(aiTitleToggle)
+    aiTitleInfo.image = NSImage(systemSymbolName: "info.circle", accessibilityDescription: L("Nápověda"))
+    aiTitleInfo.contentTintColor = AppPalette.secondary
+    aiTitleInfo.toolTip = L("AI názvy fungují jen u cloudové složky. Nejdřív složku synchronizuj s cloudem.")
+    aiTitleInfo.isHidden = true
+    view.addSubview(aiTitleInfo)
+    defaultTitleButton = styledButton(
+      "", symbol: "textformat", role: .secondary, frame: NSRect(x: 680, y: 98, width: 192, height: 34), target: self,
+      action: #selector(editTopicDefaultTitle))
+    view.addSubview(defaultTitleButton)
+    // Linka ve stejné výšce jako v postranním panelu, tlačítka s odstupem pod ní.
+    view.addSubview(DesignDivider(NSRect(x: 272, y: 64, width: 600, height: 1)))
+    deleteButton = styledButton(
+      L("Smazat složku…"), symbol: "trash", role: .quiet, frame: NSRect(x: 524, y: 16, width: 166, height: 34),
+      target: self, action: #selector(deleteTopic))
+    view.addSubview(deleteButton)
+    // Hláška svisle na středu tlačítek.
+    saveStatus.frame = NSRect(x: 272, y: 25, width: 244, height: 16)
+    saveStatus.font = .systemFont(ofSize: 11)
+    saveStatus.textColor = AppPalette.secondary
+    saveStatus.lineBreakMode = .byTruncatingTail
+    view.addSubview(saveStatus)
+    saveButton = styledButton(
+      L("Uložit složku"), symbol: "checkmark", role: .primary, frame: NSRect(x: 700, y: 16, width: 172, height: 34),
+      target: self, action: #selector(saveTopic))
+    view.addSubview(saveButton)
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(foldersChanged), name: .cloudFoldersChanged, object: nil)
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(syncWorkChanged), name: .folderSyncWorkChanged, object: nil)
+    // Horní část formuláře jde o lift výš; kontext a výchozí název dole tak mají místo nad linkou.
+    for child in view.subviews + sidebar.subviews
+    where child !== sidebar && child.frame.minY >= 150 && child.autoresizingMask.isEmpty {
+      child.frame.origin.y += Self.lift
+    }
+    scroll.frame.size.height += Self.lift
+    reloadFolders()
+    if present { presentAppWindow(window) }
+  }
+  @objc func syncWorkChanged() {
+    reloadTable()
+    updateMode()
+  }
+  @objc func foldersChanged() {
+    resetAITitleSettings()
+    if !isExportingDesign { list = Topics.all }
+    guard window?.isVisible == true else { return }
+    // Rozpracovaná nová složka zůstane otevřená i po změně seznamu.
+    if editingID == nil, loadedForm != nil {
+      table.reloadData()
+      return
+    }
+    if list.contains(where: { $0.id == editingID }) {
+      reloadTable()
+      updateMode()
+    } else {
+      reloadFolders()
+    }
+  }
+  private func reloadTable() {
+    table.reloadData()
+    if let row = rows.firstIndex(where: { $0.id == editingID }) {
+      table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+    }
+  }
+  func reloadFolders() {
+    table.reloadData()
+    let row = rows.firstIndex { $0.id == editingID } ?? (rows.isEmpty ? nil : 0)
+    if let row {
+      table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+      load(rows[row])
+    } else {
+      editingID = nil
+      name.stringValue = ""
+      detail.stringValue = ""
+      folder.stringValue = ""
+      detail.isEnabled = false
+      saveButton?.isEnabled = false
+      folder.isEnabled = false
+      chooseFolderButton?.isEnabled = false
+      layoutHeading()
+      loadedForm = nil
+    }
+    updateMode()
+  }
+  func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
+  func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat { 58 }
+  func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { DesignTopicRow() }
+  func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+    let topic = rows[row]
+    let cell = NSView(frame: NSRect(x: 0, y: 0, width: 208, height: 58))
+    let cloud = topic.cloudFolderID != nil
+    let team = topic.cloudTeam == true
+    let icon = NSImageView(frame: NSRect(x: 10, y: 18, width: 24, height: 22))
+    let copy = topic.detachedCopy == true
+    // Zapínání synchronizace: místo ikony kolečko.
+    if FolderDialogs.working.contains(topic.id) {
+      let spinner = NSProgressIndicator(frame: NSRect(x: 13, y: 20, width: 18, height: 18))
+      spinner.style = .spinning
+      spinner.controlSize = .small
+      spinner.startAnimation(nil)
+      cell.addSubview(spinner)
+      icon.isHidden = true
+    }
+    icon.image = NSImage(
+      systemSymbolName: team ? "person.2" : cloud ? "icloud" : copy ? "person.2.slash" : "icloud.slash",
+      accessibilityDescription: team
+        ? L("Týmová složka")
+        : cloud ? L("Cloudová složka") : copy ? L("Odpojená kopie týmové složky") : L("Lokální složka"))?
+      .withSymbolConfiguration(.init(pointSize: 15, weight: .regular))
+    icon.contentTintColor = cloud ? .systemBlue : copy ? AppPalette.secondary : .systemRed
+    cell.addSubview(icon)
+    if topic.id == defaultID {
+      let badge = NSImageView(frame: NSRect(x: 26, y: 11, width: 13, height: 13))
+      badge.image = NSImage(systemSymbolName: "star.fill", accessibilityDescription: L("Výchozí složka"))?
+        .withSymbolConfiguration(.init(pointSize: 9, weight: .bold))
+      badge.contentTintColor = .systemYellow
+      cell.addSubview(badge)
+    }
+    cell.addSubview(
+      designLabel(topic.displayName, NSRect(x: 46, y: 28, width: 152, height: 21), size: 13, weight: .medium))
+    // Starší vnořená složka má místo popisu varování.
+    let nested = Topics.overlapping(topic, among: list) != nil
+    let secondary =
+      FolderDialogs.working.contains(topic.id)
+      ? L("Zapínám synchronizaci…")
+      : nested
+        ? L("Vnořená složka · změň adresář")
+        : (cloud
+          ? (topic.folder.isEmpty ? L("Bez místního adresáře") : L("Cloud"))
+          : copy ? L("Odpojená kopie") : L("Jen na tomto Macu")) + " · "
+          + (topic.combined ? L("Společný soubor") : L("Samostatné relace"))
+    cell.addSubview(
+      designLabel(
+        secondary, NSRect(x: 46, y: 9, width: 152, height: 18), size: 10,
+        color: nested ? .systemOrange : AppPalette.secondary))
+    cell.toolTip = topic.displayName + (topic.id == defaultID ? "\n" + L("Výchozí složka") : "")
+    return cell
+  }
+  // Znovuvybrání stejné složky po překreslení seznamu nesmí přepsat rozpracovaný formulář.
+  func tableViewSelectionDidChange(_ notification: Notification) {
+    let row = table.selectedRow
+    if rows.indices.contains(row) {
+      if rows[row].id != editingID { load(rows[row]) }
+    }
+    // Zrušený výběr uložené složky vrátí uložené hodnoty, aby formulář neukazoval zahozené změny.
+    else if let saved = list.first(where: { $0.id == editingID }), hasUnsavedChanges {
+      load(saved)
+    }
+  }
+  /// Programové zrušení výběru (Nová složka) se na neuložené změny znovu neptá.
+  private var skipLeaveCheck = false
+  func selectionShouldChange(in tableView: NSTableView) -> Bool { skipLeaveCheck || confirmLeave() }
+  func windowShouldClose(_ sender: NSWindow) -> Bool { confirmLeave() }
+  /// Hodnoty formuláře; u cloudové složky se kontext a výchozí název ukládají hned, proto se nepočítají.
+  private func formState() -> [String] {
+    let cloud = editingCloud
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .sortedKeys
+    let policy = cloud ? "" : ((try? encoder.encode(contextPolicy)).map { String(decoding: $0, as: UTF8.self) } ?? "")
+    return [
+      name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines), detail.stringValue,
+      folder.stringValue.trimmingCharacters(in: .whitespacesAndNewlines), String(mode.indexOfSelectedItem),
+      mode.indexOfSelectedItem == 1 ? file.stringValue : "", template, fileTemplate ?? "", commentTemplate ?? "",
+      imageTemplate ?? "", policy, cloud ? "" : (defaultTitleValue ?? ""), pendingDefault ? "1" : "",
+    ]
+  }
+  private func markLoaded() { loadedForm = formState() }
+  var hasUnsavedChanges: Bool {
+    guard !isExportingDesign, let loadedForm else { return false }
+    return formState() != loadedForm
+  }
+  /// Neuložené změny: zůstat, nebo odejít bez uložení.
+  func confirmLeave() -> Bool {
+    guard hasUnsavedChanges else { return true }
+    // Základ se obnoví až načtením jiné složky; formulář, který zůstal otevřený, se dál hlídá.
+    return ask(
+      editingID == nil ? L("Nová složka ještě není uložená.") : L("Složka má neuložené změny."),
+      L("Když odejdeš, změny se zahodí."), buttons: [L("Zůstat"), L("Odejít bez uložení")]) == 1
+  }
+  func load(_ topic: Topic) {
+    saveStatus.stringValue = ""
+    saveStatus.textColor = AppPalette.secondary
+    editingID = topic.id
+    pendingDefault = false
+    template = topic.markdownTemplate ?? defaultMarkdownTemplate
+    fileTemplate = topic.combinedTemplate
+    commentTemplate = topic.commentTemplate
+    imageTemplate = topic.imageTemplate
+    contextPolicy =
+      topic.cloudFolderID.map { CloudContextPolicies.policy($0) } ?? topic.contextPolicy ?? ContextPolicy()
+    defaultTitleValue = topic.defaultTitle
+    endNameEdit()
+    name.stringValue = topic.name
+    detail.stringValue = topic.detail
+    folder.stringValue = topic.folder
+    file.stringValue = topic.combinedFile
+    mode.selectItem(at: topic.combined ? 1 : 0)
+    detail.isEnabled = true
+    folder.isEnabled = true
+    chooseFolderButton?.isEnabled = true
+    saveButton?.isEnabled = true
+    showCombinedChoice(topic.combined)
+    layoutHeading()
+    updateMode()
+    markLoaded()
+    if let other = Topics.overlapping(topic, among: list) {
+      showStatus(Topics.nestedError(other).message, warning: true)
+    }
+  }
+  /// Týmovou složku smí nastavovat jen vlastník nebo správce; člen mění jen místní adresář.
+  var editingManaged: Bool { list.first { $0.id == editingID }?.canManageCloudFolder ?? true }
+  func layoutHeading() {
+    let editing = name.isEditable
+    let text = name.stringValue.isEmpty ? (name.placeholderString ?? "") : name.stringValue
+    let width = editing ? 440 : min(440, ceil((text as NSString).size(withAttributes: [.font: name.font!]).width) + 6)
+    name.frame = NSRect(x: editing ? 282 : 272, y: 558 + Self.lift, width: width, height: 34)
+    nameShell.frame = NSRect(x: 272, y: 556 + Self.lift, width: width + 20, height: 38)
+    nameShell.isHidden = !editing
+    nameClick.isEnabled = !editing
+    pencil?.frame = NSRect(x: name.frame.maxX + (editing ? 16 : 6), y: 561 + Self.lift, width: 28, height: 28)
+    pencil?.isHidden = editing || !editingManaged
+    star.frame = NSRect(
+      x: (editing ? nameShell.frame.maxX : pencil.frame.maxX) + 4, y: 561 + Self.lift, width: 30, height: 28)
+    let isDefault = pendingDefault || (editingID != nil && editingID == defaultID)
+    star.isOn = isDefault
+    star.toolTip = isDefault ? L("Výchozí složka pro nové relace") : L("Nastavit jako výchozí složku")
+    star.setAccessibilityLabel(star.toolTip)
+  }
+  @objc func beginNameEdit() {
+    guard !name.isEditable, editingManaged else { return }
+    name.isEditable = true
+    name.isSelectable = true
+    layoutHeading()
+    window.makeFirstResponder(name)
+    name.currentEditor()?.selectAll(nil)
+  }
+  func endNameEdit() {
+    guard name.isEditable else { return }
+    name.isEditable = false
+    name.isSelectable = false
+    if window?.firstResponder === name.currentEditor() { window.makeFirstResponder(nil) }
+    layoutHeading()
+  }
+  func controlTextDidEndEditing(_ notification: Notification) {
+    if !isExportingDesign, (notification.object as? NSTextField) === name {
+      name.stringValue = name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+      endNameEdit()
+    }
+  }
+  func controlTextDidChange(_ notification: Notification) {
+    if (notification.object as? NSTextField) === name { layoutHeading() }
+  }
+  @objc func toggleDefault() {
+    guard editingID != nil, list.contains(where: { $0.id == editingID }) else {
+      pendingDefault.toggle()
+      layoutHeading()
+      return
+    }
+    // Výchozí složka jde jen přepnout na jinou, ne zrušit.
+    guard editingID != defaultID else { return }
+    if isExportingDesign {
+      previewDefaultID = editingID
+    } else {
+      UserDefaults.standard.set(editingID, forKey: "defaultTopic")
+    }
+    reloadTable()
+    layoutHeading()
+  }
+  @objc func updateMode() {
+    let cloud = editingCloud
+    let combined = mode.indexOfSelectedItem == 1
+    let saved = list.contains { $0.id == editingID }
+    fileLabel?.isHidden = !combined
+    file.superview?.isHidden = !combined
+    file.isEnabled = combined
+    guard let syncButton else { return }
+    if cloud {
+      syncButton.title = L("Synchronizováno s cloudem")
+      syncButton.image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil)
+      syncButton.role = .success
+      syncButton.isHidden = false
+      syncButton.toolTip = L("Složka se synchronizuje s cloudem. Kliknutím ji synchronizuješ hned.")
+      syncCaption.stringValue = L("Relace se nahrávají do cloudu a stahují sem.")
+      // Bez místního adresáře není co ponechat; odpojení řeší dialog chybějícího adresáře.
+      let mapped = list.first { $0.id == editingID }.map { !$0.folder.isEmpty } ?? false
+      syncButton.trailingInset = mapped ? 30 : 0
+      syncMenuButton.isHidden = !mapped
+    } else {
+      syncButton.trailingInset = 0
+      syncMenuButton.isHidden = true
+      syncButton.title = L("Synchronizovat s cloudem")
+      syncButton.image = NSImage(systemSymbolName: "icloud.and.arrow.up", accessibilityDescription: nil)
+      syncButton.role = .secondary
+      syncButton.isHidden = !signedIn || !saved
+      syncButton.toolTip = L("Nahraje relace do cloudu a změní složku na cloudovou.")
+      syncCaption.stringValue =
+        signedIn
+        ? (saved ? L("Relace jsou zatím jen na tomto Macu.") : L("Synchronizaci zapneš po uložení složky."))
+        : L("Pro synchronizaci připoj Mac v Cloudové knihovně.")
+      // Bez tarifu tlačítko vede na tarify místo přesunu.
+      if signedIn, saved, !CloudFolders.shared.canMoveToCloud {
+        syncButton.title = L("Aktivovat cloud…")
+        syncButton.image = NSImage(systemSymbolName: "icloud", accessibilityDescription: nil)
+        syncButton.toolTip = L("Cloud vyžaduje aktivní tarif nebo zkušební období.")
+        syncCaption.stringValue = L("Synchronizace potřebuje tarif nebo zkušební období.")
+      }
+    }
+    deleteButton?.isHidden = !saved || !editingManaged
+    let current = list.first { $0.id == editingID }
+    // Člen týmu nemění nastavení týmové složky, jen místní adresář.
+    let managed = editingManaged
+    if editingID != nil { detail.isEnabled = managed }
+    mode.isEnabled = managed
+    file.isEnabled = combined && managed
+    templateButton?.isEnabled = managed
+    pencil?.isHidden = name.isEditable || !managed
+    if let current, current.detachedCopy == true, current.cloudFolderID == nil {
+      syncCaption.stringValue = LF(
+        "Odpojená kopie z týmu %@. Neaktualizuje se a změny se do týmu neposílají.",
+        current.formerCloudOwnerName ?? L("Tým"))
+      if signedIn, saved {
+        syncButton.title = L("Znovu synchronizovat s týmem")
+        syncButton.toolTip = L("Znovu připojí týmovou složku. Relace, které v týmu ještě nejsou, se nahrají.")
+      }
+    }
+    if let current, current.cloudTeam == true {
+      syncCaption.stringValue =
+        managed
+        ? LF("Složka týmu %@. Relace se nahrávají do cloudu a stahují sem.", current.cloudOwnerName ?? L("Tým"))
+        : L("Týmovou složku nastavuje vlastník nebo správce týmu. Tady vybereš jen místní adresář.")
+    }
+    askBeforeDelete.isHidden = !(cloud && current?.confirmLocalDeletes == false) || combined
+    askBeforeDelete.state = .off
+    updateContext()
+    // Během zapínání synchronizace tlačítko nejde stisknout znovu.
+    let working = editingID.map { FolderDialogs.working.contains($0) } ?? false
+    if working {
+      syncButton.title = L("Zapínám synchronizaci…")
+      syncButton.image = NSImage(systemSymbolName: "arrow.triangle.2.circlepath", accessibilityDescription: nil)
+      syncButton.role = .secondary
+      syncButton.trailingInset = 0
+      syncMenuButton.isHidden = true
+      syncCaption.stringValue = L("Relace se párují s cloudem a nahrávají. Může to chvíli trvat.")
+    }
+    syncButton.isEnabled = !working
+    syncCaption.frame.origin.x = syncButton.isHidden ? 272 : 536
+    syncCaption.frame.size.width = syncButton.isHidden ? 600 : 336
+    syncCaption.usesSingleLineMode = false
+    syncCaption.cell?.wraps = true
+    syncCaption.maximumNumberOfLines = 2
+    syncCaption.lineBreakMode = .byWordWrapping
+    syncCaption.frame.size.height = syncCaption.stringValue.count > 52 ? 30 : 22
+    syncCaption.frame.origin.y = (syncCaption.stringValue.count > 52 ? 316 : 320) + Self.lift
+    syncButton.needsDisplay = true
+  }
+  @objc func addTopic() {
+    guard confirmLeave() else { return }
+    saveStatus.stringValue = ""
+    editingID = nil
+    pendingDefault = false
+    (template, fileTemplate) = defaults.newFolderTemplates
+    commentTemplate = defaults.comment
+    imageTemplate = defaults.image
+    contextPolicy = ContextPolicy()
+    defaultTitleValue = nil
+    skipLeaveCheck = true
+    table.deselectAll(nil)
+    skipLeaveCheck = false
+    detail.isEnabled = true
+    folder.isEnabled = true
+    chooseFolderButton.isEnabled = true
+    saveButton.isEnabled = true
+    name.stringValue = ""
+    detail.stringValue = ""
+    folder.stringValue = ""
+    file.stringValue = defaultCombinedFile
+    mode.selectItem(at: 0)
+    showCombinedChoice(false)
+    updateMode()
+    markLoaded()
+    beginNameEdit()
+  }
+  /// Jeden společný Markdown je zatím schovaný; složka, která ho už má, ho vidí a může přepnout zpět.
+  private func showCombinedChoice(_ visible: Bool) { mode.superview?.isHidden = !visible }
+  @objc func chooseFolder() {
+    let start = folder.stringValue.isEmpty ? nil : URL(fileURLWithPath: folder.stringValue)
+    if let url = chooseDirectory(prompt: nil, start: start) { folder.stringValue = url.path }
+  }
+  func showStatus(_ text: String, warning: Bool = false) {
+    saveStatus.stringValue = text
+    saveStatus.toolTip = text
+    saveStatus.textColor = warning ? .systemOrange : AppPalette.secondary
+    saveStatus.alphaValue = 0
+    animateDesign { saveStatus.animator().alphaValue = 1 }
+  }
+  @objc func saveTopic() {
+    window.makeFirstResponder(nil)
+    endNameEdit()
+    let title = name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+    let path = folder.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !title.isEmpty, path.hasPrefix("/") else {
+      showError(L("Vyplň název konfigurace a absolutní cestu ke složce."))
+      return
+    }
+    let rawFile = (file.stringValue as NSString).deletingPathExtension
+    let filename = (filenameFromTitle(rawFile) ?? filenameFromTitle(title) ?? "Screenshoty") + ".md"
+    if editingCloud {
+      guard let original = list.first(where: { $0.id == editingID }) else { return }
+      // Politika kontextu cloudové složky je místní nastavení tohoto Macu.
+      if let folder = original.cloudFolderID { CloudContextPolicies.set(contextPolicy, for: folder) }
+      // Člen týmu ukládá jen místní adresář; nastavení složky na server neposílá.
+      if !original.canManageCloudFolder {
+        do { if original.folder != path { try CloudFolders.shared.setFolder(original, path: path) } } catch {
+          showError(error.localizedDescription)
+          return
+        }
+        list = Topics.all
+        reloadTable()
+        markLoaded()
+        showStatus(L("Konfigurace byla uložena."))
+        refreshCloud()
+        return
+      }
+      var changed = original
+      changed.name = title
+      changed.detail = detail.stringValue
+      changed.combined = mode.indexOfSelectedItem == 1
+      changed.combinedFile = filename
+      changed.markdownTemplate =
+        original.markdownTemplate == nil && template == defaultMarkdownTemplate ? nil : template
+      changed.combinedTemplate = fileTemplate
+      changed.commentTemplate = commentTemplate
+      changed.imageTemplate = imageTemplate
+      guard
+        confirmTemplateChange(
+          original, template: changed.markdownTemplate, file: changed.combinedTemplate,
+          comment: changed.commentTemplate, image: changed.imageTemplate)
+      else { return }
+      do { if original.folder != path { try CloudFolders.shared.setFolder(original, path: path) } } catch {
+        showError(error.localizedDescription)
+        return
+      }
+      changed.folder = path
+      guard
+        changed
+          != (list.first { $0.id == editingID }.map {
+            var value = $0
+            value.folder = path
+            return value
+          })
+      else {
+        list = Topics.all
+        reloadTable()
+        markLoaded()
+        showStatus(L("Konfigurace byla uložena."))
+        refreshCloud()
+        return
+      }
+      saveButton.isEnabled = false
+      saveStatus.stringValue = L("Ukládám do cloudu…")
+      Task { @MainActor in
+        defer { self.saveButton.isEnabled = true }
+        do {
+          let saved = try await CloudFolders.shared.update(changed)
+          self.list = Topics.all
+          self.editingID = saved.id
+          self.reloadFolders()
+          self.showStatus(L("Konfigurace byla uložena."))
+          self.refreshCloud()
+        } catch let failure as CloudFailure where failure.code == .folderConflict {
+          self.list = Topics.all
+          self.reloadFolders()
+          self.showStatus(failure.message, warning: true)
+        } catch {
+          self.saveStatus.stringValue = ""
+          showError(error.localizedDescription)
+        }
+      }
+      return
+    }
+    var topic = Topic(
+      id: editingID ?? UUID().uuidString, name: title, detail: detail.stringValue, folder: path,
+      combined: mode.indexOfSelectedItem == 1, combinedFile: filename, markdownTemplate: template,
+      combinedTemplate: fileTemplate)
+    topic.commentTemplate = commentTemplate
+    topic.imageTemplate = imageTemplate
+    topic.contextPolicy = contextPolicy == ContextPolicy() ? nil : contextPolicy
+    topic.defaultTitle = defaultTitleValue
+    let previous = list.first { $0.id == topic.id && $0.cloudFolderID == nil }
+    if let previous {
+      topic.formerCloudFolderID = previous.formerCloudFolderID
+      topic.formerCloudOwnerID = previous.formerCloudOwnerID
+      topic.formerCloudOrigin = previous.formerCloudOrigin
+      topic.formerCloudOwnerName = previous.formerCloudOwnerName
+      topic.detachedCopy = previous.detachedCopy
+    }
+    if let previous,
+      !confirmTemplateChange(
+        previous, template: topic.markdownTemplate, file: topic.combinedTemplate, comment: topic.commentTemplate,
+        image: topic.imageTemplate)
+    {
+      return
+    }
+    var updated = list.filter { $0.cloudFolderID == nil }
+    if let i = updated.firstIndex(where: { $0.id == topic.id }) { updated[i] = topic } else { updated.append(topic) }
+    // Nový nebo změněný adresář nesmí ležet v jiné složce; ostatní složky se ukládají i se starším vnořením.
+    if previous?.folder != path {
+      do {
+        try Topics.validateDestination(topic, folder: topic.destination, among: updated + CloudFolders.shared.allTopics)
+      } catch {
+        showError(error.localizedDescription)
+        return
+      }
+    }
+    let defaultValue =
+      pendingDefault ? topic.id : (UserDefaults.standard.string(forKey: "defaultTopic") ?? Topics.defaultTopic.id)
+    do {
+      try Topics.save(updated, defaultID: defaultValue)
+      list = Topics.all
+      editingID = topic.id
+      reloadTable()
+      load(topic)
+      showStatus(L("Konfigurace byla uložena."))
+      // Změněná šablona se použije na všechny relace složky.
+      if let previous,
+        previous.markdownTemplate != topic.markdownTemplate || previous.combinedTemplate != topic.combinedTemplate
+          || previous.imageTemplate != topic.imageTemplate
+          || (topic.combined && (previous.name != topic.name || previous.detail != topic.detail))
+      {
+        let result = rerenderFolder(topic, previous: previous)
+        if result.edited > 0 {
+          showStatus(
+            LP(
+              result.edited, "%ld relace byla ručně upravena, nová verze je uložená vedle (_template).",
+              "%ld relace byly ručně upraveny, nová verze je uložená vedle (_template).",
+              "%ld relací bylo ručně upraveno, nová verze je uložená vedle (_template).", result.edited), warning: true)
+        }
+      }
+    } catch { showError(error.localizedDescription) }
+  }
+  func refreshCloud() {
+    Task { @MainActor in await CloudFolders.shared.refresh(CloudLibrary.shared.connection) }
+  }
+}

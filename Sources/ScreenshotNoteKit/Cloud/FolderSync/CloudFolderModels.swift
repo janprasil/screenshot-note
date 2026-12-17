@@ -281,13 +281,7 @@ func renderCombinedTemplate(_ template: String, folderName: String, folderDescri
   -> String
 {
   let values = ["{folderName}": folderName, "{folderDescription}": folderDescription, "{sessions}": sessions]
-  let expression = try! NSRegularExpression(pattern: "\\{(?:folderName|folderDescription|sessions)\\}")
-  let source = template as NSString
-  var output = template
-  for match in expression.matches(in: template, range: NSRange(location: 0, length: source.length)).reversed() {
-    output = (output as NSString).replacingCharacters(
-      in: match.range, with: values[source.substring(with: match.range)]!)
-  }
+  let output = fillPlaceholders(template, values)
   return output.hasSuffix("\n") ? output : output + "\n"
 }
 

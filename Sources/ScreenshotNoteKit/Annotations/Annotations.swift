@@ -1320,10 +1320,6 @@ final class AnnotationCloseDialog: ModalDialog {
     choice = .discard
     NSApp.stopModal()
   }
-  @objc override func cancel() {
-    choice = .cancel
-    NSApp.stopModal()
-  }
 }
 
 /// Měřítko z DPI podkladu; bez údaje 1 (72 dpi jako dřív).

@@ -6,6 +6,12 @@ final class ShortcutButton: AppButton {
   var shortcut: Shortcut!
   var onChange: ((Shortcut) -> Bool)?
   var recording = false
+  /// False when the shortcut does not work now (another app or macOS has it): the button shows a dash.
+  var available = true
+  func showShortcut() {
+    title = available ? shortcut.display : "—"
+    setAccessibilityLabel(available ? nil : L("settings.shortcuts.notSet"))
+  }
   override var acceptsFirstResponder: Bool { true }
   override func mouseDown(with event: NSEvent) {
     recording = true
@@ -28,7 +34,7 @@ final class ShortcutButton: AppButton {
     if event.keyCode == 53 {
       recording = false
       role = .secondary
-      title = shortcut.display
+      showShortcut()
       return
     }
     let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
@@ -48,7 +54,7 @@ final class ShortcutButton: AppButton {
     if onChange?(candidate) == true { shortcut = candidate }
     recording = false
     role = .secondary
-    title = shortcut.display
+    showShortcut()
   }
 }
 
@@ -97,7 +103,6 @@ final class ShortcutSettings: ModalDialog {
           NSRect(x: 28, y: y + 12, width: 290, height: 23), size: 14, weight: .medium))
       let button = ShortcutButton(frame: NSRect(x: 342, y: y + 4, width: 250, height: 38))
       button.shortcut = Shortcut.load(id)
-      button.title = button.shortcut.display
       button.toolTip = L("settings.shortcuts.macFnMayInvoke")
       button.onChange = { [weak self] candidate in
         guard let self, assignShortcut(id, candidate, hotkeys: self.hotkeys) else { return false }
@@ -134,9 +139,11 @@ final class ShortcutSettings: ModalDialog {
     _ = runModal(export: "shortcuts")
   }
   private func refresh() {
+    let system = SystemHotkeys.live()
     for (i, button) in shortcutButtons.enumerated() where !button.recording {
       button.shortcut = Shortcut.load(i + 1)
-      button.title = button.shortcut.display
+      button.available = shortcutAvailable(i + 1, hotkeys: hotkeys, system: system)
+      button.showShortcut()
     }
     let mac = macShortcutsTakenOver()
     macButton.title = mac ? L("common.giveBackMacosShortcuts") : L("common.useMacosShortcuts")

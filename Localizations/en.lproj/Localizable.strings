@@ -998,6 +998,7 @@
 "settings.shortcuts.clickShortcutPressNew" = "Click a shortcut, then press a new combination.";
 "settings.shortcuts.combinationAlreadyAssignedAnother" = "This combination is already assigned to another shortcut.";
 "settings.shortcuts.include" = "Include ⌘, ⌃ or ⌥";
+"settings.shortcuts.notSet" = "Not set";
 "settings.shortcuts.macFnMayInvoke" = "On a Mac, Fn may invoke an F-key; Fn + ⌘ + F11 appears as ⌘F11.";
 "settings.shortcuts.pressCombinationEllipsis" = "Press a combination…";
 "settings.shortcuts.pressEscapeCancelRecording" = "Press Escape to cancel recording a shortcut.";

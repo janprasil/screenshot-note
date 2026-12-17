@@ -1,5 +1,6 @@
 import AppKit
 import BridgeWire
+import Carbon
 
 @testable import ScreenshotNoteKit
 
@@ -136,6 +137,16 @@ func macShortcutTests() {
   // A missing entry or flag is the macOS default, on.
   let live = SystemScreenshotShortcuts.liveStates(["30": ["enabled": false], "28": [:]])
   assert(live == [28: true, 30: false, 184: true])
+  // An app shortcut is unavailable while an enabled macOS shortcut has the same combination.
+  let shiftCommand4 = Shortcut(key: 21, modifiers: UInt32(shiftKey | cmdKey), name: "4")
+  assert(SystemHotkeys.flags(carbon: shiftCommand4.modifiers) == 0x120000)
+  let systemArea = SystemHotkeys.Entry(enabled: true, key: 21, flags: 0x120000)
+  assert(SystemHotkeys.takes(shiftCommand4, from: [systemArea]))
+  assert(!SystemHotkeys.takes(shiftCommand4, from: [SystemHotkeys.Entry(enabled: false, key: 21, flags: 0x120000)]))
+  // ⌃⇧⌘4 (to the clipboard) is another combination; device flags beyond the four modifiers do not count.
+  assert(!SystemHotkeys.takes(shiftCommand4, from: [SystemHotkeys.Entry(enabled: true, key: 21, flags: 0x160000)]))
+  let withDeviceFlag = SystemHotkeys.Entry(enabled: true, key: 21, flags: 0x120000 | 0x800000)
+  assert(SystemHotkeys.takes(shiftCommand4, from: [withDeviceFlag]))
   // Only another build's backup counts as holding the shortcuts.
   let others = [AppEnvironment.production, .test, .local].filter { $0 != .current }.map(\.bundleID)
   assert(!SystemScreenshotShortcuts.heldByOtherBuild { $0 == AppEnvironment.current.bundleID ? [:] : nil })

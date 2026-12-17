@@ -218,6 +218,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
 
   private func shortcuts() {
     header(L("common.keyboardShortcuts"), L("onboarding.captureAnywhereClickShortcut"))
+    let system = SystemHotkeys.live()
     for (i, (symbol, title, detail)) in [
       ("viewfinder", L("common.selectedArea"), L("onboarding.selectPartScreenMouse")),
       ("display", L("common.entireMainScreen"), L("onboarding.capturesWholeScreenOnce")),
@@ -228,7 +229,8 @@ final class Onboarding: NSObject, NSWindowDelegate {
       row(symbol, title, detail, y: y)
       let button = ShortcutButton(frame: NSRect(x: Self.width - 28 - 200, y: y + 5, width: 200, height: 36))
       button.shortcut = Shortcut.load(id)
-      button.title = button.shortcut.display
+      button.available = shortcutAvailable(id, hotkeys: hotkeys, system: system)
+      button.showShortcut()
       button.onChange = { [weak self] candidate in
         guard let self, assignShortcut(id, candidate, hotkeys: self.hotkeys) else { return false }
         DispatchQueue.main.async { self.render() }

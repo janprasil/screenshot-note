@@ -273,7 +273,7 @@ extension CloudFolders {
     else { throw CloudFailure.invalid }
     var updated = records
     if updated[index].folder.isEmpty {
-      // The folder keeps the directory it already had; older nesting does not block the move only after the upload.
+      // The folder keeps the directory it already had; older nesting (nested: true) must not block the move once the upload is done.
       try Topics.validateDestination(
         updated[index].topic, folder: source.destination, among: otherTopics.filter { $0.id != source.id }, nested: true
       )

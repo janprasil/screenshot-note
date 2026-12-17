@@ -141,11 +141,11 @@ extension CloudFolders {
       next.files = files.filter { names.contains(String($0.key.dropFirst(7))) || sides[$0.key] != nil }
       next.updated = stamp?.updated_at ?? item.updated_at
       next.created = record?.created ?? created
-      // A new session belongs to its subfolder's file.
       next.digest = digest
       next.shas = data.map(sessionFingerprint)
       next.note = note
       next.stem = stem
+      // A new session belongs to its subfolder's file.
       next.file = record?.file ?? SessionIndex.key(want.appendingPathComponent(name))
       next.revision = stamp?.revision?.value
       next.subfolder = item.subfolder

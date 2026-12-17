@@ -107,7 +107,7 @@ extension CloudFolders {
       cached = value
       return value
     }
-    // Session tags in directories of nested folders (up to depth 3).
+    // Session markers in directories of nested folders (up to depth 3).
     func nestedTags() -> Set<String> {
       if let tags { return tags }
       var found = Set<String>()
@@ -254,7 +254,8 @@ extension CloudFolders {
     var removed = Set<String>()
     var waiting = Set<String>()
     var stopBatch = false
-    // A session in .trash waits for the trash: download does not bring it back to the folder and the trash is sent in the next pass.
+    // A session in .trash waits to be trashed on the web: download does not bring it back to the folder;
+    // the trash request is sent in the next pass.
     func keepPendingTrash(_ record: SessionRecord, _ location: URL?) {
       guard let location else { return }
       var next = record

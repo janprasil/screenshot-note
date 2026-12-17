@@ -126,7 +126,7 @@ extension CloudFolders {
     try saveLocal(local)
     try persist(without([record]))
   }
-  /// Restores the stopped sync after a failed reconnect.
+  /// Puts the folder back into the stopped state after a failed reconnect.
   func restopStopped(_ local: Topic) {
     guard
       let i = records.firstIndex(where: {

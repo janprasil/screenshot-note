@@ -9,7 +9,7 @@ extension CloudFolders {
     notify(LF("cloud.folders.trashedSessionEditedLocally", record.title))
   }
   func trashURL(_ base: URL) -> URL { base.appendingPathComponent(".trash", isDirectory: true) }
-  /// Finds a session the user moved back from .trash into the folder.
+  /// Root (flat) session: not combined, its Markdown is in the root or marked flat.
   func isRoot(_ record: SessionRecord, _ base: URL) -> Bool {
     record.stem == nil && (record.flat == true || SessionIndex.key(record.directory) == SessionIndex.key(base))
   }
@@ -293,6 +293,7 @@ extension CloudFolders {
     SessionIndex.shared.put(next)
     return next
   }
+  /// Finds a session the user moved back from .trash into the folder.
   func userRestored(_ record: SessionRecord, base: URL) -> URL? {
     if record.rootMoved != nil {
       // Markdown the user moved back from .trash to the root.

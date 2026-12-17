@@ -102,7 +102,7 @@ extension CloudFolders {
     if let saved = record, saved.stem != nil { record = nil }
     // A locally deleted session waits for confirmation and is not downloaded again.
     if let saved = record, saved.missingSince != nil || saved.held == true { return }
-    // A session moved to .trash waits for the web trash; it does not reappear in the root.
+    // A session moved to .trash waits to be trashed on the web; it does not reappear in the root.
     // One moved back from .trash (the file is no longer there) is downloaded as before, even if the trash list is missing this pass.
     if let saved = record, let pending = saved.trashPending, saved.trashed != true, fm.fileExists(atPath: pending) {
       return

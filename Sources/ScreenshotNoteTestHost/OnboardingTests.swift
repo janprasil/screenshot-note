@@ -3,7 +3,7 @@ import Foundation
 
 @testable import ScreenshotNoteKit
 
-/// Průvodce prvním spuštěním: jen nová instalace nebo nedokončený průvodce, stávající instalace se označí jako hotová.
+/// First-launch guide: only a new install or an unfinished guide; an existing install is marked as done.
 func onboardingTests() throws {
   func store() -> UserDefaults {
     let name = "sn-onboarding-" + UUID().uuidString
@@ -21,7 +21,7 @@ func onboardingTests() throws {
   let shortcut = store()
   shortcut.set(Data([1]), forKey: "shortcut2")
   assert(!Onboarding.pending(shortcut))
-  // Rozpracovaný průvodce pokračuje i po uložení složky (relaunch po povolení záznamu obrazovky).
+  // An unfinished guide continues even after the folder is saved (relaunch after allowing screen recording).
   let resumed = store()
   resumed.set(Onboarding.Step.permissions.rawValue, forKey: Onboarding.stepKey)
   resumed.set("/tmp/x", forKey: "destination")
@@ -30,8 +30,8 @@ func onboardingTests() throws {
   done.set(true, forKey: Onboarding.doneKey)
   done.set(1, forKey: Onboarding.stepKey)
   assert(!Onboarding.pending(done))
-  // Nová výchozí složka; stará zůstane jen instalaci, která ji na disku má a jinou cestu nemá uloženou.
-  // Staging a lokální build mají ve výchozích složkách název prostředí, produkce původní cestu.
+  // New default folder; the old one stays only for an install that has it on disk and no other path saved.
+  // Staging and local builds have the environment name in their default folders, production the original path.
   let suffix = AppEnvironment.current.label.map { " (\($0))" } ?? ""
   assert(
     destination.path.hasSuffix("/Documents/ScreenshotNote\(suffix)/Default")
@@ -54,12 +54,12 @@ func onboardingTests() throws {
   topics.set(Data([1]), forKey: "topics")
   pinLegacyDestination(topics, legacy: legacy)
   assert(topics.object(forKey: "destination") == nil)
-  // Prázdný seznam složek (vše v cloudu) je jako žádný: stará složka se zafixuje.
+  // An empty folder list (all in the cloud) counts as none: the old folder is pinned.
   let emptied = store()
   emptied.set(try JSONEncoder().encode([Topic]()), forKey: "topics")
   pinLegacyDestination(emptied, legacy: legacy)
   assert(emptied.string(forKey: "destination") == legacy.path)
-  // Stávající nebo dokončená instalace nemá doporučené výchozí znovu zapnout (průvodce z Nastavení).
+  // An existing or finished install must not turn the recommended defaults on again (guide from Settings).
   let upgraded = store()
   upgraded.set("/tmp/x", forKey: "destination")
   _ = Onboarding.pending(upgraded)

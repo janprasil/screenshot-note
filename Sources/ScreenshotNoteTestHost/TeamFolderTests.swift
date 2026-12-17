@@ -2,7 +2,7 @@ import AppKit
 
 @testable import ScreenshotNoteKit
 
-/// Týmové složky: předpona, dva účty s různými cestami, ztráta a návrat týmu, role a {author}.
+/// Team folders: prefix, two accounts with different paths, losing and regaining the team, roles and {author}.
 @MainActor func teamFolderTests() async throws {
   let root = fm.temporaryDirectory.appendingPathComponent("sn-team-" + UUID().uuidString)
   try fm.createDirectory(at: root, withIntermediateDirectories: true)
@@ -43,7 +43,7 @@ import AppKit
         meCalls += 1
         let teams: [[String: Any]] =
           member[user]! ? [["id": team.uuidString, "kind": "team", "name": "Tým", "role": roles[user]!]] : []
-        // Souběh: /me tým ještě vrátí, ale další požadavky už přístup nemají.
+        // Race: /me still returns the team, but further requests no longer have access.
         if leaveAfterMe.contains(user) {
           leaveAfterMe.remove(user)
           member[user] = false
@@ -112,7 +112,7 @@ import AppKit
     ((try? fm.contentsOfDirectory(atPath: dir.path)) ?? []).filter { $0.hasSuffix(".md") }.sorted()
   }
   func snapshot(_ dir: URL) -> [String] { ((fm.enumerator(atPath: dir.path)?.allObjects as? [String]) ?? []).sorted() }
-  // Předpona týmu, ikona/role a pořadí osobní → týmová.
+  // Team prefix, icon/role and order personal → team.
   await store.refresh(cA)
   assert(store.lastError == nil && store.topics.count == 2)
   var teamTopic = store.topics[1]
@@ -123,7 +123,7 @@ import AppKit
   AppLanguage.override = "en"
   assert(teamTopic.displayName == "Tým · Bugy")
   AppLanguage.override = "cs"
-  // Účet A: stáhne poznámky všech autorů s {author}; seznam je zúžený na library týmu.
+  // Account A: downloads notes of all authors with {author}; the list is narrowed to the team's library.
   let dirA = root.appendingPathComponent("A Bugy")
   let dirB = root.appendingPathComponent("B Bugy")
   try store.setFolder(teamTopic, path: dirA.path)
@@ -138,7 +138,7 @@ import AppKit
   assert(!lists.contains { $0.contains(personal[userA]!.uuidString.lowercased()) && $0.contains("library_id") })
   let first = try String(contentsOf: dirA.appendingPathComponent(markdowns(dirA)[0]), encoding: .utf8)
   assert(first.contains("Autor: Alice") || first.contains("Autor: Bob"))
-  // Účet B na stejném Macu: vlastní adresář, kolize s adresářem A odmítnutá, stejné poznámky.
+  // Account B on the same Mac: its own directory, a collision with A's directory rejected, the same notes.
   conn = cB
   await store.refresh(cB)
   assert(
@@ -157,7 +157,7 @@ import AppKit
   print(
     "PASS: team folder shown as „Tým · Bugy“ after personal ones, library_id listing, {author} rendered, two accounts with different paths download the same notes"
   )
-  // Člen: cizí smazání zůstane místní s jedním upozorněním, vlastní jde do Koše.
+  // Member: deleting another member's session stays local with one notice; deleting their own goes to the Trash.
   conn = cA
   await store.refresh(cA)
   try store.setConfirmLocalDeletes(store.topics[1], false)
@@ -172,7 +172,7 @@ import AppKit
   assert(
     posts.isEmpty && index.cloud(notes[1], base: baseA)?.keptLocal == true
       && store.notices.filter { $0.hasPrefix(keptNotice) }.count == 1 && markdowns(dirA).count == 2)
-  // Přesun cizí relace do .trash také zůstane místní.
+  // Moving another member's session to .trash also stays local.
   let trashA = dirA.appendingPathComponent(".trash")
   try fm.createDirectory(at: trashA, withIntermediateDirectories: true)
   try fm.moveItem(at: fileA(2), to: trashA.appendingPathComponent(fileA(2).lastPathComponent))
@@ -185,7 +185,7 @@ import AppKit
   await scan(20)
   assert(posts == ["/api/v1/sessions/" + notes[0].uuidString.lowercased() + "/trash"])
   print("PASS: member keeps deletion of another member's note local with one notice, own note goes to web Trash")
-  // Člen nemění nastavení týmové složky; server se nevolá.
+  // A member cannot change team folder settings; the server is not called.
   do {
     _ = try await store.update(store.topics[1])
     assertionFailure("Member updated team folder")
@@ -195,7 +195,7 @@ import AppKit
     assertionFailure("Member trashed team folder")
   } catch let failure as CloudFailure { assert(failure.code == .roleForbidden) }
   assert(posts.count == 1)
-  // Ztráta členství: skryto, soubory i mapování zůstávají, nic se nestahuje ani nemaže.
+  // Membership lost: hidden, files and mapping stay, nothing is downloaded or deleted.
   let before = snapshot(dirA)
   let listed = lists.count
   let fetched = details
@@ -213,7 +213,7 @@ import AppKit
     try store.setFolder(store.topics[0], path: dirA.path)
     assertionFailure("Hidden mapping did not reserve its directory")
   } catch {}
-  // Rozpracovaná relace v nedostupné složce přejde do výchozí s upozorněním.
+  // An unfinished session in an unavailable folder moves to the default one with a notice.
   let fallback = fallbackFromHiddenFolder(
     Draft(images: [], comment: "x", topic: teamTopic), folders: store, defaultTopic: store.topics[0])
   assert(
@@ -222,7 +222,7 @@ import AppKit
   print(
     "PASS: losing the team hides its folder (not remoteDeleted), keeps files and mapping, stops download/trash propagation and moves the draft to the default folder"
   )
-  // Návrat do týmu: stejné mapování a index, bez duplikátů.
+  // Back in the team: the same mapping and index, no duplicates.
   member[userA] = true
   await scan(20)
   await scan(20)
@@ -232,7 +232,7 @@ import AppKit
   let after = markdowns(dirA)
   assert(!after.contains { $0.contains(" 2.md") } && posts.count == 1)
   print("PASS: returning to the team restores mapping and session index without duplicate downloads")
-  // Souběh: tým zmizí mezi /me a seznamem; 404 detailu nic nesmaže, složka se skryje.
+  // Race: the team disappears between /me and the listing; a detail 404 deletes nothing, the folder is hidden.
   conn = cB
   await store.refresh(cB)
   let beforeB = snapshot(dirB)
@@ -241,7 +241,7 @@ import AppKit
   assert(
     snapshot(dirB) == beforeB && store.topics.count == 1
       && store.records.first { $0.id == folderID && $0.account == userB }?.unavailable == true)
-  // Souběh dřív: katalog už týmovou složku nemá; není to smazání na webu.
+  // An earlier race: the catalog no longer has the team folder; this is not a deletion on the web.
   member[userB] = true
   await store.refresh(cB)
   assert(store.topics.count == 2 && snapshot(dirB) == beforeB)
@@ -251,7 +251,7 @@ import AppKit
     snapshot(dirB) == beforeB && store.deletedRemotely.isEmpty
       && store.records.first { $0.id == folderID && $0.account == userB }?.unavailable == true)
   print("PASS: team loss racing the session list never purges local files")
-  // Starší záznam bez account se načte s account = owner.
+  // An older record without account loads with account = owner.
   let legacy = root.appendingPathComponent("legacy.json")
   let old = UUID()
   try JSONSerialization.data(withJSONObject: [
@@ -274,7 +274,7 @@ import AppKit
   assert(
     migrated.topics.count == 1 && migrated.topics[0].displayName == "Tým · Tým"
       && migrated.topics[0].canManageCloudFolder)
-  // {author}: prázdný, když autor není známý; vestavěná šablona ho nemá a parsování ho zvládne.
+  // {author}: empty when the author is unknown; the built-in template does not have it and parsing handles it.
   assert(
     !defaultMarkdownTemplate.contains("{author}")
       && renderSessionTemplate("# {title}\n{author}\n{screenshots}\n{text}\n", title: "T", screenshots: "S", text: "X")
@@ -284,7 +284,7 @@ import AppKit
   print(
     "PASS: legacy folder records migrate to account = owner, team records need a /me library, {author} renders the author or nothing"
   )
-  // Člen smí upravit jen vlastní relaci týmové složky (autor z indexu), admin všechny.
+  // A member may edit only their own session in a team folder (author from the index), an admin all of them.
   conn = cA
   await store.refresh(cA)
   let teamA = store.topics.first { $0.cloudTeam == true }!
@@ -295,7 +295,7 @@ import AppKit
   await store.refresh(cB)
   let teamB = store.topics.first { $0.cloudTeam == true }
   assert(teamB.map { store.mayChange(UUID(), topic: $0) } ?? true)
-  // Odhlášení: týmová složka nezmění na lokální (žádný reconnect), mapování zůstane a po přihlášení naváže.
+  // Sign-out: a team folder does not turn local (no reconnect), the mapping stays and resumes after signing in.
   var local: [Topic] = []
   let signout = CloudFolders(
     file: root.appendingPathComponent("signout.json"), connection: { conn }, localTopics: { local },
@@ -322,7 +322,7 @@ import AppKit
   assert(signout.repairCandidates.isEmpty)
   try signout.accept([teamRecord], libraries: [CloudLibraryRef(id: team, kind: "team", name: "Tým", role: "member")])
   assert(signout.topics.first { $0.cloudTeam == true }?.folder == root.appendingPathComponent("tym-a").path)
-  // Smazanou týmovou složku zachovanou jako lokální mají dva účty pod různými ID.
+  // A deleted team folder kept as local is held by two accounts under different IDs.
   var teamB2 = teamRecord
   teamB2.accountID = userB
   teamB2.folder = root.appendingPathComponent("tym-b").path

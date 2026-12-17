@@ -13,7 +13,7 @@ private struct BatchTestError: LocalizedError {
   var errorDescription: String? { message }
 }
 
-/// Dávky z Fotek: navázání, otisk, převod na PNG, pořadí, výsledek opakované dávky, duplicity, trvalé záznamy.
+/// Batches from Photos: resuming, fingerprint, PNG conversion, order, result of a repeated batch, duplicates, persistent records.
 func remoteBatchTests() async throws {
   func check(_ condition: Bool, _ message: String) throws { if !condition { throw BatchTestError(message: message) } }
   func image(width: Int, type: UTType) -> Data {
@@ -41,7 +41,7 @@ func remoteBatchTests() async throws {
       id: id, kind: kind, createdAt: Date(timeIntervalSince1970: seconds), byteCount: Int64(data.count),
       sha256: Data(SHA256.hash(data: data)), fileExtension: ext)
   }
-  /// Odpověď na zprávu, nebo nil, když skončila bez odpovědi.
+  /// The reply to a message, or nil when it ended without a reply.
   func send(_ receiver: RemoteBatchReceiver, _ message: LinkMessage, body: Data = Data(), device: UUID) async
     -> LinkMessage?
   {
@@ -108,7 +108,7 @@ func remoteBatchTests() async throws {
   }
   var receiver = make()
 
-  // Dvě položky, PNG a JPEG; do relace jdou jako PNG seřazené podle data pořízení.
+  // Two items, PNG and JPEG; they go into the session as PNGs ordered by capture date.
   let png = image(width: 30, type: .png)
   let jpg = image(width: 20, type: .jpeg)
   let late = item("photo-late", png, "png", at: 2000)
@@ -133,12 +133,12 @@ func remoteBatchTests() async throws {
     "PASS: a batch from iPhone Photos arrives in chunks, passes its checksums and goes to review as PNGs ordered by capture time"
   )
 
-  // Opakovaná dávka dostane uložený výsledek i po restartu appky; nic se nedoručí znovu.
+  // A repeated batch gets the saved result even after an app restart; nothing is delivered again.
   receiver = make()
   try check(
     result(await send(receiver, .batchBegin(first), device: phone)) == firstResult && delivered.count == 1,
     "retried batch")
-  // Stejné položky v nové dávce se přeskočí jako duplicity.
+  // The same items in a new batch are skipped as duplicates.
   let again = BatchHeader(batchID: UUID(), target: target, items: [late])
   _ = await send(receiver, .batchBegin(again), device: phone)
   await upload(receiver, again, ["photo-late": png], device: phone)
@@ -146,7 +146,7 @@ func remoteBatchTests() async throws {
   try check(
     dupe?.delivered == 0 && dupe?.skippedDuplicates == 1 && dupe?.notices == [.duplicatesSkipped]
       && delivered.count == 1, "duplicates: \(String(describing:dupe))")
-  // Zahozená kontrola uvolní otisky; stejnou fotku pak jde poslat znovu.
+  // A discarded review releases the fingerprints; the same photo can then be sent again.
   try check(
     delivered[0].keys.count == 2 && delivered[0].keys.allSatisfy { $0.hasPrefix("session-1\n") },
     "keys: \(delivered[0].keys)")
@@ -162,7 +162,7 @@ func remoteBatchTests() async throws {
     "PASS: a retried batch gets its stored result after a restart and items already delivered to the target are skipped as duplicates until their review is discarded"
   )
 
-  // Přerušený přenos naváže od přijatých bajtů.
+  // An interrupted transfer resumes from the received bytes.
   let more = image(width: 40, type: .png)
   let next = item("photo-next", more, "png", at: 3000)
   let resumed = BatchHeader(batchID: UUID(), target: target, items: [next])
@@ -175,7 +175,7 @@ func remoteBatchTests() async throws {
     throw BatchTestError(message: "no resume")
   }
   try check(half.received == ["photo-next": 10], "resume offset: \(half.received)")
-  // Mezera v zápisu dávku ukončí.
+  // A gap in the write ends the batch.
   try check(
     result(
       await send(
@@ -188,7 +188,7 @@ func remoteBatchTests() async throws {
       && delivered.count == 2, "resumed batch delivered")
   print("PASS: an interrupted batch resumes from the bytes the Mac already has; a gap in the chunks ends the batch")
 
-  // Poškozená data, zmizelý cíl, nepřevzetí ke kontrole a video zatím selžou bez záznamu.
+  // Corrupt data, a vanished target, not taken for review, and video for now fail without a record.
   let broken = item("photo-broken", more, "png", at: 4000)
   let bad = BatchHeader(batchID: UUID(), target: target, items: [broken])
   _ = await send(receiver, .batchBegin(bad), device: phone)
@@ -229,7 +229,7 @@ func remoteBatchTests() async throws {
     "PASS: a corrupted item, a vanished target or a delivery the Mac did not take fails the batch without recording it; the retry then delivers"
   )
 
-  // Záznam z iPhonu na výšku (65 s, 30 fps): převod na 20 fps, otočení podle iPhonu, dvě části s popiskem.
+  // A portrait recording from the iPhone (65 s, 30 fps): converted to 20 fps, rotated per the iPhone, two parts with a caption.
   let recording = try portraitRecording(seconds: 65)
   let movie = BatchHeader(
     batchID: UUID(), target: target,
@@ -261,7 +261,7 @@ func remoteBatchTests() async throws {
   try check(
     notes.count == 2 && notes[parts[0].lastPathComponent] != notes[parts[1].lastPathComponent]
       && notes[parts[2].lastPathComponent] == nil, "part captions: \(notes)")
-  // Stejné video znovu je duplicita; převedené části se smažou.
+  // The same video again is a duplicate; the converted parts are deleted.
   let deliveredBefore = delivered.count
   let movieAgain = BatchHeader(batchID: UUID(), target: target, items: [movie.items[0]])
   _ = await send(receiver, .batchBegin(movieAgain), device: phone)
@@ -270,7 +270,7 @@ func remoteBatchTests() async throws {
   try check(
     movieDupe?.skippedDuplicates == 1 && movieDupe?.delivered == 0 && delivered.count == deliveredBefore,
     "video duplicate: \(String(describing:movieDupe))")
-  // Krátký zbytek se přidá k poslední části, delší začne novou.
+  // A short remainder is added to the last part, a longer one starts a new part.
   try check(
     RemoteVideo.ranges(duration: 60.3).count == 1 && RemoteVideo.ranges(duration: 60.6).count == 2
       && RemoteVideo.ranges(duration: 120.4).map(\.end) == [60, 120.4], "part ranges")
@@ -279,7 +279,7 @@ func remoteBatchTests() async throws {
   )
 }
 
-/// Úklid a limity rozpracovaných částí, průběh a výsledek pro HUD, otisk podle souboru.
+/// Cleanup and limits of staged parts, progress and result for the HUD, fingerprint per file.
 func remoteStagingTests() async throws {
   func check(_ condition: Bool, _ message: String) throws { if !condition { throw BatchTestError(message: message) } }
   func send(_ receiver: RemoteBatchReceiver, _ message: LinkMessage, body: Data = Data(), device: UUID) async
@@ -327,7 +327,7 @@ func remoteStagingTests() async throws {
   receiver.onProgress = { _, _, received, _ in progress.append(received) }
   receiver.onResult = { _, _, result in results.append(result) }
 
-  // Nový export stejné položky (jiný obsah) zahodí přežitou část.
+  // A new export of the same item (different content) discards the surviving part.
   let pixel = Data(repeating: 1, count: 40)
   let other = Data(repeating: 2, count: 40)
   let batchID = UUID()
@@ -345,7 +345,7 @@ func remoteStagingTests() async throws {
     "superseded part: \(stale) \(state.received)")
   try check(progress == [0, 16, 0], "progress: \(progress)")
 
-  // Limit na iPhone: opuštěná dávka ustoupí nové, příliš velká dávka se odmítne, stejně jako plný disk.
+  // Per-iPhone limit: an abandoned batch gives way to a new one, a batch that is too large is rejected, the same as a full disk.
   receiver.stagingLimit = 60
   let abandoned = UUID()
   _ = await send(
@@ -377,7 +377,7 @@ func remoteStagingTests() async throws {
     "PASS: staging per iPhone: a re-export drops superseded parts, abandoned batches make room under the limit, too large a batch or a full disk is refused up front"
   )
 
-  // HUD dostane výsledek; doručení nese otisk ke každému souboru.
+  // The HUD gets the result; the delivery carries a fingerprint for each file.
   let context = CGContext(
     data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
@@ -403,7 +403,7 @@ func remoteStagingTests() async throws {
   )
 }
 
-/// Cíl dávky: relace v Koši dostane stálou náhradu, ztracený tým je noAccess.
+/// Batch target: a session in the Trash gets a stable replacement, a lost team is noAccess.
 func remoteTargetTests() throws {
   func check(_ condition: Bool, _ message: String) throws { if !condition { throw BatchTestError(message: message) } }
   let folder = UUID()
@@ -440,7 +440,7 @@ func remoteTargetTests() throws {
   try check(
     title == "Bug z iPhonu" && into == topic.id && notices == [.sessionWasTrashed] && first == second
       && replacements == [trashedID: id], "stable replacement: \(first) \(second)")
-  // Uložená náhrada dostává další dávky.
+  // The saved replacement receives further batches.
   library = DeliveryLibrary(
     sessions: sessions + [DeliveryLibrary.Session(id: id, title: title, folderID: topic.id)], liveFolders: [topic.id],
     liveSubfolders: [:], replacements: replacements)
@@ -463,7 +463,7 @@ func remoteTargetTests() throws {
   print(
     "PASS: a batch for a session in the Trash goes to one stable replacement with the same name, saved or not; a session from a lost team asks the iPhone for another"
   )
-  // Okno na Macu: neuložené dostane ID jednou, uložené a doplňované si nechá svoje.
+  // Window on the Mac: an unsaved one gets an ID once, saved and extended ones keep their own.
   var unsaved = Draft(images: [], comment: "")
   let key = RemoteTargets.openKey(&unsaved)
   try check(
@@ -472,7 +472,7 @@ func remoteTargetTests() throws {
   var reopened = Draft(images: [], comment: "")
   reopened.appendTo = "ABC"
   try check(RemoteTargets.openKey(&reopened) == "abc" && reopened.sessionID == nil, "saved session keeps its id")
-  // Otevřená relace je označená jen jednou; neuložená jde na začátek, uložená zůstane na svém místě.
+  // An open session is marked only once; an unsaved one goes to the top, a saved one stays in its place.
   let a = SessionInfo(id: "a", title: "A", updatedAt: Date(), isOpenOnMac: true)
   let b = SessionInfo(id: "b", title: "B", updatedAt: Date())
   let marked = RemoteTargets.markOpen([a, b], open: SessionInfo(id: "b", title: "Okno", updatedAt: Date()))
@@ -484,7 +484,7 @@ func remoteTargetTests() throws {
     added.map(\.id) == [key, "a", "b"] && added.map(\.isOpenOnMac) == [true, false, false],
     "unsaved open session first: \(added)")
   try check(RemoteTargets.markOpen([a, b], open: nil).allSatisfy { !$0.isOpenOnMac }, "no window, nothing open")
-  // Neuložené okno přijímá snímky pod svým ID.
+  // An unsaved window accepts screenshots under its own ID.
   let open = DeliveryLibrary(
     sessions: [DeliveryLibrary.Session(id: key, title: "Bez názvu")], liveFolders: [], liveSubfolders: [:])
   try check(
@@ -495,7 +495,7 @@ func remoteTargetTests() throws {
   )
 }
 
-/// Záznam na výšku: buffer 256×128 s otočením o 90°, jako iPhone ukládá video z kamery.
+/// Portrait recording: a 256×128 buffer rotated by 90°, the way the iPhone saves camera video.
 private func portraitRecording(seconds: Int) throws -> Data {
   let url = fm.temporaryDirectory.appendingPathComponent("portrait-\(UUID().uuidString).mov")
   defer { try? fm.removeItem(at: url) }
@@ -522,7 +522,7 @@ private func portraitRecording(seconds: Int) throws -> Data {
     guard let buffer else { throw CocoaError(.fileWriteUnknown) }
     CVPixelBufferLockBaseAddress(buffer, [])
     let base = CVPixelBufferGetBaseAddress(buffer)!.assumingMemoryBound(to: UInt8.self)
-    // Scéna se mění každé 3 s, aby vznikly klíčové snímky.
+    // The scene changes every 3 s so key frames are created.
     memset(base, Int32((frame / 90) * 37 % 256), CVPixelBufferGetBytesPerRow(buffer) * height)
     CVPixelBufferUnlockBaseAddress(buffer, [])
     adaptor.append(buffer, withPresentationTime: CMTime(value: CMTimeValue(frame), timescale: 30))

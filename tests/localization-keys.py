@@ -19,7 +19,7 @@ for path in catalogs:
     catalogs[path] = {**catalogs[path], **plurals[path.split('/')[1].split('.')[0]]}
 missing = []
 sources = sorted(glob.glob('Sources/**/*.swift', recursive=True))
-# Prázdný seznam by kontrolu tiše vypnul.
+# An empty list would silently turn the check off.
 if not sources:
     sys.exit('No Swift sources found under Sources/')
 literal = r'"((?:[^"\\]|\\.)*)"'

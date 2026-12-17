@@ -2,7 +2,7 @@ import AppKit
 
 @testable import ScreenshotNoteKit
 
-/// Regrese nálezů review: odložené položky, revize doplnění, limity, fronta, timeouty, úpravy, mazání, index.
+/// Review finding regressions: parked items, addition revisions, limits, queue, timeouts, edits, deletion, index.
 @MainActor func reviewFindingTests() async throws {
   let root = fm.temporaryDirectory.appendingPathComponent("sn-review-" + UUID().uuidString)
   try fm.createDirectory(at: root, withIntermediateDirectories: true)
@@ -32,7 +32,7 @@ import AppKit
     id: "cloud", name: "Cloud", detail: "", folder: "", combined: false, combinedFile: "N.md", cloudFolderID: UUID(),
     cloudOwnerID: owner, cloudOrigin: c.endpoint)
 
-  // Server nahrávání: manifest, obrázky a commit; chování jednotlivých relací řídí refuse.
+  // Upload server: manifest, images and commit; refuse controls the behavior of individual sessions.
   var manifests: [String: [String: Any]] = [:]
   var committed: [String: [String: Any]] = [:]
   var refuse: [String: (Int, String)] = [:]
@@ -79,7 +79,7 @@ import AppKit
     return (404, ["error": ["code": "not_found"]])
   }
 
-  // 4 + 1: vadná úloha neblokuje ostatní, po třech trvalých chybách se odloží a zobrazí; Uložit lokálně, Zkusit znovu, Zahodit.
+  // 4 + 1: a faulty job does not block the others, after three permanent errors it is parked and shown; Save locally, Try Again, Discard.
   let queue = library("queue")
   let bad = try queue.enqueue(
     Draft(
@@ -133,7 +133,7 @@ import AppKit
       && CloudLibrary.classify(CloudFailure("x", status: 503)) == .transient
       && CloudLibrary.classify(CloudFailure("x", status: 429)) == .stop
       && CloudLibrary.classify(CloudFailure.invalid) == .permanent)
-  // Jen výpadek připojení zastaví celou frontu, ostatní síťové chyby jsou chybou úlohy.
+  // Only a lost connection stops the whole queue; other network errors are job errors.
   assert(
     [
       URLError.Code.notConnectedToInternet, .networkConnectionLost, .cannotConnectToHost, .cannotFindHost,
@@ -145,12 +145,12 @@ import AppKit
   print(
     "PASS: a failing job no longer blocks later jobs, permanent failures back off and park after 3 tries, parked items save locally / retry / discard"
   )
-  // 413 je kvóta účtu: celá fronta stojí s dlouhým odstupem, nic se neodkládá a po uvolnění místa se nahraje samo.
+  // 413 is the account quota: the whole queue stops with a long backoff, nothing is parked, and it uploads by itself once space is freed.
   let quota = library("quota")
   var quotaMessages = 0
   quota.onQuotaFailure = { _ in quotaMessages += 1 }
   quota.folderInfo = { _ in ("Cloud", false, owner) }
-  // Upozornění na pozastavení: drain jen po čistém průchodu, /me před uploady hlásí účet a čas dotazu.
+  // Pause notice: drain only after a clean pass; /me before uploads reports the account and the request time.
   var drained = 0
   var accessSeen: [(UUID, Date)] = []
   quota.onDrained = { drained += 1 }
@@ -183,7 +183,7 @@ import AppKit
   print(
     "PASS: 413 account quota stops its library with a long backoff, never parks, and uploads automatically once space is freed"
   )
-  // 413 resource_limit: příliš velký požadavek se odloží hned, ostatní úlohy pokračují, žádné hlášení o plném úložišti.
+  // 413 resource_limit: a request that is too large is parked right away, other jobs continue, no full-storage message.
   let tooBig = UUID(uuidString: "00000000-0000-4000-8000-000000000002")!
   let afterBig = UUID(uuidString: "ffffffff-ffff-4fff-8fff-fffffffffffe")!
   try quota.enqueue(
@@ -209,7 +209,7 @@ import AppKit
   print(
     "PASS: 413 resource_limit parks only that job at once with a too-large reason, other jobs proceed, no storage-full alert"
   )
-  // Kvóta blokuje jen knihovnu úlohy: osobní 402 nezastaví týmovou úlohu a naopak.
+  // A quota blocks only the job's library: a personal 402 does not stop a team job and vice versa.
   let team = UUID()
   let teamTopic = Topic(
     id: "team", name: "Tým", detail: "", folder: "", combined: false, combinedFile: "T.md", cloudFolderID: UUID(),
@@ -244,19 +244,19 @@ import AppKit
   assert(
     mixed.cooldown(.personal).map { $0 >= clock.addingTimeInterval(890) } == true && mixed.cooldown(.team(team)) == nil
       && mixed.retryAt < clock && mixedDrained == 0 && mixed.parkedItems.isEmpty)
-  // Další průchod s blokovanou osobní knihovnou nic neposílá a nehlásí znovu.
+  // The next pass with the personal library blocked sends nothing and does not report again.
   ReviewStub.log = []
   clock = clock.addingTimeInterval(60)
   await mixed.sync()
   assert(ReviewStub.log.isEmpty && reports.count == 1 && mixedDrained == 0)
-  // Ruční Nahrát teď zruší odstup všech knihoven.
+  // A manual Upload now clears the backoff of all libraries.
   refuse[personalFirst.uuidString.lowercased()] = nil
   mixed.retryNow()
   await mixed.sync()
   assert(
     mixed.pendingCount == 0 && committed[personalFirst.uuidString.lowercased()] != nil
       && mixed.cooldown(.personal) == nil && mixedDrained == 1 && recovered == 1 && !mixed.teamBlocked)
-  // Opačný směr: plné týmové úložiště nezastaví osobní úlohu; hláška je týmová a jmenuje složku.
+  // The opposite direction: full team storage does not stop a personal job; the message is the team one and names the folder.
   let teamFirst = UUID(uuidString: "00000000-0000-4000-8000-000000000011")!
   let personalLater = UUID(uuidString: "ffffffff-ffff-4fff-8fff-fffffffffff1")!
   try mixed.enqueue(
@@ -274,7 +274,7 @@ import AppKit
   assert(
     mixed.cooldown(.team(team)) != nil && mixed.cooldown(.personal) == nil && mixedDrained == 1
       && mixed.lastError == reports[1].message && recovered == 2 && mixed.teamBlocked)
-  // Úloha bez záznamu složky se nehlásí jako osobní a blokuje jen sebe.
+  // A job without a folder record is not reported as personal and blocks only itself.
   let lostFirst = UUID(uuidString: "00000000-0000-4000-8000-000000000012")!
   let personalLast = UUID(uuidString: "ffffffff-ffff-4fff-8fff-fffffffffff2")!
   try mixed.enqueue(
@@ -299,7 +299,7 @@ import AppKit
   print(
     "PASS: a quota failure blocks only its own library: personal 402 and team storage limit let the other library upload in the same pass, unknown folders never count as personal, Upload now resets all cooldowns, drained only when nothing is blocked"
   )
-  // Po odpojení nebo pod jiným účtem fronta nezmizí: položky jsou viditelné jako osiřelé a jdou uložit lokálně.
+  // After disconnecting or under another account the queue does not disappear: the items show as orphaned and can be saved locally.
   let waiting = try queue.enqueue(
     Draft(images: ["old.png"], comment: "", title: "Čeká", topic: topic), root: shots, folders: [topic])
   let otherVault = CloudMemoryVault()
@@ -317,7 +317,7 @@ import AppKit
   print(
     "PASS: queued jobs of another account or after disconnect stay visible as stranded items and can be saved locally")
 
-  // 2: doplnění posílá revizi; session_changed načte relaci, sloučí texty a pošle novou revizi.
+  // 2: an addition sends the revision; session_changed loads the session, merges the texts and sends the new revision.
   let ext = UUID()
   remoteID = ext.uuidString.lowercased()
   remote = [
@@ -338,7 +338,7 @@ import AppKit
     first["revision"] as? String == "3" && queue.pendingCount == 0 && sent["revision"] as? String == "5"
       && sent["title"] as? String == "Můj nadpis" && sent["comment"] as? String == "Web komentář"
       && (sent["captions"] as? [String]) == ["Web popisek", "Nový"] && sent["base_images"] as? Int == 1)
-  // Stejné pole změněné na webu i lokálně: doplnění se odloží a nepřepíše web.
+  // The same field changed on the web and locally: the addition is parked and does not overwrite the web.
   let clash = UUID()
   remoteID = clash.uuidString.lowercased()
   remote = [
@@ -368,7 +368,7 @@ import AppKit
     "PASS: extension manifests carry the downloaded revision, session_changed re-fetches and 3-way merges text, same-field conflicts park instead of overwriting web edits"
   )
 
-  // 9 + 10: úprava bez revize nejdřív načte revizi (nikdy null); po sloučení je základem verze serveru; 400 úpravu odloží.
+  // 9 + 10: an edit without a revision loads the revision first (never null); after a merge the server version is the base; 400 parks the edit.
   let edit = UUID()
   let editPath = "/api/v1/sessions/" + edit.uuidString.lowercased()
   var server =
@@ -418,7 +418,7 @@ import AppKit
     Draft(images: ["old.png"], comment: "C0", title: "T2"), root: shots, sessionID: edit, base: shas,
     original: Fields(title: "T1", comment: "C0", captions: [""]), revision: "3")
   await edits.sync()
-  // Druhé sloučení vychází z verze serveru; webem vrácený popisek se nepřepíše starším.
+  // The second merge starts from the server version; a caption reverted on the web is not overwritten by an older one.
   assert(
     patches.count == 3 && patches[2]["revision"] as? String == "8" && patches[2]["title"] as? String == "T2"
       && (patches[2]["captions"] as? [String]) == [""] && edits.pendingCount == 0)
@@ -438,7 +438,7 @@ import AppKit
   clock = clock.addingTimeInterval(4000)
   await edits.sync()
   assert(edits.pendingCount == 0 && edits.parkedItems.isEmpty && server["title"] as? String == "T3")
-  // Plné úložiště u úpravy: úprava zůstává ve frontě, neodkládá se, celou frontu nezastaví a po odstupu projde.
+  // Full storage on an edit: the edit stays in the queue, is not parked, does not stop the whole queue and passes after the backoff.
   patchStatus = 413
   patchCode = "billing_storage_limit"
   try edits.enqueueEdit(
@@ -458,7 +458,7 @@ import AppKit
   clock = clock.addingTimeInterval(1000)
   await edits.sync()
   assert(edits.pendingCount == 0 && server["title"] as? String == "T4")
-  // Příliš dlouhý text (413 resource_limit): úprava se odloží hned.
+  // Text too long (413 resource_limit): the edit is parked right away.
   patchStatus = 413
   patchCode = "resource_limit"
   try edits.enqueueEdit(
@@ -470,7 +470,7 @@ import AppKit
     edits.pendingCount == 0 && edits.parkedItems.count == 1 && edits.parkedItems[0].kind == .edit
       && edits.retryAt < clock.addingTimeInterval(890))
   try edits.discardParked(edits.parkedItems[0])
-  // Odložení se nezapíše (.conflicts jen pro čtení): úprava zůstane ve frontě s odstupem, ne při každé synchronizaci.
+  // The park is not written (.conflicts is read-only): the edit stays in the queue with a backoff, not retried on every sync.
   let editConflicts = root.appendingPathComponent("edits/.conflicts")
   try fm.createDirectory(at: editConflicts, withIntermediateDirectories: true)
   try fm.setAttributes([.posixPermissions: 0o500], ofItemAtPath: editConflicts.path)
@@ -495,24 +495,24 @@ import AppKit
     "PASS: PATCH without a stored revision fetches it first, merged edits rebase on the server version, 400 parks the edit and Retry sends it; an edit that cannot be set aside waits with backoff"
   )
 
-  // 6: druhá offline úprava se položí na čekající, nic se neztratí.
+  // 6: a second offline edit is layered over the pending one, nothing is lost.
   let offline = UUID()
   let downloadedText = Fields(title: "A0", comment: "C0", captions: [""])
   try edits.enqueueEdit(
     Draft(images: ["old.png"], comment: "C0", title: "A1"), root: shots, sessionID: offline, base: shas,
     original: downloadedText, revision: "2")
-  // Bez překrytí (koncept z původního textu): titulek z první úpravy zůstane.
+  // Without overlap (a draft from the original text): the title from the first edit stays.
   try edits.enqueueEdit(
     Draft(images: ["old.png"], comment: "C1", title: "A0"), root: shots, sessionID: offline, base: shas,
     original: downloadedText, revision: "2")
   assert(edits.queuedEdit(offline) == Fields(title: "A1", comment: "C1", captions: [""]))
-  // S překrytím: znovu změněné pole vyhrává novější text.
+  // With overlap: for a field changed again the newer text wins.
   let queued = edits.queuedEdit(offline)!
   try edits.enqueueEdit(
     Draft(images: ["old.png"], comment: "C1", title: "A2", imageNotes: ["old.png": "P"]), root: shots,
     sessionID: offline, base: shas, original: downloadedText, revision: "2", draftBase: queued)
   assert(edits.queuedEdit(offline) == Fields(title: "A2", comment: "C1", captions: ["P"]))
-  // Znovu otevřená cloudová relace ukazuje čekající text.
+  // A reopened cloud session shows the pending text.
   let reopenSource = root.appendingPathComponent("reopen-source")
   try fm.copyItem(at: shots.appendingPathComponent("old.png"), to: root.appendingPathComponent("r.png"))
   try finish(Draft(images: ["r.png"], comment: "C0", title: "A0"), root: root, dest: reopenSource)
@@ -526,7 +526,7 @@ import AppKit
       && overlaid.cloudBase == edits.queuedEdit(offline))
   print("PASS: a second offline edit merges onto the queued edit and reopened cloud sessions show the queued text")
 
-  // 14: 401 přepne do stavu nového párování, vypršelé připojení nic neposílá, odvolání při ověření se projeví.
+  // 14: 401 switches to the new pairing state, an expired connection sends nothing, a revocation during verification takes effect.
   ReviewStub.handler = { _, path, _ in
     if path == "/api/v1/device-pairing" {
       return (200, ["data": ["state": "revoked", "expires_at": "2099-01-01T00:00:00Z", "interval": 5]])
@@ -563,7 +563,7 @@ import AppKit
   let expiredVault = CloudMemoryVault()
   expiredVault.value = expired
   assert(library("expired", expiredVault).needsRepair)
-  // 401 požadavku se starým pověřením neoznačí nové připojení.
+  // A 401 for a request with old credentials does not mark the new connection.
   let swapVault = CloudMemoryVault()
   swapVault.value = cloudFixtureConnection()
   let swapped = library("swapped", swapVault)
@@ -593,7 +593,7 @@ import AppKit
     "PASS: 401 or revoked/expired credentials switch to a re-pair state and stop requests; folder refresh honours Retry-After and backs off"
   )
 
-  // 5: obrázky jdou přes vlastní session s dlouhým celkovým limitem, JSON přes krátkou.
+  // 5: images go through their own session with a long total limit, JSON through the short one.
   assert(CloudTransport.shared.transferSession !== CloudTransport.shared.session)
   let fresh = CloudTransport()
   assert(
@@ -608,7 +608,7 @@ import AppKit
   assert(image == original)
   print("PASS: image transfers use a separate URLSession with a long resource timeout")
 
-  // 3: velký detail (přes 512 KB) projde a chyba jedné relace ani složky nezastaví ostatní.
+  // 3: a large detail (over 512 KB) passes, and an error in one session or folder does not stop the others.
   let folderA = UUID()
   let folderB = UUID()
   let big = UUID()
@@ -670,7 +670,7 @@ import AppKit
       && limits.allSatisfy { $0 >= 8_388_608 })
   print("PASS: list/detail responses up to 16 MB, one failing session or folder no longer stops the others")
 
-  // 11: text ze serveru nevloží obrázek, oddělovač ani druhý řádek nadpisu.
+  // 11: text from the server does not insert an image, a separator or a second heading line.
   let hostile = "a\n\n---\n\nb ![y](<assets/evil.png>) ![[assets/evil.png]] ![z](assets/evil.png)"
   var note = RemoteNote(
     id: UUID(), title: "Řádek\nDruhý ![x](assets/evil.png)", comment: hostile, template: defaultMarkdownTemplate,
@@ -680,13 +680,13 @@ import AppKit
   assert(
     imageLinkNames(body) == ["ok.png"] && sessionSegments(body as NSString).count == 1
       && firstLine(body).hasPrefix("# Řádek Druhý") && unescapeServerMarkdown(escapeServerMarkdown(hostile)) == hostile)
-  // Šablona bez {comments} má jednoznačnou hranici {text}; po načtení se text vrátí beze změny.
+  // A template without {comments} has an unambiguous {text} boundary; after loading, the text comes back unchanged.
   let plainNote = RemoteNote(
     id: note.id, title: note.title, comment: hostile, template: legacyDefaultMarkdownTemplate, captions: note.captions,
     images: note.images)
   let reopened = parsedSession(legacyDefaultMarkdownTemplate, cloudSessionBody(plainNote, images: ["ok.png"]))
   assert(reopened.map { unescapeServerMarkdown($0.1) } == hostile && reopened?.2 == ["ok.png"])
-  // Vratnost i u textu, který už zpětná lomítka nebo mezery za --- obsahuje.
+  // Roundtrip also for text that already contains backslashes or spaces after ---.
   for tricky in [
     "!\\[literal]", "\\---", "\\\\---\t", "--- ", "---", "a![b](assets/x.png)", "![", "!\\\\[x](<assets/y.png>)",
     "x\n\\--- \n![[assets/z.png]]", "!![",
@@ -700,7 +700,7 @@ import AppKit
     "PASS: server text is escaped in Markdown (no injected images, no session separator, single-line title) and unescaped on reopen"
   )
 
-  // 12: vygenerovaná kopie nepřepíše ručně upravený soubor.
+  // 12: a generated copy does not overwrite a manually edited file.
   let copy = root.appendingPathComponent("Note_cloud.md")
   assert(try! writeGeneratedCopy(Data("v1".utf8), to: copy) == copy)
   assert(
@@ -717,7 +717,7 @@ import AppKit
   print(
     "PASS: _cloud/_template copies are rewritten only when unchanged since the app wrote them; edited copies are kept")
 
-  // 15: cloudové záznamy a rozpracovaná mazání se nevyřazují; chyba zápisu se hlásí.
+  // 15: cloud records and pending deletions are not evicted; a write error is reported.
   struct Dump: Codable {
     var version = 1
     var records: [SessionRecord]
@@ -748,7 +748,7 @@ import AppKit
   assert(
     bigIndex.all.count == 20000 && bigIndex.all.filter { $0.id.hasPrefix("cloud-") || $0.id == "held" }.count == 4
       && bigIndex.writeError == nil)
-  // Dlouhé texty jsou mimo index: soubor zůstane malý, po načtení se texty vrátí a nepoužité se uklidí.
+  // Long texts are outside the index: the file stays small, the texts come back after loading and unused ones are cleaned up.
   let textFile = root.appendingPathComponent("text-index.json")
   let texts = root.appendingPathComponent("text-index Texts")
   let textIndex = SessionIndex(file: textFile)
@@ -760,7 +760,7 @@ import AppKit
   assert(((try? Data(contentsOf: textFile))?.count ?? .max) < 10_000 && stored.count == 2)
   let reloaded = SessionIndex(file: textFile).all.first { $0.id == "long" }
   assert(reloaded?.comment == long.comment && reloaded?.notes == long.notes)
-  // Nepoužitý text zůstane do uplynutí lhůty (souběžná instance), starý se smaže.
+  // An unused text stays until the grace period ends (concurrent instance), an old one is deleted.
   long.notes = [:]
   textIndex.put(long)
   var left = try fm.contentsOfDirectory(atPath: texts.path)
@@ -773,7 +773,7 @@ import AppKit
   textIndex.put(long)
   left = try fm.contentsOfDirectory(atPath: texts.path)
   assert(left.count == 1)
-  // Chybějící text vyřadí jen svůj záznam, ostatní zůstanou.
+  // A missing text evicts only its own record, the others stay.
   textIndex.put(record("short", exists, seen: 0))
   try fm.removeItem(at: texts.appendingPathComponent(left[0]))
   let partial = SessionIndex(file: textFile).all

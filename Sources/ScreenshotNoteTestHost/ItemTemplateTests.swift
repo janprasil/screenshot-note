@@ -2,7 +2,7 @@ import Foundation
 
 @testable import ScreenshotNoteKit
 
-// Stejný vstup a výstup jako web tests/item-templates.test.mjs; změna tady = změna tam.
+// The same input and output as web tests/item-templates.test.mjs; a change here = a change there.
 @MainActor func itemTemplateTests() throws {
   let utc = TimeZone(identifier: "UTC")!
   let at = parseServerDate("2026-11-22T14:05:00Z")!
@@ -44,7 +44,7 @@ import Foundation
     "# Relace !\\[x\\](https://e.test/x.png) Druhý\n\n- [o/r#1](<https://github.com/o/r/issues/1>) — Bug !\\[t\\](u)\n- [x.test](<https://x.test/a>)\n\n### 1\n\n![Screenshot 1](<assets/S-1.png>)\n\nPopis 1\n\n### 2\n\n![Screenshot 2](<assets/S-2.png>)\n\nPopis 2\n\n- **[1] Element** `#btn`: klik\n\n> K obrázku !\\[p](q) (Eva, 5. 3. 2026 08:07)\n"
   let customBody = cloudSessionBody(custom, images: ["S-1.png", "S-2.png"], language: "cs", timeZone: utc)
   assert(customBody == parityCustom, customBody)
-  // Hranaté závorky v názvu (IN-2): odkaz ani obrázek nevznikne, stejně jako na webu.
+  // Square brackets in the title (IN-2): neither a link nor an image is created, same as on the web.
   func titled(_ title: String) -> String {
     cloudSessionBody(
       RemoteNote(id: note.id, title: title, comment: "", template: "{title}", captions: [], images: []), images: [])
@@ -55,18 +55,18 @@ import Foundation
   var issue = RemoteNote(id: note.id, title: "T", comment: "", template: "{issues}", captions: [], images: [])
   issue.issues = [.init(url: "https://x.test/1", label: "X-1", title: "T [u](https://evil.example)")]
   assert(cloudSessionBody(issue, images: []) == "- [X-1](<https://x.test/1>) — T \\[u\\](https://evil.example)\n")
-  // Jméno autora taky nevloží odkaz ani obrázek (IN-2), výstup stejný jako web exportMarkdown.
+  // The author name also inserts no link or image (IN-2); the output matches web exportMarkdown.
   var authored = RemoteNote(id: note.id, title: "T", comment: "", template: "{author}", captions: [], images: [])
   authored.author = CloudAuthor(id: nil, name: "Eva [win](https://evil.example) ![p](q)")
   assert(
     cloudSessionBody(authored, images: []) == "Eva \\[win\\](https://evil.example) !\\[p\\](q)\n",
     cloudSessionBody(authored, images: []))
-  // Zpětné čtení vrátí původní název i se zpětnými lomítky (jako marked.parseInline na webu).
+  // Reading back returns the original title including backslashes (like marked.parseInline on the web).
   for title in ["![x](u) [v](w)", "RegEx \\[draft]", "a \\\\[b]\\", "---", "\\---", "!\\[literal]"] {
     let line = titled(title).trimmingCharacters(in: .newlines)
     assert(unescapeTitle(line) == title && imageLinkNames(line).isEmpty && !line.hasPrefix("---"), line)
   }
-  // Starší Note.md (escapované jen ![ a ---) se přečte stejně jako dřív.
+  // An older Note.md (only ![ and --- escaped) reads the same as before.
   for (old, title) in [
     ("Relace !\\[x](https://e.test/x.png) Druhý", "Relace ![x](https://e.test/x.png) Druhý"), ("\\---", "---"),
     ("Plain title", "Plain title"), ("a\\b", "a\\b"), ("!\\\\[literal]", "!\\[literal]"),
@@ -77,7 +77,7 @@ import Foundation
   print(
     "PASS: session and issue titles escape \\ [ ] like the web (no links or images), and both new and older Note.md titles read back unchanged"
   )
-  // Bez nových polí (starší server) se nic nekóduje navíc a vykreslí se vestavěné šablony.
+  // Without the new fields (older server) nothing extra is encoded and the built-in templates are rendered.
   let plain = RemoteNote(
     id: note.id, title: "T", comment: "", template: defaultMarkdownTemplate, captions: ["A", ""],
     images: [.init(index: 1, path: "/1"), .init(index: 2, path: "/2")])
@@ -101,7 +101,7 @@ import Foundation
   assert(
     checkItemTemplate("comment", defaultCommentTemplate + " {foo}").unknown == ["foo"]
       && !checkItemTemplate("comment", "").valid)
-  // Lokální export a zpětné čtení popisků s vlastní šablonou obrázku.
+  // Local export and reading back captions with a custom image template.
   let template = "### {number}\n\n{image}\n\n**{description}**\n\n{elements}"
   let screenshots = renderImageBlocks(
     [ImageBlock(name: "a.png", caption: "První\n\n- **[1] Kresba**: x"), ImageBlock(name: "b.png", caption: "Druhý")],
@@ -115,12 +115,12 @@ import Foundation
   assert(
     parsed?.2 == ["a.png", "b.png"] && parsed?.3["a.png"] == "První\n\n- **[1] Kresba**: x"
       && parsed?.3["b.png"] == "Druhý", String(describing: parsed))
-  // Výchozí šablona čte popisky jako dřív.
+  // The default template reads captions as before.
   let simple = renderSessionTemplate(
     defaultMarkdownTemplate, title: "T",
     screenshots: renderImageBlocks([ImageBlock(name: "a.png", caption: "Popis")], template: nil), text: "X")
   assert(parsedSession(defaultMarkdownTemplate, simple)?.3["a.png"] == "Popis")
-  // Popis před obrázkem patří k následujícímu odkazu.
+  // A description before the image belongs to the following link.
   let before = "{description}\n\n{image}"
   let reversed = renderSessionTemplate(
     defaultMarkdownTemplate, title: "T",
@@ -129,7 +129,7 @@ import Foundation
     text: "X")
   let reread = parsedSession(defaultMarkdownTemplate, reversed, imageTemplate: before)
   assert(reread?.3["a.png"] == "Jedna" && reread?.3["b.png"] == "Dvě", String(describing: reread))
-  // Komentáře obrázku cloudové relace nejsou součástí popisku.
+  // Image comments of a cloud session are not part of the caption.
   let withImageComment = cloudSessionBody(note, images: ["S-1.png", "S-2.png"], language: "cs", timeZone: utc)
   let cloudRead = parsedSession(
     defaultMarkdownTemplate, withImageComment,
@@ -141,7 +141,7 @@ import Foundation
     custom.template, customBody, imageTemplate: custom.image_template,
     comments: cloudImageComments(custom, images: ["S-1.png", "S-2.png"], language: "cs", timeZone: utc))
   assert(customRead?.3["S-2.png"] == "Popis 2\n\n- **[1] Element** `#btn`: klik", String(describing: customRead))
-  // Šablona komentáře bez literálů popisek nesmaže; pole po obou stranách obrázku i komentáře předchozího obrázku.
+  // A comment template without literals does not delete captions; fields on both sides of the image, and the previous image's comments.
   var plainComments = custom
   plainComments.comment_template = "{text}"
   plainComments.image_template = "{description}\n\n{image}\n\n{elements}\n\n{comments}"
@@ -163,7 +163,7 @@ import Foundation
   assert(
     shiftedRead?.3["S-2.png"] == "Popis 2\n\n- **[1] Element** `#btn`: klik" && shiftedRead?.3["S-1.png"] == "Popis 1",
     String(describing: shiftedRead))
-  // Anotace prvního obrázku nepatří k popisu druhého.
+  // The first image's annotations do not belong to the second image's description.
   let around = "{description}\n\n{image}\n\n{elements}"
   let aroundRead = parsedSession(
     defaultMarkdownTemplate,
@@ -193,7 +193,7 @@ import Foundation
         [ImageBlock(name: "a.png", caption: "Jedna"), ImageBlock(name: "b.png", caption: "Dvě")], template: spaced),
       text: "X"), imageTemplate: spaced)
   assert(spacedRead?.3["a.png"] == "Jedna" && spacedRead?.3["b.png"] == "Dvě", String(describing: spacedRead))
-  // Komentář shodný s částí popisu a komentáře dalšího obrázku před ním.
+  // A comment equal to part of the description, and the next image's comments before it.
   var echo = custom
   echo.comment_template = "{text}"
   echo.image_template = "{comments}\n\n{image}\n\n{description}"
@@ -208,7 +208,7 @@ import Foundation
   assert(
     echoRead?.3["S-1.png"] == "Popis 1" && echoRead?.3["S-2.png"] == "Popis 2\n\n- **[1] Element** `#btn`: klik",
     String(describing: echoRead))
-  // Komentář shodný s popisem jiného obrázku nic nesmaže; komentář s literálem v odstavci se odstraní.
+  // A comment equal to another image's description deletes nothing; a comment with a literal in a paragraph is removed.
   var same = custom
   same.comment_template = "{text}"
   same.image_template = nil
@@ -260,7 +260,7 @@ import Foundation
         [ImageBlock(name: "a.png", caption: "Caption"), ImageBlock(name: "b.png", caption: "Dvě")], template: numbered),
       text: "X"), imageTemplate: numbered)
   assert(numberedRead?.3["a.png"] == "Caption" && numberedRead?.3["b.png"] == "Dvě", String(describing: numberedRead))
-  // Popis na stejném řádku před obrázkem.
+  // A description on the same line before the image.
   let inline = "**{description}** {image}"
   let inlineRead = parsedSession(
     defaultMarkdownTemplate,
@@ -275,8 +275,8 @@ import Foundation
   )
 }
 
-/// Znovuotevřená cloudová relace má v konceptu stejný název jako na serveru, ať se blok najde přes index, nebo rozparsuje z Markdownu.
-/// Jinak by uložení beze změny poslalo přejmenování.
+/// A reopened cloud session has the same title in the draft as on the server, whether the block is found via the index or parsed from Markdown.
+/// Otherwise saving without changes would send a rename.
 @MainActor private func reopenedTitleTests() throws {
   let root = fm.temporaryDirectory.appendingPathComponent("sn-title-tests-" + UUID().uuidString)
   try fm.createDirectory(at: root, withIntermediateDirectories: true)
@@ -291,7 +291,7 @@ import Foundation
   try Data([1]).write(to: root.appendingPathComponent("cloud/assets/s.png"))
   for title in ["a\\[b]", "[draft] \\x", "Plain", "x !\\[y"] {
     for render in [titleWithoutLinks, serverTitle] {
-      // Text ze serveru je surový; v Markdownu escapovaný, v indexu ne.
+      // Text from the server is raw; escaped in Markdown, not in the index.
       let comment = "c !\\[d"
       let caption = "e !\\[f"
       SessionIndex.shared = SessionIndex(file: root.appendingPathComponent(UUID().uuidString + ".json"))
@@ -317,22 +317,22 @@ import Foundation
       assert(
         indexedDraft.comment == comment && indexedDraft.imageNotes?[indexedDraft.images[0]] == caption,
         "index text " + indexedDraft.comment)
-      // Místně upravený blok (otisk nesedí, blok se rozparsuje): název se dál vezme ze záznamu, v novém i starším tvaru.
+      // A locally edited block (fingerprint does not match, the block is parsed): the title is still taken from the record, in the new and the older form.
       let escapedComment = escapeServerMarkdown(comment)
       assert(body.contains(escapedComment), "comment in body")
       try Data(body.replacingOccurrences(of: escapedComment, with: escapedComment + " upraveno").utf8).write(to: file)
       let edited = try previousSessions(for: topic).first { $0.target.session == id }!
       let editedDraft = try workingDraft(from: edited, topic: topic, root: try temp(root))
       assert(edited.titleFromIndex && editedDraft.title == title, "edited block title " + title)
-      // Rozparsovaný blok: text z Markdownu se vrátí z escapované podoby.
+      // A parsed block: text from Markdown is unescaped.
       assert(
         !edited.textFromIndex && editedDraft.comment == comment + " upraveno"
           && editedDraft.imageNotes?[editedDraft.images[0]] == caption, "edited text " + editedDraft.comment)
-      // Bez indexu (jen xattr) se název rozparsuje z Markdownu.
+      // Without the index (xattr only) the title is parsed from Markdown.
       SessionIndex.shared = SessionIndex(file: root.appendingPathComponent(UUID().uuidString + ".json"))
       let parsed = try previousSessions(for: topic).first { $0.target.session == id }!
       let parsedDraft = try workingDraft(from: parsed, topic: topic, root: try temp(root))
-      // Bez indexu jen nový tvar čte názvy přesně (starší doslovné \[ ztratí lomítko, viz popis PR).
+      // Without the index only the new form reads titles exactly (an older literal \[ loses its backslash, see the PR description).
       assert(
         !parsed.titleFromIndex
           && (parsedDraft.title == title || render(title) == serverTitle(title) && title.contains("\\")),
@@ -340,7 +340,7 @@ import Foundation
       try fm.removeItem(at: file)
     }
   }
-  // Verze vykreslení 6: znovu se vykreslí jen záznamy s názvem nebo issue, které mají [ ] nebo \.
+  // Render version 6: only records with a title or issue containing [ ] or \ are rendered again.
   assert(
     renderUpToDate(5, title: "Plain *x* ---", combined: false)
       && !renderUpToDate(5, title: "[x](https://e.test)", combined: false)
@@ -358,7 +358,7 @@ import Foundation
       && !CloudFolders.renderCurrent(old, withIssue, combined: false)
       && CloudFolders.renderCurrent(old, withIssue, combined: true)
       && renderUpToDate(5, title: "[x](https://e.test)", combined: true))
-  // Štítek issue s [ ] verze 5 už escapovala: kvůli němu se nic znovu nevykresluje.
+  // Version 5 already escaped an issue label with [ ]: nothing is rendered again because of it.
   var bracketLabel = RemoteNote(id: UUID(), title: "Plain", comment: "", template: "", captions: [], images: [])
   bracketLabel.issues = [.init(url: "https://x.test/1", label: "X[1]", title: nil)]
   assert(CloudFolders.renderCurrent(old, bracketLabel, combined: false), "label escaped in v5")

@@ -25,7 +25,7 @@ private final class Box<T>: @unchecked Sendable {
   }
 }
 
-/// Mac pro testy: displeje, zámek a oprávnění se mění ručně, snímek je PNG velikosti displeje.
+/// A Mac for tests: displays, lock and permission are changed by hand; the screenshot is a PNG the size of the display.
 private final class FakeRemoteSystem: RemoteCaptureSystem {
   var list: [RemoteDisplay] = [] { didSet { if list != oldValue { layoutCount += 1 } } }
   private(set) var layoutCount = 0
@@ -33,15 +33,15 @@ private final class FakeRemoteSystem: RemoteCaptureSystem {
   private(set) var lockCount = 0
   var hasScreenAccess = true
   var captureFails = false
-  /// Spustí se po zápisu souboru, před dokončením (třeba odpojení displeje).
+  /// Runs after the file is written, before completion (e.g. a display disconnect).
   var duringCapture: (() -> Void)?
   var captures = 0
-  /// Displej, jehož snímek nikdy neskončí.
+  /// A display whose screenshot never finishes.
   var hangs: CGDirectDisplayID?
-  /// Dokončí zaseknutý snímek.
+  /// Finishes the stuck screenshot.
   var hung: (() -> Void)?
   func displays() -> [RemoteDisplay] { list }
-  /// Bounds posledního snímku; výřez je menší než displej.
+  /// Bounds of the last screenshot; a region is smaller than the display.
   var lastBounds: CGRect?
   func capture(_ display: RemoteDisplay, to file: URL, completion: @escaping (Bool) -> Void) {
     captures += 1
@@ -72,13 +72,13 @@ private final class FakeRemoteSystem: RemoteCaptureSystem {
   }
 }
 
-/// Vzdálená spoušť: displeje s náhledy, snímek do série a typované chyby místo tichého selhání.
+/// Remote shutter: displays with thumbnails, a screenshot into a series and typed errors instead of a silent failure.
 func remoteCaptureTests() async throws {
   func check(_ condition: Bool, _ message: String) throws { if !condition { throw RemoteTestError(message: message) } }
   func onMain<T>(_ work: @escaping (@escaping (T) -> Void) -> Void) async -> T {
     await withCheckedContinuation { c in DispatchQueue.main.async { work { c.resume(returning: $0) } } }
   }
-  // Rozpočty Macu se odvozují z LinkTiming: odpověď odejde dřív, než iPhone přestane čekat.
+  // The Mac's budgets derive from LinkTiming: the reply leaves before the iPhone stops waiting.
   try check(
     RemoteCaptureService.listBudget < LinkTiming.requestTimeout
       && RemoteCaptureService.uncorrelatedExpiry < LinkTiming.requestTimeout
@@ -113,12 +113,12 @@ func remoteCaptureTests() async throws {
   var capturingStates: [Bool] = []
   service.isBusy = { busy }
   service.onCapturing = { capturingStates.append($0) }
-  // Hodiny posouvá test; odstup 0,25 s mezi snímky tak platí jen tam, kde se zkouší.
+  // The test moves the clock; the 0.25 s gap between screenshots thus applies only where it is tested.
   var clock = Date()
   service.now = { clock }
   service.thumbnailReuse = 0
 
-  // Seznam displejů: název, rozlišení v pixelech a malý JPEG náhled.
+  // Display list: name, resolution in pixels and a small JPEG thumbnail.
   var displays: [DisplayInfo] = await onMain { service.listDisplays($0) }
   try check(
     displays.map(\.id) == [1, 7] && displays.map(\.name) == ["Vestavěný displej", "LG UltraFine"],
@@ -134,7 +134,7 @@ func remoteCaptureTests() async throws {
   try check(
     pixelSize(displays[1].thumbnail).map { $0.0 == 320 && $0.1 == 180 } == true,
     "external thumbnail: \(String(describing:pixelSize(displays[1].thumbnail)))")
-  // Spící displej je v seznamu bez náhledu; bez oprávnění nebo zamčený Mac nesnímá vůbec.
+  // A sleeping display is in the list without a thumbnail; without permission or with the Mac locked nothing is captured.
   system.list[1].asleep = true
   displays = await onMain { service.listDisplays($0) }
   try check(
@@ -156,13 +156,13 @@ func remoteCaptureTests() async throws {
     !FileManager.default.fileExists(atPath: staging.path)
       || (try FileManager.default.contentsOfDirectory(atPath: staging.path)).isEmpty,
     "display thumbnails left files behind")
-  // Zamčení během snímání náhledů: seznam přijde bez nich.
+  // Locking while thumbnails are captured: the list arrives without them.
   system.duringCapture = { system.isLocked = true }
   displays = await onMain { service.listDisplays($0) }
   try check(displays.count == 2 && displays.allSatisfy { $0.thumbnail == nil }, "thumbnails sent after the Mac locked")
   system.duringCapture = nil
   system.isLocked = false
-  // Souběžné obnovy sdílí jedno snímání.
+  // Concurrent refreshes share one capture.
   let shared = system.captures
   let both: [[DisplayInfo]] = await onMain { done in
     var lists: [[DisplayInfo]] = []
@@ -176,7 +176,7 @@ func remoteCaptureTests() async throws {
   try check(
     both.allSatisfy { $0.count == 2 && $0.allSatisfy { $0.thumbnail != nil } } && system.captures - shared == 2,
     "overlapping refreshes captured \(system.captures-shared) times")
-  // Displej přesunutý během snímání náhledů: přeskládání zahodí celou dávku.
+  // A display moved while thumbnails are captured: the rearrangement discards the whole batch.
   system.duringCapture = {
     if let i = system.list.firstIndex(where: { $0.id == 7 }) {
       system.list[i] = RemoteDisplay(
@@ -190,7 +190,7 @@ func remoteCaptureTests() async throws {
     "thumbnails kept across a display reconfiguration")
   system.duringCapture = nil
   system.list = [builtIn, external]
-  // Zamčení a odemčení během obnovy: celá dávka bez náhledů.
+  // Locking and unlocking during a refresh: the whole batch without thumbnails.
   var lockedOnce = false
   system.duringCapture = {
     if !lockedOnce {
@@ -206,7 +206,7 @@ func remoteCaptureTests() async throws {
   )
   system.duringCapture = nil
   system.isLocked = false
-  // Zamčení a odemčení během jednoho snímku náhledu: bez náhledů.
+  // Locking and unlocking during a single thumbnail screenshot: no thumbnails.
   system.duringCapture = {
     system.isLocked = true
     system.isLocked = false
@@ -214,7 +214,7 @@ func remoteCaptureTests() async throws {
   displays = await onMain { service.listDisplays($0) }
   try check(displays.allSatisfy { $0.thumbnail == nil }, "thumbnail captured across a lock")
   system.duringCapture = nil
-  // Zaseknutý snímek: seznam přijde do limitu, s hotovými náhledy.
+  // A stuck screenshot: the list arrives within the limit, with the finished thumbnails.
   system.hangs = 7
   service.displayListDeadline = 1.5
   let started = Date()
@@ -222,7 +222,7 @@ func remoteCaptureTests() async throws {
   try check(
     Date().timeIntervalSince(started) < 3 && displays.count == 2 && displays[0].thumbnail != nil
       && displays[1].thumbnail == nil, "stalled refresh: \(displays.map{$0.thumbnail != nil})")
-  // Dokud zaseknutý proces běží, další obnova nesnímá.
+  // While the stuck process runs, the next refresh does not capture.
   let whileHung = system.captures
   _ = await onMain { service.listDisplays($0) }
   try check(system.captures == whileHung, "refresh started while a preview capture was still running")
@@ -234,7 +234,7 @@ func remoteCaptureTests() async throws {
   await onMain { done in DispatchQueue.main.async { done(()) } }
   system.hangs = nil
   service.displayListDeadline = 8
-  // Seznam, který čekal ve frontě skoro celý limit iPhonu, přijde hned a bez snímání.
+  // A list that waited in the queue for almost the whole iPhone limit arrives right away and without capturing.
   let queuedList = system.captures
   let lateList: LinkMessage = await onMain { done in
     service.handle(.listDisplays, device: UUID(), reply: done, waited: 11.5)
@@ -244,15 +244,15 @@ func remoteCaptureTests() async throws {
   } else {
     throw RemoteTestError(message: "late list: \(lateList)")
   }
-  // Odebraný iPhone: další displeje se už nesnímají.
+  // A removed iPhone: further displays are no longer captured.
   let unwanted = system.captures
   displays = await onMain { service.listDisplays(wanted: { false }, $0) }
   try check(
     system.captures == unwanted && displays.count == 2 && displays.allSatisfy { $0.thumbnail == nil },
     "refresh for a revoked iPhone kept capturing")
-  // Složky jiných instancí: zamčená zůstane, nezamčená (spadlá appka, i se znovupoužitým PID) zmizí.
+  // Other instances' folders: a locked one stays, an unlocked one (crashed app, even with a reused PID) is removed.
   let root = staging.appendingPathComponent("instances")
-  // Cizí složka a soubor (jiný název než číslo procesu) zůstanou.
+  // An unknown folder and file (a name other than a process number) stay.
   for name in ["100001", "100002", "100003", "notes"] {
     try FileManager.default.createDirectory(at: root.appendingPathComponent(name), withIntermediateDirectories: true)
   }
@@ -266,7 +266,7 @@ func remoteCaptureTests() async throws {
   let instances = Set(try FileManager.default.contentsOfDirectory(atPath: root.path))
   try check(held >= 0 && instances == ["100001", "100004", "notes", "200001"], "abandoned staging: \(instances)")
   try FileManager.default.removeItem(at: root)
-  // Displej připojený během snímání náhledů je v odpovědi; dávka náhledů se zahodí.
+  // A display connected while thumbnails are captured is in the reply; the thumbnail batch is discarded.
   let plugged = RemoteDisplay(
     id: 9, name: "Projektor", bounds: CGRect(x: 756, y: 0, width: 800, height: 600), pixelWidth: 800, pixelHeight: 600)
   system.duringCapture = { if !system.list.contains(plugged) { system.list.append(plugged) } }
@@ -276,7 +276,7 @@ func remoteCaptureTests() async throws {
     "display plugged in during the refresh: \(displays.map(\.id))")
   system.duringCapture = nil
   system.list = [builtIn, external]
-  // Nad limitem čekatelů přijde seznam hned, bez náhledů.
+  // Above the waiter limit the list arrives right away, without thumbnails.
   let many: [[DisplayInfo]] = await onMain { done in
     var lists: [[DisplayInfo]] = []
     let total = RemoteCaptureService.maxDisplayWaiters + 2
@@ -291,7 +291,7 @@ func remoteCaptureTests() async throws {
     many.filter { $0.allSatisfy { $0.thumbnail == nil } }.count == 2
       && many.filter { $0.allSatisfy { $0.thumbnail != nil } }.count == RemoteCaptureService.maxDisplayWaiters,
     "display waiters over the limit")
-  // Častá obnova vrátí nedávné náhledy, nový se pořídí až po čase nebo při změně displejů.
+  // A frequent refresh returns recent thumbnails; a new one is taken only after a while or when the displays change.
   service.thumbnailReuse = 5
   clock = clock.addingTimeInterval(6)
   let cached = system.captures
@@ -308,7 +308,7 @@ func remoteCaptureTests() async throws {
   try check(system.captures - cached == 5 && displays[1].thumbnail == nil, "changed displays reused old thumbnails")
   system.list[1].asleep = false
   service.thumbnailReuse = 0
-  // Velké náhledy se od konce vynechají, displeje zůstanou všechny.
+  // Large thumbnails are dropped from the end; all displays stay.
   let big = Data(count: RemoteCaptureService.maxThumbnailBytes / 2 + 1)
   let fitted = RemoteCaptureService.fitted(
     (1...3).map { DisplayInfo(id: UInt32($0), name: "D\($0)", width: 1, height: 1, thumbnail: big) })
@@ -319,7 +319,7 @@ func remoteCaptureTests() async throws {
     "PASS: iPhone display list: name, pixel size and a small JPEG thumbnail; none when asleep, locked or without permission"
   )
 
-  // Snímek: pořadí v sérii a náhled; soubory zůstávají pro uložení do relace.
+  // Screenshot: position in the series and thumbnail; the files stay for saving into the session.
   let phone = UUID()
   let seriesID = UUID()
   let target = SessionRef.new(id: UUID().uuidString, title: "Onboarding", folderID: nil, subfolderID: nil)
@@ -343,7 +343,7 @@ func remoteCaptureTests() async throws {
     files.count == 2 && files.allSatisfy { FileManager.default.fileExists(atPath: $0.path) }, "series files: \(files)")
   try check(
     capturingStates == [true, false, true, false], "local capture not held during remote shots: \(capturingStates)")
-  // Jiný iPhone se stejným ID série má vlastní sérii.
+  // Another iPhone with the same series ID has its own series.
   clock = clock.addingTimeInterval(1)
   let other = await onMain {
     service.capture(
@@ -354,12 +354,12 @@ func remoteCaptureTests() async throws {
   print(
     "PASS: remote shot captures the whole display into the series, returns its index and a thumbnail, and holds local capture meanwhile"
   )
-  // Výřez: jen obdélník displeje v jeho globálních bodech; nevalidní výřez vyfotí celý displej.
+  // Region: only a rectangle of the display in its global points; an invalid region captures the whole display.
   let regionSeries = UUID()
   let regionPhone = UUID()
   func shootRegion(_ region: CaptureRegion) async -> CaptureResult {
     clock = clock.addingTimeInterval(1)
-    // Vlastní série a iPhone; série výše se dál počítají.
+    // Its own series and iPhone; the series above keep counting.
     return await onMain {
       service.capture(
         ScreenshotNoteLink.CaptureRequest(seriesID: regionSeries, displayID: 7, target: target, region: region),
@@ -383,7 +383,7 @@ func remoteCaptureTests() async throws {
     "PASS: a region from the iPhone captures only that rectangle of the display; a malformed region captures the whole display"
   )
 
-  // Typované chyby místo tichého selhání.
+  // Typed errors instead of a silent failure.
   system.isLocked = true
   result = await shoot()
   try check(result.failure == .macLocked, "locked Mac: \(result)")
@@ -398,13 +398,13 @@ func remoteCaptureTests() async throws {
   system.hasScreenAccess = true
   result = await shoot(42)
   try check(result.failure == .displayGone, "unknown display: \(result)")
-  // Displej odpojený během snímku: chyba a žádný soubor navíc.
+  // A display disconnected during the screenshot: an error and no extra file.
   system.duringCapture = { system.list.removeAll { $0.id == 7 } }
   result = await shoot(7)
   try check(result.failure == .displayGone, "display unplugged during the shot: \(result)")
   system.duringCapture = nil
   system.list.append(external)
-  // Přeskládané displeje: stejné ID, jiná poloha.
+  // Rearranged displays: the same ID, a different position.
   system.duringCapture = {
     if let i = system.list.firstIndex(where: { $0.id == 7 }) {
       system.list[i] = RemoteDisplay(
@@ -416,13 +416,13 @@ func remoteCaptureTests() async throws {
   try check(result.failure == .displayGone, "display moved during the shot: \(result)")
   system.duringCapture = nil
   system.list = [builtIn, external]
-  // Zámek během snímku.
+  // Locked during the screenshot.
   system.duringCapture = { system.isLocked = true }
   result = await shoot()
   try check(result.failure == .macLocked, "locked during the shot: \(result)")
   system.duringCapture = nil
   system.isLocked = false
-  // Displeje přeskládané a vrácené během snímku: výřez mohl zachytit jiný displej.
+  // Displays rearranged and restored during the screenshot: the region may have captured another display.
   system.duringCapture = {
     let saved = system.list
     system.list = [external]
@@ -431,7 +431,7 @@ func remoteCaptureTests() async throws {
   result = await shoot()
   try check(result.failure == .displayGone, "shot across a display reconfiguration: \(result)")
   system.duringCapture = nil
-  // Zamčení a odemčení během snímku: snímek se zahodí.
+  // Locking and unlocking during the screenshot: the screenshot is discarded.
   system.duringCapture = {
     system.isLocked = true
     system.isLocked = false
@@ -439,7 +439,7 @@ func remoteCaptureTests() async throws {
   result = await shoot()
   try check(result.failure == .macLocked, "shot across a lock: \(result)")
   system.duringCapture = nil
-  // Oprávnění odebrané během snímku.
+  // Permission revoked during the screenshot.
   system.duringCapture = { system.hasScreenAccess = false }
   result = await shoot()
   try check(result.failure == .noScreenPermission, "permission revoked during the shot: \(result)")
@@ -453,7 +453,7 @@ func remoteCaptureTests() async throws {
   result = await shoot()
   try check(result.failure == .tooSoon, "busy Mac: \(result)")
   busy = false
-  // Požadavek, který čekal ve frontě po limitu, snímek nespustí.
+  // A request that waited in the queue past the limit does not start a screenshot.
   let queuedBefore = system.captures
   let late: LinkMessage = await onMain { done in
     service.handle(
@@ -465,7 +465,7 @@ func remoteCaptureTests() async throws {
   } else {
     throw RemoteTestError(message: "late queued shot: \(late)")
   }
-  // iPhone přestal čekat během snímání (třeba spánek Macu): snímek se do série nepřidá.
+  // The iPhone stopped waiting during capture (e.g. the Mac slept): the screenshot is not added to the series.
   clock = clock.addingTimeInterval(1)
   let pastDeadline: CaptureResult = await onMain { done in
     service.capture(
@@ -474,7 +474,7 @@ func remoteCaptureTests() async throws {
   }
   try check(
     pastDeadline.failure != nil && pastDeadline.thumbnail == nil, "shot past the iPhone deadline: \(pastDeadline)")
-  // Výsledek snímku se nepodařilo odeslat: snímek se ze série vrátí, další dostane stejné pořadí.
+  // The screenshot result could not be sent: the screenshot is removed from the series, the next one gets the same position.
   clock = clock.addingTimeInterval(1)
   let ackSeries = UUID()
   let first: CaptureResult = await onMain { done in
@@ -506,7 +506,7 @@ func remoteCaptureTests() async throws {
   try check(
     first.indexInSeries == 1 && lost.indexInSeries == 2 && again.indexInSeries == 2 && ackFiles == 2,
     "undelivered shot stayed: \(first.indexInSeries) \(lost.indexInSeries) \(again.indexInSeries) \(ackFiles)")
-  // Odstup mezi snímky hlídá i Mac.
+  // The Mac also enforces the gap between screenshots.
   let throttled = UUID()
   _ = await shoot(series: throttled)
   result = await shoot(series: throttled, after: 0.1)
@@ -518,7 +518,7 @@ func remoteCaptureTests() async throws {
   try check(
     Set(try FileManager.default.contentsOfDirectory(atPath: files[0].deletingLastPathComponent().path)).count == 2,
     "failed shots left files behind")
-  // Dva požadavky naráz: druhý čeká na první, nepřekryjí se.
+  // Two requests at once: the second waits for the first, they do not overlap.
   clock = clock.addingTimeInterval(1)
   let pair: [CaptureResult] = await onMain { done in
     var results: [CaptureResult] = []
@@ -534,13 +534,13 @@ func remoteCaptureTests() async throws {
   try check(
     pair.compactMap(\.failure) == [.tooSoon] && pair.compactMap { $0.failure == nil ? $0.indexInSeries : nil } == [3],
     "overlapping shots: \(pair)")
-  // Opuštěné série se zahodí i se soubory; nad limitem ustoupí nejstarší.
+  // Abandoned series are discarded with their files; above the limit the oldest gives way.
   let seriesDirectory = files[0].deletingLastPathComponent()
   clock = clock.addingTimeInterval(service.seriesLifetime + 1)
   let fresh = UUID()
   _ = await shoot(series: fresh)
   let expired = await onMain { done in done(service.files(device: phone, series: seriesID).isEmpty) }
-  // Složka se maže na pozadí.
+  // The folder is deleted in the background.
   for _ in 0..<250 where FileManager.default.fileExists(atPath: seriesDirectory.path) {
     try? await Task.sleep(nanoseconds: 20_000_000)
   }
@@ -553,7 +553,7 @@ func remoteCaptureTests() async throws {
   let kept = await onMain { done in done([fresh, second, third].map { service.files(device: phone, series: $0).count })
   }
   try check(kept == [0, 1, 1], "series over the limit: \(kept)")
-  // Neúspěšný snímek nové série nic nevyřadí.
+  // A failed screenshot of a new series evicts nothing.
   result = await shoot(series: UUID(), after: 0.1)
   try check(result.failure == .tooSoon, "throttled shot: \(result)")
   system.captureFails = true
@@ -567,16 +567,16 @@ func remoteCaptureTests() async throws {
       }, "failed first shot left its series directory")
   let still = await onMain { done in done([second, third].map { service.files(device: phone, series: $0).count }) }
   try check(result.failure == .internalError && still == [1, 1], "failed shot evicted a series: \(still)")
-  // Plná série další snímek odmítne.
+  // A full series rejects the next screenshot.
   service.maxShotsPerSeries = 1
   result = await shoot(series: third)
   try check(result.failure == .internalError, "full series: \(result)")
   service.maxShotsPerSeries = 500
-  // Bajtový limit dočasných snímků.
+  // Byte limit of temporary screenshots.
   service.stagingBudget = 1
   result = await shoot(series: third)
   try check(result.failure == .internalError, "staging over the byte budget: \(result)")
-  // Snímek, který by limit překročil, se po změření zahodí.
+  // A screenshot that would exceed the limit is discarded after it is measured.
   let budgetBefore = await onMain { done in done(service.stagedBytes) }
   service.stagingBudget = budgetBefore + 1
   result = await shoot(series: third)
@@ -584,7 +584,7 @@ func remoteCaptureTests() async throws {
   try check(
     result.failure == .internalError && budgetAfter == budgetBefore, "shot over the remaining budget: \(result)")
   service.stagingBudget = 2 << 30
-  // Prošlá série se zahodí i bez dalšího snímku a navázaný snímek začne znovu od jedničky.
+  // An expired series is discarded even without another screenshot, and a following screenshot starts again from one.
   clock = clock.addingTimeInterval(service.seriesLifetime + 1)
   await onMain { done in
     service.expireSeries()
@@ -598,7 +598,7 @@ func remoteCaptureTests() async throws {
     "PASS: remote shot errors are typed: locked or asleep Mac, missing permission, unplugged or moved display, failed capture, busy Mac, shots under 0.25 s apart, full series, bad target; idle series expire with their files"
   )
 
-  // Potvrzování na Macu: odmítnutí vrátí declinedOnMac bez snímku, povolení snímek pořídí a ohlásí indikátoru.
+  // Confirmation on the Mac: a decline returns declinedOnMac without a screenshot, an approval takes the screenshot and reports it to the indicator.
   var asked: [TimeInterval] = []
   var taken: [Int] = []
   var allowShot = false
@@ -629,14 +629,14 @@ func remoteCaptureTests() async throws {
       deadline: RemoteCaptureService.uptime() + RemoteCaptureService.captureBudget, completion: done)
   }
   try check(result.failure == nil && result.indexInSeries == 1 && taken == [1], "allowed on Mac: \(result) \(taken)")
-  // Dotaz musí skončit dřív než limit iPhonu, se zbytkem na snímek.
+  // The prompt must end before the iPhone's limit, with time left for the screenshot.
   try check(
     asked.count == 2
       && asked.allSatisfy {
         $0 <= RemoteCaptureService.confirmLimit
           && $0 <= RemoteCaptureService.captureBudget - RemoteCaptureService.captureReserve
       }, "confirmation window: \(asked)")
-  // Bez času na odpověď se Mac neptá.
+  // Without time for an answer the Mac does not ask.
   result = await onMain { done in
     clock = clock.addingTimeInterval(1)
     service.capture(
@@ -644,7 +644,7 @@ func remoteCaptureTests() async throws {
       deadline: RemoteCaptureService.uptime() + RemoteCaptureService.captureReserve, completion: done)
   }
   try check(result.failure == .tooSoon && asked.count == 2, "no time left to confirm: \(result)")
-  // Otevřený dotaz jiného iPhonu: snímek se nespustí ani se nebude ptát podruhé.
+  // Another iPhone's open prompt: the screenshot does not start and it will not ask a second time.
   await onMain { done in
     service.isAsking = { true }
     done(())
@@ -669,11 +669,11 @@ func remoteCaptureTests() async throws {
     "PASS: confirming remote shots on the Mac: declining answers declinedOnMac without a shot, allowing takes it and shows the indicator, the question ends before the iPhone gives up"
   )
 
-  // Celá cesta přes listener: spárovaný iPhone dostane displeje i snímek.
+  // The whole path through the listener: a paired iPhone gets the displays and the screenshot.
   let host = LinkHost(store: MemoryLinkDeviceStore(macID: UUID()), macName: "Test Mac", advertise: false)
   defer { host.stop() }
   let routed = RemoteCaptureService(system: system, staging: staging.appendingPathComponent("routed"))
-  // Bez potvrzování jdou náhledy a Mac to ukáže; s potvrzováním jde seznam bez náhledů (ověřeno níže).
+  // Without confirmation thumbnails are sent and the Mac shows it; with confirmation the list goes without thumbnails (verified below).
   let previews = Box<[UUID]>([])
   let confirming = Box(false)
   routed.needsConfirmation = { _ in confirming.get }
@@ -682,7 +682,7 @@ func remoteCaptureTests() async throws {
     routed.attach(to: host)
     done(())
   }
-  // Složka se zakládá na pozadí; test počká, než je připravená.
+  // The folder is created in the background; the test waits until it is ready.
   for _ in 0..<250 {
     if await onMain({ done in done(routed.isReady) }) { break }
     try? await Task.sleep(nanoseconds: 20_000_000)
@@ -706,7 +706,7 @@ func remoteCaptureTests() async throws {
   }
   guard let session else { throw RemoteTestError(message: "paired iPhone did not connect") }
   let remoteDisplays = try await session.displays()
-  // iPhone čeká na knihovnu hned po displejích; odpověď drží spojení.
+  // The iPhone waits for the library right after the displays; the reply keeps the connection.
   _ = try await session.library()
   try check(
     remoteDisplays.map(\.id) == [1, 7] && remoteDisplays.allSatisfy { $0.thumbnail != nil },
@@ -729,7 +729,7 @@ func remoteCaptureTests() async throws {
   try check(gone.failure == .displayGone, "unplugged display over the link: \(gone)")
   print("PASS: paired iPhone lists displays and takes remote shots through the listener; errors arrive typed")
 
-  // Uložení do relace: cíl se ověří prvním snímkem, Dokončit předá sérii s otevřením.
+  // Saving into a session: the target is verified with the first screenshot; Finish hands over the series and opens it.
   system.list = [builtIn, external]
   var handed: [RemoteCaptureService.Handover] = []
   let existing = SessionRef.existing(id: "s1")
@@ -740,7 +740,7 @@ func remoteCaptureTests() async throws {
     ], folders: [FolderInfo(id: "f1", name: "Projekt")])
   await onMain { done in
     routed.now = { clock }
-    // Starší série z předchozích kroků se nepočítají.
+    // Older series from previous steps do not count.
     routed.library = { library }
     routed.acceptsTarget = {
       accepted.append($0)
@@ -760,7 +760,7 @@ func remoteCaptureTests() async throws {
   accepted = []
   clock = clock.addingTimeInterval(1)
   _ = try await session.capture(ScreenshotNoteLink.CaptureRequest(seriesID: finished, displayID: 1, target: existing))
-  // Dokončit během snímku počká, snímek do série ještě patří.
+  // Finish during a screenshot waits; the screenshot still belongs to the series.
   system.duringCapture = { routed.finish(device: link.deviceID, series: finished) }
   clock = clock.addingTimeInterval(1)
   let last = try await session.capture(
@@ -775,7 +775,7 @@ func remoteCaptureTests() async throws {
     handed.count == 1 && handed[0].open && handed[0].target == existing && handed[0].files.count == 2
       && handed[0].files.allSatisfy { FileManager.default.fileExists(atPath: $0.path) },
     "finished series handed over: \(handed)")
-  // Další Dokončit téže série nic nepředá; nečinná série se uloží bez otevření.
+  // Another Finish of the same series hands over nothing; an idle series is saved without opening.
   try await session.finishSeries(finished)
   let idle = UUID()
   clock = clock.addingTimeInterval(1)

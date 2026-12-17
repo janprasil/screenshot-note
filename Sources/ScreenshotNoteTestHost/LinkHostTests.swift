@@ -10,7 +10,7 @@ private struct LinkTestError: LocalizedError {
   var errorDescription: String? { message }
 }
 
-/// Zámek kolem hodnoty, kterou čtou testy a mění zpětná volání.
+/// A lock around a value that tests read and callbacks change.
 private final class Box<T>: @unchecked Sendable {
   private let lock = NSLock()
   private var value: T
@@ -27,7 +27,7 @@ private final class Box<T>: @unchecked Sendable {
   }
 }
 
-/// Listener pro iPhony přes skutečné TLS na loopbacku, s `PhoneLink` z iPhone balíku jako protistranou.
+/// Listener for iPhones over real TLS on loopback, with `PhoneLink` from the iPhone package as the peer.
 func linkHostTests() async throws {
   func check(_ condition: Bool, _ message: String) throws { if !condition { throw LinkTestError(message: message) } }
   func until(_ timeout: TimeInterval = 5, _ condition: () -> Bool) async -> Bool {
@@ -51,16 +51,16 @@ func linkHostTests() async throws {
     done()
   }
 
-  // Bez spárovaného iPhonu a bez párování nic neposlouchá.
+  // Without a paired iPhone and without pairing nothing listens.
   host.start()
   try? await Task.sleep(nanoseconds: 200_000_000)
   try check(host.listeningPort == nil, "listener runs without paired devices")
 
-  // Párování: kód musí sedět, špatný se odmítne.
+  // Pairing: the code must match, a wrong one is rejected.
   let codes = Box<(mac: String?, phone: String?, wrongAccepted: Bool)>((nil, nil, false))
   host.onPairingRequest = { r in
     codes.set { $0.mac = r.code }
-    // Zpětné volání smí volat veřejné metody hosta.
+    // The callback may call the host's public methods.
     let wrong = host.confirmPairing(code: "000000" == r.code.filter(\.isNumber) ? "111111" : "000000")
     codes.set { $0.wrongAccepted = wrong }
     _ = host.confirmPairing(code: r.code)
@@ -80,15 +80,15 @@ func linkHostTests() async throws {
   try check(mac.macName == "Test Mac", "pairing returned \(mac.macName)")
   print("PASS: iPhone pairing needs the shown code, stores the device and keeps the listener on its port")
 
-  // Použitá pozvánka znovu nespáruje.
+  // A used invite does not pair again.
   do {
     _ = try await phone.pair(invite: invite, endpoint: endpoint(port)) { _ in true }
     throw LinkTestError(message: "used invite paired again")
   } catch PhoneLinkError.rejected(let code) {
     try check(code == .inviteUsed || code == .inviteExpired, "used invite: \(code)")
-  } catch let error as LinkTestError { throw error } catch { /* TLS bez klíče pozvánky spojení ani nenaváže. */  }
+  } catch let error as LinkTestError { throw error } catch { /* Without the invite key TLS does not even connect. */  }
 
-  // Ověřené spojení na stejném portu, požadavky jdou do obsluhy.
+  // A verified connection on the same port; requests go to the handler.
   try check(await until { host.listeningPort == port }, "listener moved from port \(port)")
   let session = try await phone.connect(to: mac, endpoint: endpoint(port))
   let displays = try await session.displays()
@@ -96,13 +96,13 @@ func linkHostTests() async throws {
     displays.first?.name == "Vestavěný" && requests.get == ["Test iPhone"],
     "authed request not routed: \(displays) \(requests.get)")
 
-  // Cizí klíč pod známou identitou se nespojí.
+  // A different key under a known identity does not connect.
   let forged = PairedMac(macID: mac.macID, macName: mac.macName, deviceKey: LinkCrypto.randomBytes(32))
   do {
     _ = try await phone.connect(to: forged, endpoint: endpoint(port))
     throw LinkTestError(message: "forged device key connected")
   } catch let error as LinkTestError { throw error } catch {}
-  // Neznámé zařízení s klíčem spárovaného iPhonu: TLS projde, hello ne.
+  // An unknown device with a paired iPhone's key: TLS passes, hello does not.
   let refused = Box<LinkErrorCode?>(nil)
   let probe = LinkConnection(
     endpoint: endpoint(port),
@@ -118,14 +118,14 @@ func linkHostTests() async throws {
     "PASS: paired iPhone authenticates with a proof; forged keys and unknown devices are refused; requests reach the handler"
   )
 
-  // Několik restartů za sebou skončí na stejném portu.
+  // Several restarts in a row end on the same port.
   for _ in 0..<3 { _ = host.openPairing() }
   host.closePairing()
   try check(
     await until { host.listeningPort == port }, "listener after restarts: \(String(describing:host.listeningPort))")
   _ = try await session.displays()
 
-  // Nové spárování téhož iPhonu zavře spojení se starým klíčem.
+  // Pairing the same iPhone again closes the connection with the old key.
   let closed = Box(false)
   session.onClosed { _ in closed.set { $0 = true } }
   invite = host.openPairing()
@@ -140,7 +140,7 @@ func linkHostTests() async throws {
   let session2 = try await phone.connect(to: mac2, endpoint: endpoint(port))
   print("PASS: restarts run one after another on the same port; re-pairing closes connections with the old key")
 
-  // Odmítnuté párování.
+  // Declined pairing.
   host.onPairingRequest = { _ in host.declinePairing() }
   invite = host.openPairing()
   try check(await until { host.listeningPort == port }, "listener for declined pairing not on \(port)")
@@ -153,10 +153,10 @@ func linkHostTests() async throws {
   host.closePairing()
   try check(await until { host.listeningPort == port }, "listener after closing pairing not on \(port)")
 
-  // Příjmový limit: bez potvrzení obsluhou se dál nečte, po potvrzení dojde vše.
+  // Receive limit: without confirmation by the handler nothing more is read; after confirmation everything arrives.
   let held = Box<[() -> Void]>([])
   let chunks = Box(0)
-  // Drží se jen první kousek; pozdější hotové rámce limit neuvolní, dokud není hotový nejstarší.
+  // Only the first chunk is held; later finished frames do not release the limit until the oldest one is finished.
   host.onRequest = { frame, _, done in
     guard case .chunk = frame.message else {
       done()
@@ -204,7 +204,7 @@ func linkHostTests() async throws {
     "PASS: a connection stops reading at the receive budget while its oldest frame is unfinished and resumes once it is processed"
   )
 
-  // Odebrání iPhonu zavře jeho spojení a bez zařízení listener končí.
+  // Removing an iPhone closes its connection, and without devices the listener stops.
   let closed2 = Box(false)
   session2.onClosed { _ in closed2.set { $0 = true } }
   host.revoke(phoneID)

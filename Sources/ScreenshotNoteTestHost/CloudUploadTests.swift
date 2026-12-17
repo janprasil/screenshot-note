@@ -2,7 +2,7 @@ import AppKit
 
 @testable import ScreenshotNoteKit
 
-/// Nahraná místní relace se po přesunu i znovupropojení nestáhne podruhé.
+/// An uploaded local session is not downloaded a second time after a move or reconnecting.
 @MainActor func adoptedUploadTests() async throws {
   let root = fm.temporaryDirectory.appendingPathComponent("sn-adopt-" + UUID().uuidString)
   try fm.createDirectory(at: root, withIntermediateDirectories: true)
@@ -111,7 +111,7 @@ import AppKit
     let library = CloudLibrary(
       queue: base.appendingPathComponent("outbox"), vault: vault, endpoint: CloudEndpoint(c.endpoint)!)
     let transfers = FolderTransfers(directory: base.appendingPathComponent("transfers"))
-    // Serverové bajty obrázků = převod místního originálu, jako při skutečném nahrání.
+    // Server image bytes = the converted local original, as in a real upload.
     func mirrorImages() throws {
       try fm.createDirectory(at: base.appendingPathComponent("outbox-images"), withIntermediateDirectories: true)
       for session in try previousSessions(in: dir)
@@ -145,7 +145,7 @@ import AppKit
         && Set(found.compactMap { $0.target.session })
           == Set(AcceptingUploadStub.manifests.map { $0.0.uuidString.lowercased() })
         && found.allSatisfy { store.serverImages(for: $0.target, topic: topic)?.1.count == 1 })
-    // Odhlášení, nová lokální relace a znovupropojení: opět žádná druhá kopie.
+    // Sign-out, a new local session and reconnecting: again no second copy.
     connection = nil
     store.activate(nil)
     try store.convertToLocal(owner: c.ownerID!, origin: c.endpoint)
@@ -168,7 +168,7 @@ import AppKit
     print(
       "PASS: \(combined ? "combined":"separate") uploaded local sessions are adopted in place after transfer and re-pair, no duplicate download or _cloud copy"
     )
-    // Koš u převzatých relací: obrázky jdou s relací do .trash, sdílený se jen zkopíruje.
+    // Trash for adopted sessions: images go to .trash with the session, a shared one is only copied.
     let trash = dir.appendingPathComponent(".trash")
     let assets = dir.appendingPathComponent("assets")
     func id(_ title: String) -> UUID { AcceptingUploadStub.manifests.first { $0.1["title"] as? String == title }!.0 }
@@ -190,13 +190,13 @@ import AppKit
     } else {
       assert((try! fm.contentsOfDirectory(atPath: trash.path)).filter { $0.hasSuffix(".md") }.count == 2)
     }
-    // Obnova z webu vrací obrázky a maže kopii sdíleného.
+    // A restore from the web brings the images back and deletes the copy of the shared one.
     gone.remove(id("První"))
     await store.refresh(c)
     assert(
       exists("assets/\(P)-1.png") && !exists(".trash/assets/\(P)-1.png")
         && (combined || (exists("\(P).md") && !exists(".trash/\(P).md"))))
-    // Uživatel vrátí Markdown z .trash: obnoví se i na webu a obrázek se vrátí.
+    // The user moves the Markdown back from .trash: it is restored on the web too and the image comes back.
     let trashedMarkdown = try fm.contentsOfDirectory(atPath: trash.path).first {
       $0.hasSuffix(".md")
         && (combined
@@ -206,7 +206,7 @@ import AppKit
     await store.refresh(c)
     assert(restoredIDs.contains(id("Druhá")) && exists("assets/\(D)-1.png") && !exists(".trash/assets/\(D)-1.png"))
     _ = markdown
-    // Trvalé smazání odstraní jen to, co šlo do .trash s relací.
+    // Permanent deletion removes only what went to .trash with the session.
     if combined, fm.fileExists(atPath: dir.appendingPathComponent(trashedMarkdown).path) {
       try fm.removeItem(at: dir.appendingPathComponent(trashedMarkdown))
     }
@@ -220,16 +220,16 @@ import AppKit
         && !(try! fm.contentsOfDirectory(atPath: trash.path)).contains { $0.hasSuffix(".md") && $0.contains("Druh") }
         && exists("assets") && exists("Ručně.md") && fm.fileExists(atPath: dir.path))
     if !combined {
-      // Uživatel přesune Markdown z kořene do .trash: jde do Koše na webu i s obrázky.
+      // The user moves the Markdown from the root into .trash: it goes to the web Trash together with the images.
       try fm.removeItem(at: dir.appendingPathComponent("Ručně.md"))
       try fm.moveItem(at: dir.appendingPathComponent("\(P).md"), to: trash.appendingPathComponent("\(P).md"))
       await store.refresh(c)
       assert(
         gone.contains(id("První")) && exists(".trash/assets/\(P)-1.png") && !exists("assets/\(P)-1.png")
           && exists(".trash/\(P).md"))
-      // Obsazený název obrázku při obnově z webu: obrázek dostane nový název a odkaz i záznam se přepíšou.
+      // A taken image name on restore from the web: the image gets a new name and both the link and the record are rewritten.
       try Data("cizí obrázek".utf8).write(to: assets.appendingPathComponent("\(P)-1.png"))
-      // Video u posteru v koši se při obnově přejmenuje spolu s ním.
+      // A video next to a poster in the trash is renamed together with it on restore.
       let trashedVideo = assetVideoFiles(trash.appendingPathComponent("assets"), "\(P)-1.png")
       try Data([1]).write(to: trashedVideo[0])
       try fm.createDirectory(at: trashedVideo[1], withIntermediateDirectories: true)
@@ -255,7 +255,7 @@ import AppKit
   }
 }
 
-/// Úpravy textu cloudových relací (PATCH, sloučení, konflikt) a vykreslení {comments}.
+/// Text edits of cloud sessions (PATCH, merge, conflict) and rendering {comments}.
 @MainActor func editAndCommentTests() async throws {
   let root = fm.temporaryDirectory.appendingPathComponent("sn-edits-" + UUID().uuidString)
   try fm.createDirectory(at: root, withIntermediateDirectories: true)
@@ -263,7 +263,7 @@ import AppKit
   let previousIndex = SessionIndex.shared
   SessionIndex.shared = SessionIndex(file: root.appendingPathComponent("index.json"))
   defer { SessionIndex.shared = previousIndex }
-  // {comments}: výchozí šablona bez komentářů nemá na konci nic navíc.
+  // {comments}: the default template without comments has nothing extra at the end.
   assert(
     renderSessionTemplate(defaultMarkdownTemplate, title: "T", screenshots: "S", text: "X")
       == renderSessionTemplate(legacyDefaultMarkdownTemplate, title: "T", screenshots: "S", text: "X"))
@@ -278,7 +278,7 @@ import AppKit
       && renderCommentList([first, second], template: nil)
         == "Ahoj\n\n`Jan` - `\(stamp1)`\n\nDruhý\nřádek\n\n`Eva` - `\(stamp2)`"
   )
-  // JSON bez pole image_index dekóduje nil.
+  // JSON without the image_index field decodes as nil.
   let imageComment = try JSONDecoder().decode(
     RemoteNote.Comment.self, from: Data(#"{"author_name":"A","body":"b","created_at":null,"image_index":3}"#.utf8))
   let sessionComment = try JSONDecoder().decode(RemoteNote.Comment.self, from: Data(#"{"body":"b"}"#.utf8))
@@ -302,7 +302,7 @@ import AppKit
   print(
     "PASS: {comments} rendering for 0/1/N comments in local time, default template without trailing junk, parsing with and without comments"
   )
-  // Úprava jen textu jde PATCHem s revizí.
+  // A text-only edit goes as a PATCH with the revision.
   let saved = CloudTransport.shared.session
   let config = URLSessionConfiguration.ephemeral
   config.protocolClasses = [EditStub.self]
@@ -328,7 +328,7 @@ import AppKit
   let shas = [sessionFingerprint(png)]
   let id = UUID()
   typealias Fields = CloudLibrary.CloudEdit.Fields
-  // Snímek smazaný jinde: změněný popisek je konflikt, beze změny popisků se převezme stav serveru.
+  // A screenshot deleted elsewhere: a changed caption is a conflict; with unchanged captions the server state is taken.
   let three = Fields(title: "T", comment: "C", captions: ["", "", ""])
   let afterDelete = Fields(title: "T", comment: "C", captions: ["", ""])
   assert(
@@ -337,7 +337,7 @@ import AppKit
   assert(
     CloudLibrary.merge(Fields(title: "Nový", comment: "C", captions: ["", "", ""]), base: three, remote: afterDelete)
       == Fields(title: "Nový", comment: "C", captions: ["", ""]))
-  // Přidaný snímek jinde (na konec) se s úpravou popisku sloučí.
+  // A screenshot added elsewhere (at the end) merges with a caption edit.
   assert(
     CloudLibrary.merge(
       Fields(title: "T", comment: "C", captions: ["Můj", "", ""]), base: three,
@@ -359,7 +359,7 @@ import AppKit
   assert(
     library.pendingCount == 0 && EditStub.patches.count == 1 && EditStub.patches[0]["revision"] as? String == "3"
       && EditStub.remote["title"] as? String == "Nový" && EditStub.remote["revision"] as? String == "4")
-  // Změna jinde v jiném poli: sloučí se a pošle znovu s novou revizí.
+  // A change elsewhere in another field: merged and sent again with the new revision.
   EditStub.remote["captions"] = ["Cizí popisek"]
   EditStub.remote["revision"] = "7"
   try library.enqueueEdit(
@@ -371,7 +371,7 @@ import AppKit
       && EditStub.remote["comment"] as? String == "Upravený text"
       && (EditStub.remote["captions"] as? [String]) == ["Cizí popisek"] && library.pendingCount == 0
       && conflicts.isEmpty)
-  // Stejné pole změněné jinde: úprava se odloží, místní text zůstane v souboru.
+  // The same field changed elsewhere: the edit is parked, the local text stays in the file.
   EditStub.remote["title"] = "Jinde"
   EditStub.remote["revision"] = "9"
   try library.enqueueEdit(
@@ -383,7 +383,7 @@ import AppKit
   assert(
     conflicts == [id] && parked.count == 1 && library.pendingCount == 0
       && EditStub.remote["title"] as? String == "Jinde" && library.lastError?.contains("Můj") == true)
-  // Cizí týmová relace: 403 role_forbidden se odloží jednou, text zůstane místní a znovu se neposílá.
+  // Another member's team session: 403 role_forbidden is parked once, the text stays local and is not sent again.
   EditStub.forbidden = true
   defer { EditStub.forbidden = false }
   let foreign = UUID()
@@ -398,7 +398,7 @@ import AppKit
   assert(
     EditStub.patches.count == sentBefore + 1 && member.pendingCount == 0 && !member.hasPending(foreign)
       && conflicts.last == foreign && member.lastError?.contains("Cizí") == true)
-  // Změněný obrázek se úpravou textu poslat nedá.
+  // A changed image cannot be sent with a text edit.
   try cloudFixturePNG(0.9).write(to: shots.appendingPathComponent("s.png"))
   do {
     try library.enqueueEdit(
@@ -406,7 +406,7 @@ import AppKit
       original: Fields(title: "a", comment: "b", captions: [""]), revision: nil)
     assertionFailure("Changed image accepted")
   } catch {}
-  // Konflikt přepíše jen netknutý soubor relace místním textem; stahování pak zapíše _cloud.md.
+  // A conflict overwrites only an untouched session file with the local text; the download then writes _cloud.md.
   let dir = root.appendingPathComponent("cloud")
   let file = dir.appendingPathComponent("Relace.md")
   try fm.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -431,7 +431,7 @@ import AppKit
   )
 }
 
-/// Rozpracovaná relace navázaná na smazanou nebo přesunutou uloženou relaci.
+/// A draft linked to a saved session that was deleted or moved.
 @MainActor func staleDraftTests() async throws {
   let root = fm.temporaryDirectory.appendingPathComponent("sn-stale-" + UUID().uuidString)
   try fm.createDirectory(at: root, withIntermediateDirectories: true)
@@ -455,7 +455,7 @@ import AppKit
   guard case .current(let same) = resolveDraftTarget(draft), same.previous == draft.previous else {
     throw CloudFailure.invalid
   }
-  // Přesunutý soubor (migrace) se najde přes index a cíl se opraví včetně mapování obrázků.
+  // A moved file (migration) is found via the index and the target is fixed, including the image mapping.
   let old = URL(fileURLWithPath: saved.target.path)
   let moved = old.deletingLastPathComponent().appendingPathComponent("Přesunuto.md")
   try fm.moveItem(at: old, to: moved)
@@ -468,10 +468,10 @@ import AppKit
     fixed.previous?.path.hasSuffix("Přesunuto.md") == true
       && fixed.previous?.imported.values.sorted() == draft.previous?.imported.values.sorted()
       && (try? checkedPreviousFile(fixed.previous!)) != nil)
-  // Smazaný soubor bez náhrady: zaniklá relace.
+  // A deleted file without a replacement: the session is stale.
   try fm.removeItem(at: moved)
   guard case .stale(let title) = resolveDraftTarget(draft), title == "Uložená" else { throw CloudFailure.invalid }
-  // Cloudová relace v koši na webu se nikdy znovu neotevře a nedoplní.
+  // A cloud session in the web trash is never reopened or added to.
   let c = cloudFixtureConnection()
   let folderID = UUID()
   let sessionID = UUID()
@@ -499,7 +499,7 @@ import AppKit
     throw CloudFailure.invalid
   }
   assert(store.serverImages(for: cloudDraft.previous!, topic: store.topics[0]) == nil)
-  // Uložit jako novou: snímky a text zůstanou, vazba zmizí. Zahodit: koncept se smaže.
+  // Save as new: screenshots and text stay, the link is dropped. Discard: the draft is deleted.
   let draftRoot = root.appendingPathComponent("draft")
   try fm.createDirectory(at: draftRoot, withIntermediateDirectories: true)
   try Data([3]).write(to: draftRoot.appendingPathComponent("a.png"))

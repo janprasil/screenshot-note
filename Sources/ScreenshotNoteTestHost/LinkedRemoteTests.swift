@@ -2,8 +2,8 @@ import Foundation
 
 @testable import ScreenshotNoteKit
 
-/// Odkaz z webu na relaci ve složce bez místního adresáře: složka podle serveru, dočasná kopie se základem ze serveru,
-/// po namapování adresáře je složka „stažená“ a neznámá složka zůstane neznámá.
+/// A web link to a session in a folder without a local directory: the folder from the server, a temporary copy based on the server,
+/// after mapping a directory the folder is "synced", and an unknown folder stays unknown.
 @MainActor func linkedRemoteTests() async throws {
   let root = fm.temporaryDirectory.appendingPathComponent("sn-linked-remote-" + UUID().uuidString)
   try fm.createDirectory(at: root, withIntermediateDirectories: true)
@@ -60,9 +60,10 @@ import Foundation
     throw CloudFailure("linked folder of an unmapped bucket")
   }
   assert(topic.cloudFolderID == folderID, "folder id")
-  assert(topic.folder.isEmpty, "unmapped folder")  // API vrací surový text (web nic neescapuje): doslovné !\[ zůstává.
+  assert(topic.folder.isEmpty, "unmapped folder")
+  // The API returns raw text (the web escapes nothing): a literal !\[ stays.
   assert(title == "Fakturace !\\[x]", "title \(title)")
-  // Složka, kterou aplikace nezná, se nenabízí.
+  // A folder the app does not know is not offered.
   guard case .unknown = try await store.linkedFolder(of: foreign) else { throw CloudFailure("unknown folder") }
   let temp = root.appendingPathComponent("temp")
   try fm.createDirectory(at: temp, withIntermediateDirectories: true)
@@ -80,24 +81,24 @@ import Foundation
       == CloudLibrary.CloudEdit.Fields(
         title: "Fakturace !\\[x]", comment: "Text !\\[y]", captions: ["První !\\[z]", ""]))
   assert(draft.previous?.session == session.uuidString.lowercased())
-  // Koncept z dočasné složky přežije uložení na disk i obnovu po pádu: nemá místní soubor, ale není „zaniklý“.
+  // A draft from the temporary folder survives saving to disk and crash recovery: it has no local file but is not "gone".
   try stage(draft, root: temp)
   let restored = try readDraft(temp)
   assert(restored.remote == draft.remote)
   guard case .current = resolveDraftTarget(restored, folders: store) else {
     throw CloudFailure("temporary draft resolved as stale")
   }
-  // Uložení jako nové relace (zaniklý cíl) zapomene i serverový základ.
+  // Saving as a new session (gone target) also forgets the server base.
   let detached = try applyStaleChoice(restored, keep: true, root: temp)
   assert(detached.remote == nil && detached.previous == nil)
-  // Čekající úprava textu z fronty má přednost před serverovou verzí.
+  // A pending text edit from the queue takes precedence over the server version.
   let queued = CloudLibrary.CloudEdit.Fields(title: "Nový", comment: "Upraveno", captions: ["A", "B"])
   let edited = try await store.temporaryCopy(
     session, topic: topic, root: temp, queuedEdit: { $0 == session ? queued : nil })
   assert(
     edited.title == "Nový" && edited.comment == "Upraveno" && edited.cloudBase == queued
       && edited.imageNotes?[edited.images[1]] == "B")
-  // Po namapování adresáře je složka stažená a odkaz čeká na stažení relace.
+  // After mapping a directory the folder is synced and the link waits for the session download.
   try store.setFolder(topic, path: root.appendingPathComponent("Web").path)
   guard case .synced = try await store.linkedFolder(of: session) else { throw CloudFailure("mapped folder") }
   print("PASS: web link to an unsynced bucket finds the folder and opens a temporary copy with the server base")

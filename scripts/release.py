@@ -121,7 +121,7 @@ def missing_hotfixes(stable_tag, sha):
 def plan_rc(head, force=False):
     all_tags = tags()
     stable_version, stable_tag = latest_stable(all_tags)
-    # RC, jehož verzi mezitím obsadil hotfix, už povýšit nejde; stejný commit dostane vyšší RC.
+    # An RC whose version a hotfix has taken meanwhile cannot be promoted; the same commit gets a higher RC.
     live = [t for t in git("tag", "--points-at", head).split() if STABLE.match(t) or ((m := RC.match(t)) and tuple(map(int, m.groups()[:3])) > stable_version)]
     if live:
         return {"release": "false", "reason": "HEAD is already tagged"}
@@ -132,7 +132,7 @@ def plan_rc(head, force=False):
     if (m := RC.match(previous or "")) and tuple(map(int, m.groups()[:3])) <= stable_version:
         previous = stable_tag
     new = commits_between(previous, head)
-    # Ruční --force vydá i commity bez feat/fix (jinak by je RC nikdy nevzalo), ale jen když nějaké přibyly.
+    # A manual --force releases commits without feat/fix too (otherwise no RC would ever take them), but only when there are new ones.
     if not bump((0, 0, 0), new) and not (force and new):
         return {"release": "false", "reason": f"no feat/fix/perf/revert since {previous}"}
     version = bump(stable_version, commits_between(stable_tag, head)) or bump(stable_version, [("fix", None, "", False)])
@@ -155,7 +155,7 @@ def plan_promote(min_age_days, now=None):
             continue
         version, number = tuple(map(int, match.groups()[:3])), int(match[4])
         published = dt.datetime.fromisoformat(release["publishedAt"].replace("Z", "+00:00"))
-        # RC postavené před opravou z hotfixu by bug vrátilo.
+        # An RC built before the hotfix's fix would bring the bug back.
         if (version > stable_version and now - published >= dt.timedelta(days=min_age_days) and notarized(release["tagName"])
                 and not missing_hotfixes(stable_tag, release["tagName"])):
             candidates.append((version, number, release["tagName"]))
@@ -176,11 +176,11 @@ def plan_hotfix(head, main_ref="origin/main"):
     base_version, base_tag = latest_stable(git("tag", "--merged", head, "--list", "v*").split())
     if base_tag is None or base_tag != stable_tag:
         return {"release": "false", "reason": f"hotfix must build on the latest stable {stable_tag}, branch has {base_tag}"}
-    # Větev musí vycházet přímo z tagu, jinak nese nevydané commity z main.
+    # The branch must start directly from the tag, otherwise it carries unreleased commits from main.
     sources = cherry_sources(base_tag, head)
     if any(is_ancestor(c, main_ref) for c in sources):
         return {"release": "false", "reason": f"branch contains commits from {main_ref}; cut it from {base_tag}"}
-    # Oprava jde nejdřív do main, promote pak hlídá, že ji RC obsahuje.
+    # A fix goes to main first; promote then checks that the RC contains it.
     unsourced = [c[:7] for c, src in sources.items() if not (src and is_ancestor(src, main_ref))]
     if unsourced:
         return {"release": "false", "reason": f"commits {', '.join(unsourced)} are not cherry-picked (-x) from {main_ref}"}
@@ -191,7 +191,7 @@ def plan_hotfix(head, main_ref="origin/main"):
         return {"release": "false", "reason": f"no feat/fix/perf/revert since {base_tag}"}
     version = (base_version[0], base_version[1], base_version[2] + 1)
     build = build_number(head)
-    # Sparkle porovnává build; další vydání z main musí mít vyšší číslo.
+    # Sparkle compares the build; the next release from main must have a higher number.
     if int(build) >= int(build_number(main_ref)):
         return {"release": "false", "reason": f"hotfix build {build} is not below {main_ref} build {build_number(main_ref)}"}
     return {
@@ -203,7 +203,7 @@ def plan_hotfix(head, main_ref="origin/main"):
 def plan_staging(head, if_changed=False):
     sha = git("rev-parse", head).strip()
     if if_changed:
-        # Přeskočí se jen kompletní vydání; po nepovedeném uploadu se staví znovu.
+        # Only a complete release is skipped; after a failed upload it is built again.
         current = subprocess.run(["gh", "release", "view", "staging", "--json", "body,assets"], capture_output=True, text=True)
         if current.returncode == 0:
             data = json.loads(current.stdout)

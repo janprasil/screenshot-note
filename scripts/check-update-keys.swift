@@ -1,4 +1,4 @@
-// Ověří, že SPARKLE_ED_PUBLIC_KEY patří k SPARKLE_ED_PRIVATE_KEY.
+// Verifies that SPARKLE_ED_PUBLIC_KEY belongs to SPARKLE_ED_PRIVATE_KEY.
 import CryptoKit
 import Foundation
 
@@ -13,7 +13,7 @@ func key(_ name: String) -> Data {
 }
 let secret = key("SPARKLE_ED_PRIVATE_KEY")
 let published = key("SPARKLE_ED_PUBLIC_KEY")
-// Sparkle exportuje 32bajtový seed, starší klíče mají 96 bajtů s veřejným klíčem na konci.
+// Sparkle exports a 32-byte seed; older keys have 96 bytes with the public key at the end.
 let derived: Data
 switch secret.count {
 case 32:

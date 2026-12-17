@@ -27,7 +27,7 @@ func composerImageTests(topic: Topic, topicRoot: URL) throws -> (compose: Compos
   let imageAfterNote = try Data(contentsOf: deleteRoot.appendingPathComponent("b.png"))
   assert(imageBeforeNote == imageAfterNote)
   let thumbnail = compose.buttons[0] as! ScreenshotThumbnailButton
-  // Bez překryvných akcí: klik na kartu otevře editor, poznámka je pod snímkem.
+  // No overlay actions: clicking a card opens the editor, the note is below the screenshot.
   assert(thumbnail.action == #selector(Composer.edit) && thumbnail.subviews.allSatisfy { !($0 is NSButton) })
   assert(
     thumbnail.notePreview.stringValue == "# Per-image note **Detail**"
@@ -67,7 +67,7 @@ func captureControlTests(compose: Composer, remove: NSButton, topic: Topic, dele
   assert(
     captureProbe.copyLinkButton.superview != nil && captureProbe.copyLinkButton.isHidden
       && captureProbe.shareableSessionID() == nil)
-  // Viditelné tlačítko se nepřekrývá s konfigurací, odkazem relace ani snímáním.
+  // The visible button does not overlap the configuration, the session link or capturing.
   captureProbe.copyLinkButton.isHidden = false
   captureProbe.layoutContextRow()
   assert(
@@ -79,7 +79,7 @@ func captureControlTests(compose: Composer, remove: NSButton, topic: Topic, dele
     !captureProbe.copyLinkButton.frame.intersects(captureProbe.sessionLink.frame)
       && !captureProbe.copyLinkButton.frame.intersects(captureProbe.captureGroup.frame))
   captureProbe.sessionLink.removeFromSuperview()
-  // Menu pod Přidat výřez: celá obrazovka a Nahrát video (bez podmenu, otevře nastavení záznamu); bez obsluhy je vypnutá.
+  // Menu under Add region: full screen and Record video (no submenu, opens the recording settings); without a handler it is disabled.
   let options = captureProbe.captureOptionsMenu()
   assert(options.items.count == 2 && options.items[1].submenu == nil && !options.items[1].isEnabled)
   var recorded = 0
@@ -89,7 +89,7 @@ func captureControlTests(compose: Composer, remove: NSButton, topic: Topic, dele
   captureProbe.recordVideo()
   assert(recorded == 1)
   captureProbe.onRecord = nil
-  // Během záznamu se snímání skryje, Zastavit je v okně i ve sbaleném stavu a zastaví záznam.
+  // While recording, capturing is hidden; Stop is in the window and in the collapsed state, and stops the recording.
   var stops = 0
   captureProbe.onStopRecording = { stops += 1 }
   captureProbe.setRecordingState(.recording)
@@ -119,7 +119,7 @@ func captureControlTests(compose: Composer, remove: NSButton, topic: Topic, dele
 }
 
 func cancelAndRecoveryTests(root: URL, topic: Topic) throws {
-  // Zrušit s neuloženou prací se ptá; Odložit uloží koncept, Zahodit zahodí, Pokračovat nechá okno otevřené.
+  // Cancel with unsaved work asks; Keep for Later saves a draft, Discard discards, Continue keeps the window open.
   let cancelRoot = root.appendingPathComponent("cancel")
   try fm.createDirectory(at: cancelRoot, withIntermediateDirectories: true)
   try Data([9]).write(to: cancelRoot.appendingPathComponent("c.png"))
@@ -141,7 +141,7 @@ func cancelAndRecoveryTests(root: URL, topic: Topic) throws {
   try Data([10]).write(to: cancelRoot.appendingPathComponent("c.png"))
   assert(cancelProbe.requestedCancel(confirm: { .keep }) == nil)
   cancelProbe.window.close()
-  // Záloha po snímku se při dalším spuštění vrátí jako rozpracovaná poznámka.
+  // The backup after a screenshot comes back as an unfinished note on the next launch.
   let recoveryProbe = AppDelegate()
   let recovered = root.appendingPathComponent("recovery")
   let storage = root.appendingPathComponent("storage")
@@ -152,7 +152,7 @@ func cancelAndRecoveryTests(root: URL, topic: Topic) throws {
   assert(restoredDraft.images.count == 1 && restoredDraft.title == "Neuloženo" && restoredDraft.comment == "Text")
   let again = try recoveryProbe.restoreRecoveredDraft(from: recovered, to: storage)
   assert(!again)
-  // Novější uložený koncept má přednost před starší zálohou, záloha se zahodí.
+  // A newer saved draft takes precedence over an older backup; the backup is discarded.
   var newer = unsaved
   newer.title = "Novější"
   try recoveryProbe.persist(unsaved, root: cancelRoot, to: recovered)
@@ -168,7 +168,7 @@ func cancelAndRecoveryTests(root: URL, topic: Topic) throws {
     ofItemAtPath: storage.appendingPathComponent("draft.json").path)
   let fresher = try recoveryProbe.restoreRecoveredDraft(from: recovered, to: storage)
   assert(fresher && (try! readDraft(storage)).title == "Neuloženo")
-  // Zahodit smaže odložený koncept i jeho snímky, další snímek ho už neotevře.
+  // Discard deletes the parked draft and its screenshots; the next screenshot no longer opens it.
   let parkedImages = (try readDraft(storage)).images
   recoveryProbe.discardParkedDraft(at: storage)
   assert(

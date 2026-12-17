@@ -2,7 +2,7 @@ import Foundation
 
 @testable import ScreenshotNoteKit
 
-/// Updater startuje jen s produkčním HTTPS feedem a klíčem; testy a náhledy feed nikdy nečtou.
+/// The updater starts only with the production HTTPS feed and key; tests and previews never read the feed.
 func updateTests() throws {
   func check(_ condition: Bool, _ message: String) throws {
     if !condition { throw BrowserBridgeError(message: message) }
@@ -41,7 +41,7 @@ func updateTests() throws {
   try check(
     Updates.channels(releaseCandidates: false).isEmpty && Updates.channels(releaseCandidates: true) == ["rc"],
     "release candidates are opt-in")
-  // Testovací host updater vypíná, i kdyby bundle feed měl.
+  // The test host turns the updater off, even if the bundle had a feed.
   Updates.shared.start()
   try check(!Updates.shared.isRunning, "updater stays off in the test host")
 }

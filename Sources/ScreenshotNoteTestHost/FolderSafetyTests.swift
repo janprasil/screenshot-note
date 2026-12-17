@@ -2,7 +2,7 @@ import AppKit
 
 @testable import ScreenshotNoteKit
 
-/// Smazaný místní adresář cloudové složky nesmí nic poslat do Koše (#75).
+/// A deleted local directory of a cloud folder must not send anything to the Trash (#75).
 @MainActor func missingRootTests() async throws {
   let root = fm.temporaryDirectory.appendingPathComponent("sn-missing-root-" + UUID().uuidString)
   try fm.createDirectory(at: root, withIntermediateDirectories: true)
@@ -19,7 +19,7 @@ import AppKit
         && ($0.held == true || $0.askDelete == true || $0.missingSince != nil)
     }.count
   }
-  // Smazání hned po prvním stažení (kořen ještě neznámý), pak nový snímek adresář vytvoří: dřív 4× held, nic se nestáhlo.
+  // Deletion right after the first download (root not known yet), then a new screenshot creates the directory: before, 4× held and nothing was downloaded.
   let a = try DeletionFixture(root.appendingPathComponent("unknown-root"), count: 4, combined: false)
   try await a.start()
   try fm.removeItem(at: a.target)
@@ -34,7 +34,7 @@ import AppKit
   assert(
     a.posts.isEmpty && flagged(a) == 0 && a.store.heldFolders.isEmpty && a.store.deletePrompts.isEmpty
       && a.markdowns() == 5 && !a.store.isMissing(a.store.topics[0]))
-  // Známý kořen: smazání se ohlásí, znovu vytvořený adresář se naplní, nic se neposílá.
+  // Known root: the deletion is reported, a recreated directory is filled, nothing is sent.
   let b = try DeletionFixture(root.appendingPathComponent("known-root"), count: 3, combined: false)
   try await b.start()
   await b.scan(after: 20)
@@ -43,14 +43,14 @@ import AppKit
   await b.scan(after: 20)
   assert(b.posts.isEmpty && !fm.fileExists(atPath: b.target.path) && b.store.notices.count == 1)
   try fm.createDirectory(at: b.target, withIntermediateDirectories: true)
-  // Stejná identita jako dřív (znovu použitý inode) po zmizení se nebere jako hromadné smazání.
+  // The same identity as before (a reused inode) after disappearing is not taken as a mass deletion.
   SessionIndex.shared.setRoot(try Topics.checkedDestination(b.target.path), itemIdentity(b.target)!)
   for _ in 0..<3 { await b.scan(after: 20) }
   assert(b.posts.isEmpty && flagged(b) == 0 && b.markdowns() == 3 && b.store.notices.isEmpty)
   print(
     "PASS: deleted cloud folder directory: notice, no server calls, no held or askDelete; recreated or same-identity root downloads again"
   )
-  // Stáhnout znovu: vytvoří adresář a stáhne vše; server se nemění.
+  // Download again: creates the directory and downloads everything; the server does not change.
   let c = try DeletionFixture(root.appendingPathComponent("redownload"), count: 3, combined: false)
   try await c.start()
   await c.scan(after: 20)
@@ -62,7 +62,7 @@ import AppKit
   await c.scan(after: 20)
   await c.scan(after: 20)
   assert(c.posts.isEmpty && c.markdowns() == 3 && flagged(c) == 0)
-  // Vybrat jiný adresář: stáhne se do nového, starý stav indexu zmizí.
+  // Choose another directory: downloads into the new one, the old index state goes away.
   let d = try DeletionFixture(root.appendingPathComponent("relocate"), count: 2, combined: false)
   try await d.start()
   await d.scan(after: 20)
@@ -77,7 +77,7 @@ import AppKit
   assert(
     d.posts.isEmpty && moved.count == 2 && SessionIndex.shared.cloudRecords(base: oldBase, folder: d.folderID).isEmpty
       && d.store.missingRoots.isEmpty && !fm.fileExists(atPath: d.target.path))
-  // Jiný adresář nesmí ležet uvnitř jiné složky.
+  // The other directory must not lie inside another folder.
   let e = try DeletionFixture(root.appendingPathComponent("detach"), count: 2, combined: false)
   try await e.start()
   await e.scan(after: 20)
@@ -92,7 +92,7 @@ import AppKit
     )
     assertionFailure("Nested relocate must fail")
   } catch {}
-  // Odpojit na tomto Macu: bez adresáře, bez stahování, nenabízí se k namapování.
+  // Disconnect on this Mac: no directory, no downloads, not offered for mapping.
   try e.store.detach(e.store.missingRoots[0])
   assert(e.store.topics[0].folder.isEmpty && e.store.isDetached(e.store.topics[0]) && e.store.notices.isEmpty)
   await e.scan(after: 20)
@@ -100,13 +100,13 @@ import AppKit
   assert(
     e.posts.isEmpty && !fm.fileExists(atPath: e.target.path) && e.store.records[0].detached == true
       && SessionIndex.shared.all.filter { $0.folder == e.folderID.uuidString.lowercased() }.count == 2)
-  // Nové namapování odpojení zruší.
+  // A new mapping cancels the disconnect.
   try fm.createDirectory(at: e.target, withIntermediateDirectories: true)
   try e.store.setFolder(e.store.topics[0], path: e.target.path)
   assert(!e.store.isDetached(e.store.topics[0]))
   await e.scan(after: 20)
   assert(e.markdowns() == 2 && e.posts.isEmpty)
-  // Přesunutý adresář vybraný jako „jiný“ si index ponechá: žádné duplikáty.
+  // A moved directory chosen as "another" keeps its index: no duplicates.
   let m = try DeletionFixture(root.appendingPathComponent("moved"), count: 3, combined: false)
   try await m.start()
   await m.scan(after: 20)
@@ -121,7 +121,7 @@ import AppKit
   assert(
     m.posts.isEmpty && movedFiles.count == 3
       && SessionIndex.shared.cloudRecords(base: movedBase, folder: m.folderID).count == 3)
-  // Odpojení index nezahodí: nové namapování na vrácený adresář nestáhne duplikáty.
+  // Disconnecting does not discard the index: a new mapping to the returned directory does not download duplicates.
   let n = try DeletionFixture(root.appendingPathComponent("detach-keep"), count: 2, combined: false)
   try await n.start()
   await n.scan(after: 20)
@@ -137,7 +137,7 @@ import AppKit
   print(
     "PASS: missing directory actions: download again refills, another directory downloads there (a moved directory keeps its index), disconnect stops syncing and keeps the index for remapping"
   )
-  // Lokální složka: chybí jen ta, do které aplikace dřív ukládala.
+  // Local folder: only one the app saved into before is reported missing.
   let used = root.appendingPathComponent("local-used")
   let fresh = root.appendingPathComponent("local-fresh")
   let usedTopic = Topic(
@@ -157,7 +157,7 @@ import AppKit
   assert(
     Topics.missingLocal(usedTopic) && !Topics.missingLocal(freshTopic) && FolderDialogs.isMissing(usedTopic)
       && !FolderDialogs.isMissing(freshTopic))
-  // Disk v /Volumes, který není připojený, se nevytváří.
+  // A disk in /Volumes that is not mounted is not created.
   assert(
     Topics.volumeMissing("/Volumes/SN-nepripojeny-" + UUID().uuidString + "/Složka") && !Topics.volumeMissing(used.path)
       && !Topics.volumeMissing("/Volumes"))
@@ -168,7 +168,7 @@ import AppKit
   print("PASS: local folder counts as missing only when the app saved sessions there before")
 }
 
-/// Adresáře složek se nesmí překrývat (#74).
+/// Folder directories must not overlap (#74).
 @MainActor func nestedFolderTests() async throws {
   let root = fm.temporaryDirectory.appendingPathComponent("sn-nested-" + UUID().uuidString)
   try fm.createDirectory(at: root, withIntermediateDirectories: true)
@@ -191,7 +191,7 @@ import AppKit
     Topics.overlaps(checked(parent), checked(parent)) && Topics.overlaps(checked(parent), checked(child))
       && Topics.overlaps(checked(child), checked(parent)))
   assert(!Topics.overlaps(checked(parent), checked(sibling)) && !Topics.overlaps(checked(sibling), checked(child)))
-  // Symlink na rodiče a jiná velikost písmen (výchozí svazek nerozlišuje) jsou stejný strom.
+  // A symlink to the parent and different letter case (the default volume is case-insensitive) are the same tree.
   assert(
     Topics.overlaps(checked(link.appendingPathComponent("Dítě")), checked(parent))
       && Topics.overlaps(checked(link), checked(child)))
@@ -199,12 +199,12 @@ import AppKit
     (try? root.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey]))?.volumeSupportsCaseSensitiveNames
     == true
   if !sensitive { assert(Topics.overlaps(checked(root.appendingPathComponent("RODIČ/nové")), checked(parent))) }
-  // Unicode: rozložené „č“ je stejný název.
+  // Unicode: a decomposed c + combining caron (U+030C) is the same name.
   assert(Topics.overlaps(checked(root.appendingPathComponent("Rodic\u{30C}/jiné")), checked(parent)))
   assert(
     Topics.inside(checked(child), URL(fileURLWithPath: "/"))
       && !Topics.inside(URL(fileURLWithPath: "/"), checked(child)))
-  // Nastavovaná složka: stejný adresář, uvnitř i nad jinou složkou se odmítá s jasnou hláškou; vedle ne.
+  // The folder being set up: the same directory, inside or above another folder is rejected with a clear message; next to it is not.
   let a = Topic(id: "a", name: "Projekt", detail: "", folder: parent.path, combined: false, combinedFile: "Notes.md")
   var b = Topic(id: "b", name: "Druhá", detail: "", folder: child.path, combined: false, combinedFile: "Notes.md")
   for target in [
@@ -224,13 +224,13 @@ import AppKit
     assertionFailure("Same folder must fail")
   } catch { assert(error.localizedDescription.contains("Složku už používá")) }
   try Topics.validateDestination(b, folder: sibling, among: [a])
-  // Starší vnořená konfigurace: ukládání ostatních složek, synchronizace i snímek fungují, složka nese varování.
+  // Older nested configuration: saving the other folders, sync and screenshots work, the folder carries a warning.
   try Topics.validateDestinations([a, b])
   try Topics.validateDestination(b, folder: child, among: [a], nested: true)
   assert(Topics.overlapping(b, among: [a, b])?.id == "a" && Topics.overlapping(a, among: [a, b])?.id == "b")
   b.folder = sibling.path
   assert(Topics.overlapping(b, among: [a, b]) == nil)
-  // Nadřazená složka cloudu nesmí být složkou ani ležet uvnitř ní; obsahovat složky smí.
+  // The cloud parent folder must not be a folder or lie inside one; it may contain folders.
   do {
     try Topics.validateParent(child, among: [a])
     assertionFailure("Cloud root inside folder must fail")
@@ -243,7 +243,7 @@ import AppKit
   print(
     "PASS: folder directories may not overlap: same, ancestor, descendant, symlink, case and Unicode folding, .trash/assets, cloud parent root"
   )
-  // Cloudové mapování: setFolder a nadřazená složka odmítají vnoření; stávající vnoření nezablokuje katalog.
+  // Cloud mapping: setFolder and the parent folder reject nesting; existing nesting does not block the catalog.
   let c = cloudFixtureConnection()
   let owner = c.ownerID!
   let local = Topic(
@@ -272,7 +272,7 @@ import AppKit
     store.topics.allSatisfy {
       URL(fileURLWithPath: $0.folder).deletingLastPathComponent().lastPathComponent == "Rodič 2"
     })
-  // Starší vnořené mapování uložené dřív: katalog i jiná složka se dál ukládají.
+  // An older nested mapping saved before: the catalog and other folders still save.
   let legacy = root.appendingPathComponent("legacy.json")
   var nestedRecord = CloudFolderRecord(id: first, name: "Cloud", owner: owner, origin: c.endpoint)
   nestedRecord.folder = child.path
@@ -295,7 +295,7 @@ import AppKit
   print(
     "PASS: cloud mapping rejects nesting in setFolder and parent assignment; legacy nested mapping keeps the catalog and other folders saving"
   )
-  // Cloudová složka obsahující lokální složku: soubory vnořené složky nejsou její a smazání do nich nesáhne.
+  // A cloud folder containing a local folder: the nested folder's files are not its own and deletion does not touch them.
   let host = root.appendingPathComponent("Host")
   let inner = host.appendingPathComponent("Vnitřní")
   try fm.createDirectory(at: inner, withIntermediateDirectories: true)

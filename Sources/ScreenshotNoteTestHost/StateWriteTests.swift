@@ -3,18 +3,18 @@ import CryptoKit
 
 @testable import ScreenshotNoteKit
 
-/// Zápisy stavu přes bestEffort, hlášky chyb se zachovanými metadaty a jediné přidání snímku do konceptu.
+/// State writes via bestEffort, error messages with preserved metadata and a single addition of a screenshot to a draft.
 @MainActor func stateWriteTests() throws {
   let root = fm.temporaryDirectory.appendingPathComponent("sn-state-" + UUID().uuidString)
   try fm.createDirectory(at: root, withIntermediateDirectories: true)
   defer { try? fm.removeItem(at: root) }
-  // bestEffort: úspěch i selhání vrátí výsledek, chyba nepropadne.
+  // bestEffort: both success and failure return a result, the error does not fall through.
   assert(bestEffort("ok") { try Data("x".utf8).write(to: root.appendingPathComponent("ok.txt")) })
   assert(
     !bestEffort("missing directory") {
       try Data("x".utf8).write(to: root.appendingPathComponent("missing/x.txt"), options: .atomic)
     })
-  // moveAll: všechno, nebo nic. Obsazený cíl druhého souboru vrátí první přesun zpět (M11, přesun obrázků mezi adresáři).
+  // moveAll: all or nothing. A taken target for the second file moves the first one back (M11, moving images between directories).
   let src = root.appendingPathComponent("move-src")
   let dst = root.appendingPathComponent("move-dst")
   try fm.createDirectory(at: src, withIntermediateDirectories: true)
@@ -31,7 +31,7 @@ import CryptoKit
       && fm.fileExists(atPath: dst.appendingPathComponent("b.png").path), "moveAll moves all, skips missing")
   print("PASS: bestEffort state writes report failure to the caller and log it instead of dropping it silently")
 
-  // Migrace starých značek: nezapsaný soubor nechá složku nedokončenou a další průchod ji dodělá.
+  // Migrating old markers: a file that failed to write leaves the folder unfinished and the next pass finishes it.
   let previousIndex = SessionIndex.shared
   SessionIndex.shared = SessionIndex(file: root.appendingPathComponent("index.json"))
   defer { SessionIndex.shared = previousIndex }
@@ -54,7 +54,7 @@ import CryptoKit
     SessionIndex.shared.isMigrated(legacy) && !migrated.contains("<!-- screenshot-note:")
       && SessionIndex.shared.records(file: markedFile).count == 1, "retry migrates")
   print("PASS: a legacy marker migration whose write failed is retried on the next pass instead of being marked done")
-  // Nečitelný soubor (iCloud placeholder) není soubor bez značek: složka zůstane nedokončená a po přečtení se dokončí.
+  // An unreadable file (iCloud placeholder) is not a file without markers: the folder stays unfinished and is finished once read.
   let cloudy = root.appendingPathComponent("cloudy")
   try fm.createDirectory(at: cloudy.appendingPathComponent("assets"), withIntermediateDirectories: true)
   try Data([6]).write(to: cloudy.appendingPathComponent("assets/c1.png"))
@@ -62,7 +62,7 @@ import CryptoKit
   let placeholderFile = cloudy.appendingPathComponent("Cloudy.md")
   try placeholder.write(to: placeholderFile, atomically: true, encoding: .utf8)
   try fm.setAttributes([.posixPermissions: 0o000], ofItemAtPath: placeholderFile.path)
-  // Nečitelnost se nepočítá do pokusů: soubor stažený později z iCloudu se zmigruje i po mnoha průchodech.
+  // Unreadability does not count toward attempts: a file downloaded later from iCloud is migrated even after many passes.
   for _ in 0...markerMigrationAttempts { migrateLegacyMarkers(in: cloudy) }
   try fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: placeholderFile.path)
   assert(!SessionIndex.shared.isMigrated(cloudy), "unreadable file leaves the folder unmigrated")
@@ -70,7 +70,7 @@ import CryptoKit
   assert(
     SessionIndex.shared.isMigrated(cloudy) && SessionIndex.shared.records(file: placeholderFile).count == 1,
     "readable file migrates")
-  // Adresář s příponou .md není nečitelný soubor: migrace ho přeskočí a složka se dokončí.
+  // A directory with the .md extension is not an unreadable file: the migration skips it and the folder is finished.
   let odd = root.appendingPathComponent("odd")
   try fm.createDirectory(at: odd.appendingPathComponent("Notes.md"), withIntermediateDirectories: true)
   try fm.createDirectory(at: odd.appendingPathComponent("assets"), withIntermediateDirectories: true)
@@ -82,7 +82,7 @@ import CryptoKit
     SessionIndex.shared.isMigrated(odd)
       && SessionIndex.shared.records(file: odd.appendingPathComponent("Odd.md")).count == 1,
     "directory named .md does not block the migration")
-  // Trvale nezapsatelný soubor: migrace se po markerMigrationAttempts průchodech vzdá, nespouští se při každé synchronizaci.
+  // A permanently unwritable file: the migration gives up after markerMigrationAttempts passes and does not run on every sync.
   let stuck = root.appendingPathComponent("stuck")
   try fm.createDirectory(at: stuck.appendingPathComponent("assets"), withIntermediateDirectories: true)
   try Data([7]).write(to: stuck.appendingPathComponent("assets/s1.png"))
@@ -100,7 +100,7 @@ import CryptoKit
     "PASS: an unreadable legacy Markdown file (iCloud placeholder) keeps its folder unmigrated however many passes run, a directory named .md is skipped, and a permanently unwritable one stops retrying after a fixed number of passes"
   )
 
-  // Přeložená hláška nese Retry-After, důvod, detaily i příznak týmu původní chyby.
+  // The translated message carries the original error's Retry-After, reason, details and team flag.
   var original = CloudFailure(
     "raw", status: 429, retryAfter: 42, code: .folderLimit, reason: "why", malformedReason: true,
     details: Data("{\"a\":1}".utf8))
@@ -129,7 +129,7 @@ import CryptoKit
   let delayed = original.withMessage("později", retryAfter: 30)
   assert(delayed.retryAfter == 30 && delayed.code == .folderLimit && delayed.team && delayed.malformedReason)
   print("PASS: friendly cloud folder and subfolder messages keep Retry-After, reason, details and the team flag")
-  // Kódy z katalogu webu: každý se vrátí sám na sebe, má status a srozumitelný text; neznámý kód zůstane .unknown.
+  // Codes from the web catalog: each maps back to itself, has a status and a clear text; an unknown code stays .unknown.
   for code in CloudErrorCode.known {
     assert(CloudErrorCode(code.rawValue) == code && code.status != nil, "catalog \(code.rawValue)")
     let text = CloudTransport.message(code, status: code.status!)
@@ -138,8 +138,8 @@ import CryptoKit
   assert(
     Set(CloudErrorCode.known.map(\.rawValue)).count == CloudErrorCode.known.count
       && CloudErrorCode.catalogDigest.count == 16)
-  // Otisk se počítá stejně jako ve web/scripts/gen-error-codes.mjs: ruční úprava enumu bez generátoru tu selže.
-  // Shodu s katalogem webu hlídá web test (SN_MAC_ERROR_ENUM) a gen-endpoints.py.
+  // The fingerprint is computed as in web/scripts/gen-error-codes.mjs: a manual enum edit without the generator fails here.
+  // The web test (SN_MAC_ERROR_ENUM) and gen-endpoints.py check that it matches the web catalog.
   let pairs = CloudErrorCode.known.map { ($0.rawValue, $0.status!) }.sorted { $0.0 < $1.0 }.map {
     "[\"\($0.0)\",\($0.1)]"
   }.joined(separator: ",")
@@ -152,7 +152,7 @@ import CryptoKit
       && !CloudFailure("x", status: 409).has(.tagLimit))
   print("PASS: every catalog error code round-trips, has a status and a user message; an unknown code stays .unknown")
 
-  // Přidání snímku: duplicita, lomítko a chybějící soubor se odmítnou; kontext a texty z akce Zkratek jen u přijatého.
+  // Adding a screenshot: a duplicate, a slash and a missing file are rejected; context and texts from the Shortcuts action only for an accepted one.
   try Data([1]).write(to: root.appendingPathComponent("a.png"))
   try Data([1]).write(to: root.appendingPathComponent("b.png"))
   var draft = Draft(images: [], comment: "")

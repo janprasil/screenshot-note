@@ -2,7 +2,7 @@ import AppKit
 
 @testable import ScreenshotNoteKit
 
-/// Jedna tabulka „co dělat s chybou API“ pro všechny fronty outboxu (M1), bez sítě.
+/// One "what to do with an API error" table for all outbox queues (M1), without a network.
 func outboxDispositionTableTests() {
   func f(_ status: Int, _ code: CloudErrorCode? = nil) -> CloudFailure { CloudFailure("x", status: status, code: code) }
   let bare = f(404)
@@ -12,7 +12,7 @@ func outboxDispositionTableTests() {
   let addition = OutboxOperation.upload(addition: true, team: false)
   let team = OutboxOperation.upload(addition: false, team: true)
   let rows: [(CloudFailure, OutboxOperation, OutboxDisposition, String)] = [
-    // 404: konečná jen ověřená z API; holá, HTML a 405 se všude opakují.
+    // 404: final only when verified from the API; bare, HTML and 405 are retried everywhere.
     (api, .removal, .done, "removal api 404"), (bare, .removal, .retry, "removal bare 404"),
     (html, .removal, .retry, "removal html 404"),
     (api, .edit, .park(.notFound), "edit api 404"), (bare, .edit, .retry, "edit bare 404"),
@@ -22,7 +22,7 @@ func outboxDispositionTableTests() {
     (api, team, .park(.teamUnavailable), "team upload api 404"), (bare, team, .retry, "team upload bare 404"),
     (api, addition, .park(.cannotExtend), "addition api 404"), (bare, addition, .retry, "addition bare 404"),
     (api, upload, .retry, "new upload 404"),
-    // Koš: nahrávání a úpravy odloží, mazání příloh počká ve frontě.
+    // Trash: uploads and edits are parked, attachment removals wait in the queue.
     (f(409, .sessionTrashed), upload, .park(.sessionTrashed), "upload session_trashed"),
     (f(409, .folderTrashed), upload, .park(.folderTrashed), "upload folder_trashed"),
     (f(409, .sessionTrashed), .edit, .park(.sessionTrashed), "edit session_trashed"),
@@ -30,12 +30,12 @@ func outboxDispositionTableTests() {
     (f(409, .sessionTrashed), .removal, .retry, "removal session_trashed"),
     (f(409, .jobConflict), .removal, .retry, "removal job_conflict"),
     (f(409, .jobConflict), upload, .park(.conflict), "upload job_conflict"),
-    // Souběh: doplnění a úprava se sloučí; nová relace se změnou jinde opakuje.
+    // Race: an addition and an edit are merged; a new session with a change elsewhere is retried.
     (f(409, .sessionChanged), addition, .rebase, "addition session_changed"),
     (f(409, .sessionChanged), .edit, .rebase, "edit session_changed"),
     (f(409, .sessionChanged), upload, .retry, "upload session_changed"),
     (f(409, .subfolderNotFound), upload, .toFolderRoot, "subfolder gone"),
-    // Odmítnutí: 400 úpravy a mazání odloží; štítky jen se známým kódem, nahrávání po opakování (classify).
+    // Rejection: 400 parks edits and removals; tags only with a known code, uploads after retrying (classify).
     (f(400, .invalidParameters), .edit, .park(.rejected), "edit 400"), (f(413), .edit, .park(.rejected), "edit 413"),
     (f(400, .invalidLabel), .tags, .park(.rejected), "tags invalid_label"), (f(400), .tags, .retry, "tags other 400"),
     (f(409, .tagLimit), .tags, .park(.rejected), "tags tag_limit"),
@@ -44,7 +44,7 @@ func outboxDispositionTableTests() {
     (f(400, .invalidParameters), .removal, .park(.rejected), "removal 400"),
     (f(400, .folderRequired), upload, .park(.folderRequired), "upload folder_required"),
     (f(400), upload, .retry, "upload other 400"),
-    // Role a zařízení: cizí relace všude odloží; zařízení bez práva zastaví frontu, mazání odloží (rozhodnutí 15. 12.).
+    // Role and device: another member's session is parked everywhere; a device without permission stops the queue, removals are parked (decision of 15 Dec).
     (f(403, .roleForbidden), .edit, .park(.roleForbidden), "edit role"),
     (f(403, .roleForbidden), .tags, .park(.roleForbidden), "tags role"),
     (f(403, .roleForbidden), .removal, .park(.roleForbidden), "removal role"),
@@ -52,10 +52,10 @@ func outboxDispositionTableTests() {
     (f(403, .deviceForbidden), .edit, .retry, "edit device"),
     (f(403, .deviceForbidden), .removal, .park(.rejected), "removal device"),
     (f(403, .deviceForbidden), .attachment, .skip, "attachment device skipped"),
-    // Kvóta: odstup knihovny; mazání kvótu nemá (classify zastaví frontu).
+    // Quota: library backoff; removals have no quota (classify stops the queue).
     (f(402), upload, .cooldown, "upload 402"), (f(413, .billingStorageLimit), .edit, .cooldown, "edit storage"),
     (f(402), .tags, .cooldown, "tags 402"), (f(402), .removal, .retry, "removal 402"),
-    // Příloha nahrávané relace: odmítnutí ji vynechá, přechodná chyba se opakuje s celou úlohou.
+    // Attachment of a session being uploaded: a rejection skips it, a transient error is retried with the whole job.
     (f(415), .attachment, .skip, "attachment 415"), (f(404), .attachment, .skip, "attachment 404"),
     (f(409, .sessionTrashed), .attachment, .skip, "attachment trashed"),
     (f(503), .attachment, .retry, "attachment 503"),
@@ -67,7 +67,7 @@ func outboxDispositionTableTests() {
   assert(
     OutboxPolicy.disposition(for: URLError(.timedOut), operation: .edit) == .retry
       && OutboxPolicy.disposition(for: CloudFailure.invalid, operation: .removal) == .retry, "local errors retry")
-  // Větve park/cooldown čtou chybu přes CloudFailure.of: API chyba zůstane, jiná se zabalí místo pádu (as!).
+  // The park/cooldown branches read the error via CloudFailure.of: an API error stays, any other is wrapped instead of crashing (as!).
   let quota = f(402)
   assert(
     CloudFailure.of(quota).status == 402 && CloudFailure.of(URLError(.timedOut)).status == 0
@@ -90,7 +90,7 @@ func writeParkedReasonTests() {
   print("PASS: parked reason is written next to the parked item; a missing directory leaves no file")
 }
 
-/// Odložené nálezy z review fáze 2: souběh úprav, identita mazaných příloh, fronta po účtech, device_forbidden, nezapsané odložení.
+/// Postponed findings from the phase 2 review: edit race, identity of removed attachments, queue per account, device_forbidden, park that failed to write.
 @MainActor func outboxFollowupTests() async throws {
   let language = AppLanguage.override
   AppLanguage.override = "cs"
@@ -118,7 +118,7 @@ func writeParkedReasonTests() {
   }
   typealias Fields = CloudLibrary.CloudEdit.Fields
 
-  // 1. Uložení během odesílání (PATCH): novější úprava zůstane ve frontě se základem a revizí ze serveru, nic se neztratí.
+  // 1. Saving during sending (PATCH): the newer edit stays in the queue with the base and revision from the server, nothing is lost.
   let shots = root.appendingPathComponent("shots")
   try fm.createDirectory(at: shots, withIntermediateDirectories: true)
   let png = cloudFixturePNG(0.6)
@@ -151,7 +151,7 @@ func writeParkedReasonTests() {
   try lib.enqueueEdit(
     Draft(images: ["old.png"], comment: "C0", title: "T1"), root: shots, sessionID: id, base: shas,
     original: Fields(title: "T0", comment: "C0", captions: [""]), revision: "4")
-  // Během PATCH uživatel uloží znovu (komentář); zápis odpovídá enqueueEdit s vyšší generací.
+  // During the PATCH the user saves again (comment); the write matches enqueueEdit with a higher generation.
   inFlight = {
     var newer = json(try! Data(contentsOf: editFile))
     newer["fields"] = ["title": "T1", "comment": "C2", "captions": [""]]
@@ -170,7 +170,7 @@ func writeParkedReasonTests() {
     "PASS: a text edit saved again while its PATCH is in flight stays queued with the server revision and is sent next; nothing is deleted"
   )
 
-  // 2. Mazání příloh drží identitu: snímek smazaný na webu posune pozice, kontext se smaže u správného snímku.
+  // 2. Attachment removals keep identity: a screenshot deleted on the web shifts positions, the context is deleted at the right screenshot.
   let s2 = UUID()
   let ctxA = Data("A".utf8)
   let ctxB = Data("B".utf8)
@@ -187,7 +187,7 @@ func writeParkedReasonTests() {
     path: "", start: 0, length: 0, original: "", fingerprint: "", imported: ["a.png": "1.png", "b.png": "2.png"])
   draft.removedContexts = ["2.png"]
   try lib.enqueueAttachmentRemoval(draft, sessionID: s2)
-  // Na webu mezitím zmizel první snímek: kontext B je teď u snímku 1.
+  // Meanwhile the first screenshot disappeared on the web: context B is now at screenshot 1.
   var deletes: [String] = []
   var detail: (Int, Any) = (
     200,
@@ -216,7 +216,7 @@ func writeParkedReasonTests() {
   assert(
     deletes.count == 2 && deletes.allSatisfy { $0.contains("/attachments/1/") } && lib.pendingCount == 0,
     "removal follows the attachment identity: \(deletes)")
-  // Příloha už na serveru není (smazaná jinde): nic se nemaže a mazání je hotové.
+  // The attachment is no longer on the server (deleted elsewhere): nothing is deleted and the removal is done.
   try lib.enqueueAttachmentRemoval(draft, sessionID: s2)
   detail = (
     200,
@@ -230,7 +230,7 @@ func writeParkedReasonTests() {
   deletes = []
   await pass()
   assert(deletes.isEmpty && lib.pendingCount == 0 && lib.parkedItems.isEmpty, "attachment already gone")
-  // Relace ověřeně neexistuje (not_found u detailu): mazání je hotové; holá 404 detailu ho nechá ve frontě.
+  // The session verifiably does not exist (not_found on the detail): the removal is done; a bare detail 404 keeps it in the queue.
   try lib.enqueueAttachmentRemoval(draft, sessionID: s2)
   detail = (404, Data())
   await pass()
@@ -244,7 +244,7 @@ func writeParkedReasonTests() {
     "PASS: attachment removals keep the attachment identity: a shifted image is found by sha256, a missing attachment or session needs no DELETE"
   )
 
-  // 3. Fronta mazání po účtech: čekající mazání jiného účtu stejné relace zůstane, vlastní se zapíše vedle (nic do Odložených).
+  // 3. Removal queue per account: another account's pending removal of the same session stays, our own is written next to it (nothing goes to Set Aside).
   let removals = queue.appendingPathComponent(".attachment-removals")
   let shared = UUID()
   let foreign = UUID()
@@ -276,7 +276,7 @@ func writeParkedReasonTests() {
     "PASS: the attachment removal queue is keyed by session and account; another account's pending removal stays queued for that account"
   )
 
-  // 4. 403 device_forbidden u mazání: odloží se a aplikace ověří připojení (onDeviceForbidden).
+  // 4. 403 device_forbidden on a removal: parked, and the app verifies the connection (onDeviceForbidden).
   var verified: [String] = []
   lib.onDeviceForbidden = { verified.append($0) }
   let denied = UUID()
@@ -298,7 +298,7 @@ func writeParkedReasonTests() {
   lib.onDeviceForbidden = nil
   print("PASS: 403 device_forbidden on an attachment removal parks it and asks the app to verify the device")
 
-  // 5. Odložení se nezapíše (Odložené nejdou zapsat): úprava zůstane ve frontě s odstupem a hláška netvrdí, že je odložená.
+  // 5. The park is not written (Set Aside cannot be written): the edit stays in the queue with a backoff and the message does not claim it is parked.
   let stuck = UUID()
   try lib.enqueueEdit(
     Draft(images: ["old.png"], comment: "C0", title: "Zaseklá"), root: shots, sessionID: stuck, base: shas,
@@ -328,7 +328,7 @@ func writeParkedReasonTests() {
   assert(
     patched == 1 && lib.pendingCount == 1 && lib.parkedItems.isEmpty && lib.lastError?.contains("ani odložit") == true
       && lib.lastError?.contains("zůstala odložená") == false, "unparked edit: \(lib.lastError ?? "")")
-  // Odstup: hned další průchod úpravu neposílá znovu.
+  // Backoff: the very next pass does not send the edit again.
   clock = clock.addingTimeInterval(5)
   await lib.sync()
   assert(patched == 1, "unparked edit backs off")
@@ -342,8 +342,8 @@ func writeParkedReasonTests() {
   )
 }
 
-/// Nálezy Codex review fáze 4: shoda identity přílohy, nová identita na stejné pozici, vrácení textu během PATCH,
-/// zastaralé sloučení a odstup mazání po účtech.
+/// Findings from the phase 4 Codex review: attachment identity match, a new identity at the same position, reverting text during a PATCH,
+/// a stale merge and removal backoff per account.
 @MainActor func outboxReviewTests() async throws {
   let language = AppLanguage.override
   AppLanguage.override = "cs"
@@ -398,7 +398,7 @@ func writeParkedReasonTests() {
   draft.removedContexts = ["2.png"]
   let removals = queue.appendingPathComponent(".attachment-removals")
 
-  // 1. Stejný HAR u dvou snímků: vyhraje snímek, který má shodný i kontext, ne první se shodným HAR.
+  // 1. The same HAR on two screenshots: the screenshot whose context also matches wins, not the first one with a matching HAR.
   let s1 = UUID()
   let har = "h-shared"
   let ctx = "c-two"
@@ -421,7 +421,7 @@ func writeParkedReasonTests() {
     "PASS: an attachment removal picks the image matching the most attachment hashes, not the first image sharing a HAR hash"
   )
 
-  // 2. Nová identita na stejné pozici zařazená během odesílání zůstane ve frontě a odešle se příště.
+  // 2. A new identity at the same position queued during sending stays in the queue and is sent next time.
   let s2 = UUID()
   record(s2, ["assets/2.context.json": "c-old"])
   try lib.enqueueAttachmentRemoval(draft, sessionID: s2)
@@ -453,7 +453,7 @@ func writeParkedReasonTests() {
     "PASS: a removal queued for a different attachment at the same position while another is being sent stays queued and is sent next"
   )
 
-  // 3. Odstup mazání patří účtu: 409 v jednom účtu nepozdrží mazání stejné týmové relace v jiném.
+  // 3. The removal backoff belongs to the account: a 409 in one account does not delay the removal of the same team session in another.
   let s3 = UUID()
   record(s3, ["assets/2.context.json": "c-team"])
   try lib.enqueueAttachmentRemoval(draft, sessionID: s3)
@@ -471,7 +471,7 @@ func writeParkedReasonTests() {
   clock = clock.addingTimeInterval(4000)
   await lib.sync()
   assert(deletes.count == 1 && lib.pendingCount == 1, "first account backs off: \(deletes)")
-  // Druhý účet nad stejnou frontou (sdílený soubor odstupů): jeho mazání téže relace odstup prvního účtu nečeká.
+  // A second account over the same queue (shared backoff file): its removal of the same session does not wait for the first account's backoff.
   let otherVault = CloudMemoryVault()
   otherVault.value = cloudFixtureConnection()
   current = otherVault.value!.ownerID!
@@ -495,7 +495,7 @@ func writeParkedReasonTests() {
     "PASS: the attachment removal backoff belongs to the account: a 409 in one account does not defer the same team session in another"
   )
 
-  // 4. Vrácení textu během PATCH (T0 → T1 se odesílá, uživatel uloží zase T0): návrat se pošle, server neskončí s T1.
+  // 4. Reverting text during a PATCH (T0 → T1 is being sent, the user saves T0 again): the revert is sent, the server does not end up with T1.
   let shots = root.appendingPathComponent("shots")
   try fm.createDirectory(at: shots, withIntermediateDirectories: true)
   let png = cloudFixturePNG(0.6)
@@ -529,7 +529,7 @@ func writeParkedReasonTests() {
   try lib.enqueueEdit(
     Draft(images: ["old.png"], comment: "C0", title: "T1"), root: shots, sessionID: s4, base: shas, original: t0,
     revision: "4")
-  // Znovu otevřená relace ukazuje čekající T1 (draftBase) a uživatel vrátí T0.
+  // The reopened session shows the pending T1 (draftBase) and the user reverts to T0.
   inFlight = {
     try! lib.enqueueEdit(
       Draft(images: ["old.png"], comment: "C0", title: "T0"), root: shots, sessionID: s4, base: shas, original: t0,
@@ -543,7 +543,7 @@ func writeParkedReasonTests() {
     "PASS: undoing a text edit while its PATCH is in flight is sent afterwards, so the server does not keep the undone text"
   )
 
-  // 5. Zastaralé sloučení: novější uložení během načtení pro sloučení konflikt vyřeší; nic se neodloží a místní soubor se nepřepíše.
+  // 5. Stale merge: a newer save during the load for the merge resolves the conflict; nothing is parked and the local file is not overwritten.
   let s5 = UUID()
   let editFile = queue.appendingPathComponent(".edits/" + s5.uuidString.lowercased() + ".json")
   var conflicts: [CloudLibrary.CloudEdit.Fields] = []
@@ -573,7 +573,7 @@ func writeParkedReasonTests() {
   try lib.enqueueEdit(
     Draft(images: ["old.png"], comment: "C0", title: "T1"), root: shots, sessionID: s5, base: shas, original: t0,
     revision: "4")
-  // Během načtení uživatel převezme cloudový název T2 a změní komentář (vyšší generace, jako enqueueEdit).
+  // During the load the user takes over the cloud title T2 and changes the comment (higher generation, like enqueueEdit).
   onGet = {
     var newer = json(try! Data(contentsOf: editFile))
     newer["fields"] = ["title": "T2", "comment": "C3", "captions": [""]]

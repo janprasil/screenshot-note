@@ -26,7 +26,7 @@ private final class Slot<T>: @unchecked Sendable {
   }
 }
 
-/// Okno párování nad skutečným hostem a `PhoneLink`: QR, kód, odmítnutí, vypršení, přerušení, zavření, Místní síť a flag.
+/// Pairing window over a real host and `PhoneLink`: QR, code, decline, expiry, interruption, closing, Local Network and the flag.
 func linkPairingSessionTests() async throws {
   func check(_ condition: Bool, _ message: String) throws { if !condition { throw PairingTestError(message: message) } }
   func until(_ timeout: TimeInterval = 5, _ condition: () -> Bool) async -> Bool {
@@ -40,7 +40,7 @@ func linkPairingSessionTests() async throws {
   func onMain<T>(_ work: () -> T) -> T { DispatchQueue.main.sync(execute: work) }
   @Sendable func endpoint(_ port: NWEndpoint.Port) -> NWEndpoint { .hostPort(host: "127.0.0.1", port: port) }
 
-  // Flag rozhoduje build (SCREENSHOT_NOTE_LINK), prostředí ne.
+  // The build decides the flag (SCREENSHOT_NOTE_LINK), not the environment.
   try check(
     LinkFeature.isEnabled(info: ["ScreenshotNoteLinkEnabled": true, "ScreenshotNoteEnvironment": "local"]),
     "flag off in local build")
@@ -68,7 +68,7 @@ func linkPairingSessionTests() async throws {
     return nil
   }
 
-  // QR → kód → spárováno; schválení patří k zobrazenému iPhonu.
+  // QR → code → paired; the approval belongs to the iPhone shown.
   onMain { session.start() }
   let first = try invite()
   try check(await until { host.listeningPort != nil }, "listener did not start for the invite")
@@ -89,7 +89,7 @@ func linkPairingSessionTests() async throws {
   try check(
     !host.confirmPairing(LinkPairingRequest(phoneID: UUID(), phoneName: request.phoneName, code: request.code)),
     "approval for another iPhone with the same code accepted")
-  // Konec jiného požadavku zobrazené párování neukončí.
+  // The end of another request does not end the pairing shown.
   onMain { session.pairingEnded(LinkPairingEnded(phoneID: UUID(), inviteID: first.inviteID)) }
   try check(shown() == request, "foreign end event closed the shown request: \(state())")
   try check(await until { phoneCode.get != nil }, "iPhone got no code")
@@ -102,7 +102,7 @@ func linkPairingSessionTests() async throws {
     "PASS: pairing window shows the QR invite, then the iPhone's code; approval is bound to the shown iPhone and ends paired"
   )
 
-  // Odmítnutí: iPhone dostane pairingDeclined, okno ukáže odmítnutí i po konci spojení.
+  // Decline: the iPhone gets pairingDeclined, the window shows the decline even after the connection ends.
   onMain { session.newInvite() }
   let second = try invite()
   try check(await until { host.listeningPort == port }, "listener left \(port)")
@@ -120,7 +120,7 @@ func linkPairingSessionTests() async throws {
   } catch PhoneLinkError.rejected(let code) { try check(code == .pairingDeclined, "declined: \(code)") }
   try? await Task.sleep(nanoseconds: 200_000_000)
   try check(state() == .ended(.declined), "after decline: \(state())")
-  // Po odmítnutí stará pozvánka neplatí; nový pokus hned selže.
+  // After a decline the old invite is not valid; a new attempt fails right away.
   try check(await until { host.listeningPort == port }, "listener left \(port) after decline")
   do {
     _ = try await PhoneLink(deviceID: UUID(), deviceName: "Znovu").pair(invite: second, endpoint: endpoint(port)) { _ in
@@ -129,13 +129,13 @@ func linkPairingSessionTests() async throws {
     throw PairingTestError(message: "declined invite paired again")
   } catch PhoneLinkError.rejected(let code) {
     try check(code == .inviteUsed || code == .inviteExpired, "retry after decline: \(code)")
-  } catch let error as PairingTestError { throw error } catch { /* Bez klíče pozvánky TLS nenaváže. */  }
+  } catch let error as PairingTestError { throw error } catch { /* Without the invite key TLS does not connect. */  }
   try check(state() == .ended(.declined), "retry changed the window: \(state())")
 
-  // Vypršení: okno ukáže vypršelý kód a pozvánka už nespáruje.
+  // Expiry: the window shows an expired code and the invite no longer pairs.
   onMain { session.newInvite() }
   let third = try invite()
-  // Požadavek k nahrazenému QR kódu nové QR nepřepíše.
+  // A request for a replaced QR code does not overwrite the new QR.
   onMain {
     session.received(
       LinkPairingRequest(phoneID: UUID(), phoneName: "Starý QR", code: "123 456", inviteID: second.inviteID))
@@ -153,10 +153,10 @@ func linkPairingSessionTests() async throws {
     throw PairingTestError(message: "expired invite paired")
   } catch PhoneLinkError.rejected(let code) {
     try check(code == .inviteUsed || code == .inviteExpired, "expired invite: \(code)")
-  } catch let error as PairingTestError { throw error } catch { /* Bez klíče pozvánky TLS nenaváže. */  }
+  } catch let error as PairingTestError { throw error } catch { /* Without the invite key TLS does not connect. */  }
   print("PASS: declined and expired pairings end with their own state; the expired invite no longer pairs")
 
-  // iPhone se odpojí během potvrzování: okno ukáže přerušení.
+  // The iPhone disconnects during confirmation: the window shows the interruption.
   onMain { session.newInvite() }
   let fourth = try invite()
   try check(await until { host.listeningPort == port }, "listener left \(port) for the fourth invite")
@@ -175,7 +175,7 @@ func linkPairingSessionTests() async throws {
   raw.cancel()
   try check(await until { state() == .ended(.interrupted) }, "after disconnect: \(state())")
 
-  // Zavření okna: pozvánka končí, pozdní události okno nemění.
+  // Closing the window: the invite ends, late events do not change the window.
   onMain { session.newInvite() }
   let fifth = try invite()
   onMain { session.close() }
@@ -194,7 +194,7 @@ func linkPairingSessionTests() async throws {
   } catch PhoneLinkError.rejected(let code) {
     try check(code == .inviteUsed || code == .inviteExpired, "closed invite: \(code)")
   } catch let error as PairingTestError { throw error } catch {}
-  // Událost zařazená předchozím otevřením okna nové QR nepřepíše.
+  // An event queued by a previous opening of the window does not overwrite the new QR.
   onMain { session.start() }
   let stale = host.onPairingRequest
   onMain {
@@ -210,7 +210,7 @@ func linkPairingSessionTests() async throws {
     "PASS: a disconnect during confirmation shows interrupted; closing the window ends the invite and ignores late events"
   )
 
-  // Místní síť: PolicyDenied znamená zamítnuté oprávnění, okno to ukáže.
+  // Local Network: PolicyDenied means a denied permission, and the window shows it.
   try check(
     LinkHost.isPolicyDenied(.dns(DNSServiceErrorType(kDNSServiceErr_PolicyDenied))), "PolicyDenied not recognised")
   try check(
@@ -225,21 +225,21 @@ func linkPairingSessionTests() async throws {
   let current = try invite()
   try check(
     await until { host.listeningPort == port } && !host.listenerFailed, "listener not running for the denial check")
-  // Host přejde do PolicyDenied stejnou cestou jako stav waiting listeneru.
+  // The host enters PolicyDenied the same way as the listener's waiting state.
   host.handleListenerWaiting(.dns(DNSServiceErrorType(kDNSServiceErr_PolicyDenied)))
   try check(host.localNetworkDenied && host.listeningPort == nil, "host did not enter the denied state")
   try check(await until { onMain({ session.localNetworkDenied }) } && changes.get >= 2, "denied state not shown")
-  // Hlášení o selhání staršího listeneru nový QR nezruší, když host listener nevzdal.
+  // A failure report from an older listener does not cancel the new QR when the host has not given up the listener.
   onMain { session.listenerFailed() }
   try check(state() == .invite(current), "stale listener failure ended the invite: \(state())")
-  // Po návratu z Nastavení se čekající listener vymění; pozvánka zůstane.
+  // After returning from Settings the waiting listener is replaced; the invite stays.
   host.restartListener()
   try check(await until { host.listeningPort == port }, "listener not back on \(port) after restart")
   try check(
     await until { !onMain({ session.localNetworkDenied }) } && !host.localNetworkDenied,
     "denied state stuck after restart")
   try check(state() == .invite(current), "restart ended the invite: \(state())")
-  // Pozvánka po restartu pořád páruje.
+  // The invite still pairs after the restart.
   let late = Slot<String?>(nil)
   async let recovered = PhoneLink(deviceID: UUID(), deviceName: "Po povolení").pair(
     invite: current, endpoint: endpoint(port)
@@ -252,7 +252,7 @@ func linkPairingSessionTests() async throws {
   _ = try await recovered
   try check(await until { state() == .paired(name: "Po povolení") }, "not paired after restart: \(state())")
   onMain { session.close() }
-  // Bez listeneru zůstane poslední známé zamítnutí; nový kód ho po startu listeneru smaže.
+  // Without a listener the last known denial stays; a new code clears it once the listener starts.
   let lone = LinkHost(store: MemoryLinkDeviceStore(macID: UUID()), macName: "Lone Mac", advertise: false)
   lone.start()
   defer { lone.stop() }

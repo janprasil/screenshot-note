@@ -1,13 +1,13 @@
 // swift-tools-version:5.9
 import PackageDescription
 
-// Appka se skládá do .app v build.sh; SwiftPM jen kompiluje binárky.
-// Release zůstává bez optimalizací a bez debug info jako dřívější swiftc build.
+// build.sh assembles the .app; SwiftPM only compiles the binaries.
+// Release stays without optimizations and without debug info, like the earlier swiftc build.
 let unoptimized: [SwiftSetting] = [.unsafeFlags(["-Onone", "-gnone"], .when(configuration: .release))]
-// Testovací host linkuje tytéž objekty knihovny jako appka; -enable-testing jen zviditelní interní symboly.
+// The test host links the same library objects as the app; -enable-testing only makes internal symbols visible.
 let testable: [SwiftSetting] = [.unsafeFlags(["-Onone", "-gnone", "-enable-testing"], .when(configuration: .release))]
 
-// App Intents: překladač vypíše konstanty akcí (.swiftconstvalues), build.sh z nich udělá Metadata.appintents.
+// App Intents: the compiler emits the action constants (.swiftconstvalues), build.sh turns them into Metadata.appintents.
 let intents: [SwiftSetting] =
   unoptimized + [
     .unsafeFlags([
@@ -16,7 +16,7 @@ let intents: [SwiftSetting] =
     ])
   ]
 
-// Sparkle.framework leží v Contents/Frameworks, kam ho kopíruje build.sh.
+// Sparkle.framework lives in Contents/Frameworks, where build.sh copies it.
 let frameworks: [LinkerSetting] = [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]
 
 let package = Package(
@@ -28,9 +28,9 @@ let package = Package(
     .executable(name: "ScreenshotNoteTestHost", targets: ["ScreenshotNoteTestHost"]),
   ],
   dependencies: [
-    // Aktualizace appky; minor verze se zvedá ručně po kontrole změn.
+    // App updates; the minor version is bumped by hand after reviewing the changes.
     .package(url: "https://github.com/sparkle-project/Sparkle", .upToNextMinor(from: "2.10.1")),
-    // Sdílený protokol s iPhone appkou; minor verze se zvedá ručně podle CHANGELOG balíku.
+    // Protocol shared with the iPhone app; the minor version is bumped by hand per the package CHANGELOG.
     .package(url: "https://github.com/janprasil/screenshot-note-ios", .upToNextMinor(from: "0.4.0")),
   ],
   targets: [
@@ -44,7 +44,7 @@ let package = Package(
       ], swiftSettings: testable),
     .executableTarget(
       name: "ScreenshotNote", dependencies: ["ScreenshotNoteKit"], swiftSettings: intents, linkerSettings: frameworks),
-    // Testy mimo produkční binárku; do .app se nebalí.
+    // Tests outside the production binary; not packaged into the .app.
     .executableTarget(
       name: "ScreenshotNoteTestHost",
       dependencies: [

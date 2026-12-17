@@ -35,7 +35,7 @@ func browserBridgeTests() async throws {
     await withCheckedContinuation { c in Thread.detachNewThread { c.resume(returning: work()) } }
   }
 
-  // Produkce drží původní identifikátory a cesty; staging a lokální build vlastní.
+  // Production keeps the original identifiers and paths; staging and local builds have their own.
   try check(
     AppEnvironment.production.bundleID == "cz.janprasil.screenshotnote"
       && AppEnvironment.production.identifier("bridge") == "cz.janprasil.screenshotnote.bridge"
@@ -55,7 +55,7 @@ func browserBridgeTests() async throws {
       && NativeHostRegistration.allowedOrigins(for: .test) == ["chrome-extension://ilnmfmmadipjopokdokijlfmopeghman/"]
       && NativeHostRegistration.allowedOrigins(for: .local) == ["chrome-extension://bihagocnkaofmhdkjhmdjflddhkkholb/"],
     "per-environment extension IDs (scripts/environments.mjs in the extension repo)")
-  // Test host má Info.plist appky: prostředí, bundle ID, host i data musí sedět s ním.
+  // The test host has the app's Info.plist: environment, bundle ID, host and data must match it.
   try check(
     Bundle.main.bundleIdentifier == AppEnvironment.current.bundleID
       && NativeHostRegistration.name == AppEnvironment.current.identifier("bridge")
@@ -63,7 +63,7 @@ func browserBridgeTests() async throws {
       && BridgeWire.defaultSocketPath.hasPrefix(AppEnvironment.current.supportDirectory.path),
     "current environment does not match the bundle (\(AppEnvironment.current))")
 
-  // Framing roundtrip a odmítnutí nadměrné hlavičky.
+  // Framing roundtrip and rejection of an oversized header.
   let pipe = Pipe()
   let readFD = pipe.fileHandleForReading.fileDescriptor
   let writeFD = pipe.fileHandleForWriting.fileDescriptor
@@ -82,7 +82,7 @@ func browserBridgeTests() async throws {
   defer { try? FileManager.default.removeItem(at: directory) }
   let socketPath = directory.appendingPathComponent("bridge.sock").path
 
-  // Bridge bez appky odpoví na hello sám.
+  // The bridge answers hello by itself without the app.
   let helper = Bundle.main.executableURL!.deletingLastPathComponent().appendingPathComponent(
     NativeHostRegistration.helperName)
   try check(FileManager.default.isExecutableFile(atPath: helper.path), "bridge helper missing at \(helper.path)")
@@ -107,7 +107,7 @@ func browserBridgeTests() async throws {
     reply?["type"] as? String == "hello" && (reply?["app"] as? [String: Any])?["running"] as? Bool == false,
     "offline hello missing: \(String(describing:reply))")
 
-  // Appka naběhne, bridge se do 2 s připojí a přepošle hello.
+  // The app starts, the bridge connects within 2 s and forwards hello.
   let server = BrowserBridge(socketPath: socketPath)
   try server.start()
   defer { server.stop() }
@@ -125,7 +125,7 @@ func browserBridgeTests() async throws {
     server.clients.first?.extensionVersion == "9.9.9" && server.clients.first?.browser == "SelfTest/1.0",
     "hello was not recorded")
 
-  // Ping a capture.request oběma směry.
+  // Ping and capture.request in both directions.
   let ping = Task { await server.ping(timeout: 4) }
   reply = await blocking { output.next() }
   try check(reply?["type"] as? String == "ping", "ping not relayed")
@@ -149,7 +149,7 @@ func browserBridgeTests() async throws {
       ])))
   let bundle = await request.value.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
   try check(bundle?["format"] as? String == "screenshot-note-context", "bundle not returned")
-  // Relace: jen změny, po novém hello se otevřené pošlou znovu.
+  // Sessions: only changes; after a new hello the open ones are sent again.
   server.setSession("draft", open: true)
   reply = await blocking { output.next() }
   try check(
@@ -172,7 +172,7 @@ func browserBridgeTests() async throws {
     reply?["type"] as? String == "session.end" && reply?["session"] as? String == "draft",
     "session.end not sent: \(String(describing:reply))")
   try check(server.openSessionIDs.isEmpty, "session still open")
-  // Politika složky jde v capture.request; složka s vypnutým kontextem nepošle nic.
+  // The folder policy goes in capture.request; a folder with context turned off sends nothing.
   var folder = Topic(id: "bridge", name: "B", detail: "", folder: directory.path, combined: false, combinedFile: "N.md")
   folder.contextPolicy = ContextPolicy()
   folder.contextPolicy?.enabled = false
@@ -210,7 +210,7 @@ func browserBridgeTests() async throws {
       json(["type": "capture.error", "id": reply?["id"] as? String ?? "", "code": "disabled", "message": "off"])))
   try check(await refused.value == nil, "capture.error did not end the request")
 
-  // Zpráva nad 1 MiB do Chrome se zahodí, další projde.
+  // A message over 1 MiB to Chrome is dropped, the next one passes.
   server.broadcast(json(["type": "noise", "pad": String(repeating: "x", count: 2 << 20)]))
   let second = Task { await server.ping(timeout: 4) }
   reply = await blocking { output.next() }
@@ -218,7 +218,7 @@ func browserBridgeTests() async throws {
   _ = BridgeWire.writeAll(input, BridgeWire.frame(json(["type": "pong", "id": reply?["id"] as? String ?? ""])))
   try check(await second.value, "second pong not relayed")
 
-  // Falešný klient: neplatná a nadměrná zpráva server neshodí.
+  // Fake client: an invalid and an oversized message do not bring the server down.
   guard let fake = BridgeWire.connect(socketPath) else {
     throw BrowserBridgeError(message: "fake client cannot connect")
   }
@@ -233,7 +233,7 @@ func browserBridgeTests() async throws {
     reply?["type"] as? String == "hello" && server.clients.count == 2,
     "server did not survive invalid and oversized messages")
 
-  // Chrome zavře stdin, bridge skončí.
+  // Chrome closes stdin, the bridge exits.
   try stdin.fileHandleForWriting.close()
   let exited = await blocking {
     for _ in 0..<40 {
@@ -246,7 +246,7 @@ func browserBridgeTests() async throws {
   server.stop()
   try check(!FileManager.default.fileExists(atPath: socketPath), "socket not removed on stop")
 
-  // Registrace hostu jen do existujících prohlížečů.
+  // The host is registered only in browsers that exist.
   let home = directory.appendingPathComponent("home")
   for browser in ["Google/Chrome", "Arc/User Data"] {
     try FileManager.default.createDirectory(

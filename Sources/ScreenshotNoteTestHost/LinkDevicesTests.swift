@@ -26,7 +26,7 @@ private final class Locked<T>: @unchecked Sendable {
   }
 }
 
-/// Spárované iPhony: Klíčenka, selhání zápisu, seznam s posledním spojením, odebrání a nesouhlas verzí.
+/// Paired iPhones: Keychain, write failure, list with last connection, removal and version mismatch.
 func linkDevicesTests() async throws {
   func check(_ condition: Bool, _ message: String) throws { if !condition { throw DevicesTestError(message: message) } }
   func until(_ timeout: TimeInterval = 5, _ condition: () -> Bool) async -> Bool {
@@ -40,7 +40,7 @@ func linkDevicesTests() async throws {
   func onMain<T>(_ work: () -> T) -> T { DispatchQueue.main.sync(execute: work) }
   @Sendable func endpoint(_ port: NWEndpoint.Port) -> NWEndpoint { .hostPort(host: "127.0.0.1", port: port) }
 
-  // Klíčenka: bez načtení se nezapisuje, uložené zařízení přežije novou instanci, prázdný seznam položku smaže.
+  // Keychain: nothing is written without loading, a saved device survives a new instance, an empty list deletes the item.
   let service = "cz.janprasil.screenshotnote.link.selftest." + UUID().uuidString
   let suite = "ScreenshotNoteLinkSelfTest." + UUID().uuidString
   let defaults = UserDefaults(suiteName: suite)!
@@ -69,7 +69,7 @@ func linkDevicesTests() async throws {
     "PASS: paired iPhones persist in the Keychain; nothing is written before a successful load and an empty list removes the item"
   )
 
-  // Položka, kterou předem vložil jiný proces s přístupem pro všechny aplikace, se nepoužije a další zápis ji nahradí.
+  // An item inserted beforehand by another process with access for all apps is not used, and the next write replaces it.
   var open: SecAccess?
   try check(
     SecAccessCreate("foreign" as CFString, [] as CFArray, &open) == errSecSuccess && open != nil, "setup: access")
@@ -105,7 +105,7 @@ func linkDevicesTests() async throws {
   try planted.save([])
   print("PASS: a Keychain item readable by any app is ignored and replaced by an app-only one")
 
-  // Selhání zápisu: párování se nepotvrdí, okno ukáže proč, iPhone spárovaný není; po opravě projde.
+  // Write failure: pairing is not confirmed, the window shows why, the iPhone is not paired; after a fix it passes.
   let memory = MemoryLinkDeviceStore(macID: UUID())
   let host = LinkHost(store: memory, macName: "Test Mac", advertise: false)
   host.start()
@@ -150,7 +150,7 @@ func linkDevicesTests() async throws {
     await until { state() == .paired(name: "Testovací iPhone") }, "not paired after the store recovered: \(state())")
   try check(memory.load().map(\.id) == [phoneID], "device not saved")
   onMain { session.close() }
-  // Nenačtená Klíčenka: nic se nepřepíše, odebrání selže, další otevření párování ji načte.
+  // Unloaded Keychain: nothing is overwritten, removal fails, and the next time pairing opens it loads the Keychain.
   let unread = MemoryLinkDeviceStore(macID: UUID(), devices: [stored])
   unread.failLoads = true
   let blocked = LinkHost(store: unread, macName: "Test Mac", advertise: false)
@@ -167,7 +167,7 @@ func linkDevicesTests() async throws {
     "PASS: a failed Keychain write blocks pairing with its own state; an unread Keychain is never overwritten and reloads; the next code pairs"
   )
 
-  // Seznam: připojený teď, po odpojení poslední spojení; odebrání zavře spojení hned, i když zápis selže.
+  // List: shows connected while connected, the last connection time after disconnecting; removal closes the connection right away, even if the write fails.
   try check(
     host.deviceStatuses.first.map { !$0.connected && $0.lastSeen == nil } == true,
     "status before connecting: \(host.deviceStatuses)")
@@ -190,7 +190,7 @@ func linkDevicesTests() async throws {
     "PASS: paired iPhones list shows connection and last seen; removing one closes its connection at once and reports a failed write"
   )
 
-  // Nesouhlas verzí: Mac pošle svou verzi a v seznamu řekne, kterou appku aktualizovat.
+  // Version mismatch: the Mac sends its version and the list says which app to update.
   let versioned = LinkHost(
     store: MemoryLinkDeviceStore(
       macID: mac.macID, devices: [LinkDevice(id: phoneID, name: "Starý iPhone", key: mac.deviceKey, pairedAt: Date())]),
@@ -216,7 +216,7 @@ func linkDevicesTests() async throws {
   try check(
     versioned.deviceStatuses.first?.outdated == .macApp,
     "list does not say to update the Mac: \(versioned.deviceStatuses)")
-  // Po úspěšném spojení hláška zmizí.
+  // After a successful connection the message disappears.
   _ = try await PhoneLink(deviceID: phoneID, deviceName: "Starý iPhone").connect(
     to: mac, endpoint: endpoint(versioned.listeningPort!))
   try check(

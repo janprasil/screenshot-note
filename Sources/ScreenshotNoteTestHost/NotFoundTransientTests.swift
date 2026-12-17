@@ -2,8 +2,8 @@ import AppKit
 
 @testable import ScreenshotNoteKit
 
-/// Server pro 404 bez obálky API: přesun, koš a příloha kontextu jdou přes skutečný transport se stubem;
-/// detail relace umí holou 404 (nerozhodnutá relace) a not_found bez důvodu (smazaná).
+/// Server for 404s without the API envelope: move, trash and the context attachment go through the real transport with a stub;
+/// the session detail can return a bare 404 (undecided session) and not_found without a reason (deleted).
 @MainActor final class NotFoundFixture {
   enum Reply: String, CaseIterable { case bare, html, notFound }
   let c = cloudFixtureConnection(), folderID = UUID(), archive = UUID(), root: URL, png = cloudFixturePNG(0.6)
@@ -116,7 +116,7 @@ import AppKit
       "location_revision": String(locations[id, default: 1]),
     ]
   }
-  /// Odpověď 404 v daném tvaru přes CloudTransport (ReviewStub musí být nainstalovaný).
+  /// A 404 response of the given shape via CloudTransport (ReviewStub must be installed).
   private func reply(_ kind: Reply, _ path: String, method: String) async throws {
     ReviewStub.handler = { _, _, _ in
       switch kind {
@@ -145,7 +145,7 @@ import AppKit
   }
 }
 
-/// Holá a HTML 404 jsou přechodné (zkusí se znovu), konečná je jen 404 z API; limit 20 kontrol detailu rotuje.
+/// Bare and HTML 404s are transient (retried), only a 404 from the API is final; the limit of 20 detail checks rotates.
 @MainActor func notFoundTransientTests() async throws {
   let language = AppLanguage.override
   AppLanguage.override = "cs"
@@ -166,7 +166,7 @@ import AppKit
     let s0 = f.ids[0]
     let s1 = f.ids[1]
     let s2 = f.ids[2]
-    // Příloha kontextu: ověřená 404 přílohu přeskočí, holá stažení relace odloží a další průchod ji stáhne.
+    // Context attachment: a verified 404 skips the attachment, a bare one postpones the session download and the next pass downloads it.
     f.failing["attachment"] = kind
     try await f.start()
     assert(!f.hasContext(s0), kind.rawValue)
@@ -174,7 +174,7 @@ import AppKit
     f.failing["attachment"] = nil
     await f.scan()
     assert(f.hasContext(s0) != final && f.record(s0) != nil && f.store.lastError == nil, kind.rawValue)
-    // Přesun ve Finderu: ověřená 404 vrátí relaci na místo, holá ji nechá a přesun zopakuje.
+    // Move in Finder: a verified 404 puts the session back, a bare one leaves it and repeats the move.
     let archiveDir = f.target.appendingPathComponent("Archiv", isDirectory: true)
     try fm.createDirectory(at: archiveDir, withIntermediateDirectories: true)
     f.failing["move"] = kind
@@ -190,7 +190,7 @@ import AppKit
     assert(
       f.moves == (final ? 1 : 2) && (f.subfolders[s1] == f.archive) == (!final)
         && fm.fileExists(atPath: f.file(s1).path), kind.rawValue)
-    // Přesun do .trash: ověřená 404 záznam zahodí, holá ho nechá (relace zůstává v cloudu aktivní).
+    // Move to .trash: a verified 404 drops the record, a bare one keeps it (the session stays active in the cloud).
     let trash = f.target.appendingPathComponent(".trash")
     try fm.createDirectory(at: trash, withIntermediateDirectories: true)
     let s2File = f.file(s2)
@@ -202,7 +202,7 @@ import AppKit
       f.trashes == 1 && f.states[s2] == "active" && (f.record(s2) == nil) == final
         && (final || f.record(s2)?.trashed != true), kind.rawValue)
     if !final {
-      // Relace aktivní v cloudu se nestáhne zpět do kořene: zůstává v .trash a další průchod pošle koš znovu.
+      // A session active in the cloud is not downloaded back into the root: it stays in .trash and the next pass sends the trash again.
       assert(
         !fm.fileExists(atPath: s2File.path) && fm.fileExists(atPath: s2Trashed.path)
           && f.record(s2)?.trashPending != nil, kind.rawValue)
@@ -217,7 +217,7 @@ import AppKit
   print(
     "PASS: bare and HTML 404 on context attachment download, session move and trash are transient; only the API not_found is final"
   )
-  // Koš proběhl, ale odpověď se ztratila: seznam koše ho potvrdí a index převezme kopii v .trash (bez dalšího POST a bez druhé kopie).
+  // The trash went through but the response was lost: the trash listing confirms it and the index takes over the copy in .trash (no further POST and no second copy).
   let lostDir = root.appendingPathComponent("lost")
   try fm.createDirectory(at: lostDir, withIntermediateDirectories: true)
   SessionIndex.shared = SessionIndex(file: lostDir.appendingPathComponent("index.json"))
@@ -234,7 +234,7 @@ import AppKit
     l.trashes == 1 && l.states[lost] == "trashed"
       && l.record(lost)?.trashPending?.hasSuffix("/.trash/" + lostFile.lastPathComponent) == true
       && !fm.fileExists(atPath: lostFile.path), "lost trash response")
-  // Seznam koše se nenačte: čekání se nezruší, převzetí počká na další průchod.
+  // The trash listing fails to load: the wait is not cancelled, the takeover waits for the next pass.
   l.lostTrash = false
   l.trashListFails = true
   await l.scan()
@@ -248,7 +248,7 @@ import AppKit
   assert(
     ((try? fm.contentsOfDirectory(atPath: lostTrash.path)) ?? []).filter { $0.hasSuffix(".md") }.count == 1,
     "no second copy in .trash")
-  // Zařízení bez práva zápisu (403 device_forbidden): opakování nepomůže, relace se stáhne zpět jako dřív a nečeká v .trash.
+  // A device without write permission (403 device_forbidden): retrying does not help, the session is downloaded back as before and does not wait in .trash.
   let denied = l.ids[1]
   let deniedFile = l.file(denied)
   l.trashFailure = CloudFailure("403", status: 403, code: .deviceForbidden)
@@ -258,7 +258,7 @@ import AppKit
     l.trashes == 2 && l.record(denied)?.trashPending == nil && l.record(denied)?.trashed != true
       && fm.fileExists(atPath: l.file(denied).path) && !l.file(denied).path.contains("/.trash/"),
     "device_forbidden downloads back")
-  // Přechodná chyba a pak trvalá: čekající koš se vzdá a relace se stáhne zpět (neuvízne v .trash).
+  // A transient error and then a permanent one: the pending trash gives up and the session is downloaded back (it does not get stuck in .trash).
   let stuck = l.ids[0]
   let stuckFile = l.file(stuck)
   l.trashFailure = CloudFailure("503", status: 503)
@@ -266,7 +266,7 @@ import AppKit
   await l.scan(after: 5)
   assert(
     l.record(stuck)?.trashPending != nil && !fm.fileExists(atPath: stuckFile.path), "transient trash failure waits")
-  // Čekající koš se v odstupu (15 s, pak dvojnásobný) znovu neposílá; trvalá 5xx tak nevolá POST v každém průchodu.
+  // A pending trash is not sent again during the backoff (15 s, then doubled); a permanent 5xx therefore does not call POST on every pass.
   let trashesBefore = l.trashes
   await l.scan(after: 5)
   await l.scan(after: 5)
@@ -281,7 +281,7 @@ import AppKit
     l.record(stuck)?.trashPending == nil && l.record(stuck)?.trashed != true
       && fm.fileExists(atPath: l.file(stuck).path) && !l.file(stuck).path.contains("/.trash/"),
     "permanent failure after a transient one downloads back")
-  // Pomalá chyba (POST trval 20 s): odstup se měří od chvíle, kdy chyba dorazila, ne od začátku průchodu.
+  // A slow error (the POST took 20 s): the backoff is measured from when the error arrived, not from the start of the pass.
   let slowFile = l.file(stuck)
   l.trashFailure = CloudFailure("503", status: 503)
   l.trashDelay = 20
@@ -296,7 +296,7 @@ import AppKit
   print(
     "PASS: a session moved to .trash stays there when the web trash fails transiently, a later pass sends it again after a backoff, and a lost response is adopted from the trash list"
   )
-  // Limit 20 kontrol na průchod: nerozhodnuté relace jdou na konec, smazaná mimo prvních 20 se vyřídí hned v dalším průchodu.
+  // Limit of 20 checks per pass: undecided sessions go to the end; a deleted one outside the first 20 is handled in the next pass.
   let dir = root.appendingPathComponent("rotation")
   try fm.createDirectory(at: dir, withIntermediateDirectories: true)
   SessionIndex.shared = SessionIndex(file: dir.appendingPathComponent("index.json"))
@@ -314,17 +314,17 @@ import AppKit
   r.states[waiting.last!] = "purged"
   r.detailHits = []
   await r.scan()
-  // Nejdřív 6 dosud nekontrolovaných, pak nejdéle nekontrolované v pořadí z minulého průchodu.
+  // First the 6 not checked yet, then the longest unchecked ones in the order from the previous pass.
   assert(
     Set(r.detailHits.prefix(6)) == Set(waiting) && Array(r.detailHits[6..<20]) == Array(pass1.prefix(14)), "rotation")
-  // Smazaná relace z kořene jde do .trash; nerozhodnuté zůstávají na místě.
+  // A deleted session from the root goes to .trash; undecided ones stay in place.
   assert(
     r.record(waiting.last!)?.trashed == true && r.record(waiting.last!)?.file.contains("/.trash/") == true,
     "deleted session not handled")
   assert(
     r.ids.filter { $0 != waiting.last! }.allSatisfy { r.record($0) != nil && r.record($0)?.trashed != true },
     "undecided session changed")
-  // Třetí průchod začne zbylými 6 z prvního.
+  // The third pass starts with the remaining 6 from the first.
   r.detailHits = []
   await r.scan()
   assert(Array(r.detailHits.prefix(6)) == Array(pass1.suffix(6)), "oldest first")
@@ -333,8 +333,8 @@ import AppKit
   )
 }
 
-/// Fronta mazání příloh a úprav textu: konečná je jen ověřená 404 z API; holá a HTML 404 i 405 se opakují,
-/// 409 (koš, souběh) počká ve frontě, 400 a 403 mazání odloží do Odložených. Nic se tiše nezahodí.
+/// Queue of attachment removals and text edits: only a verified 404 from the API is final; bare and HTML 404s and 405 are retried,
+/// 409 (trash, race) waits in the queue, 400 and 403 park the removal in Set Aside. Nothing is dropped silently.
 @MainActor func outboxNotFoundTests() async throws {
   let language = AppLanguage.override
   AppLanguage.override = "cs"
@@ -407,14 +407,14 @@ import AppKit
     await lib.sync()
   }
 
-  // Holá a HTML 404 (proxy, nasazení): mazání zůstává ve frontě a po návratu API projde.
+  // Bare and HTML 404 (proxy, deployment): the removal stays in the queue and passes once the API is back.
   for (name, reply) in [("bare", bare), ("html", html)] {
     let file = try enqueue(UUID())
     deleteReply = reply
     deletes = 0
     await pass()
     assert(deletes == 1 && fm.fileExists(atPath: file.path) && lib.parkedItems.isEmpty, name)
-    // Před koncem odstupu se znovu neposílá.
+    // Not sent again before the backoff ends.
     deleteReply = ok
     clock = clock.addingTimeInterval(5)
     await lib.sync()
@@ -422,7 +422,7 @@ import AppKit
     await pass()
     assert(deletes == 3 && !fm.fileExists(atPath: file.path) && lib.parkedItems.isEmpty, name)
   }
-  // Index přidaný do fronty během odesílání zůstane ve frontě a pošle se příště.
+  // An index added to the queue during sending stays in the queue and is sent next time.
   let growing = UUID()
   let growFile = try enqueue(growing)
   var grew = false
@@ -444,14 +444,14 @@ import AppKit
   assert(deletes == 2 && indices(growFile) == [2], "index added in flight stays queued")
   await pass()
   assert(deletes == 4 && !fm.fileExists(atPath: growFile.path), "index added in flight sent next")
-  // Ověřená 404 z API: příloha ani relace na serveru není, mazání je hotové.
+  // A verified 404 from the API: neither the attachment nor the session is on the server, the removal is done.
   let gone = try enqueue(UUID())
   deleteReply = notFound
   deletes = 0
   await pass()
   assert(
     deletes == 2 && !fm.fileExists(atPath: gone.path) && lib.parkedItems.isEmpty && lib.lastError == nil, "not_found")
-  // Relace v koši a souběh nahrávání: mazání čeká ve frontě, neodkládá se, a po obnovení projde.
+  // A session in the trash and an upload race: the removal waits in the queue, is not parked, and passes after the restore.
   for code in ["session_trashed", "job_conflict"] {
     let file = try enqueue(UUID())
     deleteReply = failure(409, code)
@@ -461,7 +461,7 @@ import AppKit
     await pass()
     assert(!fm.fileExists(atPath: file.path) && lib.parkedItems.isEmpty, code)
   }
-  // Cizí relace v týmu: mazání se odloží s důvodem, Zkusit znovu ho vrátí do fronty.
+  // Another member's team session: the removal is parked with a reason; Try Again puts it back in the queue.
   let team = UUID()
   let teamFile = try enqueue(team)
   deleteReply = failure(403, "role_forbidden")
@@ -476,9 +476,9 @@ import AppKit
     _ = try lib.saveParkedLocally(parked, to: root)
     assertionFailure("removal saved locally")
   } catch {}
-  // Přestat synchronizovat zahodí i odložené mazání složky.
+  // Stop syncing also drops the folder's parked removal.
   assert(lib.folderRemovals(sessions: [team]) == [parked.url], "stop sync drops the parked removal")
-  // Složka, jejíž synchronizace skončila: Zkusit znovu mazání nezahodí, zůstane odložené.
+  // A folder whose sync has stopped: Try Again does not drop the removal, it stays parked.
   lib.isStopped = { _, id in id == team }
   do {
     try lib.retryParked(parked)
@@ -486,7 +486,7 @@ import AppKit
   } catch {}
   assert(lib.parkedItems.count == 1 && !fm.fileExists(atPath: teamFile.path), "stopped retry keeps the parked removal")
   lib.isStopped = nil
-  // Čekající mazání jiného účtu stejné relace se nepřepíše ani nezablokuje Zkusit znovu: vlastní jde do souboru svého účtu.
+  // Another account's pending removal of the same session is not overwritten and does not block Try Again: our own goes to our account's file.
   let foreignOwner = UUID()
   try JSONSerialization.data(withJSONObject: [
     "endpoint": c.endpoint, "ownerID": foreignOwner.uuidString, "sessionID": team.uuidString, "indices": [2],
@@ -502,7 +502,7 @@ import AppKit
   await pass()
   assert(lib.parkedItems.count == 1 && !fm.fileExists(atPath: ownFile.path), "own removal parks again")
   parked = lib.parkedItems[0]
-  // Zkusit znovu sloučí indexy s čekajícím mazáním stejné relace (i ze staršího souboru pojmenovaného jen podle relace).
+  // Try Again merges indexes with a pending removal of the same session (also from an older file named only by the session).
   _ = try enqueue(team, [3])
   try lib.retryParked(parked)
   assert(
@@ -511,7 +511,7 @@ import AppKit
   deleteReply = ok
   await pass()
   assert(!fm.fileExists(atPath: ownFile.path) && lib.parkedItems.isEmpty, "retried removal sent")
-  // Neplatný požadavek a zařízení bez práva: odloží se, Zahodit je odstraní.
+  // An invalid request and a device without permission: parked; Discard removes them.
   for (status, code) in [(400, "invalid_parameters"), (403, "device_forbidden")] {
     let file = try enqueue(UUID())
     deleteReply = failure(status, code)
@@ -527,7 +527,7 @@ import AppKit
     "PASS: attachment removals finish only on the API not_found; bare and HTML 404 and 409 retry after backoff, 400 and 403 park with Retry and Discard, indices queued in flight stay"
   )
 
-  // Úprava textu: 405 a holá 404 jsou přechodné, odloží jen ověřená 404.
+  // Text edit: 405 and a bare 404 are transient, only a verified 404 parks.
   let shots = root.appendingPathComponent("shots")
   try fm.createDirectory(at: shots, withIntermediateDirectories: true)
   let png = cloudFixturePNG(0.6)
@@ -556,7 +556,7 @@ import AppKit
     lib.pendingCount == 0 && lib.parkedItems.count == 1 && lib.parkedItems[0].kind == .edit
       && lib.parkedItems[0].reason?.contains("už neexistuje") == true, "confirmed 404 parks the edit")
   try lib.discardParked(lib.parkedItems[0])
-  // Štítky (PATCH /tags): stejně, 405 a holá 404 se opakují, odloží jen ověřená 404.
+  // Tags (PATCH /tags): the same, 405 and a bare 404 are retried, only a verified 404 parks.
   let tagged = UUID()
   try lib.enqueueTags(
     .init(add: ["bug"], remove: []), sessionID: tagged, folder: nil,

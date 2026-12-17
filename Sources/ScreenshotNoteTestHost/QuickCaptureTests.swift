@@ -2,7 +2,7 @@ import AppKit
 
 @testable import ScreenshotNoteKit
 
-/// Akce Zkratek: texty požadavku, nadpis jen do prázdné relace, poznámka ke snímku, volba záznamu bez nastavení.
+/// Shortcuts actions: request texts, a heading only into an empty session, a note for the screenshot, recording choice without settings.
 @MainActor func quickCaptureTests() {
   let request = CaptureRequest(folderID: "f", title: "  Přihlášení  ", note: "\n", saveNow: true)
   assert(request.title == "Přihlášení" && request.note == nil && request.saveNow && request.folderID == "f")
@@ -15,7 +15,7 @@ import AppKit
   var untouched = Draft(images: ["a.png"], comment: "", title: " ")
   applyCaptureTexts(nil, image: "a.png", to: &untouched)
   assert(untouched.title == " " && untouched.imageNotes == nil)
-  // Bez displeje není kam nahrávat; jinak cíl odpovídá zapamatované volbě.
+  // Without a display there is nowhere to record; otherwise the target matches the remembered choice.
   assert(RecordingPreferences.remembered(screens: []) == nil)
   if let screen = NSScreen.screens.first, let choice = RecordingPreferences.remembered(screens: [screen]) {
     assert(

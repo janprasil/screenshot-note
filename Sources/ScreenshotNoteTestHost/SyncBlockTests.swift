@@ -2,7 +2,7 @@ import AppKit
 
 @testable import ScreenshotNoteKit
 
-/// Pozastavená synchronizace: důvody, žádná falešná upozornění, zrušení po obnově a odložení na účet.
+/// Paused sync: reasons, no false notices, clearing after recovery and snoozing per account.
 @MainActor func syncBlockTests() throws {
   var clock = Date(timeIntervalSince1970: 1_800_000_000)
   let suite = "sn-sync-block-" + UUID().uuidString
@@ -20,21 +20,21 @@ import AppKit
     return f
   }
 
-  // Bez připojeného účtu nic, odvolaný Mac vždy (i jen s týmovými složkami).
+  // Without a connected account nothing; a revoked Mac always (even with only team folders).
   assert(block(access("trial_expired", false), owner: nil) == nil)
   assert(block(nil, personal: false, repair: true) == .revoked && block(access("paid", true), repair: true) == .revoked)
 
-  // Falešná upozornění: vypnutý nebo neznámý billing, povolené nahrávání, aktivní tarif, týmový tarif zdarma.
+  // False notices: billing off or unknown, uploads allowed, an active plan, a free team plan.
   assert(block(nil) == nil && block(access("trial_expired", true)) == nil && block(access("not_started", true)) == nil)
   assert(
     block(access("paid", true)) == nil && block(access("trial", true)) == nil
       && block(access("team_free", false)) == nil && block(access("paid", false)) == nil)
-  // Čistě týmový uživatel: osobní tarif proaktivně neruší.
+  // A team-only user: the personal plan does not block proactively.
   assert(
     block(access("trial_expired", false), personal: false) == nil
       && block(access("subscription_ended", false), personal: false) == nil)
 
-  // Proaktivně podle stavu tarifu z /me.
+  // Proactively by the plan state from /me.
   assert(
     block(access("trial_expired", false)) == .trialEnded
       && block(access("subscription_ended", false)) == .subscriptionEnded
@@ -43,37 +43,37 @@ import AppKit
     "PASS: sync paused reasons follow /me upload_allowed and plan state; billing off, active plans and team-only users get no notice"
   )
 
-  // Týmová chyba se do osobního upozornění nepočítá.
+  // A team error does not count toward the personal notice.
   notice.record(failure(402, team: true), owner: owner)
   notice.record(failure(413, "billing_storage_limit", team: true), owner: owner)
   assert(block(nil) == nil && block(nil, personal: false) == nil)
-  // 413 resource_limit není kvóta účtu.
+  // 413 resource_limit is not the account quota.
   notice.record(failure(413, "resource_limit"), owner: owner)
   assert(block(nil) == nil)
 
-  // Osobní 402: platí i bez osobní složky a bez známého stavu; se stavem ukáže přesný důvod.
+  // A personal 402: applies even without a personal folder and without a known state; with the state it shows the exact reason.
   notice.record(failure(402), owner: owner)
   assert(
     block(nil) == .noPlan && block(nil, personal: false) == .noPlan
       && block(access("trial_expired", false), personal: false) == .trialEnded)
-  // Starší /me (spuštěné před chybou) 402 nezruší, ani když uložený stav tvrdí, že nahrávání jde.
+  // An older /me (started before the error) does not clear the 402, even when the saved state claims uploads work.
   notice.accessUpdated(access("paid", true), requestedAt: clock.addingTimeInterval(-5))
   assert(block(nil) == .noPlan && block(access("paid", true)) == .noPlan)
-  // Jiný účet chybu nevidí.
+  // Another account does not see the error.
   assert(block(nil, owner: other) == nil)
-  // Novější /me s povoleným nahráváním ji zruší; zakázané nahrávání ne.
+  // A newer /me with uploads allowed clears it; uploads not allowed do not.
   clock = clock.addingTimeInterval(10)
   notice.accessUpdated(access("trial_expired", false), requestedAt: clock)
   assert(block(nil) == .noPlan)
   notice.accessUpdated(access("paid", true), requestedAt: clock)
   assert(block(access("paid", true)) == nil)
-  // Bez nové odpovědi chyba vyprší po dalším pokusu fronty (20 min).
+  // Without a new response the error expires after the next queue attempt (20 min).
   notice.record(failure(402), owner: owner)
   clock = clock.addingTimeInterval(1199)
   assert(block(nil) == .noPlan)
   clock = clock.addingTimeInterval(2)
   assert(block(nil) == nil)
-  // Úspěšná fronta ruší 402 i nedostatek místa hned.
+  // A successful queue clears a 402 and a lack of space right away.
   notice.record(failure(402), owner: owner)
   notice.clear()
   assert(block(nil) == nil)
@@ -81,7 +81,7 @@ import AppKit
   assert(block(nil) == .storageFull && block(nil, personal: false) == .storageFull)
   notice.clear()
   assert(block(nil) == nil)
-  // Přepnutí účtu: chyba nového účtu smaže stav předchozího.
+  // Switching accounts: the new account's error clears the previous one's state.
   notice.record(failure(413, "billing_storage_limit"), owner: owner)
   notice.record(failure(402), owner: other)
   assert(block(nil, owner: owner) == nil && block(nil, owner: other) == .noPlan)
@@ -90,7 +90,7 @@ import AppKit
     "PASS: 402/413 notices are personal only, survive an older /me, clear on a newer allowed /me, a drained queue, expiry or account switch"
   )
 
-  // Používat jen lokálně: ne s týmovými složkami, ne placenému s plným úložištěm.
+  // Use only locally: not with team folders, not for a paying user with full storage.
   assert(
     SyncBlockNotice.offersLocalOnly(.trialEnded, teams: false, plan: "trial_expired")
       && !SyncBlockNotice.offersLocalOnly(.trialEnded, teams: true, plan: "trial_expired"))
@@ -99,7 +99,7 @@ import AppKit
       && SyncBlockNotice.offersLocalOnly(.storageFull, teams: false, plan: "trial")
       && SyncBlockNotice.offersLocalOnly(.revoked, teams: false, plan: nil))
 
-  // Odložení: kontrola běží každých 5 s, každé zavření bez odpojení musí odložit; platí pro účet a origin.
+  // Snoozing: the check runs every 5 s, every close without disconnecting must snooze; it applies per account and origin.
   let origin = "https://screenshotnote.com"
   assert(!notice.isSnoozed(.trialEnded, endpoint: origin, owner: owner))
   notice.finish(.trialEnded, endpoint: origin, owner: owner, outcome: .later)
@@ -126,13 +126,13 @@ import AppKit
   notice.finish(.revoked, endpoint: origin, owner: owner, outcome: .localOnlyDone)
   assert(!notice.isSnoozed(.revoked, endpoint: origin, owner: owner))
 
-  // Texty: každý důvod má titulek, zprávu, tlačítko a krátký důvod v obou jazycích; tarif odkazuje na stránku plánu.
+  // Texts: every reason has a title, a message, a button and a short reason in both languages; the plan one links to the plan page.
   for language in ["cs", "en"] {
     AppLanguage.override = language
     for reason in SyncBlock.allCases {
       assert(![reason.title, reason.message, reason.primary, reason.reason].contains { $0.isEmpty })
     }
-    // Anglický text se liší od českého klíče (překlad existuje).
+    // The English text differs from the Czech key (a translation exists).
     if language == "en" {
       assert(
         SyncBlock.allCases.allSatisfy {
@@ -147,7 +147,7 @@ import AppKit
     queue: fm.temporaryDirectory.appendingPathComponent("sn-sync-block-" + UUID().uuidString), vault: vault,
     endpoint: CloudEndpoint(vault.value!.endpoint)!)
   assert(SyncBlockNotice.planURL(library)?.absoluteString == "https://fixture.invalid/settings/plan")
-  // Odebraný Mac: server vrací 403 device_forbidden, appka hned ověří stav zařízení (nejvýš jednou za 5 min).
+  // A removed Mac: the server returns 403 device_forbidden, the app verifies the device state right away (at most once per 5 min).
   assert(
     failure(403, "device_forbidden").isDeviceForbidden && !failure(403, "role_forbidden").isDeviceForbidden
       && !failure(401).isDeviceForbidden)

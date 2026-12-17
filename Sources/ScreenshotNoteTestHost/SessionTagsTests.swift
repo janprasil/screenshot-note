@@ -2,9 +2,9 @@ import AppKit
 
 @testable import ScreenshotNoteKit
 
-/// Štítky relace v Markdownu: formát jako web, vynechání řádku, čtení a místní relace.
+/// Session tags in Markdown: format as on the web, dropping the line, reading and local sessions.
 @MainActor func sessionTagsTests() throws {
-  // Pořadí jako webové compareTags: skupiny abecedně, bez skupiny na konci.
+  // Order as in the web's compareTags: groups alphabetically, ungrouped at the end.
   assert(tagsMarkdown(["bug", "stav:vyřešeno", "oblast:ui", "bug"]) == "oblast:ui, stav:vyřešeno, bug")
   assert(tagsMarkdown(["čeština", "cesta", "déšť"]) == "cesta, čeština, déšť")
   assert(validTagLabel(" Bug ") == "bug" && validTagLabel("stav:Vyřešeno") == "stav:vyřešeno")
@@ -12,14 +12,14 @@ import AppKit
     validTagLabel("a:b:c") == nil && validTagLabel("dva slova") == nil && validTagLabel("a,b") == nil
       && validTagLabel("") == nil && validTagLabel(String(repeating: "x", count: 41)) == nil)
   assert(parseTagsValue("Bug,  stav:vyřešeno ,,špatný štítek") == ["bug", "stav:vyřešeno", "špatný štítek"])
-  // Vynechání řádku podle šablony: následující prázdný, jinak předchozí prázdný řádek.
+  // Dropping the line per the template: the following empty line, otherwise the preceding empty line.
   assert(templateWithoutTags(defaultMarkdownTemplate) == previousDefaultMarkdownTemplate)
   assert(templateWithoutTags("Tags: {tags}\n\n# {title}\n") == "# {title}\n")
   assert(templateWithoutTags("# {title}\n\n{text}\n\nTags: {tags}\n") == "# {title}\n\n{text}\n")
   assert(templateWithoutTags("A\nTags: {tags}\nB\n") == "A\nB\n")
-  // Prázdný řádek je jen přesně "\n", stejně jako webové dropTagLines.
+  // An empty line is exactly "\n", same as the web's dropTagLines.
   assert(templateWithoutTags("A\n\n{tags}") == "A\n" && templateWithoutTags("A\n \nTags: {tags}\nB") == "A\n \nB")
-  // Stejné případy jako web tests/item-templates.test.mjs (dropTagLines, validTagLines).
+  // The same cases as web tests/item-templates.test.mjs (dropTagLines, validTagLines).
   assert(
     templateWithoutTags("Intro\nTags: {tags}\nMore\n") == "Intro\nMore\n"
       && templateWithoutTags("# {title}\n\nTags: {tags}") == "# {title}\n")
@@ -30,19 +30,19 @@ import AppKit
     templateWithoutTags("# {title}\n\n{screenshots} {tags}\n\n{text}\n") == "# {title}\n\n{screenshots} \n\n{text}\n"
       && templateWithoutTags("# {title} {tags}\nTags: {tags}\n\n{text}") == "# {title} \n{text}")
   assert(!validTagLines("# {title} · {tags}\n{screenshots}\n{text}") && validTagLines("Tags: {tags} {unknown}\n"))
-  // Řádek se štítky a jinou proměnnou zůstane, zmizí jen {tags}; editor takový řádek odmítne.
+  // A line with tags and another variable stays, only {tags} disappears; the editor rejects such a line.
   assert(templateWithoutTags("# {title} {tags}\n\n{text}\n") == "# {title} \n\n{text}\n")
   assert(
     validTagLines(defaultMarkdownTemplate) && !validTagLines("# {title} {tags}\n")
       && validTagLines("Štítky: {tags}\n{text}"))
-  // Shodné podle jazyka se řadí stále stejně; API dostává starou vestavěnou šablonu.
+  // Tags equal per the language always sort the same; the API gets the old built-in template.
   assert(tagsMarkdown(["ij", "ĳ"]) == tagsMarkdown(["ĳ", "ij"]))
   assert(
     compatibleSessionTemplate(defaultMarkdownTemplate) == previousDefaultMarkdownTemplate
       && compatibleSessionTemplate("x") == "x")
   print("PASS: tag labels, web compareTags order and tag line removal rule")
 
-  // Vykreslení a čtení vestavěné, předchozí i starší šablony.
+  // Rendering and reading the built-in, the previous and an older template.
   let tagged = renderSessionTemplate(
     defaultMarkdownTemplate, title: "T", screenshots: "![Screenshot 1](<assets/a.png>)", text: "X",
     tags: ["bug", "stav:vyřešeno"])
@@ -65,7 +65,7 @@ import AppKit
     assert(parsedSession(template, bare)?.4 == [] && parsedSession(template, bare)?.1 == "X")
   }
   assert(parsedSession(legacyDefaultMarkdownTemplate, bare)?.4 == [])
-  // Vlastní šablona se štítky uprostřed odstavce.
+  // A custom template with tags in the middle of a paragraph.
   let custom = "## {title}\nŠtítky: {tags}\n{text}\n\n{screenshots}\n"
   let customBody = renderSessionTemplate(
     custom, title: "C", screenshots: "![Screenshot 1](<assets/a.png>)", text: "Y", tags: ["a"])
@@ -74,7 +74,7 @@ import AppKit
       && parsedSession(custom, customBody)?.4 == ["a"])
   let customBare = renderSessionTemplate(custom, title: "C", screenshots: "![Screenshot 1](<assets/a.png>)", text: "Y")
   assert(customBare == "## C\nY\n\n![Screenshot 1](<assets/a.png>)\n" && parsedSession(custom, customBare)?.1 == "Y")
-  // Samostatný řádek {tags}: popis bez štítků se nečte jako štítky, uložené štítky rozhodnou.
+  // A separate {tags} line: a description without tags is not read as tags; the saved tags decide.
   let loose = "## {title}\n\n{screenshots}\n\n{tags}\n\n{text}\n"
   let looseBody = "## C\n\n![Screenshot 1](<assets/a.png>)\n\ntodo\n\nDruhý odstavec\n"
   assert(
@@ -82,7 +82,7 @@ import AppKit
       && parsedSession(loose, looseBody, tags: [])?.1 == "todo\n\nDruhý odstavec")
   assert(
     parsedSession(loose, looseBody)?.4 == ["todo"] && parsedSession(loose, looseBody, tags: ["bug"])?.4 == ["todo"])
-  // Upravené štítky na samostatném řádku nad obrázky: obrázky rozhodnou, relace nezmizí.
+  // Edited tags on a separate line above the images: the images decide, the session does not disappear.
   let above = "# {title}\n\n{tags}\n\n{screenshots}\n\n{text}\n"
   let aboveBody = "# T\n\nbug, ui\n\n![Screenshot 1](<assets/a.png>)\n\nPopis\n"
   assert(
@@ -95,13 +95,13 @@ import AppKit
     "PASS: {tags} renders sorted, omitted line without tags, old built-in template aliased, parse with and without tag line"
   )
 
-  // Cloudová relace: štítky ze serveru, neplatné se vynechají, bez štítků se otisk nemění.
+  // Cloud session: tags from the server, invalid ones are skipped, without tags the fingerprint does not change.
   var note = RemoteNote(
     id: UUID(), title: "T", comment: "", template: previousDefaultMarkdownTemplate, captions: ["A"],
     images: [.init(index: 1, path: "/1")])
   assert(!String(data: try! JSONEncoder().encode(note), encoding: .utf8)!.contains("tags"))
   assert(!cloudSessionBody(note, images: ["S-1.png"]).contains("Tags:"))
-  // Detail relace posílá štítky jako objekty; do otisku jde jen popisek.
+  // The session detail sends tags as objects; only the label goes into the fingerprint.
   let json =
     "{\"id\":\"\(note.id.uuidString)\",\"title\":\"T\",\"comment\":\"\",\"template\":\"x\",\"captions\":[\"A\"],\"images\":[{\"index\":1,\"path\":\"/1\"}],\"tags\":[{\"id\":\"a\",\"label\":\"bug\",\"group\":null,\"name\":\"bug\",\"color\":\"mint\",\"icon\":\"none\"},{\"id\":\"b\",\"label\":\"stav:vyřešeno\",\"group\":\"stav\",\"name\":\"vyřešeno\",\"color\":\"sky\",\"icon\":\"check\"}]}"
   let decoded = try JSONDecoder().decode(RemoteNote.self, from: Data(json.utf8))
@@ -110,7 +110,7 @@ import AppKit
       && !String(data: try! JSONEncoder().encode(decoded), encoding: .utf8)!.contains("mint"))
   note.tags = ["bug", "stav:vyřešeno", "zlý\n# nadpis"].map { RemoteNote.Tag(label: $0) }
   assert(cloudSessionBody(note, images: ["S-1.png"]).hasPrefix("# T\n\nTags: stav:vyřešeno, bug\n\n# Screenshots\n"))
-  // Po aktualizaci se znovu vykreslí jen relace se štítky; ostatní obrázky znovu nestahují.
+  // After the update only sessions with tags are rendered again; other images are not downloaded again.
   var stored = SessionRecord(
     id: "x", file: "", start: 0, length: 0, hash: "", heading: "", title: "", comment: "", template: "", images: [],
     notes: [:], combined: false, footer: "", files: [:], seen: 0)
@@ -121,7 +121,7 @@ import AppKit
       && !CloudFolders.renderCurrent(stored, note, combined: false))
   print("PASS: cloud session body renders server tags, drops invalid labels, unchanged encoding without tags")
 
-  // Místní relace: štítky jdou z .md do indexu, znovuotevření je zachová a ruční změna přežije přegenerování.
+  // Local session: tags go from the .md into the index, reopening keeps them and a manual change survives regeneration.
   let root = fm.temporaryDirectory.appendingPathComponent("sn-tags-" + UUID().uuidString)
   try fm.createDirectory(at: root, withIntermediateDirectories: true)
   defer { try? fm.removeItem(at: root) }
@@ -152,12 +152,12 @@ import AppKit
     assert(SessionIndex.shared.all.first { $0.id == first.target.session }?.tags == ["stav:nový", "bug"])
     let file = URL(fileURLWithPath: first.target.path)
     assert(try! String(contentsOf: file, encoding: .utf8).contains("# První\n\nTags: stav:nový, bug\n\n# Screenshots"))
-    // Znovuotevření a uložení štítky nesmaže.
+    // Reopening and saving do not delete tags.
     let draft = try workingDraft(from: first, topic: topic, root: capture)
     assert(draft.tags == ["stav:nový", "bug"])
     try finishSession(draft, root: capture)
     assert(try! String(contentsOf: file, encoding: .utf8).contains("Tags: stav:nový, bug\n"))
-    // Ruční změna řádku štítků (třeba lokální Claude) se přečte a přegenerování ji zachová.
+    // A manual change of the tags line (e.g. a local Claude) is read and regeneration keeps it.
     let edited = try String(contentsOf: file, encoding: .utf8).replacingOccurrences(
       of: "Tags: stav:nový, bug", with: "Tags: hotovo, stav:vyřešeno")
     try edited.write(to: file, atomically: true, encoding: .utf8)
@@ -172,13 +172,13 @@ import AppKit
       text.contains("## První\n\nstav:vyřešeno, hotovo\n\nPrvní text")
         && (!combined || text.contains("## Druhá\n\nDruhá text")), text)
     assert(SessionIndex.shared.all.first { $0.id == first.target.session }?.tags == ["stav:vyřešeno", "hotovo"])
-    // Jiná ruční úprava dál vede na _template.
+    // Any other manual edit still leads to _template.
     try (text + "\nPoznámka\n").write(to: file, atomically: true, encoding: .utf8)
     var again = changed
     again.markdownTemplate = defaultMarkdownTemplate
     assert(rerenderFolder(again, previous: changed).edited >= 1)
   }
-  // Smazání posledního štítku bez smazání řádku je úprava jen štítků.
+  // Deleting the last tag without deleting the line is a tags-only edit.
   let clear = Topic(
     id: "clear", name: "Bez štítků", detail: "", folder: root.appendingPathComponent("clear").path, combined: false,
     combinedFile: "All.md")
@@ -201,17 +201,17 @@ import AppKit
   )
 }
 
-/// Synchronizace štítků: rozdíl z .md do fronty, PATCH /tags, chyby a sloučení se serverem.
+/// Tag sync: the difference from the .md into the queue, PATCH /tags, errors and merging with the server.
 @MainActor func sessionTagsSyncTests() async throws {
   typealias Change = CloudLibrary.TagChange
-  // Netto rozdíl: štítek přidaný a před odesláním zase odebraný z požadavku zmizí (i neplatný).
+  // Net difference: a tag added and removed again before sending disappears from the request (even an invalid one).
   let merged = Change(add: ["bug"], remove: ["stav:nový"]).then(Change(add: ["stav:hotovo"], remove: ["bug"]))
   assert(merged == Change(add: ["stav:hotovo"], remove: ["stav:nový"]))
   assert(
     Change(add: ["špatný štítek"], remove: []).then(Change(add: ["dobrý"], remove: ["špatný štítek"]))
       == Change(add: ["dobrý"], remove: []))
   assert(Change(add: [], remove: ["ui"]).then(Change(add: ["ui"], remove: [])).isEmpty)
-  // Sloučení se serverem po jednotlivých štítcích.
+  // Merging with the server tag by tag.
   assert(merged.applied(to: ["bug", "stav:nový", "ui"]) == ["stav:hotovo", "bug", "ui"])
   let previousHook = pendingTagChanges
   defer { pendingTagChanges = previousHook }
@@ -222,16 +222,16 @@ import AppKit
   pendingTagChanges = { $0 == note.id ? [Change(add: ["bug"], remove: ["ui"])] : [] }
   assert(
     note.markdownTags == ["bug", "cizí"] && cloudSessionBody(note, images: ["S-1.png"]).contains("Tags: bug, cizí\n"))
-  // Odesílaná a novější změna se použijí postupně (přidání a pak odebrání téhož štítku).
+  // The change being sent and a newer one are applied in order (adding and then removing the same tag).
   pendingTagChanges = { _ in [Change(add: ["x"], remove: []), Change(add: [], remove: ["x"])] }
   assert(note.markdownTags == ["cizí", "ui"])
-  // Čekající neplatný popisek zůstane v souboru až do odpovědi serveru.
+  // A pending invalid label stays in the file until the server responds.
   pendingTagChanges = { _ in [Change(add: ["špatný štítek"], remove: [])] }
   assert(note.markdownTags.contains("špatný štítek"))
   pendingTagChanges = { _ in [] }
   print("PASS: tag changes net out per label and merge with concurrent server tags")
 
-  // Vrácení řádků štítků: změna, nový řádek, smazaný řádek a dva bloky společného souboru.
+  // Restoring tag lines: a change, a new line, a deleted line and two blocks of a combined file.
   let shots = "![Screenshot 1](<assets/a.png>)"
   func body(_ title: String, _ tags: [String]) -> String {
     renderSessionTemplate(previousDefaultMarkdownTemplate, title: title, screenshots: shots, text: "X", tags: tags)
@@ -255,7 +255,7 @@ import AppKit
         TagBlock(
           start: 0, length: (added as NSString).length, template: previousDefaultMarkdownTemplate, tags: [], hash: nil)
       ])?.restored == bare)
-  // Smazaný řádek: bez ověření nic, s ověřením otiskem se najde i s prázdným řádkem navíc nebo bez něj.
+  // A deleted line: without verification nothing; with fingerprint verification it is found with or without an extra empty line.
   let tagged = body("B", ["bug"])
   let length = (tagged as NSString).length
   let fingerprint = sessionFingerprint(Data(tagged.utf8))
@@ -274,11 +274,11 @@ import AppKit
         && back?.ranges == [NSRange(location: 0, length: (deleted as NSString).length)])
   }
   assert(revertTagLines(bare.replacingOccurrences(of: "X", with: "Y"), blocks: block) == nil)
-  // Vlastní šablona s řádkem štítků na konci souboru.
+  // A custom template with the tags line at the end of the file.
   let tail = "# {title}\n\n{text}\n\nTags: {tags}"
   let ending = renderSessionTemplate(tail, title: "E", screenshots: "", text: "T", tags: ["bug"])
   let cut = String(ending.dropLast("\n\nTags: bug".count))
-  // První štítek připsaný na konec poznámky bez štítků.
+  // The first tag appended to the end of a note without tags.
   let plain = renderSessionTemplate(tail, title: "E", screenshots: "", text: "T")
   let appended = plain + "\nTags: bug"
   assert(
@@ -316,7 +316,7 @@ import AppKit
     ])
   assert(combined?.restored == joined && combined?.tags == [["ui"], ["x"]])
   assert(combined.map { (both as NSString).substring(with: $0.ranges[1]) }?.hasPrefix("# B\n\nTags: x") == true)
-  // Dva smazané řádky ve společném souboru: každý blok se ověří vlastním otiskem.
+  // Two deleted lines in a combined file: each block is verified by its own fingerprint.
   let a2 = body("A", ["bug"])
   let b2 = body("B", ["ui"])
   let pair = a2 + "\n\n---\n\n" + b2
@@ -339,7 +339,7 @@ import AppKit
       && twice.map { (stripped as NSString).substring(with: $0.ranges[1]) } == body("B", []))
   print("PASS: tag lines revert to the written form for changed, added and deleted lines and shifted combined blocks")
 
-  // Fronta: rozdíl jde PATCHem na /tags, offline čeká, chyby se odloží.
+  // Queue: the difference goes as a PATCH to /tags, waits while offline, errors are parked.
   let root = fm.temporaryDirectory.appendingPathComponent("sn-tag-sync-" + UUID().uuidString)
   try fm.createDirectory(at: root, withIntermediateDirectories: true)
   defer { try? fm.removeItem(at: root) }
@@ -370,7 +370,7 @@ import AppKit
   ReviewStub.handler = { method, path, data in
     if path == "/api/v1/me" { return (200, ["data": ["id": owner.uuidString]]) }
     guard method == "PATCH" else { return (404, ["error": ["code": "not_found"]]) }
-    // Úprava textu projde vždy.
+    // A text edit always passes.
     if !path.hasSuffix("/tags") {
       return (
         200,
@@ -382,7 +382,7 @@ import AppKit
         ]
       )
     }
-    // Novější změna štítků uložená během odesílání.
+    // A newer tag change saved during sending.
     if let file = late, let data = try? Data(contentsOf: file),
       var edit = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
     {
@@ -412,7 +412,7 @@ import AppKit
       && library.queuedEdit(id) == nil)
   await library.sync()
   assert(library.pendingCount == 1 && !library.queuedTags(id).isEmpty, "offline change must wait")
-  // Po výpadku se zkusí znovu až po odstupu.
+  // After an outage it is retried only after the backoff.
   status = 200
   clock = clock.addingTimeInterval(3600)
   await library.sync()
@@ -421,7 +421,7 @@ import AppKit
     patch?.0 == "/api/v1/sessions/\(id.uuidString.lowercased())/tags"
       && patch?.1["add"] as? [String] == ["bug", "stav:hotovo"] && patch?.1["remove"] as? [String] == ["ui"])
   assert(library.pendingCount == 0 && library.queuedTags(id).isEmpty)
-  // Odebrání téhož štítku během odesílání se neztratí: odeslaná část se s ním nesčítá.
+  // Removing the same tag during sending is not lost: the sent part is not added to it.
   try library.enqueueTags(Change(add: ["první"], remove: []), sessionID: id, folder: nil, base: fields)
   late = root.appendingPathComponent("outbox/.tag-edits/" + id.uuidString.lowercased() + ".json")
   assert(fm.fileExists(atPath: late!.path))
@@ -432,8 +432,8 @@ import AppKit
   clock = clock.addingTimeInterval(3600)
   await library.sync()
   assert(library.pendingCount == 0 && tagPatches().last?.1["remove"] as? [String] == ["první"])
-  // Neplatný popisek a konflikt skupiny se odloží s chybou; cizí relace jen se štítky nespouští konflikt textu.
-  // tag_limit od nového webu, resource_limit od webu před katalogem kódů.
+  // An invalid label and a group conflict are parked with an error; another member's session with only tags does not trigger a text conflict.
+  // tag_limit from the new web, resource_limit from the web before the code catalog.
   for (httpStatus, errorCode) in [
     (400, "invalid_label"), (409, "group_conflict"), (403, "role_forbidden"), (409, "tag_limit"),
     (409, "resource_limit"),
@@ -450,7 +450,7 @@ import AppKit
     }
     assert(conflicts.isEmpty && rejected.last == other)
   }
-  // Odložení se nezapíše (.conflicts jen pro čtení): změna zůstane ve frontě s odstupem a hláškou, nic se neztratí.
+  // The park is not written (.conflicts is read-only): the change stays in the queue with a backoff and a message, nothing is lost.
   let conflictsDir = root.appendingPathComponent("outbox/.conflicts")
   try fm.createDirectory(at: conflictsDir, withIntermediateDirectories: true)
   try fm.setAttributes([.posixPermissions: 0o500], ofItemAtPath: conflictsDir.path)
@@ -472,7 +472,7 @@ import AppKit
   clock = clock.addingTimeInterval(3600)
   await library.sync()
   assert(library.queuedTags(stuck).isEmpty && rejected.last == stuck, "parks once .conflicts is writable")
-  // Oprava odmítnutého štítku během odesílání: odebrání neexistujícího štítku se z požadavku vypustí.
+  // Fixing a rejected tag during sending: removing a tag that does not exist is dropped from the request.
   status = 409
   code = "group_conflict"
   let fixed = UUID()
@@ -494,7 +494,7 @@ import AppKit
     }.count
   }
   assert(parked() == 7)
-  // Odmítnuté štítky nezablokují úpravu textu stejné relace.
+  // Rejected tags do not block a text edit of the same session.
   status = 409
   code = "group_conflict"
   let mixed = UUID()
@@ -512,7 +512,7 @@ import AppKit
   assert(
     text?.1 == "/api/v1/sessions/\(mixed.uuidString.lowercased())" && json(text!.2)["comment"] as? String == "Nový text"
       && library.pendingCount == 0 && parked() == 8)
-  // Ukončení synchronizace: čekající štítky jsou ve frontě složky a dají se odložit i se odesílanou částí.
+  // Stopping sync: pending tags are in the folder's queue and can be parked together with the part being sent.
   let stoppedID = UUID()
   try library.enqueueTags(Change(add: ["stav:d"], remove: []), sessionID: stoppedID, folder: nil, base: fields)
   let items = library.folderQueue(folder: UUID(), sessions: [stoppedID])
@@ -523,7 +523,7 @@ import AppKit
     "PASS: tag diff waits offline, nets out in the outbox, goes via PATCH /tags, keeps changes queued in flight; rejected tags are set aside without blocking text, or stay queued with backoff when setting aside fails"
   )
 
-  // Ruční změna řádku štítků v cloudovém .md: rozdíl do fronty, soubor zůstane netknutý pro stahování.
+  // A manual change of the tags line in a cloud .md: the difference goes into the queue, the file stays untouched for downloads.
   status = 503
   code = "unavailable"
   let base = root.appendingPathComponent("cloud")
@@ -552,19 +552,19 @@ import AppKit
   try changedText.write(to: file, atomically: true, encoding: .utf8)
   folders.captureTagEdits(topic, base: base, library: library)
   assert(library.queuedTags(sessionID) == [Change(add: ["stav:hotovo"], remove: [])])
-  // Soubor dostane řádek štítků v zapsané podobě.
+  // The file gets the tags line in the written form.
   let normalizedText = written.replacingOccurrences(of: "Tags: bug", with: "Tags: stav:hotovo, bug")
   assert(
     record()?.tags == ["stav:hotovo", "bug"] && (try! String(contentsOf: file, encoding: .utf8)) == normalizedText
       && record()?.files[file.lastPathComponent] == sessionFingerprint(Data(normalizedText.utf8)))
-  // Opakovaný průchod nic dalšího nezařadí; jiná úprava textu se nebere jako štítky.
+  // A repeated pass queues nothing more; another text edit is not taken as tags.
   folders.captureTagEdits(topic, base: base, library: library)
   assert(library.queuedTags(sessionID) == [Change(add: ["stav:hotovo"], remove: [])])
   try (normalizedText.replacingOccurrences(of: "Tags: stav:hotovo, bug", with: "Tags: stav:hotovo") + "\nPoznámka\n")
     .write(to: file, atomically: true, encoding: .utf8)
   folders.captureTagEdits(topic, base: base, library: library)
   assert(library.queuedTags(sessionID) == [Change(add: ["stav:hotovo"], remove: [])])
-  // Smazaný celý řádek odebere všechny štítky.
+  // Deleting the whole line removes all tags.
   let withoutLine = normalizedText.replacingOccurrences(of: "Tags: stav:hotovo, bug\n\n", with: "")
   try withoutLine.write(to: file, atomically: true, encoding: .utf8)
   folders.captureTagEdits(topic, base: base, library: library)
@@ -572,7 +572,7 @@ import AppKit
     library.queuedTags(sessionID) == [
       Change(add: ["stav:hotovo"], remove: []).then(Change(add: [], remove: ["stav:hotovo", "bug"]))
     ] && record()?.tags == nil && record()?.files[file.lastPathComponent] == sessionFingerprint(Data(withoutLine.utf8)))
-  // Týmová složka bez práva zápisu: nic se nezařadí, soubor zůstane změněný.
+  // A team folder without write permission: nothing is queued, the file stays changed.
   try withoutLine.replacingOccurrences(of: "# Relace\n\n", with: "# Relace\n\nTags: ui\n\n").write(
     to: file, atomically: true, encoding: .utf8)
   topic.cloudTeam = true
@@ -581,7 +581,7 @@ import AppKit
   assert(
     library.queuedTags(sessionID) == [Change(add: [], remove: ["bug"])] && record()?.tags == nil
       && folders.notices.contains { $0.contains("cizí relace") })
-  // Odmítnutý štítek (je v Odložených) zmizí ze souboru a další úprava se zase pozná.
+  // A rejected tag (in Set Aside) disappears from the file and the next edit is detected again.
   let rejectedText = body("Relace", ["bug", "zlý"])
   try rejectedText.write(to: file, atomically: true, encoding: .utf8)
   r = record()!

@@ -28,7 +28,7 @@ func draftStagingTests(root: URL) throws {
 }
 
 func remoteDraftTests(root: URL) throws {
-  // Nová relace z iPhonu dostane ID předem, aby ji iPhone našel v knihovně.
+  // A new session from the iPhone gets its ID up front so the iPhone can find it in the library.
   var remoteDraft = Draft(images: ["remote.png"], comment: "", title: "Z iPhonu")
   remoteDraft.sessionID = UUID().uuidString.lowercased()
   try Data([1]).write(to: root.appendingPathComponent("remote.png"))
@@ -202,7 +202,7 @@ func previousSessionTests(root: URL, topic: Topic, topicDest: URL) throws {
   compactField.markdownText = "Jeden řádek"
   assert(compactField.isEditable)
   var captureModes: [Bool] = []
-  // Snímek okno nesbalí, k Docku ho odveze AppDelegate (departToDock).
+  // A screenshot does not collapse the window; AppDelegate takes it to the Dock (departToDock).
   selector.onCapture = { full in
     assert(!selector.isCompact)
     captureModes.append(full)
@@ -218,7 +218,7 @@ func previousSessionTests(root: URL, topic: Topic, topicDest: URL) throws {
       && selector.window.frame.maxY == compactAnchor.y)
   selector.addFullscreenScreenshot()
   assert(captureModes == [false, true] && !selector.isCompact)
-  // Neviditelné okno k Docku nejede, dokončení hned; po snímku se ručně sbalené okno rozbalí, po zrušení zůstane sbalené.
+  // An invisible window does not travel to the Dock, it finishes right away; after a screenshot a manually collapsed window expands, after cancelling it stays collapsed.
   var departed = false
   selector.collapseCompact()
   selector.departToDock { departed = true }
@@ -378,7 +378,7 @@ func customTemplateTests(root: URL, topic: Topic) throws -> (loadedMany: Draft, 
 }
 
 func combinedFileTemplateTests(root: URL, topic: Topic) throws {
-  // Šablona společného souboru: hlavička při vytvoření, nové relace před patičkou.
+  // Combined file template: the header on creation, new sessions before the footer.
   let fileRoot = root.appendingPathComponent("file-template")
   try fm.createDirectory(at: fileRoot, withIntermediateDirectories: true)
   var fileTopic = topic

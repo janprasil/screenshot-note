@@ -2,7 +2,7 @@ import AppKit
 
 @testable import ScreenshotNoteKit
 
-/// Na webu přejmenovaná cloudová složka přejmenuje na Macu i adresář, který appka pojmenovala podle ní.
+/// A cloud folder renamed on the web also renames the Mac directory the app named after it.
 @MainActor func cloudRenameTests() async throws {
   let root = fm.temporaryDirectory.appendingPathComponent("sn-rename-" + UUID().uuidString)
   try fm.createDirectory(at: root, withIntermediateDirectories: true)
@@ -12,8 +12,8 @@ import AppKit
   defer { SessionIndex.shared = previousIndex }
   let c = cloudFixtureConnection()
   let owner = c.ownerID!
-  // Přejmenování na webu: adresář pojmenovaný podle složky se přejmenuje i s cizími soubory, index jde s ním;
-  // adresář s vlastním názvem zůstává; obsazený cíl dostane příponu.
+  // Renamed on the web: a directory named after the folder is renamed together with unknown files, and the index follows;
+  // a directory with its own name stays; a taken target gets a suffix.
   let renameRoot = root.appendingPathComponent("rename")
   try fm.createDirectory(at: renameRoot, withIntermediateDirectories: true)
   let moving = CloudFolders(
@@ -69,7 +69,7 @@ import AppKit
   assert(
     moving.topics.first { $0.cloudFolderID == taken }.map { URL(fileURLWithPath: $0.folder).lastPathComponent }
       == "Nové 2", "An occupied name gets a suffix")
-  // Otevřená relace přejmenování odloží; další synchronizace ho dokončí.
+  // An open session postpones the rename; the next sync finishes it.
   let open = sessionIsOpen
   sessionIsOpen = { true }
   try moving.accept([
@@ -88,7 +88,7 @@ import AppKit
   assert(
     fm.fileExists(atPath: laterDir.appendingPathComponent("Záznam.mov").path),
     "The postponed rename runs on the next sync")
-  // Jen jiná velikost písmen: bez přípony, index jde s ním.
+  // Only letter case differs: no suffix, the index follows.
   try moving.accept([
     CloudFolderRecord(id: auto, name: "KLIENT 2027", owner: owner, origin: c.endpoint),
     CloudFolderRecord(id: custom, name: "Interní tým", owner: owner, origin: c.endpoint),
@@ -104,7 +104,7 @@ import AppKit
       $0.base == SessionIndex.key(upper)
         && $0.file == SessionIndex.key(upper.appendingPathComponent("Relace/Relace.md"))
     }, "Index follows a case-only rename")
-  // Mapování z doby před namedAfter (adresář ve výchozí nadřazené složce): odložené přejmenování se dokončí později.
+  // Mapping from before namedAfter (directory in the default parent folder): the postponed rename finishes later.
   let legacyRoot = root.appendingPathComponent("legacy")
   let legacyDir = legacyRoot.appendingPathComponent("Archiv")
   try fm.createDirectory(at: legacyDir, withIntermediateDirectories: true)

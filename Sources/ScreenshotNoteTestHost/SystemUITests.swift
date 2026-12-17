@@ -5,7 +5,7 @@ import AppKit
 // --self-test: remote shot indicator, dialogs, menus, shortcuts and recording setup.
 
 func remoteIndicatorTests() {
-  // Indikátor vzdálených snímků: dotaz, povolení na 10 min, bez odpovědi odmítnutí.
+  // Remote screenshot indicator: a prompt, approval for 10 min, without an answer a decline.
   let saved = (
     UserDefaults.standard.object(forKey: RemoteSettings.confirmKey),
     UserDefaults.standard.object(forKey: RemoteSettings.soundKey)
@@ -27,7 +27,7 @@ func remoteIndicatorTests() {
   assert(hud.needsConfirmation(phone))
   hud.confirm(device: phone, name: "iPhone", within: 5) { answers.append($0) }
   assert(hud.isAsking && hud.isVisible)
-  // Druhý dotaz naráz se odmítne.
+  // A second simultaneous prompt is declined.
   hud.confirm(device: UUID(), name: "iPhone 2", within: 5) { answers.append($0) }
   assert(answers == [true, false])
   hud.answerForTest(true, allowFor: RemoteHUD.allowWindow)
@@ -104,7 +104,7 @@ func menuIconTests() {
 }
 
 func macShortcutTests() {
-  // Přepínač zkratek macOS pozná jen úplnou sadu ⇧⌘4/3/5.
+  // The macOS shortcuts toggle recognizes only the complete ⇧⌘4/3/5 set.
   let savedShortcuts = (1...3).map { UserDefaults.standard.data(forKey: "shortcut\($0)") }
   for id in 1...3 { UserDefaults.standard.removeObject(forKey: "shortcut\(id)") }
   assert(!usesMacShortcuts())
@@ -116,7 +116,7 @@ func macShortcutTests() {
   assert(macShortcuts.map(\.display) == ["⇧⌘4", "⇧⌘3", "⇧⌘5"])
   UserDefaults.standard.removeObject(forKey: "shortcut3")
   assert(!usesMacShortcuts())
-  // Záloha systémových zkratek drží nabídku vrácení i po změně jedné zkratky aplikace.
+  // The backup of system shortcuts keeps the restore offer even after one app shortcut changes.
   let savedBackup = UserDefaults.standard.object(forKey: SystemScreenshotShortcuts.backupKey)
   UserDefaults.standard.removeObject(forKey: SystemScreenshotShortcuts.backupKey)
   assert(!macShortcutsTakenOver())
@@ -138,7 +138,7 @@ func macShortcutTests() {
 }
 
 func recordingSetupTests() {
-  // Nastavení záznamu: výchozí celá obrazovka s odpočtem 3 s, okno v popředí se mapuje na celou obrazovku, výřez bez oblasti nejde spustit.
+  // Recording settings: full screen with a 3 s countdown by default, the front window maps to full screen, a region without an area cannot start.
   let keys = ["recordingTarget", "recordingCountdownEnabled", "recordingCountdown", "recordingRegion"]
   let savedSetup = keys.map { UserDefaults.standard.object(forKey: $0) }
   for key in keys { UserDefaults.standard.removeObject(forKey: key) }
@@ -165,7 +165,7 @@ func recordingSetupTests() {
     setup.confirm()
     assert(
       choices.count == 1 && choices[0]?.target == .region && choices[0]?.region == area && choices[0]?.countdown == 0)
-    // Volby se uloží pro příští záznam.
+    // The choices are saved for the next recording.
     assert(
       RecordingPreferences.target == .region && !RecordingPreferences.countdownEnabled && recordingCountdown == 10
         && RecordingPreferences.region == area)

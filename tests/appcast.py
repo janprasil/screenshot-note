@@ -80,7 +80,7 @@ class Feed(unittest.TestCase):
             data.update(meta(rel, 100 + n))
         entries = appcast.items(rels, data)
         self.assertEqual([e["version"] for e in entries], ["108", "107", "106", "105", "104"])
-        # Stabilní tag označený jako prerelease nebo RC bez příznaku se do feedu nedostane.
+        # A stable tag marked as prerelease, or an RC without the flag, does not get into the feed.
         odd = [release("v4.6.0", "2026-11-10T00:00:00Z", prerelease=True), release("v4.6.0-rc.1", "2026-11-11T00:00:00Z", prerelease=False)]
         self.assertEqual(appcast.items(odd, {**meta(odd[0], 1), **meta(odd[1], 2)}), [])
         wrong = release("v4.7.0", "2026-11-12T00:00:00Z", version="4.6.0")

@@ -2,7 +2,7 @@
 """Fails when tests disappear from the test host or test code reaches the app sources."""
 import glob, re, sys
 
-# Stav po auditu 15. 12.: 61 testovacích funkcí, 1657 kontrol.
+# State after the audit of 15 Dec: 61 test functions, 1657 checks.
 # PASS prints are counted across the whole test host since --self-test moved out of main.swift (#194): 221.
 FLOOR = {'functions': 61, 'checks': 1657, 'passes': 221}
 
@@ -27,7 +27,7 @@ if '--log' in sys.argv:
     expected = [line for line in open('tests/expected-passes.txt', encoding='utf-8').read().splitlines() if line]
     ran = set(log)
     errors += [f'not reported: {line}' for line in expected if line not in ran]
-    # Nový PASS musí přibýt i do expected-passes.txt, jinak by jeho pozdější zmizení nikdo nepoznal.
+    # A new PASS must also be added to expected-passes.txt, otherwise nobody would notice it disappearing later.
     listed = set(expected)
     errors += [f'not in tests/expected-passes.txt: {line}' for line in dict.fromkeys(log)
                if (line.startswith('PASS:') or line.endswith('self-test passed')) and line not in listed]

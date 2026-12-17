@@ -10,7 +10,6 @@ extension CloudLibrary {
         fm.fileExists(atPath: self.conflictsDirectory.appendingPathComponent($0).path)
       }, isDirectory: true)
   }
-  /// false: odložená kopie se nezapsala a úprava zůstává ve frontě i se svým počtem chyb (odstup běží dál).
   // Odložené a osiřelé položky fronty: vždy viditelné s možností Zkusit znovu / Uložit lokálně / Zahodit.
   struct ParkedItem {
     enum Kind { case upload, addition, edit, removal }

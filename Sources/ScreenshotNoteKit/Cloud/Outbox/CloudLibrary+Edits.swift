@@ -313,6 +313,7 @@ extension CloudLibrary {
     }
     return CloudEdit.Fields(title: title, comment: comment, captions: captions)
   }
+  /// false: odložená kopie se nezapsala a úprava zůstává ve frontě i se svým počtem chyb (odstup běží dál).
   @discardableResult func parkEdit(_ file: URL, _ original: CloudEdit, reason: String) -> Bool {
     // Novější uložení během odesílání obsahuje i odesílané změny (překryv); odloží se ono, ne starší kopie.
     let latest = readEdit(file).flatMap {

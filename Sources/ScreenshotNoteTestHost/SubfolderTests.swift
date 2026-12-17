@@ -495,6 +495,12 @@ import AppKit
     _ = try localSubfolderDirectory(localTopic, draft.subfolder)
     assertionFailure("Path escape must fail")
   } catch {}
+  // New subfolder dialog: an existing name in the same parent is refused (case-insensitive, trimmed).
+  let composer = Composer(draft: draft, root: work)
+  let exists = L("Podsložka s tímto názvem už existuje.")
+  assert(composer.subfolderNameProblem(" projekt ", topic: localTopic, parentKey: nil) == exists)
+  assert(composer.subfolderNameProblem("DETAIL", topic: localTopic, parentKey: "Projekt") == exists)
+  assert(composer.subfolderNameProblem("Detail", topic: localTopic, parentKey: nil) == nil)
   print(
     "PASS: local-only folder: subfolders are plain directories up to depth 2, a new session saves into the chosen one and the picker finds it"
   )

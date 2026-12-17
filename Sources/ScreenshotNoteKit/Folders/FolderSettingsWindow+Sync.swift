@@ -85,10 +85,7 @@ extension TopicSettings {
     stop.target = self
     stop.image = NSImage(systemSymbolName: "icloud.slash", accessibilityDescription: nil)
     menu.addItem(stop)
-    menu.popUp(
-      positioning: nil,
-      at: NSPoint(x: 0, y: syncMenuButton.isFlipped ? syncMenuButton.bounds.maxY + 4 : syncMenuButton.bounds.minY - 4),
-      in: syncMenuButton)
+    menu.popUp(below: syncMenuButton)
   }
   @objc func stopSyncSelected() {
     guard let topic = list.first(where: { $0.id == editingID }), topic.cloudFolderID != nil else { return }

@@ -1,7 +1,7 @@
 import Foundation
 
 extension CloudFolders {
-  /// folders: jen tyto cloudové složky (po uložení snímku); nil = všechny.
+  /// folders: only these cloud folders (after saving a screenshot); nil = all.
   @MainActor func refresh(_ connection: CloudConnection?, folders: Set<UUID>? = nil) async {
     if syncing {
       if let folders { againFolders.formUnion(folders) } else { againAll = true }
@@ -10,14 +10,14 @@ extension CloudFolders {
     var scope = folders
     var next = connection
     while true {
-      // Plný průchod pokryje i dříve odložené požadavky.
+      // A full pass covers earlier deferred requests too.
       if scope == nil {
         againAll = false
         againFolders = []
       }
       await refreshPass(next, folders: scope)
       guard againAll || !againFolders.isEmpty else { return }
-      // Po chybě s odstupem počká odložený požadavek na další průchod.
+      // After an error with a back-off the deferred request waits for the next pass.
       guard now() >= retryAt else { return }
       scope = againAll ? nil : againFolders
       againAll = false
@@ -35,16 +35,16 @@ extension CloudFolders {
       syncing = false
       NotificationCenter.default.post(name: .cloudFoldersChanged, object: nil)
     }
-    // Chyba jedné složky v omezeném průchodu neodkládá ostatní složky; globální odstup jen při 401/429 nebo chybě mimo složky.
+    // An error of one folder in a limited pass does not delay other folders; a global back-off only on 401/429 or an error outside folders.
     var folderOnly = false
     do {
-      // Týmy z /me; tým, který zmizel, skryje své složky dřív, než se cokoli stáhne.
+      // Teams from /me; a team that disappeared hides its folders before anything is downloaded.
       var libraries = try await self.libraries(endpoint: endpoint, token: c.token, owner: owner)
-      // Až 200 složek se šablonami a popisy; limit s rezervou.
+      // Up to 200 folders with templates and descriptions; limit with headroom.
       let data = try await request(endpoint, "/api/v1/folders", c.token, 33_554_432)
       guard currentConnection()?.token == c.token else { throw CloudFailure.invalid }
       let remote = try APIEnvelope<[RemoteFolder]>.decode(data)
-      // Zmizelá týmová složka může znamenat odchod z týmu těsně po /me; /me se ověří znovu.
+      // A vanished team folder can mean leaving the team right after /me; /me is checked again.
       let teamIDs: Set<UUID> = Set((libraries ?? []).filter(\.isTeam).map(\.id))
       let listed: Set<[UUID]> = Set(remote.map { [$0.id, $0.owner_id ?? owner] })
       if records.contains(where: { record in
@@ -54,16 +54,16 @@ extension CloudFolders {
         libraries = try await self.libraries(endpoint: endpoint, token: c.token, owner: owner)
       }
       let allowed = Set([owner] + (libraries ?? []).filter(\.isTeam).map(\.id))
-      // Složka týmu, ke kterému už přístup není (souběh s /me), se v tomto průchodu vynechá.
+      // A folder of a team no longer accessible (race with /me) is skipped in this pass.
       try accept(
         remote.map { $0.record(owner: owner, origin: c.endpoint) }.filter { allowed.contains($0.owner) },
         libraries: libraries)
-      // Chybu jiné složky smaže jen průchod všech složek; složka čekající na odstup ji zase vrátí.
+      // Only a pass of all folders clears another folder's error; a folder waiting for its back-off brings it back.
       let previousError = lastError
       if folders == nil { lastError = nil }
-      // Globální výchozí název (nastavení aplikace) jen ve sdílené instanci, před stahováním kvůli jménům souborů.
+      // Global default title (app setting) only in the shared instance, before downloading because of file names.
       if self === CloudFolders.shared { await syncDefaultTitle(c) }
-      // Chyba jedné složky nezastaví ostatní; ohlásí se první z nich.
+      // An error of one folder does not stop the others; the first one is reported.
       var failure: Error?
       for topic in topics
       where topic.savesLocally && (folders.map { only in topic.cloudFolderID.map(only.contains) ?? false } ?? true) {
@@ -76,7 +76,7 @@ extension CloudFolders {
           let active = try await notes(topic, state: nil, endpoint: endpoint, token: c.token).filter {
             $0.trashed_at == nil
           }
-          // Starší server koš nezná; bez seznamu koše se koš nesynchronizuje.
+          // An older server does not know the trash; without a trash list the trash is not synced.
           let trashed = try? await notes(topic, state: "trashed", endpoint: endpoint, token: c.token).filter {
             $0.trashed_at != nil
           }
@@ -101,9 +101,9 @@ extension CloudFolders {
         folderOnly = folders != nil
         throw failure
       }
-      // Složka, která ještě čeká na svůj odstup, zůstává mezi selhanými.
+      // A folder still waiting for its back-off stays among the failed ones.
       if folders == nil { failedFolders = failedFolders.filter { (folderRetryAt[$0] ?? .distantPast) > now() } }
-      // Chybu a odstup ruší úspěch všech složek, které předtím selhaly.
+      // Success of all previously failed folders clears the error and back-off.
       if failedFolders.isEmpty {
         lastError = nil
         failures = 0
@@ -113,7 +113,7 @@ extension CloudFolders {
       lastError =
         (error as? CloudFailure)?.message
         ?? L("cloud.folders.notSyncCloudFolders")
-      // Potíže serveru nebo sítě prodlužují odstup (Retry-After má přednost); vadná jedna relace ne.
+      // Server or network trouble extends the back-off (Retry-After takes precedence); a single bad session does not.
       let cloud = error as? CloudFailure
       let serviceWide = !folderOnly || (cloud.map { $0.status == 401 || $0.status == 429 } ?? false)
       if serviceWide
@@ -128,30 +128,30 @@ extension CloudFolders {
         retryAt = .distantPast
       }
       if cloud?.status == 401 { onUnauthorized?(c.token) }
-      // Odebrané zařízení vrací 403 device_forbidden; stav ověří párovací endpoint.
+      // A removed device returns 403 device_forbidden; the pairing endpoint checks the state.
       if cloud?.isDeviceForbidden == true { onDeviceForbidden?(c.token) }
     }
   }
-  /// Nahrávat do osobního cloudu jde s tarifem nebo trialem; neznámý stav nic neblokuje.
+  /// Uploading to the personal cloud works with a plan or trial; an unknown state blocks nothing.
   var personalCloudAllowed: Bool {
     guard let access, access.owner == currentConnection()?.ownerID, let cloud = access.cloud else { return true }
     return cloud.upload_allowed
   }
-  /// Tarif osobní knihovny z /me pro aktivní účet; nil = neznámý, starší server nebo vypnutý billing.
+  /// Personal library plan from /me for the active account; nil = unknown, older server or billing off.
   var personalCloudAccess: CloudAccess? {
     guard let access, access.owner == currentConnection()?.ownerID else { return nil }
     return access.cloud
   }
-  /// Stav tarifu z /me získaný jinde (fronta nahrávání); týmy zůstávají z poslední odpovědi.
+  /// Plan state from /me obtained elsewhere (upload queue); teams stay from the last response.
   func noteAccess(owner: UUID, cloud: CloudAccess?, requestedAt: Date) {
     access = (owner, cloud, access?.owner == owner ? access!.teams : [])
     onAccess?(cloud, requestedAt)
   }
-  /// Přesun do cloudu má smysl s osobním tarifem nebo spravovaným týmem.
+  /// Moving to the cloud makes sense with a personal plan or a managed team.
   var canMoveToCloud: Bool {
     personalCloudAllowed || (access.map { $0.owner == currentConnection()?.ownerID && !$0.teams.isEmpty } ?? false)
   }
-  /// Týmy z /me, ve kterých smí uživatel zakládat složky (owner/admin).
+  /// Teams from /me where the user may create folders (owner/admin).
   @MainActor func manageableTeams() async throws -> [CloudLibraryRef] {
     guard let c = currentConnection(), let account = c.ownerID, let endpoint = CloudEndpoint(c.endpoint) else {
       return []
@@ -160,7 +160,7 @@ extension CloudFolders {
       $0.isTeam && LibraryRole.manages($0.role)
     }
   }
-  /// Library z /me; chybějící pole (starší server) je nil = jen osobní.
+  /// Libraries from /me; a missing field (older server) is nil = personal only.
   @MainActor private func libraries(endpoint: CloudEndpoint, token: String, owner: UUID) async throws
     -> [CloudLibraryRef]?
   {
@@ -178,7 +178,7 @@ extension CloudFolders {
     else { throw CloudFailure.invalid }
     return list
   }
-  /// Před mazáním podle 404 v týmové složce se ověří, že tým v /me pořád je; jinak se složka skryje.
+  /// Before deleting on a 404 in a team folder, checks that the team is still in /me; otherwise the folder is hidden.
   @MainActor private func stillMember(_ topic: Topic, endpoint: CloudEndpoint, token: String) async throws -> Bool {
     guard topic.cloudTeam == true, let account, let team = topic.cloudOwnerID else { return true }
     let list = try await libraries(endpoint: endpoint, token: token, owner: account.0)
@@ -212,7 +212,7 @@ extension CloudFolders {
     var notes: [RemoteNoteList.Note] = []
     while page <= 10000 {
       guard currentConnection()?.token == token else { throw CloudFailure.invalid }
-      // Týmová složka se zúží i na library týmu.
+      // A team folder is also narrowed to the team library.
       let library =
         topic.cloudTeam == true ? topic.cloudOwnerID.map { "&library_id=" + $0.uuidString.lowercased() } ?? "" : ""
       let path =
@@ -235,25 +235,25 @@ extension CloudFolders {
     let index = SessionIndex.shared
     var active = input
     var trashed = listed
-    // Nedostupný kořen (smazaný, odpojený disk, práva) se nesynchronizuje, aby nevznikl prázdný adresář; uživatel dostane oznámení.
+    // An unavailable root (deleted, unmounted disk, permissions) is not synced so no empty directory appears; the user gets a notice.
     let identity = itemIdentity(base)
     let readableRoot = identity != nil && (try? fm.contentsOfDirectory(atPath: base.path)) != nil
     if !readableRoot && !index.cloudRecords(base: base, folder: folderID).isEmpty {
       try markMissing(topic, true)
       return
     }
-    // Nepřipojený disk: prázdná složka se nestahuje, jinak by vznikla na systémovém disku.
+    // Unmounted disk: an empty folder is not downloaded, otherwise it would be created on the system disk.
     if !readableRoot && Topics.volumeMissing(base.path) { return }
     localMoves.removeAll()
-    // Nová složka s podsložkami: kořen vznikne hned, aby relace šly rovnou na své místo.
+    // New folder with subfolders: the root is created right away so sessions go straight to their place.
     if !readableRoot, topic.subfolders?.isEmpty == false {
       try? fm.createDirectory(at: base, withIntermediateDirectories: true)
     }
     let orphans = fm.fileExists(atPath: base.path) ? applySubfolders(topic, base: base) : []
-    // Adresáře smazaných podsložek se uklidí až po zpracování koše.
+    // Directories of deleted subfolders are cleaned up only after the trash is processed.
     defer { removeOrphans(orphans, base: base) }
-    // Relace, která už na webu není aktivní (koš, smazání), na koš z tohoto Macu nečeká.
-    // Koš potvrzený seznamem (odpověď na POST se ztratila) převezme kopii, kterou uživatel dal do .trash; druhá kopie nevznikne.
+    // A session no longer active on the web (trash, deletion) does not wait for a trash from this Mac.
+    // A trash confirmed by the list (the POST response was lost) takes over the copy the user put in .trash; no second copy is made.
     let activeIDs = Set(active.map { $0.id.uuidString.lowercased() })
     let trashedIDs = Set((trashed ?? []).map { $0.id.uuidString.lowercased() })
     index.batch {
@@ -264,7 +264,7 @@ extension CloudFolders {
         {
           index.put(adoptLocalTrash(record, location: URL(fileURLWithPath: pending), topic: topic, base: base))
         }
-        // Seznam koše se nenačetl (trashed == nil): čekání zůstane a rozhodne se v dalším průchodu.
+        // The trash list did not load (trashed == nil): the wait stays and is decided in the next pass.
         else if trashed != nil {
           record.trashPending = nil
           index.put(record)
@@ -272,13 +272,13 @@ extension CloudFolders {
       }
     }
     if trashed != nil {
-      // Relace vrácená uživatelem z .trash se obnoví i na serveru.
+      // A session the user moved back from .trash is restored on the server too.
       for record in index.cloudRecords(base: base, folder: folderID) where record.trashed == true {
         guard let id = UUID(uuidString: record.id), let found = userRestored(record, base: base) else { continue }
         do {
           _ = try await send(endpoint, "/api/v1/sessions/" + record.id + "/restore", "POST", token, Data("{}".utf8))
         } catch let failure as CloudFailure where failure.notFoundReason != nil {
-          // Záznam zahodí jen známý důvod 404; neznámý důvod i 404 bez obálky API (proxy, nasazení) se zkusí znovu příště.
+          // Only a known 404 reason drops the record; an unknown reason and a 404 without the API envelope (proxy, deploy) are retried next time.
           switch failure.notFoundReason {
           case .unknown?, nil: continue
           case .retention?:
@@ -290,7 +290,7 @@ extension CloudFolders {
           case .deleted?, .blocked?: index.remove(record)
           }
           continue
-        }  // Cizí relaci v týmu obnovit nelze; soubory zůstanou a znovu se to nezkouší.
+        }  // Someone else's team session cannot be restored; the files stay and it is not retried.
         catch let failure as CloudFailure where failure.isRoleForbidden {
           index.remove(record)
           notify(
@@ -306,14 +306,14 @@ extension CloudFolders {
           if !active.contains(where: { $0.id == id }) { active.append(item) }
         }
       }
-      // Relace, která není v žádném seznamu a detail vrací 404, byla smazána natrvalo.
+      // A session in no list whose detail returns 404 was deleted permanently.
       let known = Set((active + (trashed ?? [])).map { $0.id.uuidString.lowercased() })
       var checks = 0
       var member: Bool?
       var retained = 0
       var blocked = 0
-      // Oznámení i při předčasném konci smyčky (chyba, ztráta týmu).
-      // Víc dávek po 20 kontrolách dává jednu zprávu v okně; systémové oznámení se nahrazuje.
+      // Notify even when the loop ends early (error, team loss).
+      // Several batches of 20 checks give one message in the window; the system notification is replaced.
       defer {
         if retained > 0 {
           let text = LF(
@@ -329,8 +329,8 @@ extension CloudFolders {
           if !messages.contains(text) { notify(text) }
         }
       }
-      // Nejdřív dosud nekontrolované, pak nejdéle nekontrolované; pořadí indexu rozhoduje při shodě.
-      // Relace, které z indexu zmizely, se z paměti kontrol zahodí.
+      // Never-checked ones first, then the longest unchecked; index order decides ties.
+      // Sessions that left the index are dropped from the check memory.
       if orphanChecks.count > 1000 {
         let present = Set(index.all.map(\.id))
         orphanChecks = orphanChecks.filter { present.contains($0.key) }
@@ -352,22 +352,22 @@ extension CloudFolders {
           continue
         } catch let failure as CloudFailure where failure.status == 404 {
           switch failure.notFoundReason {
-          // Smazání po konci předplatného: soubory jdou do .trash a nic se nemaže.
+          // Deleted after the subscription ended: files go to .trash and nothing is deleted.
           case .retention?:
             guard isCurrent(topic, token: token) else { throw CloudFailure.invalid }
             if retain(record, base: base) { retained += 1 }
-          // Blokace obsahu: soubory jen do .trash, nic se nemaže (ani to, co už v koši je).
+          // Content blocked: files only go to .trash, nothing is deleted (not even what is already in the trash).
           case .blocked?:
             guard isCurrent(topic, token: token) else { throw CloudFailure.invalid }
             if retain(record, base: base) { blocked += 1 }
-          // Jen 404 not_found z API bez důvodu znamená smazání natrvalo.
+          // Only a 404 not_found from the API without a reason means permanent deletion.
           case .deleted?:
             if member == nil { member = try await stillMember(topic, endpoint: endpoint, token: token) }
-            // Ztráta týmu není smazání: nic se nemaže ani nepřesouvá.
+            // Losing the team is not a deletion: nothing is deleted or moved.
             guard member == true else { return }
             guard isCurrent(topic, token: token) else { throw CloudFailure.invalid }
             purge(record, base: base)
-          // Neznámý důvod nebo 404 bez obálky API (proxy, nasazení): nic se nemaže ani nepřesouvá, příště se zkusí znovu.
+          // Unknown reason or a 404 without the API envelope (proxy, deploy): nothing is deleted or moved; retried next time.
           case .unknown?, nil: continue
           }
         } catch { continue }
@@ -379,7 +379,7 @@ extension CloudFolders {
       migrateImageLinks(in: trashURL(base))
     }
     if trashed != nil, readableRoot, let identity {
-      // Neznámý kořen je nový, jen když v něm není žádná známá relace; jinak běží běžné hledání přesunů.
+      // An unknown root is new only when no known session is in it; otherwise the usual move detection runs.
       let saved = index.root(base)
       let fresh =
         saved == nil
@@ -387,7 +387,7 @@ extension CloudFolders {
           !fm.fileExists(atPath: $0.file)
         }
       if (saved != nil && saved != identity) || fresh || isMissing(topic) {
-        // Vyměněný, vrácený nebo nový kořen: tento průchod nic nemaže a chybějící relace se stáhnou znovu.
+        // Replaced, returned or new root: this pass deletes nothing and missing sessions are downloaded again.
         index.batch {
           for var record in index.cloudRecords(base: base, folder: folderID)
           where record.keptLocal != true
@@ -409,15 +409,15 @@ extension CloudFolders {
         active = try await propagateLocalDeletions(topic, active: active, base: base, endpoint: endpoint, token: token)
       }
     }
-    // Ruční změny štítků se zařadí dřív, než stažení soubor přepíše.
+    // Hand-edited tags are queued before downloading overwrites the file.
     if readableRoot { captureTagEdits(topic, base: base) }
     var failure: Error?
     if topic.combined {
       try await materializeCombined(
         active, trashed: trashed ?? [], topic: topic, base: base, endpoint: endpoint, token: token)
     } else {
-      // Chyba jedné relace nezastaví stažení ostatních.
-      // Nové relace od nejstarší, aby časy souborů odpovídaly pořadí snímků; datum se čte jen u nových.
+      // An error of one session does not stop downloading the others.
+      // New sessions oldest first, so file times match the screenshot order; the date is read only for new ones.
       let baseKey = SessionIndex.key(base)
       let indexed = Set(index.all.filter { $0.isCloud && $0.base == baseKey }.map(\.id))
       let isNew = { (item: RemoteNoteList.Note) in !indexed.contains(item.id.uuidString.lowercased()) }
@@ -435,9 +435,9 @@ extension CloudFolders {
       flatten(topic, base: base)
       for item in trashed ?? [] { trashSeparate(item.id, base: base) }
     }
-    // Kořen vytvořený prvním stažením se hned zapamatuje, aby jeho výměnu šlo poznat.
+    // A root created by the first download is remembered right away so its replacement can be detected.
     if index.root(base) == nil, let created = itemIdentity(base) { index.setRoot(base, created) }
-    // Místní poznámky v cloudovém adresáři přijdou o staré značky až po přepsání cloudových souborů.
+    // Local notes in a cloud directory lose the old markers only after the cloud files are rewritten.
     migrateLegacyMarkers(
       in: base, skip: [topic.combinedFile, (topic.combinedFile as NSString).deletingPathExtension + "_cloud.md"])
     if let failure { throw failure }

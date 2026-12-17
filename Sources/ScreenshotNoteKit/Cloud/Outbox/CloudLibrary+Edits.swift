@@ -1,7 +1,7 @@
 import Foundation
 
 extension CloudLibrary {
-  // Úprava textu cloudové relace (PATCH) čeká ve frontě jako soubor, aby se neztratila bez sítě.
+  // A text edit of a cloud session (PATCH) waits in the queue as a file so it is not lost without a network.
   struct CloudEdit: Codable {
     struct Fields: Codable, Equatable {
       var title: String
@@ -14,12 +14,12 @@ extension CloudLibrary {
     var fields: Fields
     var revision: String?
     var base: Fields
-    // Změna štítků; ve frontě štítků (.tag-edits) je text beze změny a sending je právě odesílaná část.
+    // Tag change; in the tag queue (.tag-edits) the text is unchanged and sending is the part being sent.
     var tags: TagChange? = nil
     var sending: TagChange? = nil
-    /// Pořadí uložení úpravy; novější uložení během odesílání (PATCH) se pozná a nepřepíše ani nesmaže.
+    /// Save order of the edit; a newer save during sending (PATCH) is detected and neither overwritten nor deleted.
     var generation: Int? = nil
-    /// Celá čekající změna štítků (odesílaná a novější).
+    /// The whole waiting tag change (being sent and newer).
     var allTags: TagChange? {
       let all = (sending ?? TagChange(add: [], remove: [])).then(tags ?? TagChange(add: [], remove: []))
       return all.isEmpty ? nil : all
@@ -41,18 +41,18 @@ extension CloudLibrary {
         return (url, edit)
       }
   }
-  /// Texty relace z konceptu ve tvaru úpravy.
+  /// Session texts from the draft in edit form.
   static func editFields(_ draft: Draft) -> CloudEdit.Fields {
-    // Prázdný název v AI složce zůstane prázdný, aby ho AI mohla doplnit.
+    // An empty title in an AI folder stays empty so AI can fill it in.
     return CloudEdit.Fields(
       title: DefaultTitle.cloudTitle(draft.title, topic: draft.topic, allowAI: true), comment: draft.comment,
       captions: draft.images.map { draft.imageNotes?[$0] ?? "" })
   }
-  /// Čekající text úpravy relace; znovu otevřená relace ho zobrazí místo staženého.
+  /// Waiting text of a session edit; a reopened session shows it instead of the downloaded one.
   func queuedEdit(_ id: UUID) -> CloudEdit.Fields? {
     edits().first { $0.1.sessionID == id && $0.1.fields != $0.1.base }?.1.fields
   }
-  /// Uložení znovu otevřené cloudové relace bez nových snímků: jen text, obrázky se nesmí změnit.
+  /// Saving a reopened cloud session without new screenshots: text only, the images must not change.
   @discardableResult func enqueueEdit(
     _ draft: Draft, root: URL, sessionID: UUID, base shas: [String], original: CloudEdit.Fields, revision: String?,
     draftBase: CloudEdit.Fields? = nil
@@ -84,21 +84,21 @@ extension CloudLibrary {
     guard valid(fields.title, 500, 2000), valid(fields.comment, 100000, 100000),
       fields.captions.allSatisfy(CloudManifest.captionWithinLimits)
     else { throw CloudFailure(L("cloud.sessionTextExceedsCloud")) }
-    // Požadavek po JSON escapování musí projít serverovým stropem.
+    // The request after JSON escaping must fit the server limit.
     guard
       ((try? JSONSerialization.data(withJSONObject: [
         "title": fields.title, "comment": fields.comment, "captions": fields.captions,
       ]).count) ?? .max) <= CloudManifest.requestLimit
     else { throw CloudFailure(L("cloud.sessionTextExceedsCloud")) }
-    // Mazání příloh až po ověření textu, aby neplatné uložení nic nesmazalo.
+    // Deleting attachments only after the text is checked, so an invalid save deletes nothing.
     try enqueueAttachmentRemoval(draft, sessionID: sessionID)
     let file = editsDirectory.appendingPathComponent(sessionID.uuidString.lowercased() + ".json")
-    // Dřívější čekající úprava si drží původní základ pro sloučení.
+    // An earlier waiting edit keeps the original base for the merge.
     let pending = readEdit(file).flatMap { $0.endpoint == c.endpoint && $0.ownerID == owner ? $0 : nil }
-    // Nová úprava se položí na čekající; pole změněné znovu vyhrává novější text.
+    // The new edit is laid over the waiting one; a field changed again takes the newer text.
     let next = pending.map { Self.overlay(fields, base: draftBase ?? original, onto: $0.fields) } ?? fields
     let base = pending?.base ?? draftBase ?? original
-    // Vrácení na základ během odesílání PATCH: server po něm bude mít odesílaný text, takže se návrat musí poslat.
+    // Returning to the base while a PATCH is being sent: the server will have the sent text after it, so the return must be sent.
     guard next != base || editsInFlight.contains(sessionID) else {
       try? fm.removeItem(at: file)
       return false
@@ -113,7 +113,7 @@ extension CloudLibrary {
     didChange?()
     return true
   }
-  /// Pole, která uživatel oproti svému základu nezměnil, převezmou hodnotu z čekající úpravy.
+  /// Fields the user did not change against their base take the value from the waiting edit.
   static func overlay(_ local: CloudEdit.Fields, base: CloudEdit.Fields, onto queued: CloudEdit.Fields)
     -> CloudEdit.Fields
   {
@@ -127,10 +127,10 @@ extension CloudLibrary {
       comment: local.comment == base.comment ? queued.comment : local.comment,
       captions: local.captions.indices.map(caption))
   }
-  /// Úpravy textu se pošlou PATCHem; při změně jinde se sloučí, nebo zůstanou místní s _cloud.md.
+  /// Text edits are sent via PATCH; on a change elsewhere they are merged, or stay local with _cloud.md.
   @MainActor func sendEdits(endpoint: CloudEndpoint, token: String) async throws {
     for (file, listed) in edits() {
-      // Průchod čeká na síť u jiných relací; soubor se čte znovu, aby rozhodoval aktuální stav (novější uložení).
+      // The pass waits for the network on other sessions; the file is reread so the current state (a newer save) decides.
       guard let original = readEdit(file), original.sessionID == listed.sessionID, original.endpoint == listed.endpoint,
         original.ownerID == listed.ownerID
       else { continue }
@@ -140,13 +140,13 @@ extension CloudLibrary {
         }
         continue
       }
-      // Commit doplnění by souběžný PATCH přepsal; úprava počká, až se doplnění nahraje.
+      // The addition commit would overwrite a concurrent PATCH; the edit waits until the addition is uploaded.
       if jobs().contains(where: { $0.1.sessionID == original.sessionID }) { continue }
       let key = "edit:" + original.sessionID.uuidString.lowercased()
       if deferred(key) || cooldown(.edit(original.sessionID)) != nil { continue }
       var edit = original
       let path = "/api/v1/sessions/" + edit.sessionID.uuidString.lowercased()
-      // Odložené štítky vrácené do fronty patří do fronty štítků.
+      // Parked tags returned to the queue belong in the tag queue.
       if let change = edit.allTags {
         do { try enqueueTags(change, sessionID: edit.sessionID, folder: nil, base: edit.base) } catch { continue }
         edit.tags = nil
@@ -155,15 +155,15 @@ extension CloudLibrary {
           try? fm.removeItem(at: file)
           continue
         }
-        // Nezapsaný stav neublíží: PATCH soubor smaže, jinak se štítky příště zařadí znovu (sloučení je idempotentní).
+        // An unwritten state does no harm: PATCH deletes the file, otherwise the tags are queued again next time (the merge is idempotent).
         bestEffort("edit queue write") { try JSONEncoder().encode(edit).write(to: file, options: .atomic) }
       }
-      // Návrat na základ uložený během dřívějšího odesílání se pošle i tak: odesílání mohlo na serveru proběhnout
-      // (ztracená odpověď). PATCH se stejným textem nic nezmění, při jiné revizi sloučení soubor uzavře.
+      // A return to the base saved during an earlier send is sent anyway: that send may have gone through on the server
+      // (lost response). A PATCH with the same text changes nothing; with another revision the merge closes the file.
       editsInFlight.insert(edit.sessionID)
       defer { editsInFlight.remove(edit.sessionID) }
       do {
-        // Bez revize se nejdřív načte stav serveru; PATCH s revizí null by server odmítl.
+        // Without a revision the server state is loaded first; the server would reject a PATCH with revision null.
         if !CloudManifest.validRevision(edit.revision) {
           guard try await rebaseEdit(&edit, file: file, path: path, endpoint: endpoint, token: token) else { continue }
         }
@@ -191,7 +191,7 @@ extension CloudLibrary {
           let reason: String
           switch cause {
           case .sessionTrashed: reason = L("cloud.sessionWebTrashEdit")
-          // Cizí týmová relace: úprava zůstane v místním souboru a znovu se neposílá.
+          // Someone else's team session: the edit stays in the local file and is not sent again.
           case .roleForbidden:
             reason = LF(
               "cloud.library.onlyAuthorAdminEdit",
@@ -199,20 +199,20 @@ extension CloudLibrary {
           case .notFound:
             reason = L(
               "cloud.sessionEditCouldntUploaded")
-          // Odmítnutý obsah (400, 413 mimo kvótu) se opakováním nespraví.
+          // Rejected content (400, 413 outside the quota) will not succeed on retry.
           default: reason = LF("cloud.library.serverRejectedEditSession", edit.fields.title, failure.message)
           }
           if parkEditOrHold(file, edit, reason: reason, error: failure), cause == .roleForbidden {
             onEditConflict?(edit.sessionID, edit.fields)
           }
-        // Úprava nezná složku; tarif nebo úložiště odloží jen ji, ne celou frontu.
+        // The edit does not know its folder; plan or storage park only it, not the whole queue.
         case .cooldown:
           let failure = CloudFailure.of(error)
           cooldowns[.edit(edit.sessionID)] = now().addingTimeInterval(
             max(900, failure.retryAfter) + Double.random(in: 0...2))
           if passQuota == nil { passQuota = failure.message }
         default:
-          // Holá 404 a 405 (proxy, nasazení; PATCH server má) jsou přechodné a zkusí se znovu.
+          // A bare 404 and 405 (proxy, deploy; the server has PATCH) are transient and get retried.
           let (stop, parkIt) = noteFailure(error, key: key)
           if stop { throw error }
           let message = (error as? CloudFailure)?.message ?? error.localizedDescription
@@ -227,8 +227,8 @@ extension CloudLibrary {
       }
     }
   }
-  /// Odloží úpravu a hlášku zapíše do lastError; když se odložení nezapíše, úprava zůstane ve frontě s odstupem
-  /// a hláška netvrdí, že je odložená. true = odloženo.
+  /// Parks the edit and writes the message to lastError; if parking is not written, the edit stays in the queue with a back-off
+  /// and the message does not claim it is parked. true = parked.
   @discardableResult private func parkEditOrHold(_ file: URL, _ edit: CloudEdit, reason: String, error: Error) -> Bool {
     if parkEdit(file, edit, reason: reason) {
       lastError = reason
@@ -238,7 +238,7 @@ extension CloudLibrary {
     lastError = Self.unparkedReason(edit.fields.title, error)
     return false
   }
-  /// Odeslaná úprava je hotová. Novější uložení během PATCH zůstane ve frontě se základem a revizí podle serveru.
+  /// The sent edit is done. A newer save during the PATCH stays in the queue with the base and revision from the server.
   private func settleEdit(_ file: URL, sent: CloudEdit, response: Data) {
     guard var current = readEdit(file), current.generation != sent.generation, current.endpoint == sent.endpoint,
       current.ownerID == sent.ownerID
@@ -247,7 +247,7 @@ extension CloudLibrary {
       return
     }
     let revision = (try? APIEnvelope<RemoteSession>.decode(response))?.revision?.value
-    // Bez revize z odpovědi se před dalším PATCH načte stav serveru (rebase).
+    // Without a revision in the response the server state is loaded before the next PATCH (rebase).
     current.base = sent.fields
     current.revision = revision.flatMap { CloudManifest.validRevision($0) ? $0 : nil }
     if current.fields == current.base && current.allTags == nil {
@@ -256,11 +256,11 @@ extension CloudLibrary {
     }
     bestEffort("edit queue write") { try JSONEncoder().encode(current).write(to: file, options: .atomic) }
   }
-  /// Soubor fronty má novější uložení, než je odesílaná úprava.
+  /// The queue file has a newer save than the edit being sent.
   private func editSuperseded(_ file: URL, _ edit: CloudEdit) -> Bool {
     readEdit(file).map { $0.generation != edit.generation } ?? false
   }
-  /// Načte relaci ze serveru, sloučí úpravu a převezme revizi; při střetu úpravu odloží.
+  /// Loads the session from the server, merges the edit and takes over the revision; parks the edit on a conflict.
   @MainActor private func rebaseEdit(
     _ edit: inout CloudEdit, file: URL, path: String, endpoint: CloudEndpoint, token: String
   ) async throws -> Bool {
@@ -269,11 +269,11 @@ extension CloudLibrary {
     guard let revision = remote.revision?.value, CloudManifest.validRevision(revision) else {
       throw CloudFailure.invalid
     }
-    // Uložení během načítání: příští průchod pošle novější úpravu (i se sloučením), stará se neslučuje ani neodkládá.
+    // A save during loading: the next pass sends the newer edit (merged too); the old one is neither merged nor parked.
     if editSuperseded(file, edit) { return false }
     let theirs = CloudEdit.Fields(title: remote.title, comment: remote.comment, captions: remote.captions)
     guard let merged = Self.merge(edit.fields, base: edit.base, remote: theirs) else {
-      // Konflikt: místní verze zůstane v souboru, cloudová se stáhne vedle jako _cloud.md.
+      // Conflict: the local version stays in the file, the cloud one is downloaded next to it as _cloud.md.
       let reason = LF(
         "cloud.library.sessionChangedElsewhereMeantime",
         edit.fields.title)
@@ -282,7 +282,7 @@ extension CloudLibrary {
       }
       return false
     }
-    // Další sloučení vychází z právě načtené verze serveru.
+    // The next merge starts from the server version just loaded.
     edit.fields = merged
     edit.revision = revision
     edit.base = theirs
@@ -293,7 +293,7 @@ extension CloudLibrary {
     try JSONEncoder().encode(edit).write(to: file, options: .atomic)
     return true
   }
-  /// Sloučení po pole: co změnil jen jeden, vyhraje; stejné pole změněné oběma je konflikt.
+  /// Per-field merge: what only one side changed wins; the same field changed by both is a conflict.
   static func merge(_ local: CloudEdit.Fields, base: CloudEdit.Fields, remote: CloudEdit.Fields) -> CloudEdit.Fields? {
     func pick(_ mine: String, _ old: String, _ theirs: String) -> String? {
       mine == old ? theirs : (theirs == old || theirs == mine ? mine : nil)
@@ -301,8 +301,8 @@ extension CloudLibrary {
     guard let title = pick(local.title, base.title, remote.title),
       let comment = pick(local.comment, base.comment, remote.comment)
     else { return nil }
-    // Ubyly snímky (smazání na webu): čísla se posunula a popisky po pozicích by trefily jiný snímek.
-    // Přidání jde jen na konec, takže pozice zůstávají; smazání a pak přidání počet nepozná (chce identitu snímků).
+    // Screenshots were removed (deleted on the web): numbers shifted and positional captions would hit another screenshot.
+    // Adding goes only to the end, so positions stay; delete-then-add does not change the count (needs screenshot identity).
     if remote.captions.count < base.captions.count && local.captions != base.captions { return nil }
     var captions = remote.captions
     for i in local.captions.indices where i < captions.count {
@@ -313,9 +313,9 @@ extension CloudLibrary {
     }
     return CloudEdit.Fields(title: title, comment: comment, captions: captions)
   }
-  /// false: odložená kopie se nezapsala a úprava zůstává ve frontě i se svým počtem chyb (odstup běží dál).
+  /// false: the parked copy was not written and the edit stays in the queue with its failure count (the back-off continues).
   @discardableResult func parkEdit(_ file: URL, _ original: CloudEdit, reason: String) -> Bool {
-    // Novější uložení během odesílání obsahuje i odesílané změny (překryv); odloží se ono, ne starší kopie.
+    // A newer save during sending also contains the sent changes (overlay); that one is parked, not the older copy.
     let latest = readEdit(file).flatMap {
       $0.sessionID == original.sessionID && $0.endpoint == original.endpoint && $0.ownerID == original.ownerID
         && $0.generation != original.generation ? $0 : nil
@@ -330,12 +330,12 @@ extension CloudLibrary {
           try fm.createDirectory(at: target, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         })
     else { return false }
-    // Do odložené úpravy se zapíše aktuální stav, ne původní soubor.
+    // The parked edit gets the current state, not the original file.
     if bestEffort(
       "parked edit write",
       { try JSONEncoder().encode(edit).write(to: target.appendingPathComponent("edit.json"), options: .atomic) })
     {
-      // Úprava nesmí zůstat zároveň ve frontě a v Odložených: bez odebrání z fronty se odložená kopie zahodí.
+      // The edit must not be in both the queue and Parked: without removal from the queue the parked copy is discarded.
       guard bestEffort("edit queue removal", { if fm.fileExists(atPath: file.path) { try fm.removeItem(at: file) } })
       else {
         try? fm.removeItem(at: target)

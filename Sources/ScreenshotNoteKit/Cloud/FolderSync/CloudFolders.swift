@@ -10,20 +10,20 @@ struct RemoteFolder: Decodable {
   let combined_file: String?
   let markdown_template: String?
   let combined_template: String?
-  // Týmy: starší server pole neposílá a složka je osobní.
+  // Teams: an older server does not send the fields and the folder is personal.
   var owner_id: UUID? = nil
   var owner_kind: String? = nil
   var owner_name: String? = nil
   var role: String? = nil
-  // Šablony položek; items říká, že je server zná (starší server neposílá klíče a cizí odmítne).
+  // Item templates; items says the server knows them (an older server does not send the keys and rejects unknown ones).
   var comment_template: String? = nil
   var image_template: String? = nil
   var items = false
-  // AI název; starší server pole neposílá.
+  // AI title; an older server does not send the field.
   var ai_title: Bool? = nil
-  // Výchozí název relace; null = dědí z účtu.
+  // Default session title; null = inherited from the account.
   var default_title: String? = nil
-  // Strom podsložek; starší server ho neposílá.
+  // Subfolder tree; an older server does not send it.
   var subfolders: [CloudSubfolder]? = nil
   var subfolders_revision: String? = nil
   enum CodingKeys: String, CodingKey {
@@ -52,7 +52,7 @@ struct RemoteFolder: Decodable {
     default_title = (try? c.decodeIfPresent(String.self, forKey: .default_title)).flatMap {
       validDefaultTitle($0) ? $0 : nil
     }
-    // Vadný strom nezablokuje katalog; neplatné položky se zahodí.
+    // A broken tree does not block the catalog; invalid entries are dropped.
     if let list = try? c.decodeIfPresent([RemoteSubfolder].self, forKey: .subfolders) {
       subfolders = validSubfolderTree(list.map(\.value))
     }
@@ -88,7 +88,7 @@ struct RemoteNoteList: Decodable {
     let trashed_at: String?
     var revision: FlexibleString? = nil
     var author: CloudAuthor? = nil
-    // Umístění v podsložce; starší server ho neposílá.
+    // Location in a subfolder; an older server does not send it.
     var subfolder_id: UUID? = nil
     var location_revision: FlexibleString? = nil
     var subfolder: String? { subfolder_id?.uuidString.lowercased() }
@@ -119,40 +119,40 @@ final class CloudFolders {
   private(set) var account: (UUID, String)?
   private(set) var readable = true
   var syncing = false
-  // Adresáře podsložek podle kořene z posledního průchodu.
+  // Subfolder directories by root from the last pass.
   var resolvedSubfolders: [String: [UUID: URL]] = [:]
-  // Přesun z Finderu čeká na server; stahování relaci v tomto průchodu nevrací.
+  // A move from Finder waits for the server; downloading does not bring the session back in this pass.
   var localMoves = Set<String>()
   var lastError: String?
-  // Upozornění ze synchronizace koše, každé jen jednou za relaci.
+  // Notices from trash sync, each only once per session.
   private(set) var messages: [String] = []
   var foreignTagNotices = Set<String>()
-  // Poslední čtení globálního názvu pro daný účet a server.
+  // Last read of the global title for the given account and server.
   var defaultTitleChecked: (account: String, at: Date)?
-  // Požadavek během běžícího průchodu se nezahodí; další průchod (všech nebo vybraných složek) proběhne hned po něm.
+  // A request during a running pass is not dropped; another pass (all or selected folders) runs right after it.
   var againAll = false, againFolders = Set<UUID>()
-  // Složky, jejichž poslední průchod selhal; chybu a odstup smaže až jejich úspěch.
+  // Folders whose last pass failed; only their success clears the error and back-off.
   var failedFolders = Set<UUID>()
-  // Odstup jedné složky po chybě serveru (Retry-After, jinak minuta); ostatní složky se stahují dál.
+  // Back-off of one folder after a server error (Retry-After, otherwise a minute); other folders keep downloading.
   var folderRetryAt = [UUID: Date]()
-  // Čerstvý stav tarifu z /me (pozastavená synchronizace).
+  // Fresh plan state from /me (paused sync).
   var onAccess: ((CloudAccess?, Date) -> Void)?
-  // Poslední stav tarifu a spravovaných týmů z /me pro aktivní účet.
+  // Last plan state and managed teams from /me for the active account.
   var access: (owner: UUID, cloud: CloudAccess?, teams: [CloudLibraryRef])?
-  /// Periodická synchronizace počká do tohoto času (Retry-After a backoff).
+  /// Periodic sync waits until this time (Retry-After and back-off).
   var retryAt = Date.distantPast
   var failures = 0
   var onUnauthorized: ((String) -> Void)?
   var onDeviceForbidden: ((String) -> Void)?
-  /// Kdy se naposledy kontroloval detail relace chybějící v seznamech (ID relace → čas).
-  /// Nerozhodnuté relace jdou na konec fronty, aby jich 20 neblokovalo kontrolu ostatních.
+  /// When the detail of a session missing from the lists was last checked (session ID → time).
+  /// Undecided sessions go to the end of the queue so 20 of them do not block checking the others.
   var orphanChecks: [String: Date] = [:]
-  /// Odstup opakovaného koše podle ID relace (jen v paměti; po spuštění appky se koš zkusí hned).
+  /// Back-off of a repeated trash by session ID (in memory only; after app launch the trash is tried right away).
   var trashRetry: [String: (count: Int, next: Double)] = [:]
   var onTrashedQuietly: ((SessionRecord, Topic) -> Void)?
-  /// Systémové oznámení o relacích smazaných po konci předplatného.
+  /// System notification about sessions deleted after the subscription ended.
   var onRetained: ((Topic) -> Void)?
-  /// Upozornění: jednorázové zprávy a živý stav zadržených mazání (zmizí po vyřešení).
+  /// Notices: one-time messages and the live state of held deletions (gone once resolved).
   var notices: [String] {
     messages + missingRoots.map { LF("common.localDirectoryFolderMissing", $0.displayName) }
       + unmountedRoots.map { LF("cloud.folders.diskFolderNotConnected", $0.displayName) }
@@ -162,17 +162,16 @@ final class CloudFolders {
           $0.1)
       }
   }
-  /// Totožnost zadržené dávky; nová dávka se ptá znovu.
+  /// Identity of the held batch; a new batch asks again.
   func heldBatch(_ topic: Topic) -> String {
     SessionIndex.shared.all.filter { $0.held == true && Self.inFolder($0, topic) }.map(\.id).sorted().joined(
       separator: ",")
   }
-  /// Záznam indexu patří do složky (a do jejího adresáře; stejnou týmovou složku můžou mít dva účty).
+  /// The index record belongs to the folder (and to its directory; two accounts can have the same team folder).
   static func inFolder(_ record: SessionRecord, _ topic: Topic) -> Bool {
     record.folder == topic.cloudFolderID?.uuidString.lowercased()
       && (topic.folder.isEmpty || record.base == nil || record.base == SessionIndex.key(topic.destination))
   }
-  /// Záznam patří aktivnímu účtu.
   func mine(_ record: CloudFolderRecord) -> Bool {
     account.map { record.account == $0.0 && record.origin == $0.1 } ?? false
   }
@@ -180,18 +179,18 @@ final class CloudFolders {
     mine(record) && record.id == topic.cloudFolderID && record.owner == topic.cloudOwnerID
       && record.origin == topic.cloudOrigin
   }
-  /// Osobní a týmové složky aktivního účtu; osobní první, jinak pořadí katalogu.
+  /// Personal and team folders of the active account; personal first, otherwise catalog order.
   var topics: [Topic] {
     let list = records.filter { mine($0) && $0.remoteDeleted != true && $0.unavailable != true && $0.stopped != true }
     return (list.filter { !$0.isTeam } + list.filter(\.isTeam)).map(\.topic)
   }
-  /// Složky smazané na webu, které mají místní adresář.
+  /// Folders deleted on the web that have a local directory.
   var deletedRemotely: [CloudFolderRecord] {
     records.filter { mine($0) && $0.remoteDeleted == true && $0.unavailable != true }
   }
-  /// Složka aktivního účtu skrytá po ztrátě přístupu k týmu.
+  /// Folder of the active account hidden after losing access to the team.
   func isUnavailable(_ topic: Topic) -> Bool { records.contains { matches($0, topic) && $0.unavailable == true } }
-  /// Název a typ složky podle ID pro hlášky fronty.
+  /// Folder name and kind by ID for queue messages.
   func folderInfo(_ id: UUID) -> (name: String, team: Bool, owner: UUID)? {
     records.first { mine($0) && $0.id == id }.map { ($0.topic.displayName, $0.isTeam, $0.owner) }
   }
@@ -248,14 +247,14 @@ final class CloudFolders {
     try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
     records = updated
   }
-  /// Ostatní složky pro kontrolu adresáře; lokální přesunuté do cloudu se nepočítají.
+  /// Other folders for the directory check; local folders moved to the cloud do not count.
   var otherTopics: [Topic] { localTopics().filter { !migratedLocalIDs.contains($0.id) } + allTopics }
-  /// `namedAfter`: appka adresář pojmenovala podle složky (přejmenování na webu ho pak přejmenuje); jinak ho vybral uživatel.
+  /// `namedAfter`: the app named the directory after the folder (a rename on the web then renames it); otherwise the user chose it.
   func setFolder(_ topic: Topic, path: String, namedAfter: String? = nil) throws {
     guard let i = records.firstIndex(where: { matches($0, topic) && $0.unavailable != true }) else {
       throw CloudFailure.invalid
     }
-    // Nový adresář nesmí ležet v jiné složce ani ji obsahovat.
+    // The new directory must not lie inside another folder or contain one.
     if !path.isEmpty {
       try Topics.validateDestination(
         records[i].topic, folder: URL(fileURLWithPath: path, isDirectory: true), among: otherTopics)
@@ -267,7 +266,7 @@ final class CloudFolders {
     updated[i].namedAfter = path.isEmpty ? nil : namedAfter
     try persist(updated)
   }
-  /// Katalog aktivního účtu. `libraries` z /me; nil (starší server) znamená jen osobní library.
+  /// Catalog of the active account. `libraries` from /me; nil (older server) means the personal library only.
   func accept(_ folders: [CloudFolderRecord], libraries: [CloudLibraryRef]? = nil) throws {
     guard let account else { throw CloudFailure.invalid }
     let teams = Dictionary(
@@ -286,7 +285,7 @@ final class CloudFolders {
     var renamed: [(CloudFolderRecord, String)] = []
     for var folder in folders {
       let previous = records.first(where: { mine($0) && $0.id == folder.id && $0.owner == folder.owner })
-      // Adresář pojmenovaný podle starého názvu (i odložené přejmenování z dřívější synchronizace).
+      // Directory named after the old name (also a deferred rename from an earlier sync).
       if let previous, !previous.folder.isEmpty, let named = Self.namedAfter(previous), named != folder.name {
         renamed.append((previous, folder.name))
       }
@@ -299,7 +298,7 @@ final class CloudFolders {
       folder.stopped = previous?.stopped
       folder.accountID = account.0
       folder.unavailable = nil
-      // Týmová složka: chybějící název a role se doplní z /me.
+      // Team folder: a missing name and role are filled in from /me.
       if let team = teams[folder.owner] {
         folder.ownerKind = LibraryKind.team.rawValue
         folder.ownerName = folder.ownerName ?? team.name
@@ -314,7 +313,7 @@ final class CloudFolders {
     }
     for var previous in records
     where mine(previous) && !folders.contains(where: { $0.id == previous.id && $0.owner == previous.owner }) {
-      // Tým zmizel z /me: záznam zůstává skrytý i s mapováním, nic se nemaže ani nepřesouvá.
+      // The team disappeared from /me: the record stays hidden with its mapping; nothing is deleted or moved.
       if previous.owner != account.0 && teams[previous.owner] == nil {
         if previous.unavailable != true { lost.append(previous) }
         previous.accountID = account.0
@@ -322,7 +321,7 @@ final class CloudFolders {
         updated.append(previous)
         continue
       }
-      // Na webu smazaná složka s místním adresářem čeká na rozhodnutí, nic se nemaže.
+      // A folder deleted on the web with a local directory waits for a decision; nothing is deleted.
       if !previous.folder.isEmpty {
         previous.remoteDeleted = true
         previous.unavailable = nil
@@ -333,7 +332,7 @@ final class CloudFolders {
     }
     try persist(updated)
     for (previous, name) in renamed { followRename(previous, to: name) }
-    // Na webu smazaná složka, kterou tento Mac přestal synchronizovat: lokální kopie už není její kopií.
+    // A folder deleted on the web that this Mac stopped syncing: the local copy is no longer its copy.
     if !gone.isEmpty {
       var local = storedLocal()
       var changed = false
@@ -351,7 +350,7 @@ final class CloudFolders {
       }
       if changed { try saveLocal(local) }
     }
-    // Rozpracované detekce mazání se zahodí, aby se po návratu do týmu nic neodvodilo ze staré doby.
+    // Pending deletion detections are dropped so nothing is derived from the old state after returning to the team.
     if !lost.isEmpty {
       let index = SessionIndex.shared
       index.batch {
@@ -369,7 +368,7 @@ final class CloudFolders {
     }
   }
   func localCopy(_ record: CloudFolderRecord) -> Topic {
-    // Týmovou složku mohou mít dva účty; její lokální kopie má v ID i účet.
+    // Two accounts can have a team folder; its local copy has the account in its ID too.
     var topic = Topic(
       id: "former-cloud:" + (record.isTeam ? record.account.uuidString.lowercased() + ":" : "")
         + record.id.uuidString.lowercased(), name: record.name, detail: record.description ?? "", folder: record.folder,
@@ -384,7 +383,7 @@ final class CloudFolders {
     topic.defaultTitle = record.defaultTitle
     return topic
   }
-  // Lokální složky dříve přesunuté do cloudu se stejným adresářem nahradí nová lokální kopie.
+  // Local folders moved to the cloud earlier with the same directory are replaced by the new local copy.
   func superseded(_ record: CloudFolderRecord, _ list: [Topic]) -> Set<String> {
     let ids = Set(record.migratedLocalIDs ?? [])
     let target = try? Topics.checkedDestination(record.folder)
@@ -403,12 +402,12 @@ final class CloudFolders {
       }
     }
   }
-  /// Po odhlášení se cloudové složky účtu stanou lokálními; adresáře, soubory i index zůstávají.
-  /// Skryté týmové složky zůstávají záznamem, aby po návratu do týmu navázaly.
+  /// After signing out, the account's cloud folders become local; directories, files and the index stay.
+  /// Hidden team folders stay as a record so they continue after returning to the team.
   @discardableResult func convertToLocal(owner: UUID, origin: String, only: Set<UUID>? = nil) throws -> [String: String]
   {
     guard readable else { throw CloudFailure.invalid }
-    // Při odhlášení zůstávají týmové složky skrytým záznamem s mapováním; po přihlášení navážou bez reconnectu.
+    // On sign-out team folders stay as a hidden record with the mapping; after signing in they continue without a reconnect.
     let chosen = records.filter { record in
       record.account == owner && record.origin == origin && record.unavailable != true && record.stopped != true
         && (only.map { $0.contains(record.id) } ?? !record.isTeam)
@@ -431,12 +430,12 @@ final class CloudFolders {
     NotificationCenter.default.post(name: .cloudFoldersChanged, object: nil)
     return mapping
   }
-  /// Na webu smazaná složka zůstane jako lokální.
+  /// A folder deleted on the web stays as local.
   @discardableResult func keepDeleted(_ id: UUID) throws -> [String: String] {
     guard let record = deletedRemotely.first(where: { $0.id == id }) else { return [:] }
     return try convertToLocal(owner: record.account, origin: record.origin, only: [id])
   }
-  /// Na webu smazaná složka se přesune do Koše v macOS.
+  /// A folder deleted on the web is moved to the macOS Trash.
   func discardDeleted(_ id: UUID) throws {
     guard let record = deletedRemotely.first(where: { $0.id == id }) else { return }
     try recycleFolder(record.folder)
@@ -445,9 +444,9 @@ final class CloudFolders {
     try persist(without([record]))
     NotificationCenter.default.post(name: .cloudFoldersChanged, object: nil)
   }
-  /// Cloudové složky, jejichž místní adresář zmizel; oznámení platí, dokud adresář chybí.
+  /// Cloud folders whose local directory vanished; the notice applies while the directory is missing.
   var missingRoots: [Topic] { missingRecords.filter { !Topics.volumeMissing($0.folder) }.map(\.topic) }
-  /// Složky na nepřipojeném disku: jen oznámení, adresář se nevytváří ani nezapomíná.
+  /// Folders on an unmounted disk: only a notice, the directory is neither created nor forgotten.
   var unmountedRoots: [Topic] { missingRecords.filter { Topics.volumeMissing($0.folder) }.map(\.topic) }
   private var missingRecords: [CloudFolderRecord] {
     records.filter {
@@ -456,7 +455,7 @@ final class CloudFolders {
     }
   }
   func isMissing(_ topic: Topic) -> Bool { records.contains { matches($0, topic) && $0.missingRoot == true } }
-  /// Složka odpojená na tomto Macu se znovu nenabízí k namapování.
+  /// A folder detached on this Mac is not offered for mapping again.
   func isDetached(_ topic: Topic) -> Bool { records.contains { matches($0, topic) && $0.detached == true } }
   func markMissing(_ topic: Topic, _ value: Bool) throws {
     guard let i = records.firstIndex(where: { matches($0, topic) }), (records[i].missingRoot == true) != value else {
@@ -467,7 +466,7 @@ final class CloudFolders {
     try persist(updated)
     NotificationCenter.default.post(name: .cloudFoldersChanged, object: nil)
   }
-  /// Zapomene místní stav zmizelého adresáře; data na serveru zůstávají.
+  /// Forgets the local state of a vanished directory; data on the server stays.
   private func forget(_ topic: Topic) {
     guard let id = topic.cloudFolderID, !topic.folder.isEmpty, let base = try? Topics.checkedDestination(topic.folder)
     else { return }
@@ -477,10 +476,10 @@ final class CloudFolders {
       index.clearRoot(base)
     }
   }
-  /// Stáhnout znovu: prázdný adresář a nové stažení všech relací.
+  /// Download Again: an empty directory and a new download of all sessions.
   func redownload(_ topic: Topic) throws {
     guard isMissing(topic), !topic.folder.isEmpty else { throw CloudFailure.invalid }
-    // Adresář se mezitím vrátil: jen se zruší stav, další synchronizace ho porovná.
+    // The directory came back meanwhile: only the state is cleared; the next sync compares it.
     if !fm.fileExists(atPath: topic.folder) {
       try Topics.ensureVolume(topic.folder)
       forget(topic)
@@ -488,17 +487,17 @@ final class CloudFolders {
     }
     try markMissing(topic, false)
   }
-  /// Jiný adresář pro složku se zmizelým adresářem; starý stav se zapomene.
+  /// Another directory for a folder with a vanished directory; the old state is forgotten.
   func relocate(_ topic: Topic, path: String) throws {
     let old = try? Topics.checkedDestination(topic.folder)
     let new = try Topics.checkedDestination(path)
     try setFolder(topic, path: path)
-    // Přesunutý adresář (stejná identita nebo známé relace uvnitř) si index ponechá; jinak nové stažení.
+    // A moved directory (same identity or known sessions inside) keeps the index; otherwise a new download.
     if let old, !Topics.sameDestination(old, new) { if !rebase(topic, from: old, to: new) { forget(topic) } }
     NotificationCenter.default.post(name: .cloudFoldersChanged, object: nil)
   }
-  /// Název, podle kterého appka pojmenovala adresář složky. Mapování z doby před `namedAfter`:
-  /// adresář přímo ve výchozí nadřazené složce cloudu s názvem podle složky.
+  /// Name the app named the folder directory after. Mappings from before `namedAfter`:
+  /// a directory directly in the default cloud parent folder named after the folder.
   static func namedAfter(_ record: CloudFolderRecord) -> String? {
     if let named = record.namedAfter { return named }
     guard let root = FolderDialogs.cloudRoot, !record.folder.isEmpty else { return nil }
@@ -506,9 +505,9 @@ final class CloudFolders {
     return SessionIndex.key(dir.deletingLastPathComponent()) == SessionIndex.key(root)
       && dir.lastPathComponent == FolderDialogs.folderName(record.name) ? record.name : nil
   }
-  /// Na webu přejmenovaná složka: adresář, který appka pojmenovala podle složky, se přejmenuje i s obsahem
-  /// (soubory, které appka nenahrává, jdou s ním). Adresář vybraný uživatelem zůstává, mění se jen název složky.
-  /// Při otevřené relaci, chybějícím disku nebo chybě zůstane adresář beze změny a zkusí se při další synchronizaci.
+  /// Folder renamed on the web: a directory the app named after the folder is renamed with its content
+  /// (files the app does not upload go with it). A directory the user chose stays; only the folder name changes.
+  /// With an open session, a missing disk or an error the directory stays unchanged and is retried on the next sync.
   func followRename(_ previous: CloudFolderRecord, to name: String) {
     guard previous.stopped != true, previous.remoteDeleted != true, previous.unavailable != true,
       !previous.folder.isEmpty, let named = Self.namedAfter(previous)
@@ -519,13 +518,13 @@ final class CloudFolders {
     func record() -> CloudFolderRecord? {
       records.first(where: { $0.id == previous.id && $0.owner == previous.owner && $0.accountID == previous.accountID })
     }
-    // Jen název, který appka dala (případně s příponou " 2" při kolizi); jinak adresář přejmenoval uživatel.
+    // Only a name the app gave (possibly with a " 2" suffix on a collision); otherwise the user renamed the directory.
     let current = old.lastPathComponent
     guard current == was || (current.hasPrefix(was + " ") && Int(current.dropFirst(was.count + 1)) != nil) else {
       if let r = record() { try? setFolder(r.topic, path: r.folder) }
       return
     }
-    // Stejný název adresáře (jiný jen mimo povolené znaky): jen se zapamatuje nový název.
+    // Same directory name (differs only outside allowed characters): only the new name is remembered.
     if current == fresh {
       if let r = record() { try? setFolder(r.topic, path: r.folder, namedAfter: name) }
       return
@@ -534,7 +533,7 @@ final class CloudFolders {
     var directory: ObjCBool = false
     guard fm.fileExists(atPath: old.path, isDirectory: &directory), directory.boolValue else { return }
     let parent = old.deletingLastPathComponent()
-    // Změna jen velikosti písmen: na APFS bez rozlišení velikosti je cíl tentýž adresář, přípona by nedávala smysl.
+    // Case-only change: on case-insensitive APFS the target is the same directory, a suffix would make no sense.
     let sameName =
       current.precomposedStringWithCanonicalMapping.lowercased()
       == fresh.precomposedStringWithCanonicalMapping.lowercased()
@@ -552,8 +551,8 @@ final class CloudFolders {
     guard let r = record() else { return }
     do {
       try relocate(r.topic, path: target.path)
-      // Stejný adresář (jen jiná velikost písmen) relocate nepřepíše a klíč staré cesty se po přejmenování
-      // vyhodnotí jako nový; kořen záznamů se přepíše podle klíčů zachycených před přejmenováním.
+      // relocate does not rewrite the same directory (only a different case), and the old path key is treated as new
+      // after the rename; the record root is rewritten by the keys captured before the rename.
       if sameName, from != to, let id = r.topic.cloudFolderID?.uuidString.lowercased() {
         index.batch {
           for record in index.all where record.base == from && record.folder == id {
@@ -566,12 +565,12 @@ final class CloudFolders {
       }
       if let moved = record() { try? setFolder(moved.topic, path: moved.folder, namedAfter: name) }
     } catch {
-      // Nový adresář nejde použít (kolize s jinou složkou): vše zpět.
+      // The new directory cannot be used (collision with another folder): everything goes back.
       if rename(target.path, old.path) == 0, from != to { index.movePaths(from: to, to: from) }
       NSLog("Cloud folder directory rename reverted: %@", error.localizedDescription)
     }
   }
-  /// Přepíše záznamy indexu na nový kořen, pokud jde o tentýž přesunutý adresář.
+  /// Rewrites the index records to the new root if it is the same moved directory.
   private func rebase(_ topic: Topic, from old: URL, to new: URL) -> Bool {
     guard let id = topic.cloudFolderID else { return false }
     let index = SessionIndex.shared

@@ -10,9 +10,9 @@ struct CloudJob: Codable {
   let sessionID: UUID
   var manifest: CloudManifest
   var manifestDigest: String?
-  // Texty stažené relace jako základ tříčestného sloučení při doplnění.
+  // Texts of the downloaded session as the base of the three-way merge when adding images.
   var base: CloudLibrary.CloudEdit.Fields? = nil
-  // Přílohy kontextu nových snímků s hashi; nahrají se po commitu relace.
+  // Context attachments of the new screenshots with hashes; uploaded after the session commit.
   var attachments: [CloudAttachment]? = nil
 }
 struct RemoteSession: Decodable {
@@ -38,36 +38,36 @@ final class CloudLibrary {
   private(set) var syncing = false
   var connecting = false
   var retryAt = Date.distantPast
-  // Retry-After sdílení platí jen pro účet a origin, pro který přišel.
+  // Share Retry-After applies only to the account and origin it came for.
   var shareRetry: (account: String, until: Date)?
   var nextPoll = Date.distantPast
   var lastError: String?
-  // Chyby tarifu (402, 413 billing_storage_limit) hlásíme hned po uložení, ne jen v okně cloudu.
+  // Plan errors (402, 413 billing_storage_limit) are reported right after saving, not only in the cloud window.
   var onQuotaFailure: ((CloudFailure) -> Void)?
-  // Fronta prošla bez chyby; upozornění na tarif nebo úložiště zmizí.
+  // The queue passed without an error; the plan or storage warning goes away.
   var onDrained: (() -> Void)?
-  // Osobní úloha se nahrála a osobní knihovna nečeká; osobní upozornění zmizí i při blokovaném týmu.
+  // A personal job was uploaded and the personal library is not waiting; the personal warning goes away even with a blocked team.
   var onPersonalRecovered: (() -> Void)?
-  // 403 device_forbidden při nahrávání; aplikace naplánuje ověření stavu zařízení.
+  // 403 device_forbidden while uploading; the app schedules a device state check.
   var onDeviceForbidden: ((String) -> Void)?
-  // Čerstvý stav tarifu z /me při každém průchodu fronty.
+  // Fresh plan state from /me on every queue pass.
   var onAccess: ((UUID, CloudAccess?, Date) -> Void)?
-  /// Ruční Nahrát teď nečeká na odstup po chybě tarifu nebo úložiště.
+  /// A manual Upload Now does not wait for the back-off after a plan or storage error.
   func retryNow() {
     retryAt = .distantPast
     cooldowns.removeAll()
   }
-  /// Knihovna úlohy podle vlastníka složky; tarif a kapacita platí pro každou zvlášť.
+  /// Library of a job by folder owner; plan and capacity apply to each separately.
   enum Library: Hashable {
     case personal
     case team(UUID)
     case unknown(UUID)
     case edit(UUID)
   }
-  // Odstup po chybě tarifu nebo úložiště pro jednotlivé knihovny; platí jen pro účet, který ho dostal.
+  // Back-off after a plan or storage error per library; applies only to the account that got it.
   var cooldowns: [Library: Date] = [:]
   private var cooldownAccount: UUID?
-  /// Některá týmová (nebo neznámá) knihovna čeká po chybě tarifu nebo úložiště.
+  /// Some team (or unknown) library waits after a plan or storage error.
   var teamBlocked: Bool {
     activeCooldowns.contains {
       if case .team = $0.key { return true }
@@ -75,13 +75,13 @@ final class CloudLibrary {
       return false
     }
   }
-  // Odstupy jiného účtu neplatí ani pro zobrazení před dalším průchodem.
+  // Another account's back-offs do not apply, not even for display before the next pass.
   private var activeCooldowns: [Library: Date] {
     cooldownAccount == connection?.ownerID ? cooldowns.filter { $0.value > now() } : [:]
   }
-  /// Do kdy knihovna čeká po chybě tarifu nebo úložiště.
+  /// Until when the library waits after a plan or storage error.
   func cooldown(_ library: Library) -> Date? { activeCooldowns[library] }
-  // Blokovaná je jen knihovna, která ještě má čekající úlohu nebo úpravu.
+  // Only a library that still has a waiting job or edit is blocked.
   private var anyLibraryBlocked: Bool {
     let active = activeCooldowns
     guard !active.isEmpty else { return false }
@@ -136,30 +136,30 @@ final class CloudLibrary {
       return (directory, job)
     }
   }
-  /// Rozpracované doplnění relace, které ještě není potvrzené serverem.
+  /// An addition to a session not yet confirmed by the server.
   func hasPending(_ id: UUID) -> Bool {
     jobs().contains { $0.1.sessionID == id } || edits().contains { $0.1.sessionID == id }
   }
-  /// Server odmítl štítky; soubor relace má zůstat místní.
+  /// The server rejected tags; the session file stays local.
   var onTagsRejected: ((UUID, TagChange) -> Void)?
-  /// Odložení se nezapsalo: položka zůstává ve frontě s odstupem a hláška to říká.
+  /// Parking failed: the item stays in the queue with a back-off and the message says so.
   static func unparkedReason(_ title: String, _ error: Error) -> String {
     LF(
       "cloud.library.changeSessionNotUploaded", title,
       (error as? CloudFailure)?.message ?? error.localizedDescription)
   }
-  /// Relace, jejichž úprava se právě odesílá (PATCH nebo načtení pro sloučení).
+  /// Sessions whose edit is being sent (PATCH or loading for a merge).
   var editsInFlight = Set<UUID>()
   var onEditConflict: ((UUID, CloudEdit.Fields) -> Void)?
   func pendingExtension(_ id: UUID) -> Bool {
     jobs().contains { $0.1.sessionID == id && $0.1.manifest.base_images != nil }
   }
-  /// Název a typ složky pro hlášky; výchozí z katalogu cloudových složek.
+  /// Folder name and kind for messages; defaults to the cloud folder catalog.
   var folderInfo: (UUID) -> (name: String, team: Bool, owner: UUID)? = { CloudFolders.shared.folderInfo($0) }
   private func teamFolder(_ job: CloudJob) -> String? {
     job.manifest.folder_id.flatMap { folderInfo($0) }.flatMap { $0.team ? $0.name : nil }
   }
-  /// Důvod odložení úlohy nahrávání (Odložené…).
+  /// Reason for parking an upload job (Parked…).
   private func uploadParkReason(_ cause: OutboxParkCause, _ job: CloudJob) -> String {
     switch cause {
     case .folderRequired: return L("cloud.library.sessionWithoutCloudFolder")
@@ -186,14 +186,14 @@ final class CloudLibrary {
       return L("cloud.library.sessionCantExtendedCloud")
     }
   }
-  // Bez záznamu složky vlastníka neznáme; úloha nesmí spadnout do osobní knihovny.
+  // Without a folder record the owner is unknown; the job must not fall into the personal library.
   private func library(_ job: CloudJob) -> Library {
     guard let folder = job.manifest.folder_id, let info = folderInfo(folder) else {
       return .unknown(job.manifest.folder_id ?? job.sessionID)
     }
     return info.team ? .team(info.owner) : .personal
   }
-  // Počet chyb jednotlivých úloh a jejich odstup; jedna vadná úloha neblokuje ostatní.
+  // Failure count of each job and its back-off; one bad job does not block the others.
   private struct Failure: Codable {
     var count = 0
     var permanent = 0
@@ -205,7 +205,7 @@ final class CloudLibrary {
   private func failures() -> [String: Failure] {
     (try? Data(contentsOf: failuresFile)).flatMap { try? JSONDecoder().decode([String: Failure].self, from: $0) } ?? [:]
   }
-  /// Nezapsané čítače chyb znamenají opakování bez odstupu; selhání se zaloguje.
+  /// Unsaved failure counters mean retries without back-off; the failure is logged.
   private func saveFailures(_ value: [String: Failure]) {
     if value.isEmpty {
       bestEffort("outbox failure counters removal") {
@@ -222,7 +222,7 @@ final class CloudLibrary {
     var all = failures()
     if all.removeValue(forKey: key) != nil { saveFailures(all) }
   }
-  /// Mazání příloh má odstup po souboru fronty (relace a účet); odložení nebo zahození položky ruší odstupy relace ve všech účtech.
+  /// Deleting attachments backs off per queue file (session and account); parking or dropping an item clears the session's back-offs in all accounts.
   func clearRemovalFailures(_ session: String) {
     var all = failures()
     let keys = all.keys.filter { $0 == "removal:" + session || $0.hasPrefix("removal:" + session + "-") }
@@ -232,7 +232,7 @@ final class CloudLibrary {
   }
   func removalKey(_ file: URL) -> String { "removal:" + file.deletingPathExtension().lastPathComponent }
   func deferred(_ key: String) -> Bool { (failures()[key]?.next ?? 0) > now().timeIntervalSince1970 }
-  /// Počet neúspěšných pokusů úlohy relace (pro zobrazení a testy).
+  /// Number of failed attempts of a session job (for display and tests).
   func failureCount(_ id: UUID) -> Int {
     let lower = id.uuidString.lowercased()
     return (failures()["job:" + lower]?.count ?? 0) + (failures()["edit:" + lower]?.count ?? 0)
@@ -240,14 +240,14 @@ final class CloudLibrary {
   enum FailureKind { case permanent, timeout, transient, stop }
   static func classify(_ error: Error) -> FailureKind {
     if let failure = error as? CloudFailure {
-      // Přístup, tarif, plné úložiště a rate limit zastaví úlohu; tarif a úložiště pak sync blokuje jen pro její knihovnu.
+      // Access, plan, full storage and rate limit stop the job; plan and storage then block sync only for its library.
       if [401, 403, 429].contains(failure.status) || failure.isQuota { return .stop }
       if [400, 413, 415].contains(failure.status) || failure.invalidResponse { return .permanent }
       return .transient
     }
     if let failure = error as? URLError {
       if failure.code == .timedOut { return .timeout }
-      // Celou frontu zastaví jen výpadek připojení; ostatní síťové chyby jsou chybou úlohy.
+      // Only a lost connection stops the whole queue; other network errors are job errors.
       let offline: [URLError.Code] = [
         .notConnectedToInternet, .networkConnectionLost, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed,
         .internationalRoamingOff, .dataNotAllowed,
@@ -256,9 +256,8 @@ final class CloudLibrary {
     }
     return .transient
   }
-  /// Zapíše chybu úlohy s odstupem; vrací, zda zastavit frontu a zda úlohu odložit.
-  /// Odmítnutá položka, kterou se nepodařilo odložit: zůstane ve frontě s odstupem (bez ohledu na druh chyby a počet pokusů),
-  /// aby se nevracela při každé synchronizaci.
+  /// A rejected item that could not be parked stays in the queue with a back-off (regardless of error kind and attempt count),
+  /// so it does not come back on every sync.
   func holdUnparked(_ error: Error, key: String) {
     var all = failures()
     var entry = all[key] ?? Failure()
@@ -270,6 +269,7 @@ final class CloudLibrary {
     all[key] = entry
     saveFailures(all)
   }
+  /// Records a job error with a back-off; returns whether to stop the queue and whether to park the job.
   func noteFailure(_ error: Error, key: String) -> (stop: Bool, park: Bool) {
     let kind = Self.classify(error)
     if kind == .stop { return (true, false) }
@@ -281,21 +281,21 @@ final class CloudLibrary {
     entry.message = (error as? CloudFailure)?.message ?? error.localizedDescription
     let backoff = min(3600, 30 * pow(2, Double(min(entry.count, 8) - 1)))
     entry.next = now().timeIntervalSince1970 + max((error as? CloudFailure)?.retryAfter ?? 0, backoff)
-    // Příliš velký požadavek (413 mimo kvótu) se opakováním nespraví; odloží se hned.
+    // A too-large request (413 outside the quota) will not succeed on retry; park it right away.
     let park = entry.permanent >= 3 || entry.timeouts >= 5 || (error as? CloudFailure)?.status == 413
     if park { all.removeValue(forKey: key) } else { all[key] = entry }
     saveFailures(all)
     return (false, park)
   }
   var drainFailure: String?
-  // Hláška tarifu nebo úložiště z tohoto průchodu; nezastaví frontu jako lastError.
+  // Plan or storage message from this pass; does not stop the queue like lastError.
   var passQuota: String?
-  // Požadavek během běžícího průchodu se zopakuje hned po něm; volající počká na jeho konec.
+  // A request during a running pass is repeated right after it; the caller waits for it to finish.
   private var syncAgain = false
   private var syncWaiters: [CheckedContinuation<Void, Never>] = []
-  // Cloudové složky změněné nahráváním; po uložení se stáhnou. Úprava nebo mazání = všechny složky.
+  // Cloud folders changed by uploads; downloaded after saving. An edit or deletion = all folders.
   var uploadedFolders = Set<UUID>(), changedAll = false
-  /// nil = stáhnout všechny složky.
+  /// nil = download all folders.
   func takeChangedFolders() -> Set<UUID>? {
     defer {
       uploadedFolders = []
@@ -309,12 +309,12 @@ final class CloudLibrary {
       await withCheckedContinuation { syncWaiters.append($0) }
       return
     }
-    // Opakuje se jen při zbývající práci; průchod mohl nové úlohy nahrát sám.
+    // Repeats only while work remains; the pass may have uploaded new jobs itself.
     repeat {
       syncAgain = false
       await syncPass()
     } while syncAgain && pendingCount > 0
-    // Čekající volající pokračují až po posledním průchodu, aby nestahovali relace před AI názvem.
+    // Waiting callers continue only after the last pass, so they do not download sessions before the AI title.
     let waiting = syncWaiters
     syncWaiters = []
     for waiter in waiting { waiter.resume() }
@@ -327,7 +327,7 @@ final class CloudLibrary {
       cooldowns.removeAll()
       cooldownAccount = owner
     }
-    // Všechny čekající úlohy patří knihovnám s odstupem: průchod by nic nenahrál.
+    // All waiting jobs belong to libraries with a back-off: the pass would upload nothing.
     let waiting = jobs()
     let waitingEdits = edits()
     if !(waiting.isEmpty && waitingEdits.isEmpty), removals().isEmpty,
@@ -346,7 +346,7 @@ final class CloudLibrary {
       syncing = false
       didChange?()
     }
-    // Hlášení tarifu přijdou až po průchodu, aby modální dialog nepozdržel ostatní knihovny.
+    // Plan reports come only after the pass, so a modal dialog does not hold up other libraries.
     var reports: [CloudFailure] = []
     var personalUploaded = false
     var personalBlocked = false
@@ -354,7 +354,7 @@ final class CloudLibrary {
       if personalUploaded && !personalBlocked && cooldown(.personal) == nil { onPersonalRecovered?() }
       for report in reports { onQuotaFailure?(report) }
     }
-    // Čekání na AI názvy běží souběžně s dalšími úlohami; průchod skončí až po nich, i po chybě.
+    // Waiting for AI titles runs alongside other jobs; the pass ends only after them, even after an error.
     var titles: [Task<Void, Never>] = []
     do {
       let requestedAt = Date()
@@ -364,18 +364,18 @@ final class CloudLibrary {
       onAccess?(owner, current.cloud, requestedAt)
       var rebased: [UUID: Int] = [:]
       var tried = Set<String>()
-      // Fronta se po každé úloze čte znovu; neúspěšná, odložená a blokovaná úloha se v tomto průchodu přeskočí.
+      // The queue is reread after each job; a failed, parked or blocked job is skipped in this pass.
       while let (directory, original) = jobs().first(where: {
         !tried.contains($0.0.lastPathComponent) && !deferred("job:" + $0.0.lastPathComponent)
           && cooldown(library($0.1)) == nil
       }) {
         let key = "job:" + directory.lastPathComponent
-        // Složka, kterou tento Mac přestal synchronizovat: nic se neodešle, položka zůstane odložená.
+        // A folder this Mac stopped syncing: nothing is sent, the item stays parked.
         if stopped(original.manifest.folder_id, original.sessionID) {
           parkJobOrHold(directory, original, reason: Self.stoppedFailure.message, report: false)
           continue
         }
-        // Starší úloha bez složky by server odmítl, proto se odloží.
+        // The server would reject an older job without a folder, so it is parked.
         if original.manifest.folder_id == nil && original.manifest.base_images == nil {
           parkJobOrHold(
             directory, original, reason: L("cloud.library.sessionWithoutCloudFolder"))
@@ -385,7 +385,7 @@ final class CloudLibrary {
           if let title = try await upload(directory, original, endpoint: endpoint, connection: c, owner: owner) {
             titles.append(title)
           }
-          // Úloha, kterou se nepodařilo odložit (odmítnuté video), zůstala ve frontě se svým odstupem.
+          // A job that could not be parked (rejected video) stayed in the queue with its back-off.
           if !fm.fileExists(atPath: directory.path) {
             clearFailure(key)
             if library(original) == .personal { personalUploaded = true }
@@ -396,11 +396,11 @@ final class CloudLibrary {
             for: error, operation: .upload(addition: addition, team: teamFolder(original) != nil))
           {
           case .rebase where rebased[original.sessionID, default: 0] < 3:
-            // Relace se mezitím změnila jinde: texty se sloučí a nové snímky přesunou za cizí.
+            // The session changed elsewhere meanwhile: texts are merged and new screenshots move after the others.
             rebased[original.sessionID, default: 0] += 1
             do { try await rebase(directory, original, endpoint: endpoint, token: c.token) } catch {
               tried.insert(directory.lastPathComponent)
-              // Chyba načtení relace pro sloučení rozhoduje stejná tabulka (ověřená 404 doplnění odloží).
+              // An error loading the session for the merge goes through the same table (a verified 404 of an addition parks).
               if case .park(let cause) = OutboxPolicy.disposition(
                 for: error, operation: .upload(addition: addition, team: teamFolder(original) != nil))
               {
@@ -410,7 +410,7 @@ final class CloudLibrary {
               }
             }
           case .toFolderRoot where original.manifest.subfolder_id != nil && original.manifestDigest == nil:
-            // Podsložka mezitím zmizela: relace se nahraje do kořene složky.
+            // The subfolder disappeared meanwhile: the session is uploaded to the folder root.
             var job = original
             job.manifest.subfolder_id = nil
             do {
@@ -420,22 +420,22 @@ final class CloudLibrary {
               if try jobFailed(error, key: key, directory: directory, job: original) { throw error }
             }
           case .park(let cause):
-            // Neodeslatelná úloha se odloží stranou (Odložené…), aby neblokovala frontu.
+            // A job that cannot be sent is parked aside (Parked…) so it does not block the queue.
             parkJobOrHold(directory, original, reason: uploadParkReason(cause, original))
           case .cooldown:
-            // Tarif nebo kapacita zastaví jen knihovnu úlohy; ostatní knihovny pokračují ve stejném průchodu.
+            // Plan or capacity stops only the job's library; other libraries go on in the same pass.
             let failure = CloudFailure.of(error)
             let owner = library(original)
             cooldowns[owner] = now().addingTimeInterval(max(900, failure.retryAfter) + Double.random(in: 0...2))
             var reported = failure
             switch owner {
             case .personal: break
-            // Tarif a kapacita týmové složky patří týmu; hláška ho jmenuje.
+            // Plan and capacity of a team folder belong to the team; the message names it.
             case .team:
               reported = failure.withMessage(
                 LF("cloud.library.teamFolder", teamFolder(original) ?? "", failure.message))
               reported.team = true
-            // Neznámý vlastník se nehlásí dialogem; zůstane jen ve stavu okna.
+            // An unknown owner is not reported in a dialog; it stays only in the window state.
             case .unknown, .edit: reported.team = true
             }
             if passQuota == nil || owner == .personal { passQuota = reported.message }
@@ -450,7 +450,7 @@ final class CloudLibrary {
       }
       for task in titles { await task.value }
       titles = []
-      // Úprava nebo mazání může změnit jakoukoli složku; plné stažení i při částečném úspěchu.
+      // An edit or deletion can change any folder; full download even on partial success.
       if !edits().isEmpty || !removals().isEmpty { changedAll = true }
       if !tagEdits().isEmpty { changedAll = true }
       try await sendTags(endpoint: endpoint, token: c.token)
@@ -458,7 +458,7 @@ final class CloudLibrary {
       try await sendRemovals(endpoint: endpoint, connection: c)
       if let parked = lastError { throw CloudFailure(parked) }
       if let failure = drainFailure {
-        // Úlohy s chybou čekají každá na svůj odstup; další průchod začne nejdřív u té nejbližší.
+        // Failed jobs each wait for their back-off; the next pass starts at the nearest one.
         lastError = failure
         let soonest = failures().values.map(\.next).min() ?? 0
         retryAt = max(now().addingTimeInterval(5), Date(timeIntervalSince1970: soonest))
@@ -477,7 +477,7 @@ final class CloudLibrary {
       if (error as? CloudFailure)?.isDeviceForbidden == true { onDeviceForbidden?(c.token) }
       lastError =
         (error as? CloudFailure)?.message ?? L("cloud.transferFailedLocalQueue")
-      // Tarif nebo úložiště mimo úlohu (úpravy, mazání) zastaví celou frontu na delší dobu.
+      // Plan or storage outside a job (edits, deletions) stops the whole queue for longer.
       let quota = (error as? CloudFailure)?.isQuota ?? false
       if quota, let failure = error as? CloudFailure { reports.append(failure) }
       let delay = max(quota ? 900 : 5, (error as? CloudFailure)?.retryAfter ?? 15)
@@ -485,7 +485,7 @@ final class CloudLibrary {
     }
   }
   static var aiTitleWait: UInt64 = 15_000_000_000
-  /// Složka nebo relace, jejíž synchronizaci tento Mac ukončil; nastavuje AppDelegate.
+  /// Folder or session whose sync this Mac ended; set by AppDelegate.
   var isStopped: ((UUID?, UUID) -> Bool)?
   func stopped(_ folder: UUID?, _ session: UUID) -> Bool { isStopped?(folder, session) ?? false }
   static var stoppedFailure: CloudFailure {

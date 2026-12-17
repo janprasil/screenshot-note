@@ -1,10 +1,10 @@
 import AppKit
 
-/// Důvod, proč se poznámky nenahrávají do cloudu.
+/// Why notes are not uploaded to the cloud.
 enum SyncBlock: String, CaseIterable {
   case revoked, trialEnded, subscriptionEnded, noPlan, storageFull
 
-  /// Stav osobního tarifu z /me; aktivní nebo neznámý stav nic neblokuje.
+  /// Personal plan state from /me; an active or unknown state blocks nothing.
   static func fromPlan(_ state: String?) -> SyncBlock? {
     switch state {
     case "trial_expired": return .trialEnded
@@ -46,7 +46,7 @@ enum SyncBlock: String, CaseIterable {
       )
     }
   }
-  /// Krátký důvod do menu a okna cloudu.
+  /// Short reason for the menu and the cloud window.
   var reason: String {
     switch self {
     case .revoked: return L("cloud.syncBlock.macDisconnected")
@@ -67,25 +67,25 @@ enum SyncBlock: String, CaseIterable {
   }
 }
 
-/// Upozornění na pozastavenou synchronizaci: menu, okno cloudu a jednorázový dialog.
-/// Volá se jen z hlavního vlákna (callbacky knihovny se přepínají na main).
+/// Notice of paused sync: menu, cloud window and a one-time dialog.
+/// Called only from the main thread (library callbacks switch to main).
 final class SyncBlockNotice {
   static let shared = SyncBlockNotice()
-  /// Jak dialog skončil; určuje, za jak dlouho se smí ukázat znovu.
+  /// How the dialog ended; decides how soon it may show again.
   enum Outcome { case primary, later, localOnlyDone, localOnlyCancelled, busy, localOnlyFailed }
   private var planDeniedAt: Date?, storageFullAt: Date?, failedOwner: UUID?
   private let defaults: UserDefaults, now: () -> Date
   var onReconnect: (() -> Void)?
-  /// Odpojí Mac; vrací chybu, když se odpojení nepovedlo.
+  /// Disconnects the Mac; returns an error when disconnecting failed.
   var onLocalOnly: (() -> String?)?
   init(defaults: UserDefaults = .standard, now: @escaping () -> Date = Date.init) {
     self.defaults = defaults
     self.now = now
   }
-  // Osobní knihovna po chybě tarifu čeká 15 minut; chyba platí, dokud další pokus neproběhne.
+  // The personal library waits 15 minutes after a plan error; the error applies until the next attempt runs.
   private func recent(_ date: Date?) -> Bool { date.map { now().timeIntervalSince($0) < 1200 } ?? false }
 
-  /// Jen osobní knihovna; týmová chyba má vlastní hlášku se jménem složky.
+  /// Personal library only; a team error has its own message with the folder name.
   func record(_ failure: CloudFailure, library: CloudLibrary = .shared) {
     record(failure, owner: library.connection?.ownerID)
   }
@@ -101,7 +101,7 @@ final class SyncBlockNotice {
     planDeniedAt = nil
     storageFullAt = nil
   }
-  /// /me spuštěné až po chybě: povolené nahrávání ruší zamítnutí tarifem; starší odpověď ne.
+  /// /me started only after the error: allowed upload clears the plan denial; an older response does not.
   func accessUpdated(_ access: CloudAccess?, requestedAt: Date) {
     if access?.upload_allowed == true, let denied = planDeniedAt, requestedAt > denied { planDeniedAt = nil }
   }
@@ -110,14 +110,14 @@ final class SyncBlockNotice {
       owner: library.connection?.ownerID, needsRepair: library.needsRepair, access: folders.personalCloudAccess,
       personal: folders.topics.contains { $0.cloudTeam != true })
   }
-  /// Rozhodnutí bez závislosti na knihovně a složkách (testy).
+  /// Decision without depending on the library and folders (tests).
   func block(owner: UUID?, needsRepair: Bool, access: CloudAccess?, personal: Bool) -> SyncBlock? {
     guard let owner else { return nil }
     if needsRepair { return .revoked }
     let failed = owner == failedOwner
-    // Čerstvá 402 platí, dokud ji nezruší novější /me nebo úspěšná fronta.
+    // A fresh 402 applies until a newer /me or a successful queue clears it.
     let denied = failed && recent(planDeniedAt)
-    // Proaktivně jen s osobní cloudovou složkou; čistě týmového uživatele osobní tarif neruší.
+    // Proactively only with a personal cloud folder; the personal plan does not bother a team-only user.
     if let access, !access.upload_allowed, let plan = SyncBlock.fromPlan(access.state), personal || denied {
       return plan
     }
@@ -125,9 +125,9 @@ final class SyncBlockNotice {
     if failed && recent(storageFullAt) { return .storageFull }
     return nil
   }
-  /// Má uživatel i týmové složky; ty osobní tarif neblokuje.
+  /// The user also has team folders; the personal plan does not block those.
   func hasTeamFolders(_ folders: CloudFolders = .shared) -> Bool { folders.topics.contains { $0.cloudTeam == true } }
-  /// Odpojení by zrušilo i týmové složky; placenému uživateli s plným úložištěm se nenabízí.
+  /// Disconnecting would also drop team folders; not offered to a paying user with full storage.
   func offersLocalOnly(_ block: SyncBlock, folders: CloudFolders = .shared) -> Bool {
     Self.offersLocalOnly(block, teams: hasTeamFolders(folders), plan: folders.personalCloudAccess?.state)
   }
@@ -145,7 +145,7 @@ final class SyncBlockNotice {
         NSImage.SymbolConfiguration(pointSize: 48, weight: .regular).applying(.init(hierarchicalColor: .systemOrange)))
     return alert
   }
-  /// Potvrzení odpojení: Odpojit a používat lokálně / Zrušit.
+  /// Disconnect confirmation: Disconnect and Use Locally / Cancel.
   static func localOnlyConfirmation() -> NSAlert {
     makeAlert(
       L("cloud.syncBlock.useScreenshotNoteLocally"),
@@ -156,12 +156,12 @@ final class SyncBlockNotice {
   static func planURL(_ library: CloudLibrary = .shared) -> URL? {
     library.connection.flatMap { CloudEndpoint($0.endpoint) }?.path("/settings/plan")
   }
-  // Odložení platí pro účet a origin, jiný účet se stejným problémem upozornění dostane.
+  // Snoozing applies to the account and origin; another account with the same problem still gets the notice.
   func snoozeKey(_ block: SyncBlock, endpoint: String?, owner: UUID?) -> String {
     "sync-block-snooze:" + block.rawValue + ":"
       + sessionFingerprint(Data(((endpoint ?? "") + (owner?.uuidString ?? "")).utf8))
   }
-  /// Kontrola běží každých 5 s, proto každé zavření dialogu bez odpojení odkládá.
+  /// The check runs every 5 s, so every dialog close without disconnecting snoozes.
   static func snooze(after outcome: Outcome) -> TimeInterval? {
     switch outcome {
     case .primary, .localOnlyFailed: return 3600
@@ -177,7 +177,7 @@ final class SyncBlockNotice {
     guard let interval = Self.snooze(after: outcome) else { return }
     defaults.set(now().addingTimeInterval(interval), forKey: snoozeKey(block, endpoint: endpoint, owner: owner))
   }
-  /// Dialog jednou za den na důvod a účet; `force` z menu ho ukáže vždy.
+  /// Dialog once a day per reason and account; `force` from the menu always shows it.
   func present(force: Bool = false, library: CloudLibrary = .shared) {
     guard let block = current(library: library) else { return }
     let endpoint = library.connection?.endpoint

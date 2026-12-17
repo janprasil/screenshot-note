@@ -1,6 +1,7 @@
 import Foundation
 
 extension CloudFolders {
+  /// The combined file is assembled from all active sessions; a hand-edited file is not overwritten.
   @MainActor func materializeCombined(
     _ items: [RemoteNoteList.Note], trashed: [RemoteNoteList.Note], topic: Topic, base: URL, endpoint: CloudEndpoint,
     token: String
@@ -14,20 +15,20 @@ extension CloudFolders {
     var refreshed = Set<String>()
     var relocated = Set<String>()
     var failure: Error?
-    // Štítky bloku, který v souboru zůstává; nové patří až novému bloku.
+    // Tags of a block that stays in the file; new ones belong to a new block only.
     var blockTags: [String: [String]?] = [:]
-    // Obrázky relace leží v assets/ vedle jejího společného souboru (kořen nebo podsložka).
+    // Session images are in assets/ next to its combined file (root or subfolder).
     func assetsOf(_ r: SessionRecord) -> URL { home(r, base: base).appendingPathComponent("assets", isDirectory: true) }
     func present(_ r: SessionRecord) -> Bool {
       r.note != nil && !r.images.isEmpty
         && r.images.allSatisfy { fm.fileExists(atPath: assetsOf(r).appendingPathComponent($0).path) }
     }
-    // Relace bez názvu: změna výchozího názvu přegeneruje její blok.
+    // Session without a title: a change of the default title regenerates its block.
     func markFallback(_ r: inout SessionRecord) {
       let want =
         (r.note?.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? false)
         ? DefaultTitle.resolve(topic) : ""
-      // Starší záznam s názvem jen dostane značku, bez přegenerování.
+      // An older record with a title only gets the marker, without regenerating.
       if r.fallback != want {
         let silent = r.fallback == nil && want == ""
         r.fallback = want
@@ -39,7 +40,7 @@ extension CloudFolders {
       var record = index.cloud(item.id, base: base)
       if let saved = record, saved.stem == nil { record = nil }
       if let saved = record, saved.trashed == true { record = restoreCombined(saved, base: base) }
-      // Jiná podsložka na serveru: obrázky jdou k jejímu souboru, blok se přesune při zápisu.
+      // Another subfolder on the server: images go to its file, the block moves on write.
       let want = container(item.subfolder, base: base)
       if var saved = record {
         saved.subfolder = item.subfolder
@@ -67,7 +68,7 @@ extension CloudFolders {
       }
       let fetched: (RemoteNote, RemoteNoteStamp?, String)
       do { fetched = try await fetchNote(item.id, endpoint: endpoint, token: token) } catch {
-        // Nedostupná relace: známý blok zůstává beze změny, nová se přidá při dalším průchodu.
+        // Unavailable session: a known block stays unchanged, a new one is added on the next pass.
         guard isCurrent(topic, token: token), record?.note != nil || record == nil else { throw error }
         failure = failure ?? error
         if let saved = record { sections.append((saved, order)) }
@@ -119,7 +120,7 @@ extension CloudFolders {
         }
         let url = assets.appendingPathComponent(names[i])
         let existing = try? boundedData(url, max: 52_428_800)
-        // Místně upravený obrázek zůstává; převzatý originál, ze kterého server vznikl, se nepřepisuje.
+        // A locally edited image stays; the taken-over original the server version came from is not overwritten.
         let source =
           existing != nil && record?.shas?.indices.contains(i) == true && record?.shas?[i] == sessionFingerprint(bytes)
           && existing.map(sessionFingerprint) == files["assets/" + names[i]]
@@ -130,7 +131,7 @@ extension CloudFolders {
         }
         files["assets/" + names[i]] = sessionFingerprint(bytes)
       }
-      // Přílohy kontextu i ve společném souboru; index relace nese jejich hashe.
+      // Context attachments in the combined file too; the session index carries their hashes.
       let sides = try writeContextAttachments(contexts, names: names, assets: assets, previous: record?.files ?? [:])
       files = files.filter {
         !$0.key.hasSuffix(".context.json") && !$0.key.hasSuffix(".har") && !$0.key.hasSuffix(".mp4")
@@ -140,16 +141,16 @@ extension CloudFolders {
       next.files = files.filter { names.contains(String($0.key.dropFirst(7))) || sides[$0.key] != nil }
       next.updated = stamp?.updated_at ?? item.updated_at
       next.created = record?.created ?? created
-      // Nová relace patří do souboru své podsložky.
       next.digest = digest
       next.shas = data.map(sessionFingerprint)
       next.note = note
       next.stem = stem
+      // A new session belongs to its subfolder's file.
       next.file = record?.file ?? SessionIndex.key(want.appendingPathComponent(name))
       next.revision = stamp?.revision?.value
       next.subfolder = item.subfolder
       next.location = item.location_revision?.value ?? record?.location
-      // Metadata čtení patří bloku v souboru; nová se zapíšou až s novým blokem.
+      // Read metadata belong to the block in the file; new ones are written only with a new block.
       next.render = cloudRenderVersion
       next.imageTemplate = record?.imageTemplate ?? note.image_template
       next.imageComments = record.map { $0.imageComments } ?? cloudImageComments(note, images: names)
@@ -161,7 +162,7 @@ extension CloudFolders {
         next.heading = saved.heading
         next.footer = saved.footer
       }
-      // Obsahově shodná relace (jen nové porovnání) se nebere jako změna.
+      // A session with the same content (only a new comparison) does not count as a change.
       let same =
         record.map {
           $0.note.map { old in
@@ -178,7 +179,7 @@ extension CloudFolders {
       sections.append((next, order))
       if !same { refreshed.insert(next.id) }
     }
-    // Relace mimo oba seznamy, kterou kontrola nesmazala ani nepřesunula (neznámý důvod 404, 404 bez obálky, limit kontrol): blok zůstává.
+    // A session in neither list that the check did not delete or move (unknown 404 reason, 404 without envelope, check limit): the block stays.
     let listed = Set((items + trashed).map { $0.id.uuidString.lowercased() })
     for record in index.cloudRecords(base: base, folder: folderID)
     where !listed.contains(record.id) && record.stem != nil && record.trashed != true && present(record) {
@@ -186,7 +187,7 @@ extension CloudFolders {
     }
     for item in trashed {
       guard var record = index.cloud(item.id, base: base), record.stem != nil, record.trashed != true else { continue }
-      // Upravené obrázky zůstávají a blok také.
+      // Edited images stay and so does the block.
       if !trashCombined(&record, base: base) {
         notice(record)
         if present(record) { sections.append((record, items.count + sections.count)) }
@@ -197,7 +198,7 @@ extension CloudFolders {
       dated.allSatisfy({ $0 != nil })
       ? zip(sections, dated).sorted { ($0.1!, $0.0.1) < ($1.1!, $1.0.1) }.map(\.0) : sections.sorted { $0.1 < $1.1 }
     let marker = "\u{0}sessions\u{0}"
-    // Název a popis složky jsou data ze serveru.
+    // The folder name and description are data from the server.
     let folderText = combinedFolderText(topic)
     var skeleton = renderCombinedTemplate(
       topic.combinedTemplate ?? defaultCombinedTemplate, folderName: folderText.0, folderDescription: folderText.1,
@@ -206,7 +207,7 @@ extension CloudFolders {
     let split = (skeleton as NSString).range(of: marker)
     let header = (skeleton as NSString).substring(to: split.location)
     let footer = (skeleton as NSString).substring(from: NSMaxRange(split))
-    // Jeden společný soubor na adresář: kořen vždy, podsložka s relacemi nebo s dřív zapsaným souborem.
+    // One combined file per directory: always the root, a subfolder with sessions or with a previously written file.
     var groups: [String: (URL, [SessionRecord])] = [SessionIndex.key(base): (base, [])]
     for (record, _) in ordered {
       let dir = home(record, base: base)
@@ -235,7 +236,7 @@ extension CloudFolders {
       var target = dir.appendingPathComponent(name)
       let generated = Data(text.utf8)
       let existing = try? boundedData(target, max: markdownReadLimit)
-      // Účtenka starší verze patří jen souboru v kořeni.
+      // The receipt of an older version belongs only to the file in the root.
       let root = SessionIndex.key(dir) == SessionIndex.key(base)
       let baseline =
         index.generated(target)
@@ -245,7 +246,7 @@ extension CloudFolders {
       try fm.createDirectory(at: dir, withIntermediateDirectories: true)
       let mainKey = SessionIndex.key(target)
       let current = existing.flatMap { String(data: $0, encoding: .utf8) }.map { $0 as NSString }
-      // Ručně vedený soubor, který už obsahuje všechny relace beze změny, nepotřebuje kopii _cloud.
+      // A hand-maintained file that already contains all sessions unchanged does not need a _cloud copy.
       let covered =
         existing != generated && existing.map(sessionFingerprint) != baseline && current != nil && !placed.isEmpty
         && placed.allSatisfy { entry in
@@ -264,10 +265,10 @@ extension CloudFolders {
       index.batch {
         if !covered { index.setGenerated(target, sessionFingerprint(generated)) }
         for (record, start, body) in placed {
-          // Bloky z ručně upraveného hlavního souboru se dál hlídají v něm a drží svou pozici.
+          // Blocks from a hand-edited main file are still tracked in it and keep their position.
           var next = record
           next.combined = true
-          // Přesunutá relace vždy ukazuje tam, kam se její blok zapsal.
+          // A moved session always points to where its block was written.
           if record.file == mainKey && (covered || SessionIndex.key(target) != mainKey)
             && !relocated.contains(record.id)
           {
@@ -292,8 +293,8 @@ extension CloudFolders {
     }
     if let failure { throw failure }
   }
-  /// Obrázky relace společného souboru se přesunou do assets/ jiného adresáře; obsazené názvy dostanou příponu.
-  /// nil = některý přesun selhal: vše se vrátilo a blok zůstává ve svém adresáři (zkusí se při dalším průchodu).
+  /// Images of a combined-file session move to assets/ of another directory; taken names get a suffix.
+  /// nil = a move failed: everything went back and the block stays in its directory (retried on the next pass).
   private func moveCombinedImages(_ record: SessionRecord, to target: URL, file: URL, base: URL) -> SessionRecord? {
     let source = home(record, base: base).appendingPathComponent("assets")
     let assets = target.appendingPathComponent("assets")
@@ -311,7 +312,7 @@ extension CloudFolders {
             fm.fileExists(atPath: assets.appendingPathComponent(candidate + "." + $0).path)
           }
         } + "." + ext
-      // Obrázek s kontextem a videem jde jako celek; selhání vrátí všechny přesuny relace a relace zůstane, kde byla (M11).
+      // An image with context and video moves as a whole; a failure undoes all the session's moves and the session stays where it was (M11).
       let pairs = Array(
         zip(
           [source.appendingPathComponent(image)] + assetContextFiles(source, image) + assetVideoFiles(source, image),
@@ -335,7 +336,7 @@ extension CloudFolders {
         (old, new), (o + ".context.json", n + ".context.json"), (o + ".har", n + ".har"), (o + ".mp4", n + ".mp4"),
       ] { if let hash = next.files.removeValue(forKey: "assets/" + from) { next.files["assets/" + to] = hash } }
     }
-    // Blok zatím v novém souboru není; zapíše se při skládání.
+    // The block is not in the new file yet; it is written while assembling.
     next.file = SessionIndex.key(file)
     next.start = 0
     next.length = 0

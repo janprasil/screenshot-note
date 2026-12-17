@@ -10,13 +10,13 @@ private struct FolderSettingsBody: Encodable {
   let combined_template: String?
   let revision: String?
   var owner_id: UUID? = nil
-  // Jen když server šablony položek zná; nil = beze změny.
+  // Only when the server knows item templates; nil = unchanged.
   var items: (comment: String?, image: String?)? = nil
   enum CodingKeys: String, CodingKey {
     case name, description, combined, combined_file, markdown_template, combined_template, revision, owner_id,
       comment_template, image_template
   }
-  // Prázdné šablony a revize se posílají jako null.
+  // Empty templates and revisions are sent as null.
   func encode(to encoder: Encoder) throws {
     var c = encoder.container(keyedBy: CodingKeys.self)
     try c.encode(name, forKey: .name)
@@ -58,7 +58,7 @@ extension CloudFolders {
       id = UUID()
       try Data(id.uuidString.utf8).write(to: intent, options: .atomic)
     }
-    // Vytvoření je PUT s revizí null.
+    // Creation is a PUT with revision null.
     let body = try JSONEncoder().encode(
       FolderSettingsBody(
         name: name, description: "", combined: false, combined_file: defaultCombinedFile,
@@ -86,7 +86,7 @@ extension CloudFolders {
     NotificationCenter.default.post(name: .cloudFoldersChanged, object: nil)
     return updated.first { $0.id == id && $0.owner == owner && $0.account == account && $0.origin == c.endpoint }!.topic
   }
-  /// Uloží nastavení cloudové složky na server; při konfliktu načte novou verzi.
+  /// Saves cloud folder settings to the server; on a conflict loads the new version.
   @MainActor func update(_ topic: Topic) async throws -> Topic {
     guard let c = currentConnection(), let owner = c.ownerID, let endpoint = CloudEndpoint(c.endpoint),
       let id = topic.cloudFolderID, topic.cloudOrigin == c.endpoint
@@ -116,7 +116,7 @@ extension CloudFolders {
     else { throw CloudFailure.invalid }
     var updated = records
     var next = result.record(owner: owner, origin: c.endpoint, library: record.owner)
-    // Vlastník složky se úpravou nemění.
+    // Editing does not change the folder owner.
     guard next.owner == record.owner else { throw CloudFailure.invalid }
     next.folder = updated[index].folder
     next.migratedLocalIDs = updated[index].migratedLocalIDs
@@ -127,10 +127,10 @@ extension CloudFolders {
     next.ownerKind = record.ownerKind
     next.ownerName = next.ownerName ?? record.ownerName
     next.role = next.role ?? record.role
-    // Uložení nastavení AI název nevrací; drží se poslední známý stav.
+    // Saving settings does not return the AI title; the last known state is kept.
     next.aiTitle = next.aiTitle ?? updated[index].aiTitle
     next.defaultTitle = next.defaultTitle ?? updated[index].defaultTitle
-    // Strom podsložek mění jen jejich vlastní RPC.
+    // Only their own RPCs change the subfolder tree.
     next.subfolders = next.subfolders ?? updated[index].subfolders
     next.subfoldersRevision = next.subfoldersRevision ?? updated[index].subfoldersRevision
     if let name = next.combinedFile, !validCombinedFile(name) { next.combinedFile = nil }
@@ -151,39 +151,39 @@ extension CloudFolders {
     default: return failure
     }
   }
-  /// Nastavení AI názvu složky a měsíční limit její knihovny (osobní účet nebo tým).
+  /// AI title setting of the folder and the monthly limit of its library (personal account or team).
   struct AITitleSetting: Decodable, Equatable {
     let enabled: Bool
     let can_change: Bool
     let plan: Bool
     let used: Int
     let limit: Int
-    // Starší server tato pole neposílá; library_limit může být 0, limit pak server hlásí jako 1.
+    // An older server does not send these fields; library_limit can be 0, the server then reports the limit as 1.
     var library_limit: Int? = nil
     var remaining: Int? = nil
     var scope: String? = nil
     var resets_at: String? = nil
-    // Globální vypnutí AI na serveru; nil u staršího serveru.
+    // AI turned off globally on the server; nil on an older server.
     var available: Bool? = nil
-    /// Skutečný měsíční limit knihovny.
+    /// Actual monthly limit of the library.
     var libraryLimit: Int { library_limit ?? limit }
-    /// Zbývající AI názvy v tomto měsíci.
+    /// AI titles left this month.
     var left: Int { max(0, min(remaining ?? limit - used, libraryLimit)) }
-    /// Tarif knihovny AI názvy obsahuje.
+    /// The library's plan includes AI titles.
     var includedInPlan: Bool { libraryLimit > 0 }
-    /// Limit sdílí všichni členové týmu.
+    /// All team members share the limit.
     var shared: Bool { scope == "team" }
     private static let dateParser = ISO8601DateFormatter()
-    /// Začátek příštího měsíce UTC, kdy se limit obnoví.
+    /// Start of next month UTC, when the limit resets.
     var resetDate: Date? { resets_at.flatMap { Self.dateParser.date(from: $0) } }
   }
-  /// Verze textu z confirmAITitle; server zapne složku jen s tou, kterou zná.
+  /// Text version from confirmAITitle; the server turns on the folder only with a version it knows.
   static let aiTitleNotice = "google-cloud-eu-3"
   private struct AITitleChange: Encodable {
     let enabled: Bool
     let notice: String?
   }
-  /// Čte (enable nil) nebo mění AI název cloudové složky; měnit smí vlastník nebo správce.
+  /// Reads (enable nil) or changes the AI title of a cloud folder; the owner or an admin may change it.
   @MainActor func aiTitle(_ topic: Topic, enable: Bool? = nil) async throws -> AITitleSetting {
     guard let c = currentConnection(), let endpoint = CloudEndpoint(c.endpoint), let id = topic.cloudFolderID,
       topic.cloudOrigin == c.endpoint
@@ -231,7 +231,7 @@ extension CloudFolders {
     return setting
   }
   private struct DefaultTitleSetting: Decodable { let default_title: String? }
-  /// Mění výchozí název relací cloudové složky (nil = dědí); smí vlastník nebo správce.
+  /// Changes the default session title of a cloud folder (nil = inherited); the owner or an admin may.
   @MainActor func setDefaultTitle(_ topic: Topic, _ value: String?) async throws {
     guard let c = currentConnection(), let endpoint = CloudEndpoint(c.endpoint), let id = topic.cloudFolderID,
       topic.cloudOrigin == c.endpoint, value.map(validDefaultTitle) ?? true
@@ -260,13 +260,12 @@ extension CloudFolders {
       NotificationCenter.default.post(name: .cloudFoldersChanged, object: nil)
     }
   }
-  /// Globální výchozí název účtu: neodeslaná místní změna jde na server, jinak platí serverová hodnota.
-  // Neodeslaná změna globálního názvu patří účtu, pro který vznikla (endpoint|owner).
+  // A pending change of the global title belongs to the account it was made for (endpoint|owner).
   static let pendingDefaultTitleKey = "defaultSessionTitlePendingAccount"
   static func accountKey(_ c: CloudConnection) -> String { c.endpoint + "|" + (c.ownerID?.uuidString ?? "") }
-  /// Změna bez připojení zůstane jen místní; při příštím připojení platí hodnota serveru.
+  /// A change without a connection stays local only; on the next connection the server value applies.
   @MainActor func markDefaultTitlePending() {
-    // Každý účet má vlastní čekající hodnotu; bez připojení zůstane změna jen místní.
+    // Each account has its own pending value.
     guard let c = currentConnection() else { return }
     var all = Self.pendingDefaultTitles
     all[Self.accountKey(c)] = DefaultTitle.global ?? ""
@@ -278,6 +277,7 @@ extension CloudFolders {
   static func pendingDefaultTitle(_ account: String) -> String?? {
     pendingDefaultTitles[account].map { $0.isEmpty ? nil : $0 }
   }
+  /// Global default title of the account: an unsent local change goes to the server, otherwise the server value applies.
   @MainActor func syncDefaultTitle(_ c: CloudConnection) async {
     guard let endpoint = CloudEndpoint(c.endpoint) else { return }
     let account = Self.accountKey(c)
@@ -286,7 +286,7 @@ extension CloudFolders {
     let pending = marker != nil
     let local = DefaultTitle.global
     let upload = marker ?? local
-    // Bez místní změny se serverová hodnota čte nejvýš jednou za 5 minut.
+    // Without a local change the server value is read at most once every 5 minutes.
     if !pending, let last = defaultTitleChecked, last.account == account, Date().timeIntervalSince(last.at) < 300 {
       return
     }
@@ -299,12 +299,12 @@ extension CloudFolders {
       let remote = try? APIEnvelope<DefaultTitleSetting>.decode(data),
       currentConnection()?.token == c.token
     else { return }
-    // Změna během požadavku má přednost; pošle se při další synchronizaci.
+    // A change during the request takes precedence; it is sent on the next sync.
     guard DefaultTitle.global == local, Self.pendingDefaultTitle(account) == marker else {
       defaultTitleChecked = nil
       return
     }
-    // Změna jiného účtu zůstane čekat na svůj účet.
+    // Another account's change keeps waiting for its account.
     if pending {
       var all = Self.pendingDefaultTitles
       all.removeValue(forKey: account)

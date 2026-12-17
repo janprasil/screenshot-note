@@ -24,11 +24,11 @@ final class CloudSettings: NSObject, NSWindowDelegate {
   private var held: AppButton!
   private var parked: AppButton!
   private var plan: AppButton!
-  /// Důvod pozastavené synchronizace; náhled designu ho podstrčí.
+  /// Reason sync is paused; the design preview injects it.
   var syncBlock: () -> SyncBlock? = { SyncBlockNotice.shared.current() }
   private var timer: Timer?
   private var lastPhase: Phase?
-  // Výběr synchronizace po prvním připojení je krok tohoto okna, ne samostatný dialog.
+  // Choosing what to sync after the first connection is a step of this window, not a separate dialog.
   private struct SyncSetup {
     var loading = true
     var local: [Topic] = []
@@ -45,7 +45,7 @@ final class CloudSettings: NSObject, NSWindowDelegate {
   private var setupApply: AppButton!
   private var setupLater: AppButton!
   private var setupRoot: AppButton?
-  /// Okno právě nabízí výběr synchronizace; dialogy složek zatím počkají.
+  /// The window is offering the sync choice right now; folder dialogs wait.
   var choosingSync: Bool { setup != nil && window?.isVisible == true }
   private let suppliedLibrary: CloudLibrary?
   private lazy var library = suppliedLibrary ?? CloudLibrary.shared
@@ -72,7 +72,7 @@ final class CloudSettings: NSObject, NSWindowDelegate {
       designLabel(L("common.cloudLibrary"), NSRect(x: 26, y: 322, width: 510, height: 32), size: 23, weight: .semibold))
     subtitle = designLabel("", NSRect(x: 26, y: 292, width: 528, height: 24), size: 12, color: AppPalette.secondary)
     view.addSubview(subtitle)
-    // Texty hero, poznámka i stav sdílejí sloupec x84; ikona hero je v okraji.
+    // Hero texts, the note and the status share column x84; the hero icon sits in the margin.
     hero.frame = NSRect(x: 26, y: 214, width: 44, height: 44)
     hero.imageScaling = .scaleProportionallyUpOrDown
     hero.wantsLayer = true
@@ -143,7 +143,7 @@ final class CloudSettings: NSObject, NSWindowDelegate {
   }
   private func startPolling() {
     timer?.invalidate()
-    // Sekundový takt: potvrzení z prohlížeče se projeví hned, server interval hlídá refreshConnection.
+    // One-second tick: a confirmation from the browser shows right away; refreshConnection guards the server interval.
     timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
       Task { @MainActor in
         guard let self, self.window?.isVisible == true else { return }
@@ -169,7 +169,7 @@ final class CloudSettings: NSObject, NSWindowDelegate {
     let phase: Phase =
       c == nil ? .disconnected : c?.ownerID == nil ? .pending : library.needsRepair ? .expired : .connected
     let parkedCount = library.parkedItems.count
-    // Odvolání má vlastní fázi; tady jen tarif a úložiště připojeného Macu.
+    // Revocation has its own phase; here only plan and storage of the connected Mac.
     let block = phase == .connected ? syncBlock().flatMap { $0 == .revoked ? nil : $0 } : nil
     let teams = SyncBlockNotice.shared.hasTeamFolders()
     switch phase {
@@ -199,7 +199,7 @@ final class CloudSettings: NSObject, NSWindowDelegate {
       footnote.stringValue = L("cloud.settings.disconnectingRemovesAccessOnly")
     }
     if let block {
-      // Týmové nahrávání běží dál, jen když žádný tým nečeká na tarif nebo místo.
+      // Team uploads continue only if no team waits for a plan or space.
       subtitle.stringValue =
         !teams
         ? L("cloud.settings.cloudSyncPaused")
@@ -218,14 +218,14 @@ final class CloudSettings: NSObject, NSWindowDelegate {
     warning.isHidden = phase != .pending
     warningIcon.isHidden = phase != .pending
     warningIcon.image = symbol("exclamationmark.triangle.fill", .systemOrange, 13)
-    // Při párování je pod kódem varování a stav na stejné hraně; jinak stav ve sloupci textů.
-    // Ikona je svisle na středu prvního řádku stavu.
+    // While pairing, the warning and the status sit under the code on the same edge; otherwise the status is in the text column.
+    // The icon is vertically centered on the first status line.
     statusIcon.frame =
       phase == .pending ? NSRect(x: 26, y: 83, width: 15, height: 15) : NSRect(x: 84, y: 144, width: 15, height: 15)
     spinner.frame = statusIcon.frame.insetBy(dx: -0.5, dy: -0.5)
     status.frame =
       phase == .pending ? NSRect(x: 50, y: 78, width: 504, height: 20) : NSRect(x: 106, y: 84, width: 448, height: 76)
-    // Při pozastavení je tlačítko tarifu pod textem stavu; lišta dole zůstává pro ostatní akce.
+    // When paused, the plan button is under the status text; the bottom bar stays for other actions.
     if block != nil {
       statusIcon.frame.origin.y = 169
       status.frame = NSRect(x: 106, y: 118, width: 448, height: 66)
@@ -314,16 +314,16 @@ final class CloudSettings: NSObject, NSWindowDelegate {
     forget.isHidden = phase != .connected && phase != .expired
     forget.frame = left
     forget.isEnabled = !busy
-    // Týmové úlohy a plné úložiště jde zkusit znovu i při pozastavení.
+    // Team jobs and full storage can be retried even when paused.
     let canRetry = phase == .connected && library.pendingCount > 0 && (block == nil || block == .storageFull || teams)
-    // Ruční pokus při pozastavení nečeká na 15minutový odstup po chybě tarifu.
+    // A manual retry while paused does not wait for the 15-minute back-off after a plan error.
     retry.isHidden = !canRetry
     retry.frame = right
     retry.isEnabled = !busy && (Date() >= library.retryAt || block != nil)
     browser.role = phase == .pending ? .primary : .secondary
     browser.needsDisplay = true
     browser.isEnabled = !busy
-    // Volná místa vpravo a uprostřed dostanou podle priority: zmizelé relace, odložené položky, web.
+    // Free slots on the right and in the middle go by priority: vanished sessions, parked items, web.
     held.isHidden = true
     parked.isHidden = true
     browser.isHidden = true
@@ -339,7 +339,7 @@ final class CloudSettings: NSObject, NSWindowDelegate {
       slots = [middle]
     }
     var extras: [AppButton] = []
-    // Při pozastavení má přednost Odložené… (Uložit lokálně funguje bez cloudu).
+    // When paused, Parked… comes first (Save Locally works without the cloud).
     if block != nil && parkedCount > 0 { extras.append(parked) }
     if phase == .connected && !CloudFolders.shared.heldFolders.isEmpty { extras.append(held) }
     if block == nil && parkedCount > 0 { extras.append(parked) }
@@ -357,22 +357,22 @@ final class CloudSettings: NSObject, NSWindowDelegate {
     renderSetup(phase)
   }
 
-  // MARK: Výběr synchronizace
+  // MARK: Sync choice
 
-  /// Po spárování: okno se ukáže na aktuální ploše a nabídne nahrání složek a adresář cloudových složek.
+  /// After pairing: the window shows on the current Space and offers uploading folders and a directory for cloud folders.
   private func beginSetup() {
     guard !isExportingDesign, let c = library.connection, let owner = c.ownerID else { return }
     let current = SyncSetup()
     setup = current
-    // Okno se po návratu z prohlížeče ukáže na aktuální ploše; chování plochy nastaví presentAppWindow.
+    // After returning from the browser the window shows on the current Space; presentAppWindow sets the Space behavior.
     if let window {
       presentAppWindow(window)
       window.makeKeyAndOrderFront(nil)
     }
     Task { @MainActor in
-      // Rozběhnuté načítání katalogu se nejdřív dokončí, jinak by výběr vycházel ze starých složek.
+      // A running catalog load finishes first, otherwise the choice would be based on stale folders.
       for _ in 0..<300 where CloudFolders.shared.syncing { try? await Task.sleep(nanoseconds: 100_000_000) }
-      // Bez dokončeného katalogu zůstanou dosavadní dialogy složek.
+      // Without a finished catalog the existing folder dialogs stay.
       if CloudFolders.shared.syncing {
         if setup?.id == current.id {
           setup = nil
@@ -381,7 +381,7 @@ final class CloudSettings: NSObject, NSWindowDelegate {
         return
       }
       await CloudFolders.shared.refresh(library.connection)
-      // Výsledek patří jen tomuto výběru a párování; chyba katalogu nechá výběr na pozdější dialogy.
+      // The result belongs only to this choice and pairing; a catalog error leaves the choice to later dialogs.
       guard setup?.id == current.id else { return }
       guard library.connection?.id == c.id, library.connection?.ownerID == owner else {
         setup = nil
@@ -394,12 +394,12 @@ final class CloudSettings: NSObject, NSWindowDelegate {
         return
       }
       let offered = UserDefaults.standard.bool(forKey: FolderDialogs.transferOfferKey(c, owner: owner))
-      // Dřívější cloudové složky jdou přes znovupropojení, ne jako nové nahrání.
+      // Earlier cloud folders go through reconnecting, not as a new upload.
       let repairing = Set(CloudFolders.shared.repairCandidates.map(\.id))
       let local =
         !offered && CloudFolders.shared.canMoveToCloud ? Topics.local.filter { !repairing.contains($0.id) } : []
-      // S nastavenou nadřazenou složkou se podsložky vytvoří bez dotazu jako dřív.
-      // Stejná kontrola jako mapUnmapped, aby po kroku nevyskočil starý dialog.
+      // With a parent folder set, subfolders are created without asking, as before.
+      // Same check as mapUnmapped, so the old dialog does not pop up after the step.
       let root = FolderDialogs.cloudRoot.flatMap { url in
         fm.fileExists(atPath: url.path)
           && (try? Topics.validateParent(
@@ -410,7 +410,7 @@ final class CloudSettings: NSObject, NSWindowDelegate {
       presentSyncSetup(local: local, unmapped: unmapped)
     }
   }
-  /// Zobrazí krok výběru; prázdný výběr okno vrátí do běžného stavu.
+  /// Shows the choice step; an empty choice returns the window to its normal state.
   func presentSyncSetup(local: [Topic], unmapped: [Topic]) {
     guard !local.isEmpty || !unmapped.isEmpty else {
       setup = nil
@@ -430,7 +430,7 @@ final class CloudSettings: NSObject, NSWindowDelegate {
     let width: CGFloat = 528
     let top: CGFloat = setupView.bounds.height - 12
     let row: CGFloat = 44
-    // Karta adresáře je dole nad dělící čarou, seznam složek vyplní zbytek.
+    // The directory card is at the bottom above the divider; the folder list fills the rest.
     var mappingY: CGFloat = 14
     if !setup.local.isEmpty {
       setupView.addSubview(
@@ -440,7 +440,7 @@ final class CloudSettings: NSObject, NSWindowDelegate {
       let listTop = top - 28
       let listBottom = setup.unmapped.isEmpty ? 14 : 88 as CGFloat
       let rows = CGFloat(setup.local.count) * row
-      // Seznam ukazuje jen celé řádky; další složky se posouvají.
+      // The list shows only whole rows; more folders scroll.
       let listHeight = min(rows, max(row, floor((listTop - listBottom - 2) / row) * row)) + 2
       let card = DesignSurface(
         frame: NSRect(x: 26, y: listTop - listHeight, width: width, height: listHeight), fill: AppPalette.paper,
@@ -453,7 +453,7 @@ final class CloudSettings: NSObject, NSWindowDelegate {
       let document = NSView(frame: NSRect(x: 0, y: 0, width: width - 2, height: rows))
       for (i, topic) in setup.local.enumerated() {
         let y = rows - CGFloat(i + 1) * row
-        // Zaškrtávátko pokrývá celý řádek, aby šlo přepnout kliknutím na název.
+        // The checkbox covers the whole row so clicking the name toggles it.
         let box = NSButton(checkboxWithTitle: "", target: self, action: #selector(setupChanged(_:)))
         box.state = setup.checked.contains(topic.id) ? .on : .off
         box.tag = i
@@ -563,13 +563,13 @@ final class CloudSettings: NSObject, NSWindowDelegate {
       status.isHidden = true
       spinner.stopAnimation(nil)
     }
-    // Během uplatnění výběru se volby nemění.
-    // Teď ne jde i během úvodního načítání; zakázané je jen při uplatnění výběru.
+    // Options do not change while the choice is being applied.
+    // Not Now works even during the initial load; it is disabled only while applying the choice.
     setupLater.isEnabled = !setup.applying
     setupRoot?.isEnabled = !setup.loading
     for box in setupBoxes { box.isEnabled = !setup.loading }
     let local = !setup.checked.isEmpty
-    // Stačí jeden směr; cloudové složky bez vybrané složky se odloží do nastavení.
+    // One direction is enough; cloud folders without a chosen directory are deferred to settings.
     setupApply.isEnabled = !setup.loading && (local || setup.root != nil)
   }
   @objc private func setupChanged(_ sender: NSButton) {
@@ -613,10 +613,10 @@ final class CloudSettings: NSObject, NSWindowDelegate {
   }
   @objc private func applySetup() {
     guard let current = setup, !current.loading else { return }
-    // Složka změněná mezitím v nastavení se nenahraje ze staré cesty.
+    // A folder changed in settings meanwhile is not uploaded from the old path.
     let live = Dictionary(Topics.local.map { ($0.id, $0.folder) }, uniquingKeysWith: { a, _ in a })
     let chosen = current.local.filter { current.checked.contains($0.id) && live[$0.id] == $0.folder }
-    // Výběr platí jen pro párování, ve kterém vznikl.
+    // The choice applies only to the pairing it was made in.
     guard let pairing = library.connection, pairing.ownerID != nil else { return }
     let samePairing = { [weak self] in
       self?.library.connection?.id == pairing.id && self?.library.connection?.ownerID == pairing.ownerID
@@ -624,7 +624,7 @@ final class CloudSettings: NSObject, NSWindowDelegate {
     setup?.loading = true
     setup?.applying = true
     refresh()
-    // Odpověď se uloží po namapování, aby ji zavření okna během stahování neztratilo.
+    // The answer is saved after mapping, so closing the window during the download does not lose it.
     let answer = {
       if !current.local.isEmpty {
         UserDefaults.standard.set(true, forKey: FolderDialogs.transferOfferKey(pairing, owner: pairing.ownerID!))
@@ -633,14 +633,14 @@ final class CloudSettings: NSObject, NSWindowDelegate {
     Task { @MainActor in
       let folders = CloudFolders.shared
       if let root = current.root {
-        // Složky mezitím namapované jinde se nepřepisují.
+        // Folders mapped elsewhere meanwhile are not overwritten.
         let eligible = Set(FolderDialogs.unmappedFolders(folders).compactMap(\.cloudFolderID))
         let unmapped = current.unmapped.filter { $0.cloudFolderID.map(eligible.contains) ?? false }
         do {
           if !unmapped.isEmpty { try FolderDialogs.assign(unmapped, root: root, folders: folders) }
           FolderDialogs.cloudRoot = root
         } catch {
-          // Okno zavřené během uplatnění chybu jinak nezobrazí.
+          // A window closed while applying would not show the error otherwise.
           if setup == nil {
             showError(error.localizedDescription)
             return
@@ -682,13 +682,13 @@ final class CloudSettings: NSObject, NSWindowDelegate {
   @objc private func openBrowser() { library.openInBrowser() }
   @objc private func openPlan() { if let url = SyncBlockNotice.planURL(library) { NSWorkspace.shared.open(url) } }
   @objc private func disconnect() { _ = disconnectMac() }
-  /// Odpojí Mac a cloudové složky převede na lokální; volá i dialog Používat jen lokálně. Vrací chybu.
+  /// Disconnects the Mac and converts cloud folders to local; the Use Locally Only dialog calls it too. Returns an error.
   @discardableResult func disconnectMac() -> String? {
     let previous = library.connection
     do {
       try library.forgetConnection()
       TemplateDefaults.shared.forgetAccount()
-      // Cloudové složky po odhlášení zůstávají jako lokální, nic se nemaže.
+      // Cloud folders stay as local after signing out; nothing is deleted.
       if let owner = previous?.ownerID, let origin = previous?.endpoint {
         rememberMoved(try CloudFolders.shared.convertToLocal(owner: owner, origin: origin))
       }
@@ -723,7 +723,7 @@ final class CloudSettings: NSObject, NSWindowDelegate {
     Task { @MainActor in await library.sync() }
   }
   func windowWillClose(_ notification: Notification) {
-    // Zavření okna během výběru znamená Teď ne; jen načítání se nepočítá jako odpověď.
+    // Closing the window during the choice means Not Now; only loading does not count as an answer.
     if let setup {
       if setup.loading { self.setup = nil } else { MainActor.assumeIsolated { finishSetup(answered: false) } }
     }

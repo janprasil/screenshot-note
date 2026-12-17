@@ -1,14 +1,14 @@
 import CryptoKit
 import Foundation
 
-/// Odebrání příloh snímků už nahrané relace (Odebrat kontext u znovuotevřené relace).
+/// Removing screenshot attachments of an already uploaded session (Remove Context on a reopened session).
 struct AttachmentRemoval: Codable {
   let endpoint: String
   let ownerID: UUID
   let sessionID: UUID
   var indices: [Int]
-  /// Identita mazaných příloh: sha256 kontextu a HAR snímku podle indexu při zařazení. Před mazáním se index dohledá
-  /// v aktuální relaci, protože smazání snímku na webu posune pozice. Bez záznamu (starší fronta) platí index.
+  /// Identity of the deleted attachments: sha256 of the screenshot's context and HAR by index at queue time. Before deleting, the index is looked up
+  /// in the current session, because deleting a screenshot on the web shifts positions. Without a record (older queue) the index applies.
   struct Target: Codable, Equatable {
     let index: Int
     let sha256: [String]
@@ -17,7 +17,7 @@ struct AttachmentRemoval: Codable {
 }
 extension CloudLibrary {
   private var removalsDirectory: URL { queue.appendingPathComponent(".attachment-removals", isDirectory: true) }
-  /// Snímky znovuotevřené relace s odebraným kontextem; přílohy se na serveru smažou.
+  /// Screenshots of a reopened session with removed context; the attachments are deleted on the server.
   static func removedAttachmentIndices(_ draft: Draft) -> [Int] {
     guard let removed = draft.removedContexts, !removed.isEmpty, let imported = draft.previous?.imported else {
       return []
@@ -36,7 +36,7 @@ extension CloudLibrary {
         targets: Self.removalTargets(indices, record: record)))
     didChange?()
   }
-  /// sha256 stažených příloh kontextu snímků podle indexu (z otisků souborů v indexu relací).
+  /// sha256 of the downloaded context attachments of screenshots by index (from file fingerprints in the session index).
   fileprivate static func removalTargets(_ indices: [Int], record: SessionRecord?) -> [AttachmentRemoval.Target]? {
     guard let record else { return nil }
     let targets = indices.compactMap { index -> AttachmentRemoval.Target? in
@@ -49,8 +49,8 @@ extension CloudLibrary {
     }
     return targets.isEmpty ? nil : targets
   }
-  /// Soubor fronty patří relaci a účtu: stejná relace ve dvou účtech (týmová) má dva soubory a nic se nepřepisuje.
-  /// Starší soubor pojmenovaný jen podle relace se převezme, když patří stejnému účtu.
+  /// The queue file belongs to a session and account: the same session in two accounts (team) has two files and nothing is overwritten.
+  /// An older file named only by session is taken over when it belongs to the same account.
   private func removalFile(_ removal: AttachmentRemoval) -> URL {
     let lower = removal.sessionID.uuidString.lowercased()
     let account = SHA256.hash(data: Data((removal.endpoint + "|" + removal.ownerID.uuidString).utf8)).prefix(6).map {
@@ -65,7 +65,7 @@ extension CloudLibrary {
     }
     return file
   }
-  /// Zapíše mazání do fronty a sloučí ho s čekajícím mazáním stejného účtu.
+  /// Writes a deletion to the queue and merges it with a waiting deletion of the same account.
   func storeRemoval(_ removal: AttachmentRemoval) throws {
     try fm.createDirectory(
       at: removalsDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -73,8 +73,8 @@ extension CloudLibrary {
     var merged = removal
     if let pending = readRemoval(file), pending.endpoint == removal.endpoint, pending.ownerID == removal.ownerID {
       merged.indices = Array(Set(pending.indices + removal.indices)).sorted()
-      // Každá identita zůstává samostatně, i když dvě sdílí pozici (snímky se mezi uloženími posunuly);
-      // index bez identity (starší fronta) zůstane poziční.
+      // Each identity stays separate even if two share a position (screenshots moved between saves);
+      // an index without identity (older queue) stays positional.
       var targets = pending.targets ?? []
       for target in removal.targets ?? [] where !targets.contains(target) { targets.append(target) }
       merged.targets = targets.isEmpty ? nil : targets
@@ -92,8 +92,8 @@ extension CloudLibrary {
   func readRemoval(_ file: URL) -> AttachmentRemoval? {
     (try? boundedData(file, max: 1_048_576)).flatMap { try? JSONDecoder().decode(AttachmentRemoval.self, from: $0) }
   }
-  /// Aktuální index snímku s mazanými přílohami podle sha256 v detailu relace, načteném těsně před mazáním; 0 = přílohy na serveru už nejsou.
-  /// Vyhrává snímek s nejvíc shodnými přílohami; při shodě více snímků původní pozice, jinak nejbližší nižší (mazání na webu posouvá dolů).
+  /// Current index of the screenshot with the deleted attachments by sha256 in the session detail, loaded just before deleting; 0 = the attachments are no longer on the server.
+  /// The screenshot with the most matching attachments wins; on a tie the original position, otherwise the nearest lower one (deleting on the web shifts down).
   @MainActor private func currentIndex(
     _ item: AttachmentRemoval, _ target: AttachmentRemoval.Target, endpoint: CloudEndpoint, token: String
   ) async throws -> Int {
@@ -114,8 +114,8 @@ extension CloudLibrary {
     let top = scored.filter { $0.1 == best }.map(\.0)
     return top.contains(target.index) ? target.index : (top.filter { $0 < target.index }.max() ?? top[0])
   }
-  /// Mazání příloh čeká na nahrání doplnění stejné relace. Konečná je jen ověřená 404 z API (příloha ani relace na serveru není).
-  /// Holá 404, koš (409 session_trashed) a souběh (409 job_conflict) se zkusí znovu s odstupem; 400 a 403 mazání odloží (Odložené…).
+  /// Deleting attachments waits for the upload of an addition to the same session. Only a verified API 404 is final (neither attachment nor session is on the server).
+  /// A bare 404, trash (409 session_trashed) and concurrency (409 job_conflict) retry with a back-off; 400 and 403 park the deletion (Parked…).
   @MainActor func sendRemovals(endpoint: CloudEndpoint, connection c: CloudConnection) async throws {
     for (file, item) in removals() {
       if stopped(nil, item.sessionID) {
@@ -126,8 +126,8 @@ extension CloudLibrary {
       let key = removalKey(file)
       if deferred(key) { continue }
       do {
-        // Identita se dohledá v aktuální relaci před každým snímkem; 0 = přílohy už na serveru nejsou, nic se nemaže.
-        // Index bez identity (starší fronta) se maže podle pozice.
+        // The identity is looked up in the current session before each screenshot; 0 = the attachments are no longer on the server, nothing is deleted.
+        // An index without identity (older queue) is deleted by position.
         let identified = Set((item.targets ?? []).map(\.index))
         var positions: [(Int, AttachmentRemoval.Target?)] = (item.targets ?? []).map { ($0.index, $0) }
         positions += item.indices.filter { !identified.contains($0) }.map { ($0, nil) }
@@ -147,11 +147,11 @@ extension CloudLibrary {
         clearFailure(key)
       } catch {
         switch OutboxPolicy.disposition(for: error, operation: .removal) {
-        // Relace ověřeně není (404 detailu nebo mazání): přílohy s ní zmizely.
+        // The session is verifiably gone (404 of the detail or the deletion): the attachments went with it.
         case .done:
           settleRemoval(file, sent: item)
           clearFailure(key)
-        // Odmítnutí (neplatný požadavek, cizí relace, zařízení bez práva) opakování nespraví; přílohy zůstávají na serveru.
+        // A rejection (invalid request, someone else's session, device without permission) will not succeed on retry; the attachments stay on the server.
         case .park:
           let failure = CloudFailure.of(error)
           let reason =
@@ -162,7 +162,7 @@ extension CloudLibrary {
             : LF(
               "cloud.library.serverRefusedRemovePage", sessionTitle(item.sessionID), failure.message)
           if !parkRemoval(file, item, reason: reason) { holdUnparked(failure, key: key) }
-          // Zařízení bez práva: aplikace ověří stav připojení hned, jako u ostatních front.
+          // Device without permission: the app checks the connection state right away, as with the other queues.
           if failure.isDeviceForbidden { onDeviceForbidden?(c.token) }
         default:
           let (stop, parkIt) = noteFailure(error, key: key)
@@ -177,7 +177,7 @@ extension CloudLibrary {
       }
     }
   }
-  /// Název cloudové relace z indexu (pro hlášky fronty bez vlastního textu).
+  /// Title of a cloud session from the index (for queue messages without their own text).
   func sessionTitle(_ id: UUID) -> String {
     let lower = id.uuidString.lowercased()
     let title =
@@ -185,7 +185,7 @@ extension CloudLibrary {
         in: .whitespacesAndNewlines) ?? ""
     return title.isEmpty ? L("common.untitledSession") : title
   }
-  /// Odloží mazání příloh mezi odložené; když se odložení nepovede, zůstane ve frontě a hláška to říká. true = odloženo.
+  /// Parks an attachment deletion; if parking fails, it stays in the queue and the message says so. true = parked.
   @discardableResult private func parkRemoval(_ file: URL, _ item: AttachmentRemoval, reason: String) -> Bool {
     guard let target = try? parkedLocation("removal-" + item.sessionID.uuidString.lowercased()),
       bestEffort(
@@ -207,13 +207,13 @@ extension CloudLibrary {
     didChange?()
     return true
   }
-  /// Odeslané (nebo odložené) mazání se uzavře; indexy přidané do fronty během odesílání v ní zůstanou.
+  /// A sent (or parked) deletion is closed; indexes added to the queue during sending stay in it.
   private func settleRemoval(_ file: URL, sent: AttachmentRemoval) {
-    // Soubor mezitím zmizel nebo patří jinému účtu (přepnutí účtu během odesílání): zůstane, jak je.
+    // The file disappeared meanwhile or belongs to another account (account switch during sending): it stays as is.
     guard var current = readRemoval(file), current.endpoint == sent.endpoint, current.ownerID == sent.ownerID,
       current.sessionID == sent.sessionID
     else { return }
-    // Hotové jsou odeslané identity; nová identita na stejné pozici (zařazená během odesílání) zůstává.
+    // The sent identities are done; a new identity at the same position (queued during sending) stays.
     let sentTargets = sent.targets ?? []
     current.targets = current.targets?.filter { !sentTargets.contains($0) }
     if current.targets?.isEmpty == true { current.targets = nil }
@@ -223,7 +223,7 @@ extension CloudLibrary {
       bestEffort("removal queue removal") { try fm.removeItem(at: file) }
       return
     }
-    // Nezapsaný zbytek nesmí zmizet: soubor zůstane celý a odeslané se příště dohledá znovu (identita bez shody nic nesmaže).
+    // An unwritten remainder must not disappear: the file stays whole and the sent ones are looked up again next time (an identity without a match deletes nothing).
     bestEffort("removal queue write") { try JSONEncoder().encode(current).write(to: file, options: .atomic) }
   }
 }

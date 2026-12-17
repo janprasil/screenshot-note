@@ -3,7 +3,7 @@ import CryptoKit
 import ImageIO
 import Security
 
-/// Library z /me: osobní (id = uživatel) nebo tým; role přihlášeného uživatele.
+/// Library from /me: personal (id = the user) or a team; role of the signed-in user.
 struct CloudLibraryRef: Codable, Equatable {
   let id: UUID
   let kind: String
@@ -12,21 +12,21 @@ struct CloudLibraryRef: Codable, Equatable {
   var isTeam: Bool { kind == LibraryKind.team.rawValue }
 }
 
-/// Druh library v API (`kind`, `owner_kind`).
+/// Library kind in the API (`kind`, `owner_kind`).
 enum LibraryKind: String { case personal, team }
 
-/// Role v library (TEAMS.md); složku spravuje vlastník a správce.
+/// Role in a library (TEAMS.md); the owner and admins manage a folder.
 enum LibraryRole: String {
   case owner, admin, member
   static func manages(_ raw: String?) -> Bool { raw.flatMap(Self.init(rawValue:)).map { $0 != .member } ?? false }
 }
 
-/// Odpověď /me; `libraries` chybí u staršího serveru (jen osobní library).
-/// Stav cloudu osobní knihovny z /me; nil = starší server nebo vypnutý billing.
+/// Cloud state of the personal library from /me; nil = older server or billing off.
 struct CloudAccess: Decodable, Equatable {
   let state: String
   let upload_allowed: Bool
 }
+/// /me response; `libraries` is missing on an older server (personal library only).
 struct CloudOwner: Decodable {
   let id: UUID
   let email: String?
@@ -47,11 +47,11 @@ struct CloudManifest: Codable, Equatable {
   let captions: [String]
   let images: [Image]
   var folder_id: UUID? = nil
-  // Počet obrázků, které už server má; nil znamená novou relaci.
+  // Number of images the server already has; nil means a new session.
   var base_images: Int? = nil
-  // Revize stažené relace; server při jiné revizi vrátí session_changed.
+  // Revision of the downloaded session; the server returns session_changed for another revision.
   var revision: String? = nil
-  // Podsložka nové relace; u doplnění se neposílá.
+  // Subfolder of a new session; not sent when adding images.
   var subfolder_id: UUID? = nil
   static func validRevision(_ value: String?) -> Bool {
     value?.range(of: "^[1-9][0-9]{0,15}$", options: .regularExpression) != nil
@@ -59,10 +59,10 @@ struct CloudManifest: Codable, Equatable {
 }
 
 extension CloudManifest {
-  // Serverový strop těla manifestu a úpravy relace (48 MiB).
+  // Server limit for the manifest body and a session edit (48 MiB).
   static let requestLimit = 50_331_648
   var fitsRequest: Bool { ((try? JSONEncoder().encode(self).count) ?? .max) <= Self.requestLimit }
-  // Popisek: popis a každá anotace zvlášť do 100 000 bajtů, celý popisek do 1 MB (stejně jako server).
+  // Caption: description and each annotation up to 100,000 bytes each, whole caption up to 1 MB (same as the server).
   private static let annotationStart = try! NSRegularExpression(pattern: #"^- \*\*\[[0-9]{1,6}\] "#)
   static func captionWithinLimits(_ caption: String) -> Bool {
     let part100k = 100_000
@@ -73,7 +73,7 @@ extension CloudManifest {
     var inside = false
     for line in caption.components(separatedBy: "\n") {
       let size = line.utf8.count
-      // Shoda po kódových jednotkách jako na serveru (grafém se spojovacím znakem nesmí shodu zrušit).
+      // Match by code units like the server (a grapheme with a combining character must not break the match).
       if annotationStart.firstMatch(in: line, range: NSRange(location: 0, length: (line as NSString).length)) != nil {
         inside = true
         part = size
@@ -106,7 +106,7 @@ extension CloudManifest {
   }
 }
 
-// density=false dává bajty bez pHYs jako starší verze appky; staré cloudové relace se s nimi porovnávají.
+// density=false gives bytes without pHYs like older app versions; old cloud sessions are compared with them.
 func cloudImage(_ file: URL, density: Bool = true) throws -> Data {
   guard let source = CGImageSourceCreateWithURL(file as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
     CGImageSourceGetCount(source) == 1,
@@ -132,7 +132,7 @@ func cloudImage(_ file: URL, density: Bool = true) throws -> Data {
   guard let converted = context.makeImage(),
     let encoder = CGImageDestinationCreateWithData(output, "public.png" as CFString, 1, nil)
   else { throw CloudFailure.invalid }
-  // DPI (144 = Retina 2×) nese měřítko snímku, web podle něj zobrazí skutečnou velikost.
+  // DPI (144 = Retina 2×) carries the image scale; the web uses it to show the real size.
   var options: [CFString: Any] = [kCGImagePropertyPNGDictionary: [kCGImagePropertyPNGInterlaceType: 0]]
   if density, let dpi = cloudDensity(props) {
     options[kCGImagePropertyDPIWidth] = dpi
@@ -167,7 +167,7 @@ func cloudImage(_ file: URL, density: Bool = true) throws -> Data {
   return clean
 }
 
-/// Celé měřítko 1×–4× ze shodného DPI v obou osách; jiné hodnoty se do cloudu neposílají.
+/// Whole scale 1×–4× from the same DPI on both axes; other values are not sent to the cloud.
 func cloudDensity(_ props: [CFString: Any]) -> Double? {
   guard let x = (props[kCGImagePropertyDPIWidth] as? NSNumber)?.doubleValue,
     let y = (props[kCGImagePropertyDPIHeight] as? NSNumber)?.doubleValue,

@@ -5,9 +5,9 @@ private struct CloudShareLink: Decodable {
   var audience: String? = nil
   var revocable: Bool? = nil
 }
-/// Publikum sdíleného odkazu relace.
+/// Audience of a session share link.
 enum ShareAudience: String { case `public`, team }
-/// Aktivní odkaz relace pro dialog Sdílet odkaz.
+/// Active session link for the Share Link dialog.
 struct ShareState: Equatable {
   var audience: ShareAudience
   var url: URL
@@ -16,7 +16,7 @@ struct ShareState: Equatable {
 extension CloudLibrary {
   private var shareAccount: String? { connection.flatMap { c in c.ownerID.map { c.endpoint + "|" + $0.uuidString } } }
   var shareRetryAt: Date { shareRetry.flatMap { $0.account == shareAccount ? $0.until : nil } ?? .distantPast }
-  /// ID relace pro Kopírovat odkaz: cloudová složka tohoto účtu, server relaci má a index ji nevede v koši.
+  /// Session ID for Copy Link: a cloud folder of this account, the server has the session and the index does not list it in the trash.
   func shareableSessionID(
     _ draft: Draft, index: SessionIndex, serverImages: (PreviousSessionTarget, Topic) -> (UUID, [String])?,
     folders: [Topic]? = nil
@@ -41,11 +41,11 @@ extension CloudLibrary {
     if let (server, _) = serverImages(previous, topic), server == id { return id }
     return isCommitted(id, folder: folder) ? id : nil
   }
-  /// Veřejná URL sdílené relace; server vrací pro aktivní odkaz pořád stejnou.
+  /// Public URL of a shared session; the server returns the same one for an active link.
   @MainActor func shareLink(_ id: UUID) async throws -> URL {
     try await createShare(id, audience: .public, replace: false)
   }
-  /// Aktivní odkaz relace (nejvýš jeden: veřejný, nebo týmový) s informací, zda ho smím zrušit.
+  /// Active session link (at most one: public or team) with whether I may revoke it.
   @MainActor func shareState(_ id: UUID) async throws -> ShareState? {
     let (endpoint, data) = try await shareCall(id, method: "GET")
     guard let links = try? APIEnvelope<[CloudShareLink]>.decode(data) else {
@@ -57,7 +57,7 @@ extension CloudLibrary {
     else { return nil }
     return ShareState(audience: audience, url: url, revocable: link.revocable ?? true)
   }
-  /// Vytvoří odkaz; `replace` v jedné transakci zruší odkaz druhého publika.
+  /// Creates a link; `replace` revokes the other audience's link in one transaction.
   @MainActor func createShare(_ id: UUID, audience: ShareAudience, replace: Bool) async throws -> URL {
     let body = try JSONSerialization.data(
       withJSONObject: ["audience": audience.rawValue, "replace": replace] as [String: Any])
@@ -67,7 +67,7 @@ extension CloudLibrary {
     else { throw CloudFailure.invalid }
     return url
   }
-  /// Zruší všechny aktivní odkazy relace, které smím zrušit.
+  /// Revokes all active session links I may revoke.
   @MainActor func revokeShares(_ id: UUID) async throws { _ = try await shareCall(id, method: "DELETE") }
   @MainActor private func shareCall(_ id: UUID, method: String, body: Data? = nil) async throws -> (CloudEndpoint, Data)
   {
@@ -90,7 +90,7 @@ extension CloudLibrary {
           endpoint, path, method: method, token: c.token, body: body, limit: 65536)
       )
     } catch let failure as CloudFailure {
-      // Vlastní hlášky sdílení; obecné hlášky přenosu mluví o nahrávání.
+      // Own sharing messages; generic transfer messages talk about uploading.
       let message: String
       switch (failure.status, failure.code) {
       case (401, _): throw failure
@@ -106,9 +106,9 @@ extension CloudLibrary {
       case (409, .linkExists?): message = L("cloud.share.sessionAlreadyTeamLink")
       case (409, .shareLinkLimit?):
         message = L("cloud.share.youveReachedSharedLink")
-      // Web před katalogem kódů hlásí limit odkazů jako 413 resource_limit (stejný kód má i příliš velké tělo,
-      // z Macu prakticky nedosažitelné); 413 bez tohoto kódu je příliš velký požadavek.
-      // Odstranit, až produkční web posílá 409 share_link_limit (fáze 3 webu).
+      // The web before the code catalog reports the link limit as 413 resource_limit (a too-large body has the same code,
+      // practically unreachable from the Mac); a 413 without this code is a too-large request.
+      // Remove once the production web sends 409 share_link_limit (web phase 3).
       case (413, .resourceLimit?):
         message = L("cloud.share.youveReachedSharedLink")
       case (413, _): message = failure.message
@@ -122,7 +122,7 @@ extension CloudLibrary {
       throw failure.withMessage(message)
     } catch { throw CloudFailure(L("cloud.share.couldntGetLinkCheck")) }
   }
-  /// Přijme jen `/s/sn_share_v1_<43 znaků>` na stejném originu jako API (schéma, host bez velikosti písmen, efektivní port).
+  /// Accepts only `/s/sn_share_v1_<43 characters>` on the same origin as the API (scheme, case-insensitive host, effective port).
   static func shareURL(_ raw: String, endpoint: CloudEndpoint) -> URL? {
     func origin(_ url: URL) -> String? {
       guard let p = URLComponents(url: url, resolvingAgainstBaseURL: false), let scheme = p.scheme?.lowercased(),
@@ -138,7 +138,7 @@ extension CloudLibrary {
     return url
   }
 }
-/// Zapíše odkaz do schránky jako prostý text.
+/// Writes the link to the pasteboard as plain text.
 func copyShareLink(_ url: URL, to pasteboard: NSPasteboard = .general) {
   pasteboard.clearContents()
   pasteboard.setString(url.absoluteString, forType: .string)

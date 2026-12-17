@@ -7,13 +7,13 @@ private struct UploadStatus: Decodable {
   let manifest_digest: String
   let confirmed_indices: [Int]
 }
-/// Ořízne přílohu podle politiky složky (JSON přepíše na místě); false = přílohu vynechat.
+/// Trims an attachment by the folder policy (rewrites the JSON in place); false = skip the attachment.
 func restrictContextFile(_ url: URL, har: Bool, policy: ContextPolicy) -> Bool {
   if har && !policy.includeNetwork { return false }
   guard let data = try? Data(contentsOf: url),
     var object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
   else { return false }
-  // Soubor se přepíše jen při skutečné změně, jinak zůstanou bajty i hash.
+  // The file is rewritten only on a real change, otherwise the bytes and hash stay.
   var changed = false
   if har {
     guard !policy.includeBodies, var log = object["log"] as? [String: Any],
@@ -66,7 +66,7 @@ func restrictContextFile(_ url: URL, har: Bool, policy: ContextPolicy) -> Bool {
   guard let output = try? JSONSerialization.data(withJSONObject: object) else { return false }
   return (try? output.write(to: url, options: .atomic)) != nil
 }
-/// Vlastní hlavičky a query parametry cílové složky už musí být v politice, se kterou rozšíření kontext pořídilo.
+/// The target folder's custom headers and query parameters must already be in the policy the extension captured the context with.
 func contextRedactionCovers(_ bundle: URL, policy: ContextPolicy) -> Bool {
   let wanted = { (names: [String]) in Set(names.map { $0.lowercased() }) }
   if policy.redactHeaders.isEmpty && policy.redactQueryParams.isEmpty { return true }
@@ -78,24 +78,24 @@ func contextRedactionCovers(_ bundle: URL, policy: ContextPolicy) -> Bool {
   let params = wanted(used["redactQueryParams"] as? [String] ?? [])
   return wanted(policy.redactHeaders).isSubset(of: headers) && wanted(policy.redactQueryParams).isSubset(of: params)
 }
-/// Před odesláním znovu podle aktuální politiky složky; mezitím mohl uživatel kontext vypnout nebo přidat redakci.
+/// Checked again by the current folder policy before sending; the user may have turned context off or added redaction meanwhile.
 func cloudAttachmentAllowed(_ directory: URL, index: Int, folder: UUID?) -> Bool {
   guard let folder else { return true }
   let policy = CloudContextPolicies.policy(folder)
   return policy.enabled
     && contextRedactionCovers(directory.appendingPathComponent("\(index).context.json"), policy: policy)
 }
-/// Příloha položky v cloudu: kontext (`.context.json`, `.har`), video (`.mp4`) nebo klíčový snímek (`.frame-N.png`), soubor `<index>.<přípona>` ve složce jobu.
+/// Cloud attachment of an item: context (`.context.json`, `.har`), video (`.mp4`) or key frame (`.frame-N.png`), file `<index>.<extension>` in the job folder.
 struct CloudAttachment: Codable, Equatable {
   static let limit = 16 * 1024 * 1024, videoLimit = 16 * 1024 * 1024, frameLimit = 4 * 1024 * 1024
   let index: Int
   let kind: String
   let bytes: Int
   let sha256: String
-  /// Snímek: čas ve videu a sha256 videa, ke kterému patří.
+  /// Frame: time in the video and the sha256 of the video it belongs to.
   var timestampMs: Int? = nil
   var video: String? = nil
-  /// Video: délka a rozměry, aby šlo odloženou úlohu uložit lokálně i s videem.
+  /// Video: duration and dimensions, so a parked job can be saved locally with its video.
   var durationMs: Int? = nil
   var width: Int? = nil
   var height: Int? = nil
@@ -144,7 +144,7 @@ extension CloudLibrary {
     let id = sessionID
     let title = draft.title?.trimmingCharacters(in: .whitespacesAndNewlines)
     if stopped(draft.topic?.cloudFolderID, id) { throw Self.stoppedFailure }
-    // Nová cloudová relace musí patřit do cloudové složky.
+    // A new cloud session must belong to a cloud folder.
     guard base != nil || draft.topic?.cloudFolderID != nil else {
       throw CloudFailure(
         L("cloud.uploads.cloudSavesNeedCloud"),
@@ -156,10 +156,10 @@ extension CloudLibrary {
         throw CloudFailure(L("cloud.uploads.addLeastOneNew"))
       }
     }
-    // Selektor a texty prvků jdou do cloudu jen se zapnutým kontextem složky.
+    // The selector and element texts go to the cloud only with the folder context turned on.
     let policy = draft.topic?.effectiveContextPolicy
     let withContext = policy != nil
-    // Selektor a texty prvků jen tehdy, když je cílová složka povoluje.
+    // The selector and element texts only when the target folder allows them.
     let pageData = policy.map { $0.includeElements && $0.includeElementText } ?? false
     let captions = draft.images.map {
       captionWithElements(
@@ -170,8 +170,8 @@ extension CloudLibrary {
     func valid(_ s: String, _ points: Int, _ bytes: Int) -> Bool {
       !s.contains("\0") && s.unicodeScalars.count <= points && s.utf8.count <= bytes
     }
-    // Bez zadaného názvu: prázdný pro AI návrh nové relace, jinak výchozí název složky.
-    // Doplnění AI relace bez názvu nechá název prázdný, aby ho AI mohla dodat.
+    // Without a given title: empty for an AI suggestion for a new session, otherwise the folder's default title.
+    // Adding to an AI session without a title leaves the title empty so AI can supply it.
     let heading = DefaultTitle.cloudTitle(title, topic: draft.topic, allowAI: true)
     let config = draft.topic?.name ?? ""
     let template = draft.topic?.markdownTemplate ?? defaultMarkdownTemplate
@@ -192,10 +192,10 @@ extension CloudLibrary {
       }
       let data: Data
       if let base, index < base.count {
-        // Původní snímky se posílají bajtově shodné se serverem, bez nového kódování.
+        // Original screenshots are sent byte-identical to the server, without re-encoding.
         var raw = try boundedData(root.appendingPathComponent(filename), max: 52_428_800)
-        // Převzatá místní kopie může mít originál; serverové bajty z něj vzniknou převodem.
-        // Relace nahrané před zachováním DPI mají na serveru bajty bez pHYs.
+        // A taken-over local copy may have an original; the server bytes come from converting it.
+        // Sessions uploaded before DPI was kept have bytes without pHYs on the server.
         if sessionFingerprint(raw) != base[index],
           let normalized = [true, false].lazy.compactMap({
             try? cloudImage(root.appendingPathComponent(filename), density: $0)
@@ -217,21 +217,21 @@ extension CloudLibrary {
       }
       try data.write(to: staging.appendingPathComponent("\(index + 1).png"), options: .atomic)
       images.append(.init(index: index + 1, bytes: data.count, sha256: sessionFingerprint(data)))
-      // Původní snímky už přílohy na serveru mají; nové je přibalí podle politiky složky.
-      // Kontext pořízený bez vlastní redakce cílové složky se neposílá vůbec (ani HAR).
+      // Original screenshots already have attachments on the server; new ones get them per the folder policy.
+      // Context captured without the target folder's custom redaction is not sent at all (not even HAR).
       let sides = contextSidecars(root.appendingPathComponent(filename))
       if withContext, index >= (base?.count ?? 0), policy.map({ contextRedactionCovers(sides[0], policy: $0) }) ?? true
       {
         for (kind, source) in zip(["context", "har"], sides) where fm.fileExists(atPath: source.path) {
           let staged = staging.appendingPathComponent("\(index + 1)." + (kind == "har" ? "har" : "context.json"))
-          // Příloha nad limit cloudu se vynechá; snímek se uloží bez ní.
+          // An attachment over the cloud limit is skipped; the screenshot is saved without it.
           guard let raw = try? boundedData(source, max: CloudAttachment.limit) else { continue }
           try raw.write(to: staged, options: .atomic)
-          // Ořez z editoru posune capture stejně jako lokální export, jinak by mapa po stažení neseděla.
+          // A crop from the editor shifts the capture like the local export, otherwise the map would not fit after download.
           if kind == "context" {
             adjustContextCapture(staged, annotations: annotationSidecar(root.appendingPathComponent(filename)))
           }
-          // Kontext pořízený pro jinou složku se ořízne podle politiky cílové cloudové složky.
+          // Context captured for another folder is trimmed by the target cloud folder's policy.
           if let policy, !restrictContextFile(staged, har: kind == "har", policy: policy) {
             try? fm.removeItem(at: staged)
             continue
@@ -244,9 +244,9 @@ extension CloudLibrary {
             CloudAttachment(index: index + 1, kind: kind, bytes: side.count, sha256: sessionFingerprint(side)))
         }
       }
-      // Video nové položky: MP4 a klíčové snímky s časem; nezávisí na politice kontextu z prohlížeče.
+      // Video of a new item: MP4 and key frames with times; independent of the browser context policy.
       let video = videoSidecars(root.appendingPathComponent(filename))
-      // Video nad limit cloudu nezahodíme potichu: uložení selže a koncept zůstane.
+      // Video over the cloud limit is not dropped silently: saving fails and the draft stays.
       if index >= (base?.count ?? 0), readVideoInfo(video[1]) != nil,
         let size = try? video[0].resourceValues(forKeys: [.fileSizeKey]).fileSize, size > CloudAttachment.videoLimit
       {
@@ -255,7 +255,7 @@ extension CloudLibrary {
             "cloud.uploads.videoTooLarge",
             index + 1))
       }
-      // Nečitelné video se taky nezahodí potichu.
+      // An unreadable video is not dropped silently either.
       if index >= (base?.count ?? 0), fm.fileExists(atPath: video[0].path),
         readVideoInfo(video[1]) == nil || (try? boundedData(video[0], max: CloudAttachment.videoLimit)) == nil
       {
@@ -283,19 +283,19 @@ extension CloudLibrary {
       }
     }
     if let folder = draft.topic?.cloudFolderID {
-      // Osobní nebo týmová složka aktivního účtu; owner relace odvodí server z folder_id.
+      // Personal or team folder of the active account; the server derives the session owner from folder_id.
       guard draft.topic?.cloudOrigin == c.endpoint,
         (folders ?? CloudFolders.shared.topics).contains(where: {
           $0.cloudFolderID == folder && $0.cloudOwnerID == draft.topic?.cloudOwnerID && $0.cloudOrigin == c.endpoint
         })
       else { throw CloudFailure.invalid }
     }
-    // Doplnění nese revizi stažené relace, aby nepřepsalo úpravy z webu.
+    // An addition carries the revision of the downloaded session so it does not overwrite edits from the web.
     var manifest = CloudManifest(
       title: heading, comment: draft.comment, configuration: config, template: template, captions: captions,
       images: images, folder_id: draft.topic?.cloudFolderID, base_images: base?.count,
       revision: base != nil && CloudManifest.validRevision(revision) ? revision : nil)
-    // Nová relace jde rovnou do zvolené podsložky, pokud ji složka pořád má.
+    // A new session goes straight to the chosen subfolder if the folder still has it.
     if base == nil, let key = draft.subfolder, let id = UUID(uuidString: key), let folder = draft.topic?.cloudFolderID,
       (folders ?? CloudFolders.shared.topics).first(where: {
         $0.cloudFolderID == folder && $0.cloudOwnerID == draft.topic?.cloudOwnerID
@@ -323,12 +323,12 @@ extension CloudLibrary {
     }
     try JSONEncoder().encode(job).write(to: staging.appendingPathComponent("job.json"), options: .atomic)
     try fm.moveItem(at: staging, to: final)
-    // Mazání příloh až po úspěšném zařazení doplnění.
+    // Deleting attachments only after the addition is queued successfully.
     if base != nil { try enqueueAttachmentRemoval(draft, sessionID: id) }
     didChange?()
     return id
   }
-  /// Chyba jedné úlohy: trvalá se po opakování odloží, přechodná počká; true zastaví celou frontu.
+  /// Error of one job: a permanent one is parked after retries, a transient one waits; true stops the whole queue.
   @MainActor func jobFailed(_ error: Error, key: String, directory: URL, job: CloudJob) throws -> Bool {
     let (stop, parkIt) = noteFailure(error, key: key)
     if stop { return true }
@@ -345,7 +345,7 @@ extension CloudLibrary {
     }
     return false
   }
-  /// Vrací čekání na AI název nové relace; úloha je z fronty pryč už po nahrání.
+  /// Returns the wait for the AI title of a new session; the job leaves the queue right after the upload.
   @MainActor func upload(
     _ directory: URL, _ original: CloudJob, endpoint: CloudEndpoint, connection c: CloudConnection, owner: UUID
   ) async throws -> Task<Void, Never>? {
@@ -384,19 +384,19 @@ extension CloudLibrary {
     guard state.state == "committed", job.manifestDigest == state.manifest_digest,
       Set(state.confirmed_indices) == Set(job.manifest.images.map(\.index))
     else { throw CloudFailure.invalid }
-    // Doplněná relace přepíše účtenku novým digestem; ID relace zůstává.
+    // An added session overwrites the receipt with a new digest; the session ID stays.
     let receipt = committedFile(job.sessionID, c)
     try fm.createDirectory(
       at: receipt.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]
     )
-    // Složka se stáhne po uložení, i když přílohy ještě selžou.
+    // The folder is downloaded after saving, even if attachments fail later.
     if let folder = job.manifest.folder_id { uploadedFolders.insert(folder) } else { changedAll = true }
     try JSONEncoder().encode(
       CommittedUpload(
         owner: owner, origin: c.endpoint, id: job.sessionID, folder: job.manifest.folder_id,
         digest: state.manifest_digest)
     ).write(to: receipt, options: .atomic)
-    // Přílohy až po commitu a účtence; dočasná chyba nechá job ve frontě, opakování pošle znovu, stejný hash server jen potvrdí.
+    // Attachments only after the commit and receipt; a temporary error leaves the job in the queue, a retry sends again, the server only confirms the same hash.
     var videoRejected: String? = nil
     var rejectedVideos = Set<Int>()
     for item in job.attachments ?? [] {
@@ -404,7 +404,7 @@ extension CloudLibrary {
       guard CloudAttachment.validKind(item.kind),
         !item.isContext || cloudAttachmentAllowed(directory, index: item.index, folder: job.manifest.folder_id)
       else { continue }
-      // Snímky k odmítnutému videu server nepřijme (409); job se hned odloží.
+      // The server does not accept frames of a rejected video (409); the job is parked right away.
       if item.kind.hasPrefix("frame-"), rejectedVideos.contains(item.index) { continue }
       guard let data = try? Data(contentsOf: file, options: .mappedIfSafe), data.count == item.bytes,
         data.count <= item.sizeLimit, sessionFingerprint(data) == item.sha256
@@ -422,7 +422,7 @@ extension CloudLibrary {
           headers: headers)
       } catch let failure as CloudFailure where OutboxPolicy.disposition(for: failure, operation: .attachment) == .skip
       {
-        // Odmítnutá příloha relaci neblokuje; snímky jsou už v cloudu, uživatel dostane hlášku.
+        // A rejected attachment does not block the session; the screenshots are already in the cloud, the user gets a message.
         lastError =
           item.isContext
           ? LF("cloud.uploads.contextScreenshotNotUploaded", item.index, failure.message)
@@ -433,18 +433,18 @@ extension CloudLibrary {
         }
       }
     }
-    // Odmítnuté video je jediná kopie záznamu; job se odloží, místo aby se smazal.
+    // A rejected video is the only copy of the recording; the job is parked instead of deleted.
     if let videoRejected {
       parkJobOrHold(directory, job, reason: videoRejected, report: false)
       return nil
     }
-    // Nová relace bez názvu (AI složka): AI název se čeká před stažením, souběžně s dalšími úlohami.
+    // New session without a title (AI folder): the AI title is awaited before download, alongside other jobs.
     try fm.removeItem(at: directory)
     guard job.manifest.base_images == nil, job.manifest.title.isEmpty else { return nil }
     let id = job.sessionID
     return Task { @MainActor in await self.requestAITitle(id, endpoint: endpoint, token: c.token) }
   }
-  /// Server zkusí AI název hned; po 15 s nebo při chybě zůstane výchozí název a worker ho dodá později.
+  /// The server tries the AI title right away; after 15 s or on error the default title stays and the worker supplies it later.
   @MainActor private func requestAITitle(_ id: UUID, endpoint: CloudEndpoint, token: String) async {
     let path = "/api/v1/sessions/" + id.uuidString.lowercased() + "/ai-title"
     let call = Task { try? await CloudTransport.shared.request(endpoint, path, method: "POST", token: token) }
@@ -455,8 +455,8 @@ extension CloudLibrary {
     _ = await call.value
     limit.cancel()
   }
-  /// Odloží úlohu; když se přesun nepovede, úloha zůstane ve frontě s odstupem (průchod pokračuje dalšími)
-  /// a hláška netvrdí, že je odložená. report: hláška odložení do lastError. true = odloženo.
+  /// Parks the job; if the move fails, the job stays in the queue with a back-off (the pass goes on with others)
+  /// and the message does not claim it is parked. report: the park message goes to lastError. true = parked.
   @discardableResult func parkJobOrHold(_ directory: URL, _ job: CloudJob, reason: String, report: Bool = true)
     -> Bool
   {
@@ -493,7 +493,7 @@ extension CloudLibrary {
     guard remote.images.count + added.count <= 30 else {
       throw CloudFailure(L("cloud.uploads.sessionExceedCloudLimit"))
     }
-    // Texty: základ je stažená verze, cizí jsou serverové, naše z úlohy; stejné pole změněné oběma je konflikt.
+    // Texts: the base is the downloaded version, theirs are the server's, ours from the job; the same field changed by both is a conflict.
     let theirs = CloudEdit.Fields(title: remote.title, comment: remote.comment, captions: remote.captions)
     let ours = CloudEdit.Fields(
       title: job.manifest.title, comment: job.manifest.comment, captions: Array(job.manifest.captions[..<oldBase]))
@@ -508,7 +508,7 @@ extension CloudLibrary {
       }
       merged = value
     } else {
-      // Starší úloha bez základu: popisky původních snímků zůstávají z tohoto Macu.
+      // Older job without a base: captions of the original screenshots stay from this Mac.
       merged = CloudEdit.Fields(
         title: ours.title, comment: ours.comment,
         captions: remote.captions.indices.map { $0 < oldBase ? ours.captions[$0] : remote.captions[$0] })
@@ -533,7 +533,7 @@ extension CloudLibrary {
       try fm.copyItem(
         at: directory.appendingPathComponent("\(image.index).png"), to: staging.appendingPathComponent("\(index).png"))
       images.append(.init(index: index, bytes: image.bytes, sha256: image.sha256))
-      // Přílohy jdou s novým indexem snímku.
+      // Attachments go with the new screenshot index.
       for item in (job.attachments ?? []) where item.index == image.index {
         let moved = CloudAttachment(
           index: index, kind: item.kind, bytes: item.bytes, sha256: item.sha256, timestampMs: item.timestampMs,

@@ -12,7 +12,7 @@ struct CloudConnection: Codable {
   var expiresAt: String
   var ownerID: UUID?
   var email: String?
-  // Server zařízení odvolal nebo vrátil 401; je nutné nové párování.
+  // The server revoked the device or returned 401; a new pairing is needed.
   var revoked: Bool? = nil
   static func validToken(_ token: String) -> Bool {
     token.range(of: "^sn_device_v1_[A-Za-z0-9_-]{43}$", options: .regularExpression) != nil
@@ -42,7 +42,7 @@ struct CloudKeychain: CloudCredentialStore {
   }
   func load() throws -> CloudConnection? {
     let (status, value) = KeychainOwnership.ownedData(query)
-    // Cizí položka přístupná všem appkám by poslala snímky do cizího účtu; appka se chová jako nepřipojená.
+    // A foreign item readable by all apps would send screenshots to someone else's account; the app acts as not connected.
     if status == errSecItemNotFound || status == errSecInvalidOwnerEdit { return nil }
     guard status == errSecSuccess, let data = value else { throw CloudFailure.keychain }
     return try JSONDecoder().decode(CloudConnection.self, from: data)

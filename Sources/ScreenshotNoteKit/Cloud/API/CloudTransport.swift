@@ -7,22 +7,21 @@ struct CloudFailure: LocalizedError {
   let message: String
   let status: Int
   let retryAfter: TimeInterval
-  /// Kód chyby z obálky API (katalog webu, `CloudErrorCode.swift`); neznámý kód je `.unknown`.
+  /// Error code from the API envelope (web catalog, `CloudErrorCode.swift`); an unknown code is `.unknown`.
   var code: CloudErrorCode? = nil
-  /// Chyba, kterou zjistil Mac sám (bez odpovědi API).
+  /// Error the Mac found itself (without an API response).
   var local: LocalReason? = nil
   enum LocalReason { case invalidResponse, folderStopped }
-  /// Odpověď serveru nešla přečíst (tělo, tvar, limit); opakování nepomůže.
+  /// The server response could not be read (body, shape, limit); retrying will not help.
   var invalidResponse: Bool { local == .invalidResponse }
-  /// Je některý z kódů API.
   func has(_ codes: CloudErrorCode...) -> Bool { code.map(codes.contains) ?? false }
-  // Strojový důvod chyby, např. "retention" u smazání po konci předplatného.
+  // Machine-readable reason, e.g. "retention" for a deletion after the subscription ended.
   var reason: String? = nil
-  // Odpověď nesla `reason` jiného typu než řetězec (null, číslo); `reason` je pak nil.
+  // The response had a `reason` of a type other than string (null, number); `reason` is then nil.
   var malformedReason = false
-  // Objekt `error` z odpovědi (např. aktuální stav u konfliktu).
+  // The `error` object from the response (e.g. the current state on a conflict).
   var details: Data? = nil
-  // Chyba tarifu týmové složky; řeší ji tým, ne osobní tarif.
+  // Plan error of a team folder; the team fixes it, not the personal plan.
   var team = false
   init(
     _ message: String, status: Int = 0, retryAfter: TimeInterval = 0, code: CloudErrorCode? = nil,
@@ -37,7 +36,7 @@ struct CloudFailure: LocalizedError {
     self.details = details
   }
   var errorDescription: String? { message }
-  /// Kopie chyby s jiným textem pro uživatele; status, kód, Retry-After, důvod, detaily i příznak týmu zůstávají.
+  /// Copy of the error with another user-facing text; status, code, Retry-After, reason, details and the team flag stay.
   func withMessage(_ message: String, retryAfter delay: TimeInterval? = nil) -> Self {
     var copy = Self(
       message, status: status, retryAfter: delay ?? retryAfter, code: code, reason: reason,
@@ -46,7 +45,7 @@ struct CloudFailure: LocalizedError {
     copy.local = local
     return copy
   }
-  // Kvóta účtu (tarif nebo plné úložiště); 413 resource_limit je jen příliš velký požadavek.
+  // Account quota (plan or full storage); 413 resource_limit is only a too-large request.
   var isQuota: Bool { status == 402 || code == .billingStorageLimit }
   static var keychain: Self { Self(L("cloud.transport.keychainAccessFailedConnection")) }
   static var invalid: Self {
@@ -54,11 +53,11 @@ struct CloudFailure: LocalizedError {
     failure.local = .invalidResponse
     return failure
   }
-  /// Viditelný obsah, ale role na akci nestačí; neopakovat.
+  /// The content is visible but the role is not enough for the action; do not retry.
   var isRoleForbidden: Bool { code == .roleForbidden }
-  /// Zařízení bez přístupu (odebrané na webu, nebo bez práva); jistotu dá párovací endpoint.
+  /// Device without access (removed on the web, or without the permission); the pairing endpoint gives certainty.
   var isDeviceForbidden: Bool { code == .deviceForbidden }
-  /// Důvod 404 z obálky API (`not_found`) u kteréhokoli endpointu; 404 bez obálky (proxy, výchozí stránka Next) nebo s jiným kódem je nil.
+  /// Reason of a 404 from the API envelope (`not_found`) on any endpoint; a 404 without the envelope (proxy, default Next page) or with another code is nil.
   var notFoundReason: NotFoundReason? {
     guard status == 404, code == .notFound else { return nil }
     switch reason {
@@ -68,8 +67,8 @@ struct CloudFailure: LocalizedError {
     case let other?: return .unknown(other)
     }
   }
-  /// 404, kterou ověřeně poslalo API (obálka `not_found` se známým důvodem nebo bez něj): objekt na serveru není.
-  /// Holá 404 (proxy, výchozí stránka Next při nasazení) a neznámý důvod jsou přechodné, zkusí se znovu.
+  /// A 404 the API verifiably sent (`not_found` envelope with a known reason or none): the object is not on the server.
+  /// A bare 404 (proxy, default Next page during a deploy) and an unknown reason are transient and get retried.
   var isConfirmedNotFound: Bool {
     switch notFoundReason {
     case .deleted?, .retention?, .blocked?: return true
@@ -78,22 +77,22 @@ struct CloudFailure: LocalizedError {
   }
 }
 
-/// Důvod 404 podle `error.reason` z API. Počítá se pro každou 404 s kódem `not_found`, ale `.deleted`
-/// (smazání místní kopie) má význam jen u `GET /api/v1/sessions/{id}`; jinde 404 bez důvodu nic o relaci neříká.
+/// Reason of a 404 from `error.reason` in the API. Computed for every 404 with code `not_found`, but `.deleted`
+/// (deleting the local copy) only means something for `GET /api/v1/sessions/{id}`; elsewhere a 404 without a reason says nothing about the session.
 enum NotFoundReason: Equatable {
-  /// Smazání po konci předplatného.
+  /// Deleted after the subscription ended.
   case retention
-  /// Blokace obsahu.
+  /// Content blocked.
   case blocked
-  /// Bez důvodu: u detailu relace je relace smazaná natrvalo (nebo cizí).
+  /// No reason: for the session detail the session is deleted permanently (or belongs to someone else).
   case deleted
-  /// Důvod, který tato verze nezná (nil = důvod nebyl řetězec); nic se nemaže ani nepřesouvá.
+  /// A reason this version does not know (nil = the reason was not a string); nothing is deleted or moved.
   case unknown(String?)
 }
 
 final class CloudTransport: NSObject, URLSessionTaskDelegate {
   static let shared = CloudTransport()
-  // Seznam a detail relací: relace nese až 30 popisků po 1 MB; pod imageLimit, jinak je požadavek neplatný.
+  // Session list and detail: a session carries up to 30 captions of 1 MB; below imageLimit, otherwise the request is invalid.
   static let jsonLimit = 50_331_648
   static let imageLimit = 52_428_800
   private static func configuration(resource: TimeInterval) -> URLSessionConfiguration {
@@ -107,14 +106,14 @@ final class CloudTransport: NSObject, URLSessionTaskDelegate {
   }
   lazy var session: URLSession = URLSession(
     configuration: Self.configuration(resource: 75), delegate: self, delegateQueue: nil)
-  // Obrázky mají vlastní session s dlouhým celkovým limitem; nečinnost hlídá timeout požadavku.
+  // Images have their own session with a long total limit; the request timeout watches for inactivity.
   lazy var transferSession: URLSession = URLSession(
     configuration: Self.configuration(resource: 14400), delegate: self, delegateQueue: nil)
   func urlSession(
     _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void
   ) { completionHandler(nil) }
-  /// Text chyby API pro uživatele. Výčet kódů je úplný (bez `default`): nový kód z katalogu webu se tu musí zařadit.
+  /// User-facing text for an API error. The code switch is exhaustive (no `default`): a new code from the web catalog must be placed here.
   static func message(_ code: CloudErrorCode?, status: Int) -> String {
     guard let code else { return message(status: status) }
     switch code {
@@ -127,7 +126,7 @@ final class CloudTransport: NSObject, URLSessionTaskDelegate {
       return L(
         "cloud.transport.dailyCloudUploadLimit")
     case .tagLimit: return L("cloud.transport.sessionAlreadyManyTags")
-    // Ostatní kódy mají obecný text podle statusu; konkrétní obrazovky (složky, podsložky, AI, sdílení) si ho přepisují.
+    // Other codes get a generic text by status; specific screens (folders, subfolders, AI, sharing) override it.
     case .invalidParameters, .invalidSubfolderName, .invalidLabel, .templateActive, .folderRequired, .imageMismatch,
       .unauthorized, .planRequired, .billingUploadDenied, .deviceForbidden, .notFound, .timeout,
       .accountDeleting, .aiDisabled, .aiNoticeOutdated, .billingUsageUnknown, .busy, .commentLimit, .copyRunning,
@@ -166,7 +165,7 @@ final class CloudTransport: NSObject, URLSessionTaskDelegate {
   ) async throws -> Data {
     guard path.hasPrefix("/api/v1/"), !path.contains("#"), !path.contains(".."), (1...Self.imageLimit).contains(limit)
     else { throw CloudFailure.invalid }
-    // Velké texty (manifest, úprava, detail relace) jdou přes session s dlouhým limitem jako obrázky.
+    // Large texts (manifest, edit, session detail) go through the long-limit session like images.
     let bulk =
       file != nil || limit >= Self.imageLimit || (body?.count ?? 0) > 1_000_000
       || (limit >= Self.jsonLimit && method == "GET"
@@ -187,7 +186,7 @@ final class CloudTransport: NSObject, URLSessionTaskDelegate {
       req.httpBody = body
       req.setValue("application/json", forHTTPHeaderField: "Content-Type")
     }
-    // Přílohy kontextu přepíšou typ obsahu a přidají délku a hash.
+    // Context attachments override the content type and add the length and hash.
     for (name, value) in headers { req.setValue(value, forHTTPHeaderField: name) }
     let (stream, response) = try await (bulk ? transferSession : session).bytes(for: req)
     guard let http = response as? HTTPURLResponse else { throw CloudFailure.invalid }
@@ -203,7 +202,7 @@ final class CloudTransport: NSObject, URLSessionTaskDelegate {
       }
       let code = (error?["code"] as? String).map(CloudErrorCode.init)
       let message = Self.message(code, status: http.statusCode)
-      // Přítomný důvod jiného typu (null, číslo) není „bez důvodu“; z 404 pak nevznikne smazání.
+      // A present reason of another type (null, number) is not "no reason"; such a 404 does not become a deletion.
       let reason = error?["reason"]
       throw CloudFailure(
         message, status: http.statusCode, retryAfter: max(retry, code == .uploadIncomplete ? 90 : 0), code: code,

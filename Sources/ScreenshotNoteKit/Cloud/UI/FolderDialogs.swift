@@ -1,7 +1,7 @@
 import AppKit
 
 enum FolderDialogs {
-  /// Lokální složky, jejichž synchronizace se právě zapíná; mění se jen na hlavním vlákně.
+  /// Local folders whose sync is being turned on; changes only on the main thread.
   nonisolated(unsafe) private(set) static var working = Set<String>()
   @MainActor static func begin(_ ids: [String]) -> Bool {
     guard working.isDisjoint(with: ids) else { return false }
@@ -24,7 +24,7 @@ enum FolderDialogs {
     guard alert.runModal() == .alertFirstButtonReturn else { return nil }
     return field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
   }
-  /// Kam přesunout: osobní cloud, nebo tým, kde je uživatel owner/admin; nil = zrušeno.
+  /// Where to move: personal cloud, or a team where the user is owner/admin; nil = cancelled.
   @MainActor static func library(for name: String, teams: [CloudLibraryRef], personal: Bool = true) -> CloudLibraryRef??
   {
     guard !teams.isEmpty else { return .some(nil) }
@@ -72,7 +72,7 @@ enum FolderDialogs {
     }
     throw CloudFailure.invalid
   }
-  /// Cloud bez tarifu: vysvětlení a odkaz na tarify na webu.
+  /// Cloud without a plan: explanation and a link to plans on the web.
   @MainActor static func planRequired() {
     let choice = ask(
       L("common.cloudRequiresActivePlan"),
@@ -84,14 +84,14 @@ enum FolderDialogs {
       NSWorkspace.shared.open(endpoint.path("/settings/plan"))
     }
   }
-  /// Před přesunem ověří tarif; false = přesun nemá smysl nabízet.
+  /// Checks the plan before moving; false = moving is not worth offering.
   @MainActor static func cloudReady() async -> Bool {
     _ = try? await CloudFolders.shared.manageableTeams()
     if CloudFolders.shared.canMoveToCloud { return true }
     planRequired()
     return false
   }
-  /// pairing omezí dávku na párování, ve kterém ji uživatel potvrdil.
+  /// pairing limits the batch to the pairing in which the user confirmed it.
   @MainActor static func move(_ sources: [Topic], confirm: Bool = true, pairing: UUID? = nil) async {
     guard await cloudReady() else { return }
     if confirm {
@@ -105,7 +105,7 @@ enum FolderDialogs {
     let ids = sources.map(\.id)
     guard begin(ids) else { return }
     defer { end(ids) }
-    // Rozpracovaný přesun na pozadí se nejdřív dokončí; přesunuté složky se přeskočí.
+    // A running background move finishes first; moved folders are skipped.
     for _ in 0..<600 where FolderTransfers.shared.busy { try? await Task.sleep(nanoseconds: 100_000_000) }
     for source in sources where Topics.local.contains(where: { $0.id == source.id }) {
       if let pairing, CloudLibrary.shared.connection?.id != pairing { return }
@@ -121,7 +121,7 @@ enum FolderDialogs {
             buttons: [L("common.continue"), L("common.skip")])
           if choice != 0 { continue }
         }
-        // Kontext z prohlížeče přejde do cloudu jen se souhlasem; dřívější volba cloudové složky platí.
+        // Browser context goes to the cloud only with consent; an earlier choice for the cloud folder applies.
         if let id = target.cloudFolderID, !CloudContextPolicies.has(id) {
           var policy = source.contextPolicy ?? ContextPolicy()
           if policy.enabled { policy.enabled = confirmMovedContext(source) }
@@ -134,7 +134,7 @@ enum FolderDialogs {
             ))
           continue
         }
-        // Nová cloudová složka převezme nastavení lokální složky.
+        // A new cloud folder takes over the local folder's settings.
         if let moved = CloudFolders.shared.topics.first(where: { $0.cloudFolderID == target.cloudFolderID }),
           moved.detail.isEmpty, !moved.combined, moved.markdownTemplate == nil, moved.combinedTemplate == nil
         {
@@ -144,7 +144,7 @@ enum FolderDialogs {
           settings.combinedFile = source.combinedFile
           settings.markdownTemplate = source.markdownTemplate
           settings.combinedTemplate = source.combinedTemplate
-          // Šablony položek jen místo zděděných výchozích; vlastní šablony cílové složky zůstanou.
+          // Item templates only in place of inherited defaults; custom templates of the target folder stay.
           if moved.commentTemplate == nil || moved.commentTemplate == TemplateDefaults.shared.comment {
             settings.commentTemplate = source.commentTemplate
           }
@@ -153,7 +153,7 @@ enum FolderDialogs {
           }
           if settings != moved { _ = try? await CloudFolders.shared.update(settings) }
         }
-        // Výchozí název místní složky přejde na cloudovou, pokud ta vlastní nemá.
+        // The local folder's default title moves to the cloud one if it has none of its own.
         if let title = source.defaultTitle,
           let moved = CloudFolders.shared.topics.first(where: { $0.cloudFolderID == target.cloudFolderID }),
           moved.defaultTitle == nil, moved.canManageCloudFolder
@@ -172,22 +172,22 @@ enum FolderDialogs {
         ), buttons: [L("common.turnOn"), L("cloud.folderDialogs.dontUpload")]) == 0
   }
   @MainActor private static var dismissed = Set<UUID>()
-  /// Cloudové složky bez místního adresáře.
+  /// Cloud folders without a local directory.
   @MainActor static func unmappedFolders(_ folders: CloudFolders = .shared) -> [Topic] {
-    // Složky čekající na znovupropojení se neptají na nový adresář.
+    // Folders waiting for reconnecting are not asked for a new directory.
     let repairing = Set(folders.repairCandidates.compactMap(\.formerCloudFolderID))
-    // Složky odpojené na tomto Macu zůstávají bez adresáře.
+    // Folders detached on this Mac stay without a directory.
     return folders.topics.filter {
       $0.folder.isEmpty && $0.cloudFolderID != nil && !repairing.contains($0.cloudFolderID!) && !folders.isDetached($0)
     }
   }
-  /// Odložený výběr adresářů se v tomto běhu aplikace znovu nenabízí.
+  /// A deferred directory choice is not offered again during this app run.
   @MainActor static func dismissMapping(_ topics: [Topic]) { dismissed.formUnion(topics.compactMap(\.cloudFolderID)) }
-  /// Nabídka nahrání lokálních složek platí jednou pro každé párování.
+  /// The offer to upload local folders applies once per pairing.
   static func transferOfferKey(_ c: CloudConnection, owner: UUID) -> String {
     "folder-transfer-offer:" + sessionFingerprint(Data((c.endpoint + owner.uuidString + c.id.uuidString).utf8))
   }
-  /// Výchozí nadřazená složka cloudu; nastavená = nové složky dostanou podsložku bez dotazu.
+  /// Default parent folder for the cloud; when set, new folders get a subfolder without asking.
   static var cloudRoot: URL? {
     get { UserDefaults.standard.string(forKey: "cloudFolderRoot").map { URL(fileURLWithPath: $0, isDirectory: true) } }
     set {
@@ -200,7 +200,7 @@ enum FolderDialogs {
   }
   @MainActor private static var deferredHeld = Set<String>()
   @MainActor private static var deferredDeletes = Set<String>()
-  /// Relace smazané z disku: jeden dotaz na složku a dávku; Esc/Později se zeptá až při dalším spuštění.
+  /// Sessions deleted from disk: one prompt per folder and batch; Esc/Later asks again on the next launch.
   @MainActor static func confirmDeletes(folders: CloudFolders = .shared) async {
     var changed = false
     for (topic, records) in folders.deletePrompts {
@@ -240,7 +240,7 @@ enum FolderDialogs {
     }
     if changed { await folders.refresh(CloudLibrary.shared.connection) }
   }
-  /// Zadržené hromadné mazání se hned zeptá; „Později“ platí pro tuto dávku do konce běhu aplikace.
+  /// A held bulk deletion asks right away; "Later" applies to this batch until the app quits.
   @MainActor static func resolveHeld(folders: CloudFolders = .shared, manual: Bool = false) async {
     var changed = false
     for (topic, count) in folders.heldFolders {
@@ -266,7 +266,7 @@ enum FolderDialogs {
     }
     if changed { await folders.refresh(CloudLibrary.shared.connection) }
   }
-  /// Po přihlášení nabídne znovupropojení dřívějších cloudových složek tohoto účtu.
+  /// After signing in, offers reconnecting earlier cloud folders of this account.
   @MainActor static func offerRepair(folders: CloudFolders = .shared) async {
     guard let c = CloudLibrary.shared.connection, let owner = c.ownerID else { return }
     let key = "repair-declined:" + sessionFingerprint(Data((c.endpoint + owner.uuidString).utf8))
@@ -297,7 +297,7 @@ enum FolderDialogs {
     }
     UserDefaults.standard.set(Array(rejected), forKey: key)
   }
-  /// Na webu smazaná složka: zachovat jako lokální, nebo přesunout do Koše v macOS.
+  /// Folder deleted on the web: keep as local, or move to the macOS Trash.
   @MainActor static func resolveDeleted(folders: CloudFolders = .shared) {
     for record in folders.deletedRemotely {
       NSApp.activate(ignoringOtherApps: true)
@@ -314,7 +314,7 @@ enum FolderDialogs {
       alert.addButton(withTitle: L("cloud.folderDialogs.keepLocal"))
       alert.addButton(withTitle: L("common.delete"))
       alert.addButton(withTitle: L("common.later"))
-      // Obnovení na webu během dotazu dialog zavře.
+      // Restoring on the web during the prompt closes the dialog.
       let observer = NotificationCenter.default.addObserver(forName: .cloudFoldersChanged, object: nil, queue: .main) {
         _ in
         MainActor.assumeIsolated {
@@ -335,13 +335,13 @@ enum FolderDialogs {
       } catch { showError(error.localizedDescription) }
     }
   }
-  /// Cloudové složky bez místního adresáře dostanou adresář hned po připojení.
+  /// Cloud folders without a local directory get one right after connecting.
   @MainActor static func mapUnmapped(folders: CloudFolders = .shared) async {
     let unmapped = unmappedFolders(folders)
     guard !unmapped.isEmpty else { return }
-    // Nastavená nadřazená složka: podsložky bez dotazu; chybí-li adresář, zeptá se jako dřív.
+    // Parent folder set: subfolders without asking; if the directory is missing, it asks as before.
     if let root = cloudRoot, fm.fileExists(atPath: root.path) {
-      // Starší nadřazená složka uvnitř jiné složky se zruší a appka se zeptá jako dřív.
+      // An older parent folder inside another folder is cleared and the app asks as before.
       if (try? Topics.validateParent(root, among: folders.allTopics.filter { !$0.folder.isEmpty } + Topics.local))
         == nil
       {
@@ -387,14 +387,14 @@ enum FolderDialogs {
       }
     default: break
     }
-    // Zrušený výběr se v tomto běhu aplikace znovu nenabízí.
+    // A cancelled choice is not offered again during this app run.
     dismissed.formUnion(folders.topics.filter { $0.folder.isEmpty }.compactMap(\.cloudFolderID))
     NotificationCenter.default.post(name: .cloudFoldersChanged, object: nil)
     if mapped { await folders.refresh(CloudLibrary.shared.connection) }
   }
-  /// Podsložky podle názvů; kolize dostanou číselnou příponu.
+  /// Subfolders by name; collisions get a number suffix.
   static func assign(_ topics: [Topic], root: URL, folders: CloudFolders) throws {
-    // Nadřazená složka nesmí ležet v jiné složce, jinak by každá podsložka byla vnořená.
+    // The parent folder must not lie inside another folder, otherwise every subfolder would be nested.
     try Topics.validateParent(
       root, among: folders.allTopics.filter { !topics.map(\.id).contains($0.id) } + Topics.local)
     for topic in topics {
@@ -403,7 +403,7 @@ enum FolderDialogs {
       while true {
         let candidate = root.appendingPathComponent(index == 1 ? base : base + " \(index)", isDirectory: true)
         var directory: ObjCBool = false
-        // Existující neprázdný adresář se nepřebírá, aby do něj stahování nepřimíchalo cizí soubory.
+        // An existing non-empty directory is not taken over, so downloads do not mix in foreign files.
         let exists = fm.fileExists(atPath: candidate.path, isDirectory: &directory)
         let blocked =
           exists
@@ -418,18 +418,18 @@ enum FolderDialogs {
     }
   }
   @MainActor private static var deferredMissing = Set<String>()
-  /// Složky se zmizelým místním adresářem: cloudové po synchronizaci, lokální podle dřívějších relací.
+  /// Folders whose local directory vanished: cloud ones after sync, local ones by earlier sessions.
   static func missingFolders(_ folders: CloudFolders = .shared) -> [Topic] {
     folders.missingRoots + Topics.local.filter(Topics.missingLocal)
   }
-  /// Před uložením snímku: chybějící adresář se nevytváří potichu.
+  /// Before saving a screenshot: a missing directory is not created silently.
   static func isMissing(_ topic: Topic, folders: CloudFolders = .shared) -> Bool {
     topic.cloudFolderID != nil ? folders.missingRoots.contains { $0.id == topic.id } : Topics.missingLocal(topic)
   }
-  /// Dotaz u složek se zmizelým adresářem; Později platí do dalšího spuštění (z menu se zeptá znovu).
+  /// Prompt for folders with a vanished directory; Later applies until the next launch (the menu asks again).
   @MainActor static func resolveMissing(folders: CloudFolders = .shared, manual: Bool = false) async {
     var changed = false
-    // Sám se ptá jen u cloudových složek; lokální čeká na menu nebo na další snímek.
+    // It asks on its own only for cloud folders; local ones wait for the menu or the next screenshot.
     for topic in missingFolders(folders)
     where manual || (topic.cloudFolderID != nil && !deferredMissing.contains(topic.id)) {
       if askMissing(topic, folders: folders) != nil { changed = true } else { deferredMissing.insert(topic.id) }
@@ -453,8 +453,8 @@ enum FolderDialogs {
       escape: true,
       onTop: true)
   }
-  /// Jeden dotaz: cloud Stáhnout znovu / Vybrat jiný adresář… / Odpojit na tomto Macu, lokální Vytvořit znovu / Vybrat jiný adresář…
-  /// Vrací aktuální složku po vyřešení, nil = Později nebo Zrušit.
+  /// One prompt: cloud Download Again / Choose Another Directory… / Disconnect on This Mac, local Create Again / Choose Another Directory…
+  /// Returns the current folder after resolving, nil = Later or Cancel.
   @MainActor static func askMissing(_ topic: Topic, folders: CloudFolders = .shared, capture: Bool = false) -> Topic? {
     NSApp.activate(ignoringOtherApps: true)
     let cloud = topic.cloudFolderID != nil
@@ -486,14 +486,14 @@ enum FolderDialogs {
     NotificationCenter.default.post(name: .cloudFoldersChanged, object: nil)
     return Topics.all.first { $0.id == topic.id } ?? folders.allTopics.first { $0.id == topic.id } ?? topic
   }
-  /// Obsah potvrzení „Přestat synchronizovat na tomto Macu“; tlačítka v pořadí dialogu.
+  /// Content of the "Stop syncing on this Mac" confirmation; buttons in dialog order.
   struct StopSyncPrompt {
     let title: String
     let info: String
     let buttons: [String]
     let deleteOption: String?
     let warning: Bool
-    // Index tlačítka „Nejdřív odeslat změny“, pokud ho dialog má.
+    // Index of the "Send changes first" button, if the dialog has it.
     var sendFirst: Int? { buttons.count == 3 ? 1 : nil }
   }
   static func stopSyncPrompt(_ topic: Topic, pending: Int, online: Bool) -> StopSyncPrompt {
@@ -512,7 +512,7 @@ enum FolderDialogs {
         LF("cloud.folderDialogs.unsentChangesStayOnMac", pending))
     }
     if !online { info.append(L("cloud.folderDialogs.macOfflineOnlyFolder")) }
-    // Smazat z cloudu jde jen u osobní složky a jen online; výchozí vypnuto.
+    // Delete from the cloud only for a personal folder and only online; off by default.
     return StopSyncPrompt(
       title: team
         ? LF("cloud.folderDialogs.stopSyncingTeamFolder", topic.displayName)
@@ -543,8 +543,8 @@ enum FolderDialogs {
     alert.window.level = .modalPanel
     return alert
   }
-  /// Přestat synchronizovat cloudovou složku na tomto Macu; vrací lokální složku, nil = zrušeno.
-  /// `ask` vrací index tlačítka a stav volby mazání z cloudu (testy bez oken).
+  /// Stops syncing a cloud folder on this Mac; returns the local folder, nil = cancelled.
+  /// `ask` returns the button index and the state of the delete-from-cloud option (tests without windows).
   @MainActor static func stopSync(
     _ topic: Topic, folders: CloudFolders = .shared, library: CloudLibrary = .shared,
     transfers: FolderTransfers = .shared, ask: ((StopSyncPrompt) -> (Int, Bool))? = nil
@@ -568,7 +568,7 @@ enum FolderDialogs {
         checked = alert.suppressionButton?.state == .on
       }
       if choice == prompt.sendFirst {
-        // Nejdřív odeslat: fronta a stažení proběhnou a dialog se ukáže znovu s aktuálním počtem.
+        // Send first: the queue and download run and the dialog shows again with the current count.
         await library.sync()
         await folders.refresh(library.connection)
         continue
@@ -577,7 +577,7 @@ enum FolderDialogs {
       trash = checked && prompt.deleteOption != nil
       break
     }
-    // Probíhající nahrávání, stahování nebo přesun složky se nejdřív dokončí.
+    // A running upload, download or folder move finishes first.
     for _ in 0..<300 where library.syncing || folders.syncing || transfers.busy {
       try? await Task.sleep(nanoseconds: 100_000_000)
     }
@@ -585,7 +585,7 @@ enum FolderDialogs {
       showError(L("cloud.folderDialogs.syncProgressTryAgain"))
       return nil
     }
-    // Od tohoto místa bez čekání: fronta se už nezmění pod rukama.
+    // From here on without waiting: the queue no longer changes underneath.
     let sessions = folders.sessionIDs(topic)
     let items = library.folderQueue(folder: id, sessions: sessions)
     let removals = library.folderRemovals(sessions: sessions)
@@ -595,7 +595,7 @@ enum FolderDialogs {
       return nil
     }
     transfers.dropPlans(target: id)
-    // Neodeslané změny zůstanou na Macu: úprava textu v místním souboru, nové snímky jako samostatná relace.
+    // Unsent changes stay on the Mac: a text edit in the local file, new screenshots as a separate session.
     var failed: [String] = []
     for item in items {
       if item.kind == .edit, let fields = library.editFields(item), let local,
@@ -604,7 +604,7 @@ enum FolderDialogs {
         try? library.discardParked(item, permanently: true)
         continue
       }
-      // Nepovedené uložení se odloží (Odložené…), fronta ho neodešle.
+      // A failed save is parked (Parked…); the queue does not send it.
       guard let local, !local.folder.isEmpty,
         (try? library.saveParkedLocally(item, to: local.destination, onlyAdded: item.kind == .addition)) != nil
       else {
@@ -629,7 +629,7 @@ enum FolderDialogs {
     }
     return local ?? Topics.all.first
   }
-  /// Znovu zapnout synchronizaci lokální kopie dřívější cloudové složky; relace se párují podle ID.
+  /// Turns sync back on for the local copy of an earlier cloud folder; sessions are matched by ID.
   @MainActor static func resumeSync(_ local: Topic, folders: CloudFolders = .shared) async -> Bool {
     guard folders.isStopped(local) else {
       if local.detachedCopy == true { showError(L("cloud.folderDialogs.teamFolderNoLonger")) }
@@ -657,7 +657,7 @@ enum FolderDialogs {
     }
     return true
   }
-  /// Cloudová složka bez místního adresáře: ukládání se zastaví, dokud se adresář nevybere.
+  /// Cloud folder without a local directory: saving stops until a directory is chosen.
   @MainActor static func askUnmapped(_ topic: Topic, folders: CloudFolders = .shared) -> Topic? {
     NSApp.activate(ignoringOtherApps: true)
     let choice = ask(
@@ -673,7 +673,7 @@ enum FolderDialogs {
     NotificationCenter.default.post(name: .cloudFoldersChanged, object: nil)
     return Topics.all.first { $0.id == topic.id } ?? folders.allTopics.first { $0.id == topic.id }
   }
-  /// Odložené a osiřelé položky cloudové fronty: Zkusit znovu, Uložit lokálně, Zahodit.
+  /// Parked and orphaned items of the cloud queue: Try Again, Save Locally, Discard.
   @MainActor static func resolveParked(library: CloudLibrary = .shared) {
     for item in library.parkedItems {
       NSApp.activate(ignoringOtherApps: true)
@@ -746,4 +746,3 @@ enum FolderDialogs {
     return clean.isEmpty ? "Cloud" : String(clean.prefix(100))
   }
 }
-/// Výchozí a poslední složka následují složku po změně cloud ↔ lokální.

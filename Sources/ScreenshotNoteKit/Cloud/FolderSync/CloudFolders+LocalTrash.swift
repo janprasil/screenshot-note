@@ -9,11 +9,11 @@ extension CloudFolders {
     notify(LF("cloud.folders.trashedSessionEditedLocally", record.title))
   }
   func trashURL(_ base: URL) -> URL { base.appendingPathComponent(".trash", isDirectory: true) }
-  /// Najde relaci, kterou uživatel vrátil z .trash zpět do složky.
+  /// Root (flat) session: not combined, its Markdown is in the root or marked flat.
   func isRoot(_ record: SessionRecord, _ base: URL) -> Bool {
     record.stem == nil && (record.flat == true || SessionIndex.key(record.directory) == SessionIndex.key(base))
   }
-  /// Soubor záznamu: u ploché relace Markdown podle cesty, obrázky ze společného assets/.
+  /// Record file: for a flat session the Markdown by path, images from the shared assets/.
   func fileURL(_ record: SessionRecord, _ key: String, base: URL) -> URL {
     isRoot(record, base)
       ? (key == URL(fileURLWithPath: record.file).lastPathComponent
@@ -28,7 +28,7 @@ extension CloudFolders {
         || fm.fileExists(atPath: self.trashURL(base).appendingPathComponent($0 + ".md").path)
     }
   }
-  /// Starší podsložky relací se zploští do kořene, pokud je nikdo neupravil; upravené zůstávají.
+  /// Older session subfolders are flattened into the root if nobody edited them; edited ones stay.
   func flatten(_ topic: Topic, base: URL) {
     guard !topic.combined, let folder = topic.cloudFolderID else { return }
     let index = SessionIndex.shared
@@ -50,7 +50,7 @@ extension CloudFolders {
       var output = text
       var names: [String: String] = [:]
       for (i, image) in record.images.enumerated() {
-        // Volné jméno i pro kontext a video obrázku, které jdou s ním.
+        // A free name also for the image's context and video, which go with it.
         let name =
           uniqueName(stem + "-\(i+1)") { candidate in
             assetStemTaken(assets, candidate)
@@ -63,7 +63,7 @@ extension CloudFolders {
       output = rewriteImageLinks(output, order: record.images, rename: names)
       let target = base.appendingPathComponent(stem + ".md")
       try? fm.createDirectory(at: assets, withIntermediateDirectories: true)
-      // Nejdřív obrázky s kontextem a videem (vše, nebo nic), Markdown až nakonec: při chybě se vrátí jen přesuny a v kořeni nezůstane soubor bez tagu (M11).
+      // Images with context and video first (all or nothing), Markdown last: on error only the moves are undone and no file without a tag stays in the root (M11).
       let local = directory.appendingPathComponent("assets")
       let pairs = names.flatMap { old, new in
         zip(
@@ -78,7 +78,7 @@ extension CloudFolders {
         continue
       }
       bestEffort("flatten source removal") { try fm.removeItem(at: source) }
-      // Prázdná podsložka (jen skryté soubory) se odstraní.
+      // An empty subfolder (hidden files only) is removed.
       if ((fm.enumerator(at: directory, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles])?
         .allObjects as? [URL]) ?? []).allSatisfy({
           (try? $0.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile != true
@@ -88,7 +88,7 @@ extension CloudFolders {
       }
       var files = [target.lastPathComponent: sessionFingerprint(Data(output.utf8))]
       for name in names.values { files["assets/" + name] = fileHash(assets.appendingPathComponent(name)) }
-      // Otisky kontextu a videa se přenesou pod nový název (soubory se přesunuly beze změny).
+      // Context and video fingerprints move to the new name (the files moved unchanged).
       for (old, new) in names {
         let o = (old as NSString).deletingPathExtension
         let n = (new as NSString).deletingPathExtension
@@ -114,7 +114,7 @@ extension CloudFolders {
       writeSessionTag(target, record.id)
     }
   }
-  /// Obrázky ploché relace, které nepoužívá žádná jiná poznámka v jejím adresáři (kořen nebo podsložka).
+  /// Images of a flat session that no other note in its directory (root or subfolder) uses.
   func ownImages(_ record: SessionRecord, container: URL) -> [String] {
     let key = SessionIndex.key(container)
     let others = SessionIndex.shared.all.filter {
@@ -127,7 +127,7 @@ extension CloudFolders {
       }
     return record.images.filter { name in !others.contains(name) && !texts.contains { containsImageLink($0, name) } }
   }
-  /// Obrázky relace jdou do .trash/assets: vlastní se přesunou, sdílené s živou relací zkopírují.
+  /// Session images go to .trash/assets: own ones are moved, ones shared with a live session are copied.
   func trashImages(_ record: SessionRecord, base: URL) -> (moved: [String], copied: [String]) {
     let home = imageHome(record, base: base)
     let assets = home.appendingPathComponent("assets")
@@ -144,7 +144,7 @@ extension CloudFolders {
       if own.contains(image) {
         if (try? fm.moveItem(at: assets.appendingPathComponent(image), to: target)) != nil {
           moved.append(image)
-          // Video jde s posterem, aby se po obnovení dalo přejmenovat spolu s ním.
+          // The video goes with the poster so it can be renamed along with it after a restore.
           for (source, side) in zip(assetVideoFiles(assets, image), assetVideoFiles(trash, image))
           where fm.fileExists(atPath: source.path) && !fm.fileExists(atPath: side.path) {
             bestEffort("trashed video move") { try fm.moveItem(at: source, to: side) }
@@ -156,7 +156,7 @@ extension CloudFolders {
     }
     return (moved, copied)
   }
-  /// Kopie sdílených obrázků z .trash zmizí, jen pokud jsou netknuté.
+  /// Copies of shared images disappear from .trash only if untouched.
   private func removeTrashCopies(_ record: SessionRecord, base: URL) {
     for image in record.trashCopies ?? [] {
       let url = trashURL(base).appendingPathComponent("assets/" + image)
@@ -165,7 +165,7 @@ extension CloudFolders {
       }
     }
   }
-  /// Web přesunul do koše relaci z kořene: do .trash jde jen její Markdown a vlastní obrázky.
+  /// The web trashed a session from the root: only its Markdown and own images go to .trash.
   private func trashRoot(_ record: SessionRecord, base: URL) {
     var next = record
     let markdown = URL(fileURLWithPath: record.file)
@@ -200,7 +200,7 @@ extension CloudFolders {
     next.trashCopies = images.copied
     SessionIndex.shared.put(next)
   }
-  /// Vrátí Markdown a přesunuté obrázky na původní místa; obsazené názvy dostanou příponu.
+  /// Returns the Markdown and moved images to their original places; taken names get a suffix.
   private func restoreRoot(_ record: SessionRecord, base: URL, markdown found: URL? = nil) -> SessionRecord {
     var next = record
     let trash = trashURL(base)
@@ -208,7 +208,7 @@ extension CloudFolders {
     next.noticed = nil
     let original = URL(fileURLWithPath: record.away ?? record.file)
     let current = found ?? URL(fileURLWithPath: record.file)
-    // Obrázky se vrací vedle Markdownu: do původního adresáře (podsložky), jinak do kořene.
+    // Images return next to the Markdown: to the original directory (subfolder), otherwise to the root.
     let restoredHome =
       found?.deletingLastPathComponent()
       ?? (fm.fileExists(atPath: original.deletingLastPathComponent().path)
@@ -256,7 +256,7 @@ extension CloudFolders {
       }
     }
     if !renamed.isEmpty {
-      // Obsazený název: záznam i odkazy v Markdownu ukazují na přejmenovaný obrázek.
+      // Taken name: the record and the Markdown links point to the renamed image.
       next.images = next.images.map { renamed[$0] ?? $0 }
       next.notes = Dictionary(next.notes.map { (renamed[$0.key] ?? $0.key, $0.value) }, uniquingKeysWith: { a, _ in a })
       next.imageComments = next.imageComments.map {
@@ -293,13 +293,14 @@ extension CloudFolders {
     SessionIndex.shared.put(next)
     return next
   }
+  /// Finds a session the user moved back from .trash into the folder.
   func userRestored(_ record: SessionRecord, base: URL) -> URL? {
     if record.rootMoved != nil {
-      // Markdown vrácený uživatelem z .trash do kořene.
+      // Markdown the user moved back from .trash to the root.
       guard !fm.fileExists(atPath: record.file) else { return nil }
       let name = URL(fileURLWithPath: record.file).lastPathComponent
       let hash = record.files[name]
-      // Kořen i původní podsložka.
+      // The root and the original subfolder.
       let places =
         [base]
         + [record.away.map { URL(fileURLWithPath: $0).deletingLastPathComponent() }].compactMap { $0 }.filter {
@@ -379,7 +380,7 @@ extension CloudFolders {
       }
     }
   }
-  /// Video posteru v .trash: MP4 jen netknuté (hash z indexu), složka snímků s ním.
+  /// Poster video in .trash: the MP4 only if untouched (hash from the index), the frames folder with it.
   private func removeTrashedVideo(_ record: SessionRecord, image: String, base: URL) {
     let files = assetVideoFiles(trashURL(base).appendingPathComponent("assets"), image)
     guard let hash = record.files["assets/" + (image as NSString).deletingPathExtension + ".mp4"],
@@ -387,11 +388,11 @@ extension CloudFolders {
     else { return }
     for url in files { try? fm.removeItem(at: url) }
   }
-  /// Natrvalo smazaná relace zmizí z .trash, jen pokud ji nikdo neupravil.
+  /// A permanently deleted session disappears from .trash only if nobody edited it.
   func purge(_ record: SessionRecord, base: URL) {
     let index = SessionIndex.shared
     if let moved = record.rootMoved {
-      // Smaže se jen to, co se do .trash přesunulo s relací, a jen netknuté.
+      // Only what moved to .trash with the session is deleted, and only if untouched.
       let markdown = URL(fileURLWithPath: record.file)
       if SessionIndex.key(markdown).hasPrefix(SessionIndex.key(trashURL(base)) + "/"),
         fileHash(markdown) == record.files[markdown.lastPathComponent]
@@ -427,7 +428,7 @@ extension CloudFolders {
       }
     } else {
       let directory = record.directory
-      // Mazat se smí jen adresář uvnitř .trash, nikdy kořen složky.
+      // Only a directory inside .trash may be deleted, never the folder root.
       if record.trashed == true {
         if SessionIndex.key(directory).hasPrefix(SessionIndex.key(trashURL(base)) + "/"),
           directoryUnmodified(directory, record.files)
@@ -450,9 +451,9 @@ extension CloudFolders {
     }
     index.remove(record)
   }
-  /// Retenční smazání: soubory jdou do .trash i upravené a záznam z indexu zmizí.
-  /// Úklid koše (purge) pracuje jen se záznamy indexu, takže tyto soubory už nikdy nesmaže.
-  /// Při chybě přesunu záznam zůstává a další synchronizace to zkusí znovu.
+  /// Retention deletion: files go to .trash even when edited and the record leaves the index.
+  /// Trash cleanup (purge) works only with index records, so it will never delete these files.
+  /// On a move error the record stays and the next sync tries again.
   func retain(_ record: SessionRecord, base: URL) -> Bool {
     let index = SessionIndex.shared
     let trash = trashURL(base)
@@ -472,7 +473,7 @@ extension CloudFolders {
         else { return false }
         writeSessionTag(file, record.id)
       } else if isRoot(record, base) {
-        // Obrázky dřív než Markdown, aby šlo přepsat odkazy na přejmenované.
+        // Images before the Markdown so links to renamed ones can be rewritten.
         guard let renamed = retainImages(record, base: base) else { return false }
         let markdown = URL(fileURLWithPath: record.file)
         if fm.fileExists(atPath: markdown.path), !SessionIndex.key(markdown).hasPrefix(SessionIndex.key(trash) + "/") {
@@ -485,7 +486,7 @@ extension CloudFolders {
             let text = (try? boundedData(target, max: markdownReadLimit)).flatMap({ String(data: $0, encoding: .utf8) })
           {
             let output = rewriteImageLinks(text, order: record.images, rename: renamed)
-            // Štítek relace se zapíše i po nepovedeném přepisu odkazů (jako dřív), aby soubor nepřišel o ID.
+            // The session tag is written even after a failed link rewrite (as before), so the file keeps its ID.
             if output != text {
               bestEffort("retained image links write") { try Data(output.utf8).write(to: target, options: .atomic) }
               writeSessionTag(target, record.id)
@@ -513,13 +514,13 @@ extension CloudFolders {
         }
       }
     }
-    // Přesun mohl změnit cestu záznamu; maže se podle ID a kořene.
+    // The move may have changed the record path; delete by ID and root.
     index.remove(record)
     if let id = UUID(uuidString: record.id), let current = index.cloud(id, base: base) { index.remove(current) }
     return true
   }
-  /// Obrázky relace s videem a kontextem jdou do .trash/assets; obsazený název dostane příponu.
-  /// Vlastní se přesunou, sdílené s jinou relací zkopírují; nil = přesun selhal.
+  /// Session images with video and context go to .trash/assets; a taken name gets a suffix.
+  /// Own ones are moved, ones shared with another session copied; nil = the move failed.
   private func retainImages(_ record: SessionRecord, base: URL) -> [String: String]? {
     let home = imageHome(record, base: base)
     let assets = home.appendingPathComponent("assets")
@@ -586,7 +587,7 @@ extension CloudFolders {
     }
     let directory = record.directory
     let markdown = URL(fileURLWithPath: record.file).lastPathComponent
-    // Starší adresář relace může ležet i v podsložce, nikdy ale v .trash.
+    // An older session directory can be in a subfolder too, but never in .trash.
     guard SessionIndex.key(directory).hasPrefix(SessionIndex.key(base) + "/"),
       !SessionIndex.key(directory).hasPrefix(SessionIndex.key(trashURL(base)) + "/")
     else { return }
@@ -611,7 +612,7 @@ extension CloudFolders {
     record.file = SessionIndex.key(target.appendingPathComponent(markdown))
     index.put(record)
   }
-  /// Blok společného souboru se v koši uloží jako samostatná poznámka s obrázky.
+  /// A block of the combined file is saved in the trash as a separate note with images.
   func trashCombined(_ record: inout SessionRecord, base: URL) -> Bool {
     guard let note = record.note, let stem = record.stem else { return false }
     let assets = home(record, base: base).appendingPathComponent("assets")

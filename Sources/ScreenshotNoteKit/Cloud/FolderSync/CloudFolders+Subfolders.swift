@@ -1,6 +1,6 @@
 import Foundation
 
-// MARK: - Podsložky
+// MARK: - Subfolders
 private struct CreatedSubfolder: Decodable {
   let id: UUID
   let parent_id: UUID?
@@ -15,40 +15,40 @@ private struct Location: Decodable {
 private struct LocationConflict: Decodable { let current: Location }
 
 extension CloudFolders {
-  /// Adresář relací podsložky z posledního průchodu; neznámá podsložka je kořen složky.
+  /// Session directory of a subfolder from the last pass; an unknown subfolder is the folder root.
   func container(_ subfolder: String?, base: URL) -> URL {
     guard let subfolder, let id = UUID(uuidString: subfolder) else { return base }
     return resolvedSubfolders[SessionIndex.key(base)]?[id] ?? base
   }
-  /// Kořen nebo podsložka, která má v tomto průchodu adresář; jinak se umístění nemění.
+  /// The root or a subfolder that has a directory in this pass; otherwise the location does not change.
   func resolved(_ subfolder: String?, base: URL) -> Bool {
     subfolder.flatMap(UUID.init(uuidString:)).map { resolvedSubfolders[SessionIndex.key(base)]?[$0] != nil } ?? true
   }
-  /// Podsložka podle adresáře: nil = kořen, .some(nil) neexistuje; neznámý adresář je nil.
+  /// Subfolder by directory: nil = root, .some(nil) does not exist; an unknown directory is nil.
   private func subfolder(at directory: URL, base: URL) -> String?? {
     let key = SessionIndex.key(directory)
     if key == SessionIndex.key(base) { return .some(nil) }
-    // Podle identity adresáře; cesta se může lišit velikostí písmen.
+    // By directory identity; the path may differ in case.
     let identity = itemIdentity(directory)
     return (resolvedSubfolders[SessionIndex.key(base)] ?? [:]).first {
       SessionIndex.key($0.value) == key || (identity != nil && itemIdentity($0.value) == identity)
     }.map { .some($0.key.uuidString.lowercased()) }
   }
-  /// Skutečný název položky na disku (výchozí svazek nerozlišuje velikost písmen v cestě).
+  /// Actual name of the item on disk (the default volume is case-insensitive in paths).
   private func diskName(_ url: URL) -> String {
     let identity = itemIdentity(url)
     return ((try? fm.contentsOfDirectory(atPath: url.deletingLastPathComponent().path)) ?? []).first {
       itemIdentity(url.deletingLastPathComponent().appendingPathComponent($0)) == identity
     } ?? url.lastPathComponent
   }
-  /// Adresář, ve kterém relace leží: Markdown ploché relace, jinak nadřazený adresář starší podsložky.
+  /// Directory the session lies in: the Markdown of a flat session, otherwise the parent directory of an older subfolder.
   func home(_ record: SessionRecord, base: URL) -> URL {
     record.file.isEmpty
       ? base
       : isRoot(record, base) || record.stem != nil
         ? URL(fileURLWithPath: record.file).deletingLastPathComponent() : record.directory.deletingLastPathComponent()
   }
-  /// Adresář s assets/ ploché relace: vedle Markdownu; Markdown přesunutý dřív bez obrázků je má v kořeni.
+  /// Directory with assets/ of a flat session: next to the Markdown; a Markdown moved earlier without images has them in the root.
   func imageHome(_ record: SessionRecord, base: URL) -> URL {
     let home = home(record, base: base)
     guard record.stem == nil, let first = record.images.first, !first.contains("/"),
@@ -57,7 +57,7 @@ extension CloudFolders {
     else { return home }
     return base
   }
-  /// Adresáře podsložek do hloubky 2 podle identity.
+  /// Subfolder directories up to depth 2 by identity.
   private func subfolderDirectories(_ base: URL) -> [String: URL] {
     var result: [String: URL] = [:]
     func children(_ url: URL) -> [URL] {
@@ -74,13 +74,13 @@ extension CloudFolders {
     }
     return result
   }
-  /// Strom ze serveru na disku: adresář podle ID a identity, přejmenování a přesun atomicky, nové se vytvoří.
-  /// Cizí adresář se stejným názvem se nikdy neslučuje, podsložka dostane příponu. Vrací adresáře smazaných podsložek.
+  /// The server tree on disk: directory by ID and identity, renames and moves atomically, new ones are created.
+  /// A foreign directory with the same name is never merged, the subfolder gets a suffix. Returns directories of deleted subfolders.
   @discardableResult func applySubfolders(_ topic: Topic, base: URL) -> [(UUID, URL)] {
     let index = SessionIndex.shared
     let links = index.subfolderLinks(base: base)
     let key = SessionIndex.key(base)
-    // Starší server strom neposílá: zůstává poslední známé mapování.
+    // An older server does not send the tree: the last known mapping stays.
     guard let list = topic.subfolders else {
       resolvedSubfolders[key] = links.compactMapValues {
         fm.fileExists(atPath: $0.path) ? URL(fileURLWithPath: $0.path, isDirectory: true) : nil
@@ -99,12 +99,12 @@ extension CloudFolders {
     }
     for (item, _) in orderedSubfolders(list) {
       guard let parent = item.parent.map({ resolved[$0] }) ?? base else { continue }
-      // Mapování se čte znovu: přejmenování rodiče posunulo cesty dětí.
+      // The mapping is reread: renaming the parent shifted the children's paths.
       let current = index.subfolderLinks(base: base)[item.id].flatMap(locate).flatMap {
         claimed.contains(itemIdentity($0) ?? "") ? nil : $0
       }
       let identity = current.flatMap(itemIdentity)
-      // Volný název v rodiči; obsazený jiným adresářem dostane příponu.
+      // A free name in the parent; one taken by another directory gets a suffix.
       let name = uniqueName(item.name) { candidate in
         let url = parent.appendingPathComponent(candidate)
         guard fm.fileExists(atPath: url.path) else { return false }
@@ -129,7 +129,7 @@ extension CloudFolders {
       index.setSubfolderLink(
         base: base, item.id, SubfolderLink(path: SessionIndex.key(target), inode: itemIdentity(target)))
     }
-    // Na serveru smazané podsložky: mapování zmizí, prázdný adresář se uklidí po zpracování koše.
+    // Subfolders deleted on the server: the mapping goes, an empty directory is cleaned up after the trash is processed.
     var orphans: [(UUID, URL)] = []
     let alive = Set(list.map(\.id))
     for (id, link) in links where !alive.contains(id) {
@@ -142,7 +142,7 @@ extension CloudFolders {
     resolvedSubfolders[key] = resolved
     return orphans.sorted { $0.1.path.count > $1.1.path.count }
   }
-  /// Adresář smazané podsložky zmizí, jen když v něm nic nezůstalo; jinak zůstane jako obyčejný adresář.
+  /// The directory of a deleted subfolder disappears only when nothing is left in it; otherwise it stays as a plain directory.
   func removeOrphans(_ orphans: [(UUID, URL)], base: URL) {
     for (id, url) in orphans {
       SessionIndex.shared.setSubfolderLink(base: base, id, nil)
@@ -152,7 +152,7 @@ extension CloudFolders {
         .allObjects as? [URL] ?? []).filter {
           (try? $0.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true
         }
-      // Vygenerovaný společný soubor beze změny se počítá jako prázdno.
+      // An unchanged generated combined file counts as empty.
       if files.allSatisfy({
         SessionIndex.shared.generated($0) != nil && SessionIndex.shared.generated($0) == fileHash($0)
       }) {
@@ -163,15 +163,15 @@ extension CloudFolders {
       }
     }
   }
-  /// Přesune relaci do jiného adresáře: Markdown, obrázky s videem a kontextem; obsazené názvy dostanou příponu.
-  /// `from` je adresář, kde leží její obrázky (u přesunu z Finderu se Markdown už přesunul sám).
+  /// Moves a session to another directory: Markdown, images with video and context; taken names get a suffix.
+  /// `from` is the directory its images are in (for a move from Finder the Markdown already moved itself).
   func relocate(_ record: SessionRecord, from: URL, to target: URL, base: URL) -> SessionRecord? {
     guard record.trashed != true, record.stem == nil else { return nil }
     let index = SessionIndex.shared
     guard bestEffort("relocate directory", { try fm.createDirectory(at: target, withIntermediateDirectories: true) })
     else { return nil }
     if !isRoot(record, base) {
-      // Starší adresář relace se přesune celý.
+      // An older session directory moves as a whole.
       let directory = record.directory
       let markdown = URL(fileURLWithPath: record.file).lastPathComponent
       guard fm.fileExists(atPath: directory.path) else { return nil }
@@ -222,11 +222,11 @@ extension CloudFolders {
         let targets =
           [targetAssets.appendingPathComponent(name)] + assetContextFiles(targetAssets, name)
           + assetVideoFiles(targetAssets, name)
-        // Nepřesunutý obrázek zůstane pod svým názvem; nový název dostane jen ten, který na cíl opravdu došel.
+        // An image that did not move keeps its name; only one that really reached the target gets a new name.
         bestEffort("relocate assets directory") {
           try fm.createDirectory(at: targetAssets, withIntermediateDirectories: true)
         }
-        // Každý soubor zvlášť jako dřív; o názvu rozhoduje obrázek (první zdroj).
+        // Each file separately as before; the image (first source) decides the name.
         var placed = false
         for (n, (source, destination)) in zip(sources, targets).enumerated() where fm.fileExists(atPath: source.path) {
           let ok = bestEffort(
@@ -238,7 +238,7 @@ extension CloudFolders {
                 try fm.copyItem(at: source, to: destination)
               }
             })
-          // Nepřesunutý obrázek: soubory vedle něj zůstanou u něj (pod novým názvem by zůstaly bez vazby).
+          // An image that did not move: the files next to it stay with it (under a new name they would be orphaned).
           if n == 0 {
             placed = ok
             if !ok { break }
@@ -248,7 +248,7 @@ extension CloudFolders {
       }
     }
     if !renamed.isEmpty {
-      // Obsazený název: záznam i odkazy v Markdownu ukazují na přejmenovaný obrázek.
+      // Taken name: the record and the Markdown links point to the renamed image.
       next.images = next.images.map { renamed[$0] ?? $0 }
       next.notes = Dictionary(next.notes.map { (renamed[$0.key] ?? $0.key, $0.value) }, uniquingKeysWith: { a, _ in a })
       next.imageComments = next.imageComments.map {
@@ -282,7 +282,7 @@ extension CloudFolders {
     writeSessionTag(markdown, record.id)
     return next
   }
-  /// Relace přesunutá ve Finderu: známá podsložka jde na server, jinak se vrátí na místo podle cloudu.
+  /// Session moved in Finder: a known subfolder goes to the server, otherwise it moves back to where the cloud has it.
   @MainActor func applyLocalMoves(
     _ moves: [(SessionRecord, URL)], topic: Topic, base: URL, active: inout [RemoteNoteList.Note],
     endpoint: CloudEndpoint, token: String
@@ -308,10 +308,10 @@ extension CloudFolders {
         back(record, LF("cloud.subfolders.directoryNotCloudSubfolder", relative))
         continue
       }
-      // Cizí relaci v týmové složce přesouvá jen autor nebo správce.
+      // Only the author or an admin moves someone else's session in a team folder.
       let listed = active.first { $0.id.uuidString.lowercased() == record.id }
       let author = listed?.author?.id?.uuidString.lowercased() ?? record.authorID
-      // Bez známé revize umístění (první průchod po upgradu serveru) vyhrává server, když relaci mezitím přesunul.
+      // Without a known location revision (first pass after a server upgrade) the server wins if it moved the session meanwhile.
       if record.location == nil, let listed, listed.subfolder != record.subfolder {
         var moved = record
         moved.subfolder = listed.subfolder
@@ -343,7 +343,7 @@ extension CloudFolders {
         patch(record.id, result.subfolder_id, result.location_revision.value)
       } catch let failure as CloudFailure where failure.status == 409 && failure.code == .locationConflict {
         guard isCurrent(topic, token: token) else { throw CloudFailure.invalid }
-        // Server vyhrává: relace jde tam, kde ji má cloud.
+        // The server wins: the session goes where the cloud has it.
         guard
           let current = failure.details.flatMap({ try? JSONDecoder().decode(LocationConflict.self, from: $0) })?.current
         else {
@@ -365,17 +365,17 @@ extension CloudFolders {
           record,
           LF("cloud.subfolders.onlyAuthorTeamAdmin", record.title)
         )
-      }  // Holá 404 (proxy, nasazení) spadne do přechodné chyby níž.
+      }  // A bare 404 (proxy, deploy) falls into the transient error below.
       catch let failure as CloudFailure where [400, 409].contains(failure.status) || failure.isConfirmedNotFound {
         back(record, LF("cloud.subfolders.notMovedCloudMoved", record.title))
       } catch {
         guard isCurrent(topic, token: token) else { throw error }
-        // Přechodná chyba: soubory zůstávají, přesun se zkusí v dalším průchodu.
+        // Transient error: the files stay, the move is retried in the next pass.
         localMoves.insert(record.id)
       }
     }
   }
-  /// Nová podsložka cloudové složky: nejdřív server (vlastní ID kvůli opakování), pak adresář na disku.
+  /// New subfolder of a cloud folder: the server first (own ID for retries), then the directory on disk.
   @MainActor func createSubfolder(_ topic: Topic, name raw: String, parent: UUID?, id: UUID = UUID()) async throws
     -> CloudSubfolder
   {
@@ -412,7 +412,7 @@ extension CloudFolders {
     updated[i].subfolders = validSubfolderTree(tree)
     updated[i].subfoldersRevision = created.subfolders_revision?.value ?? updated[i].subfoldersRevision
     try persist(updated)
-    // Adresář vzniká až po potvrzení serveru a mapuje se podle identity.
+    // The directory is created only after the server confirms and is mapped by identity.
     if !updated[i].folder.isEmpty, let base = try? Topics.checkedDestination(updated[i].folder),
       fm.fileExists(atPath: base.path)
     {
@@ -421,7 +421,7 @@ extension CloudFolders {
     NotificationCenter.default.post(name: .cloudFoldersChanged, object: nil)
     return value
   }
-  /// Adresář podsložky na tomto Macu (mapování podle identity), nebo nil.
+  /// Directory of a subfolder on this Mac (mapping by identity), or nil.
   func subfolderDirectory(_ topic: Topic, _ id: UUID) -> URL? {
     guard !topic.folder.isEmpty, let base = try? Topics.checkedDestination(topic.folder) else { return nil }
     if let url = resolvedSubfolders[SessionIndex.key(base)]?[id], fm.fileExists(atPath: url.path) { return url }

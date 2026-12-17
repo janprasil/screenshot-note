@@ -173,37 +173,30 @@ extension AppDelegate {
         openLinkedSession(id, lookedUp: true)
       case .stopped(_, let local, let title):
         NSApp.activate(ignoringOtherApps: true)
-        let alert = NSAlert()
-        alert.messageText = LF(
-          "Relace „%@“ je ve složce %@, která se na tomto Macu nesynchronizuje.",
-          title.isEmpty ? L("Bez názvu") : title, local.displayName)
-        alert.informativeText = L(
-          "Po zapnutí synchronizace se relace otevře. Dočasně ji otevřít nejde, změny ve složce bez synchronizace se do cloudu nenahrají."
-        )
-        alert.addButton(withTitle: L("Znovu synchronizovat…"))
-        let cancel = alert.addButton(withTitle: L("Zrušit"))
-        cancel.keyEquivalent = "\u{1b}"
-        guard alert.runModal() == .alertFirstButtonReturn, await FolderDialogs.resumeSync(local) else { return }
+        let choice = ask(
+          LF(
+            "Relace „%@“ je ve složce %@, která se na tomto Macu nesynchronizuje.",
+            title.isEmpty ? L("Bez názvu") : title, local.displayName),
+          L(
+            "Po zapnutí synchronizace se relace otevře. Dočasně ji otevřít nejde, změny ve složce bez synchronizace se do cloudu nenahrají."
+          ), buttons: [L("Znovu synchronizovat…"), L("Zrušit")], escape: true)
+        guard choice == 0, await FolderDialogs.resumeSync(local) else { return }
         openLinkedSession(id, lookedUp: true)
       case .unmapped(let topic, let title):
         NSApp.activate(ignoringOtherApps: true)
-        let alert = NSAlert()
-        alert.messageText = LF(
-          "Relace „%@“ je ve složce %@, kterou tento Mac nestahuje.", title.isEmpty ? L("Bez názvu") : title,
-          topic.displayName)
-        alert.informativeText = L(
-          "Synchronizace stáhne složku do adresáře na tomto Macu a relaci pak otevře. Můžeš taky otevřít jen tuto relaci: stáhne se do dočasné složky, uložením se změny nahrají do cloudu a po zavření okna se dočasná kopie smaže."
-        )
-        alert.addButton(withTitle: L("Synchronizovat složku…"))
-        alert.addButton(withTitle: L("Otevřít jen tuto relaci"))
-        let cancel = alert.addButton(withTitle: L("Zrušit"))
-        cancel.keyEquivalent = "\u{1b}"
-        switch alert.runModal() {
-        case .alertFirstButtonReturn:
+        let choice = ask(
+          LF(
+            "Relace „%@“ je ve složce %@, kterou tento Mac nestahuje.", title.isEmpty ? L("Bez názvu") : title,
+            topic.displayName),
+          L(
+            "Synchronizace stáhne složku do adresáře na tomto Macu a relaci pak otevře. Můžeš taky otevřít jen tuto relaci: stáhne se do dočasné složky, uložením se změny nahrají do cloudu a po zavření okna se dočasná kopie smaže."
+          ), buttons: [L("Synchronizovat složku…"), L("Otevřít jen tuto relaci"), L("Zrušit")], escape: true)
+        switch choice {
+        case 0:
           guard let mapped = mapLinkedFolder(topic), let folderID = mapped.cloudFolderID else { return }
           await syncLinkedFolder(id, folder: folderID)
           openLinkedSession(id, lookedUp: true)
-        case .alertSecondButtonReturn: await openTemporarySession(uuid, topic: topic)
+        case 1: await openTemporarySession(uuid, topic: topic)
         default: return
         }
       }

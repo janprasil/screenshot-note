@@ -220,13 +220,11 @@ extension AppDelegate {
     try? stage(asked, root: root)
     restoringRemoteRoots.insert(key)
     NSApp.activate(ignoringOtherApps: true)
-    let alert = NSAlert()
-    alert.messageText = LF("Relace „%@“ je v Koši.", record.title)
-    alert.informativeText = L(
-      "Snímky z iPhonu čekají v nové relaci se stejným názvem. Původní relaci můžeš obnovit a snímky do ní přidat.")
-    alert.addButton(withTitle: L("Obnovit původní a sloučit"))
-    alert.addButton(withTitle: L("Nechat novou relaci"))
-    guard alert.runModal() == .alertFirstButtonReturn else {
+    let restore = ask(
+      LF("Relace „%@“ je v Koši.", record.title),
+      L("Snímky z iPhonu čekají v nové relaci se stejným názvem. Původní relaci můžeš obnovit a snímky do ní přidat."),
+      buttons: [L("Obnovit původní a sloučit"), L("Nechat novou relaci")])
+    guard restore == 0 else {
       restoringRemoteRoots.remove(key)
       return false
     }

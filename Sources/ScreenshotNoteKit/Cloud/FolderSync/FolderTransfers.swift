@@ -224,16 +224,12 @@ enum FolderDialogs {
       if let existing = CloudFolders.shared.topics.first(where: {
         $0.cloudOwnerID == owner && $0.name.lowercased() == title.lowercased()
       }) {
-        let alert = NSAlert()
-        alert.messageText = LF("Cloudová složka „%@“ už existuje.", existing.name)
-        alert.informativeText = L(
-          "Sloučení přidá poznámky do této složky. Existující poznámky ani místní soubory nepřepíše.")
-        alert.addButton(withTitle: L("Sloučit"))
-        alert.addButton(withTitle: L("Přejmenovat"))
-        alert.addButton(withTitle: L("Přeskočit"))
-        let response = alert.runModal()
-        if response == .alertFirstButtonReturn { return existing }
-        guard response == .alertSecondButtonReturn, let renamed = name(title) else { return nil }
+        let choice = ask(
+          LF("Cloudová složka „%@“ už existuje.", existing.name),
+          L("Sloučení přidá poznámky do této složky. Existující poznámky ani místní soubory nepřepíše."),
+          buttons: [L("Sloučit"), L("Přejmenovat"), L("Přeskočit")])
+        if choice == 0 { return existing }
+        guard choice == 1, let renamed = name(title) else { return nil }
         title = renamed
         continue
       }
@@ -245,12 +241,11 @@ enum FolderDialogs {
   }
   /// Cloud bez tarifu: vysvětlení a odkaz na tarify na webu.
   @MainActor static func planRequired() {
-    let alert = NSAlert()
-    alert.messageText = L("Cloud vyžaduje aktivní tarif nebo zkušební období.")
-    alert.informativeText = L("Složka zůstává jen na tomto Macu. Tarif nebo zkušební období aktivuješ na webu.")
-    alert.addButton(withTitle: L("Otevřít tarify"))
-    alert.addButton(withTitle: L("Zavřít"))
-    if alert.runModal() == .alertFirstButtonReturn,
+    let choice = ask(
+      L("Cloud vyžaduje aktivní tarif nebo zkušební období."),
+      L("Složka zůstává jen na tomto Macu. Tarif nebo zkušební období aktivuješ na webu."),
+      buttons: [L("Otevřít tarify"), L("Zavřít")])
+    if choice == 0,
       let endpoint = CloudLibrary.shared.connection.flatMap({ CloudEndpoint($0.endpoint) })
     {
       NSWorkspace.shared.open(endpoint.path("/settings/plan"))
@@ -267,14 +262,12 @@ enum FolderDialogs {
   @MainActor static func move(_ sources: [Topic], confirm: Bool = true, pairing: UUID? = nil) async {
     guard await cloudReady() else { return }
     if confirm {
-      let preview = NSAlert()
-      preview.messageText = L("Přesun lokálních složek do cloudu")
-      preview.informativeText = L(
-        "Nahrají se rozpoznané poznámky Screenshot Note. Ostatní soubory a původní místní poznámky zůstanou zachované. Místní složka se změní na cloudovou až po potvrzení všech přenosů."
-      )
-      preview.addButton(withTitle: L("Pokračovat"))
-      preview.addButton(withTitle: L("Zrušit"))
-      guard preview.runModal() == .alertFirstButtonReturn else { return }
+      let choice = ask(
+        L("Přesun lokálních složek do cloudu"),
+        L(
+          "Nahrají se rozpoznané poznámky Screenshot Note. Ostatní soubory a původní místní poznámky zůstanou zachované. Místní složka se změní na cloudovou až po potvrzení všech přenosů."
+        ), buttons: [L("Pokračovat"), L("Zrušit")])
+      guard choice == 0 else { return }
     }
     let ids = sources.map(\.id)
     guard begin(ids) else { return }
@@ -289,12 +282,11 @@ enum FolderDialogs {
           try !target.folder.isEmpty
           && !Topics.sameDestination(Topics.checkedDestination(target.folder), Topics.checkedDestination(source.folder))
         if different {
-          let alert = NSAlert()
-          alert.messageText = L("Cloudová složka už má místní adresář.")
-          alert.informativeText = L("Stávající cloudový adresář zůstane zachovaný. Původní místní soubory se nesmažou.")
-          alert.addButton(withTitle: L("Pokračovat"))
-          alert.addButton(withTitle: L("Přeskočit"))
-          if alert.runModal() != .alertFirstButtonReturn { continue }
+          let choice = ask(
+            L("Cloudová složka už má místní adresář."),
+            L("Stávající cloudový adresář zůstane zachovaný. Původní místní soubory se nesmažou."),
+            buttons: [L("Pokračovat"), L("Přeskočit")])
+          if choice != 0 { continue }
         }
         // Kontext z prohlížeče přejde do cloudu jen se souhlasem; dřívější volba cloudové složky platí.
         if let id = target.cloudFolderID, !CloudContextPolicies.has(id) {
@@ -339,17 +331,12 @@ enum FolderDialogs {
     }
   }
   @MainActor private static func confirmMovedContext(_ source: Topic) -> Bool {
-    let alert = NSAlert()
-    alert.alertStyle = .warning
-    alert.messageText = L("Nahrávat kontext z prohlížeče do cloudu?")
-    alert.informativeText =
+    ask(
+      L("Nahrávat kontext z prohlížeče do cloudu?"),
       LF("Složka %@ přikládá kontext z prohlížeče.", source.name) + " "
-      + L(
-        "Ke každému snímku z Chromu se nahraje adresa a titulek stránky, konzole, seznam requestů (HAR) a mapa prvků s texty podle nastavení. Cookies a autorizační hlavičky se skrývají vždy. Přílohy uvidí všichni členové složky na webu a v MCP."
-      )
-    alert.addButton(withTitle: L("Zapnout"))
-    alert.addButton(withTitle: L("Nenahrávat"))
-    return alert.runModal() == .alertFirstButtonReturn
+        + L(
+          "Ke každému snímku z Chromu se nahraje adresa a titulek stránky, konzole, seznam requestů (HAR) a mapa prvků s texty podle nastavení. Cookies a autorizační hlavičky se skrývají vždy. Přílohy uvidí všichni členové složky na webu a v MCP."
+        ), buttons: [L("Zapnout"), L("Nenahrávat")]) == 0
   }
   @MainActor private static var dismissed = Set<UUID>()
   /// Cloudové složky bez místního adresáře.
@@ -430,21 +417,17 @@ enum FolderDialogs {
       let batch = folders.heldBatch(topic)
       if !manual && deferredHeld.contains(batch) { continue }
       NSApp.activate(ignoringOtherApps: true)
-      let alert = NSAlert()
-      alert.messageText = LP(
-        count, "Ve složce %@ zmizela %ld relace. Přesunout ji do Koše na webu? Lze ji obnovit 30 dní.",
-        "Ve složce %@ zmizely %ld relace. Přesunout je do Koše na webu? Lze je obnovit 30 dní.",
-        "Ve složce %@ zmizelo %ld relací. Přesunout je do Koše na webu? Lze je obnovit 30 dní.", topic.displayName,
-        count)
-      alert.addButton(withTitle: L("Přesunout do Koše"))
-      alert.addButton(withTitle: L("Znovu stáhnout"))
-      alert.addButton(withTitle: L("Později"))
-      alert.window.level = .modalPanel
-      switch alert.runModal() {
-      case .alertFirstButtonReturn:
+      let choice = ask(
+        LP(
+          count, "Ve složce %@ zmizela %ld relace. Přesunout ji do Koše na webu? Lze ji obnovit 30 dní.",
+          "Ve složce %@ zmizely %ld relace. Přesunout je do Koše na webu? Lze je obnovit 30 dní.",
+          "Ve složce %@ zmizelo %ld relací. Přesunout je do Koše na webu? Lze je obnovit 30 dní.", topic.displayName,
+          count), buttons: [L("Přesunout do Koše"), L("Znovu stáhnout"), L("Později")], onTop: true)
+      switch choice {
+      case 0:
         folders.resolveHeld(topic, trash: true)
         changed = true
-      case .alertSecondButtonReturn:
+      case 1:
         folders.resolveHeld(topic, trash: false)
         changed = true
       default: deferredHeld.insert(batch)
@@ -623,22 +606,16 @@ enum FolderDialogs {
   }
   static func missingAlert(_ topic: Topic, capture: Bool) -> NSAlert {
     let cloud = topic.cloudFolderID != nil
-    let alert = NSAlert()
-    alert.alertStyle = .warning
-    alert.messageText = LF("Místní adresář složky %@ chybí.", topic.displayName)
-    alert.informativeText =
+    return makeAlert(
+      LF("Místní adresář složky %@ chybí.", topic.displayName),
       (cloud
         ? L(
           "Relace zůstávají v cloudu, nic se nesmazalo. Stáhni je znovu, vyber jiný adresář, nebo složku na tomto Macu odpoj."
         ) : L("Adresář se smazal nebo přesunul. Vytvoř ho znovu, nebo vyber jiný adresář.")) + "\n\n"
-      + (topic.folder as NSString).abbreviatingWithTildeInPath
-    alert.addButton(withTitle: cloud ? L("Stáhnout znovu") : L("Vytvořit znovu"))
-    alert.addButton(withTitle: L("Vybrat jiný adresář…"))
-    if cloud { alert.addButton(withTitle: L("Odpojit na tomto Macu")) }
-    let later = alert.addButton(withTitle: capture ? L("Zrušit") : L("Později"))
-    later.keyEquivalent = "\u{1b}"
-    alert.window.level = .modalPanel
-    return alert
+        + (topic.folder as NSString).abbreviatingWithTildeInPath,
+      buttons: [cloud ? L("Stáhnout znovu") : L("Vytvořit znovu"), L("Vybrat jiný adresář…")]
+        + (cloud ? [L("Odpojit na tomto Macu")] : []) + [capture ? L("Zrušit") : L("Později")], escape: true,
+      onTop: true)
   }
   /// Jeden dotaz: cloud Stáhnout znovu / Vybrat jiný adresář… / Odpojit na tomto Macu, lokální Vytvořit znovu / Vybrat jiný adresář…
   /// Vrací aktuální složku po vyřešení, nil = Později nebo Zrušit.
@@ -824,18 +801,14 @@ enum FolderDialogs {
       if local.detachedCopy == true { showError(L("Týmová složka už není dostupná. Kopie zůstává jen na tomto Macu.")) }
       return false
     }
-    let alert = NSAlert()
-    alert.messageText =
+    let choice = ask(
       local.detachedCopy == true
-      ? LF("Znovu synchronizovat složku %@ s týmem %@?", local.name, local.formerCloudOwnerName ?? L("Tým"))
-      : LF("Znovu synchronizovat složku %@ s cloudem?", local.name)
-    alert.informativeText = L(
-      "Relace, které v cloudu ještě nejsou, se nahrají a cloudové se stáhnou. Rozdílné verze se uloží vedle jako _cloud.md."
-    )
-    alert.addButton(withTitle: L("Synchronizovat"))
-    let cancel = alert.addButton(withTitle: L("Zrušit"))
-    cancel.keyEquivalent = "\u{1b}"
-    guard alert.runModal() == .alertFirstButtonReturn, begin([local.id]) else { return false }
+        ? LF("Znovu synchronizovat složku %@ s týmem %@?", local.name, local.formerCloudOwnerName ?? L("Tým"))
+        : LF("Znovu synchronizovat složku %@ s cloudem?", local.name),
+      L(
+        "Relace, které v cloudu ještě nejsou, se nahrají a cloudové se stáhnou. Rozdílné verze se uloží vedle jako _cloud.md."
+      ), buttons: [L("Synchronizovat"), L("Zrušit")], escape: true)
+    guard choice == 0, begin([local.id]) else { return false }
     defer { end([local.id]) }
     do {
       try folders.resumeStopped(local)
@@ -853,13 +826,10 @@ enum FolderDialogs {
   /// Cloudová složka bez místního adresáře: ukládání se zastaví, dokud se adresář nevybere.
   @MainActor static func askUnmapped(_ topic: Topic, folders: CloudFolders = .shared) -> Topic? {
     NSApp.activate(ignoringOtherApps: true)
-    let alert = NSAlert()
-    alert.alertStyle = .warning
-    alert.messageText = LF("Složka %@ nemá místní adresář.", topic.displayName)
-    alert.informativeText = L("Nejdřív vyber složku na tomto Macu, pak relaci ulož.")
-    alert.addButton(withTitle: L("Vybrat složku…"))
-    alert.addButton(withTitle: L("Zrušit"))
-    guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+    let choice = ask(
+      LF("Složka %@ nemá místní adresář.", topic.displayName),
+      L("Nejdřív vyber složku na tomto Macu, pak relaci ulož."), buttons: [L("Vybrat složku…"), L("Zrušit")])
+    guard choice == 0 else { return nil }
     guard let url = chooseDirectory(message: LF("Vyber místní adresář pro cloudovou složku „%@“.", topic.displayName))
     else { return nil }
     do { try folders.setFolder(topic, path: url.path) } catch {
@@ -873,8 +843,7 @@ enum FolderDialogs {
   @MainActor static func resolveParked(library: CloudLibrary = .shared) {
     for item in library.parkedItems {
       NSApp.activate(ignoringOtherApps: true)
-      let alert = NSAlert()
-      alert.messageText =
+      let title =
         item.stranded
         ? LF("Relace „%@“ čeká ve frontě jiného účtu nebo odpojeného Macu.", item.title)
         : item.kind == .removal
@@ -889,23 +858,19 @@ enum FolderDialogs {
       }
       if let reason = item.reason { info.append(reason) }
       if item.stranded { info.append(L("Nahraje se po připojení stejného účtu. Mezitím ji můžeš uložit lokálně.")) }
-      alert.informativeText = info.joined(separator: "\n\n")
+      var buttons: [String] = []
       var actions: [String] = []
       if item.retryable {
-        alert.addButton(withTitle: L("Zkusit znovu"))
+        buttons.append(L("Zkusit znovu"))
         actions.append("retry")
       }
       if item.kind != .removal {
-        alert.addButton(withTitle: L("Uložit lokálně…"))
+        buttons.append(L("Uložit lokálně…"))
         actions.append("save")
       }
-      alert.addButton(withTitle: L("Zahodit…"))
-      actions.append("discard")
-      let later = alert.addButton(withTitle: L("Později"))
-      later.keyEquivalent = "\u{1b}"
-      actions.append("later")
-      alert.window.level = .modalPanel
-      let choice = alert.runModal().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+      buttons += [L("Zahodit…"), L("Později")]
+      actions += ["discard", "later"]
+      let choice = ask(title, info.joined(separator: "\n\n"), buttons: buttons, escape: true, onTop: true)
       guard actions.indices.contains(choice), actions[choice] != "later" else { break }
       do {
         switch actions[choice] {

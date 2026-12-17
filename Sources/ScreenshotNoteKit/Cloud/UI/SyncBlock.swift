@@ -135,33 +135,22 @@ final class SyncBlockNotice {
     !teams && (block != .storageFull || plan != "paid")
   }
   static func alert(_ block: SyncBlock, localOnly: Bool) -> NSAlert {
-    let alert = NSAlert()
-    alert.alertStyle = .warning
+    let alert = makeAlert(
+      block.title, block.message,
+      buttons: [block.primary] + (localOnly ? [L("Používat jen lokálně")] : []) + [L("Později")], escape: true,
+      onTop: true)
     alert.icon = NSImage(systemSymbolName: "exclamationmark.icloud.fill", accessibilityDescription: nil)?
       .withSymbolConfiguration(
         NSImage.SymbolConfiguration(pointSize: 48, weight: .regular).applying(.init(hierarchicalColor: .systemOrange)))
-    alert.messageText = block.title
-    alert.informativeText = block.message
-    alert.addButton(withTitle: block.primary)
-    if localOnly { alert.addButton(withTitle: L("Používat jen lokálně")) }
-    let later = alert.addButton(withTitle: L("Později"))
-    later.keyEquivalent = "\u{1b}"
-    alert.window.level = .modalPanel
     return alert
   }
   /// Potvrzení odpojení: Odpojit a používat lokálně / Zrušit.
   static func localOnlyConfirmation() -> NSAlert {
-    let alert = NSAlert()
-    alert.alertStyle = .warning
-    alert.messageText = L("Používat Screenshot Note jen lokálně?")
-    alert.informativeText = L(
-      "Mac se odpojí od cloudu. Cloudové složky zůstanou na Macu jako lokální, nic se nesmaže. Poznámky ve frontě zůstanou uložené na Macu. Cloud můžeš kdykoli znovu připojit v Cloudové knihovně."
-    )
-    alert.addButton(withTitle: L("Odpojit a používat lokálně"))
-    let cancel = alert.addButton(withTitle: L("Zrušit"))
-    cancel.keyEquivalent = "\u{1b}"
-    alert.window.level = .modalPanel
-    return alert
+    makeAlert(
+      L("Používat Screenshot Note jen lokálně?"),
+      L(
+        "Mac se odpojí od cloudu. Cloudové složky zůstanou na Macu jako lokální, nic se nesmaže. Poznámky ve frontě zůstanou uložené na Macu. Cloud můžeš kdykoli znovu připojit v Cloudové knihovně."
+      ), buttons: [L("Odpojit a používat lokálně"), L("Zrušit")], escape: true, onTop: true)
   }
   static func planURL(_ library: CloudLibrary = .shared) -> URL? {
     library.connection.flatMap { CloudEndpoint($0.endpoint) }?.path("/settings/plan")

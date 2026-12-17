@@ -1,4 +1,5 @@
 import AppKit
+import BridgeWire
 import Carbon
 import ServiceManagement
 
@@ -125,20 +126,30 @@ enum SystemScreenshotShortcuts {
     process.executableURL = URL(
       fileURLWithPath: "/System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings")
     process.arguments = ["-u"]
+    let activated: Bool
     do {
       try process.run()
       process.waitUntilExit()
-      return live || process.terminationStatus == 0
-    } catch { return live }
+      activated = process.terminationStatus == 0
+    } catch { activated = false }
+    // activateSettings exits 0 even when it changes nothing, so it decides only when the live call is unavailable.
+    return live ?? activated
   }
-  /// Sets the shortcuts in the current login session (CoreGraphics, private API); false when it is unavailable.
-  private static func applyLive(_ states: [Int32: Bool]) -> Bool {
+  /// Sets the shortcuts in the current login session (CoreGraphics, private API); nil when it is unavailable.
+  private static func applyLive(_ states: [Int32: Bool]) -> Bool? {
     typealias SetEnabled = @convention(c) (Int32, Bool) -> Int32
-    guard let framework = dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", RTLD_NOW),
-      let symbol = dlsym(framework, "CGSSetSymbolicHotKeyEnabled")
-    else { return false }
+    guard let handle = dlopen(nil, RTLD_NOW), let symbol = dlsym(handle, "CGSSetSymbolicHotKeyEnabled") else {
+      return nil
+    }
     let setEnabled = unsafeBitCast(symbol, to: SetEnabled.self)
-    return states.allSatisfy { setEnabled($0.key, $0.value) == 0 }
+    // All of them are set even when one fails.
+    return states.map { setEnabled($0.key, $0.value) == 0 }.allSatisfy { $0 }
+  }
+  /// Another Screenshot Note build (production, staging, local) still holds the shortcuts: it kept its takeover backup.
+  static func heldByOtherBuild(
+    backup: (String) -> [String: Any]? = { UserDefaults(suiteName: $0)?.dictionary(forKey: backupKey) }
+  ) -> Bool {
+    [AppEnvironment.production, .test, .local].contains { $0 != .current && backup($0.bundleID) != nil }
   }
 }
 
@@ -189,8 +200,14 @@ func macShortcutsTakenOver() -> Bool { usesMacShortcuts() || SystemScreenshotSho
   for id in 1...3 { UserDefaults.standard.removeObject(forKey: "shortcut\(id)") }
   let errors = hotkeys.register()
   if !errors.isEmpty { showError(errors.joined(separator: "\n")) }
-  // Undo always gives the system its shortcuts back, even when the backup recorded them as off.
-  let restored = SystemScreenshotShortcuts.turnOn(keeping: SystemScreenshotShortcuts.backup)
+  // While another build still holds ⇧⌘4/3/5, the system shortcuts stay as this build found them.
+  // Otherwise undo gives the system its shortcuts back, even when the backup recorded them as off
+  // (taken over by another build that has since let them go); someone who had them off on purpose turns them off again.
+  let backup = SystemScreenshotShortcuts.backup
+  let restored =
+    SystemScreenshotShortcuts.heldByOtherBuild()
+    ? backup.map { SystemScreenshotShortcuts.restore($0) } ?? true
+    : SystemScreenshotShortcuts.turnOn(keeping: backup)
   if restored {
     UserDefaults.standard.removeObject(forKey: SystemScreenshotShortcuts.backupKey)
   } else {

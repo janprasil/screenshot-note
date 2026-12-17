@@ -1,4 +1,5 @@
 import AppKit
+import BridgeWire
 
 @testable import ScreenshotNoteKit
 
@@ -135,6 +136,10 @@ func macShortcutTests() {
   // A missing entry or flag is the macOS default, on.
   let live = SystemScreenshotShortcuts.liveStates(["30": ["enabled": false], "28": [:]])
   assert(live == [28: true, 30: false, 184: true])
+  // Only another build's backup counts as holding the shortcuts.
+  let others = [AppEnvironment.production, .test, .local].filter { $0 != .current }.map(\.bundleID)
+  assert(!SystemScreenshotShortcuts.heldByOtherBuild { $0 == AppEnvironment.current.bundleID ? [:] : nil })
+  assert(SystemScreenshotShortcuts.heldByOtherBuild { $0 == others[0] ? ["30": ["enabled": false]] : nil })
   if let savedBackup {
     UserDefaults.standard.set(savedBackup, forKey: SystemScreenshotShortcuts.backupKey)
   } else {

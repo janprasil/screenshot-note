@@ -190,6 +190,8 @@ The checks cover filenames and collisions, export modes, persistent drafts, prev
 | `Sources/ScreenshotNoteKit/Cloud/FolderSync/CloudFolders.swift`, `CloudFolderModels.swift` | Cloud folder sync and its models |
 | `Sources/ScreenshotNoteKit/Cloud/FolderSync/CloudFolders+*.swift` | Folder sync jobs: `StopSync` (detach, stop/resume, delete folder), `Edits` (local edits, tags, transfers), `Settings` (create/update, AI and default title), `Refresh`, `DeletePropagation`, `LocalTrash`, `Download` (incl. receipts and web links), `Combined`, `Attachments`, `Subfolders` |
 | `Sources/ScreenshotNoteKit/Cloud/UI/CloudSettings.swift` | Native cloud connection and retry controls |
+| `Sources/ScreenshotNoteKit/Cloud/FolderSync/FolderTransfers.swift` | Resumable move of a local folder into a cloud folder |
+| `Sources/ScreenshotNoteKit/Cloud/UI/FolderDialogs.swift`, `TrashNotifier.swift` | Folder sync dialogs (move, mapping, missing, deleted, stop sync, parked items) and Trash notifications |
 | `Sources/ScreenshotNoteTestHost/Cloud*Tests.swift`, `TeamFolderTests.swift`, `ReviewFindingTests.swift`, `CloudTestSupport.swift` | Offline and loopback native cloud checks |
 | `Sources/ScreenshotNoteKit/Session/Composer.swift` | Capture window (incl. Copy link) |
 | `Sources/ScreenshotNoteKit/UI/ScreenshotPanel.swift`, `Capture/Hotkeys.swift` | Capture panels, shared modal dialog base and global shortcuts |
@@ -199,7 +201,9 @@ The checks cover filenames and collisions, export modes, persistent drafts, prev
 | `Sources/ScreenshotNoteKit/Session/SessionPicker.swift` | Configuration/session selection dialogs |
 | `Sources/ScreenshotNoteKit/Session/ImageNoteEditor.swift` | Per-image note dialog and Markdown expansion |
 | `Sources/ScreenshotNoteKit/UI/CenteredFields.swift` | Centered text fields and window close actions |
-| `Sources/ScreenshotNoteKit/Folders/Topics.swift` | Configuration model and editor |
+| `Sources/ScreenshotNoteKit/Folders/Topic.swift` | Folder model (`Topic`) and the folder list logic (`Topics`) |
+| `Sources/ScreenshotNoteKit/Folders/FolderSettingsWindow.swift` | Folder settings window (type `TopicSettings`): state, layout, folder list, form and saving |
+| `Sources/ScreenshotNoteKit/Folders/FolderSettingsWindow+*.swift` | Folder settings jobs: `Sync` (sync, stop, delete, cloud root), `Templates` (template editors and defaults menu), `Context` (browser context policy), `Titles` (default and AI titles) |
 | `Sources/ScreenshotNoteKit/Notes/PreviousSessions.swift` | Discovery and updates of exported sessions |
 | `Sources/ScreenshotNoteKit/Annotations/Annotations.swift` | Editable image annotations, dirty-close confirmation and crop |
 | `Sources/ScreenshotNoteKit/Annotations/AnnotationGeometry.swift` | Selection handles, object scaling and rotation |

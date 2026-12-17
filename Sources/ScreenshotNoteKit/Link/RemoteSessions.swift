@@ -3,6 +3,52 @@ import ScreenshotNoteLink
 
 /// Knihovna pro iPhone a předání vzdálené série ke kontrole.
 extension AppDelegate {
+  func startLink() {
+    let remote = RemoteCaptureService.shared
+    remote.isBusy = { [weak self] in self?.isBusy ?? true }
+    remote.onCapturing = { [weak self] in
+      self?.capturing = $0
+      if $0 { RemoteHUD.shared.hideForCapture() }
+    }
+    let phoneName = { (device: UUID) -> String in
+      LinkHost.shared.deviceStatuses.first { $0.id == device }?.name ?? "iPhone"
+    }
+    remote.needsConfirmation = { RemoteHUD.shared.needsConfirmation($0) }
+    remote.isAsking = { RemoteHUD.shared.isAsking }
+    remote.confirm = { device, within, answer in
+      RemoteHUD.shared.confirm(device: device, name: phoneName(device), within: within, answer: answer)
+    }
+    remote.previewTaken = { device in RemoteHUD.shared.preview(name: phoneName(device)) }
+    remote.shotTaken = { [weak self] device, series, index, target in
+      RemoteHUD.shared.shot(
+        name: phoneName(device), index: index, session: self?.remoteSessionTitle(target, series: series))
+    }
+    remote.library = { [weak self] in self?.remoteLibrary() ?? LibrarySnapshot(sessions: [], folders: []) }
+    remote.acceptsTarget = { [weak self] in self?.remoteAccepts($0) ?? false }
+    remote.deliver = { [weak self] in self?.deliverRemote($0) }
+    remote.batches.resolve = { [weak self] in self?.remoteDecision($0) ?? .reject(.internalError) }
+    remote.batches.onProgress = { [weak self] device, header, received, total in
+      RemoteHUD.shared.receiving(
+        device: device, name: phoneName(device), received: received, total: total, items: header.items.count,
+        session: self?.remoteSessionTitle(header.target, series: header.batchID))
+    }
+    remote.batches.onResult = { [weak self] device, header, result in
+      RemoteHUD.shared.delivered(
+        device: device, name: phoneName(device), result: result,
+        session: self?.remoteSessionTitle(header.target, series: header.batchID))
+    }
+    // Dávka z Fotek jde ke kontrole stejně jako série; volné okno ji hned ukáže.
+    remote.batches.deliver = { [weak self] batch in
+      guard let self else { return false }
+      return self.deliverRemote(
+        RemoteCaptureService.Handover(
+          device: batch.device, series: batch.batchID, target: batch.target, files: batch.files,
+          directory: batch.directory, open: true, keys: batch.keys, notes: batch.notes, fileKeys: batch.fileKeys),
+        quiet: true)
+    }
+    remote.attach(to: LinkHost.shared)
+    LinkHost.shared.start()
+  }
   /// Složky s místním adresářem; jen do nich jde ukládat bez dialogu.
   private var remoteTopics: [Topic] {
     Topics.all.filter { $0.savesLocally && !Topics.hasNoLocalDirectory($0) && !FolderDialogs.isMissing($0) }

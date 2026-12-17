@@ -155,7 +155,7 @@ enum Topics {
   static func validateDestination(_ topic: Topic, folder: URL, among supplied: [Topic]? = nil, nested: Bool = false)
     throws
   {
-    if supplied == nil && !CloudFolders.shared.isReadable { throw CloudFailure.invalid }
+    if supplied == nil && !CloudFolders.shared.readable { throw CloudFailure.invalid }
     let list = supplied ?? (Topics.local + CloudFolders.shared.allTopics)
     let target = try checkedDestination(folder.path)
     for other in list where other.id != topic.id && other.savesLocally {
@@ -186,7 +186,7 @@ enum Topics {
   }
   /// Nový adresář lokální složky po zmizení starého; kontroluje kolize i vnoření.
   static func relocateLocal(_ topic: Topic, to url: URL) throws {
-    guard CloudFolders.shared.isReadable else { throw CloudFailure.invalid }
+    guard CloudFolders.shared.readable else { throw CloudFailure.invalid }
     var list = storedLocal
     guard let i = list.firstIndex(where: { $0.id == topic.id }) else { throw CloudFailure.invalid }
     try validateDestination(topic, folder: url, among: local + CloudFolders.shared.allTopics)
@@ -260,7 +260,7 @@ enum Topics {
     }
   }
   static func save(_ list: [Topic], defaultID: String) throws {
-    guard CloudFolders.shared.isReadable else { throw CloudFailure.invalid }
+    guard CloudFolders.shared.readable else { throw CloudFailure.invalid }
     let local = list.filter { $0.cloudFolderID == nil }
     try validateDestinations(local + CloudFolders.shared.allTopics)
     let data = try JSONEncoder().encode(local)

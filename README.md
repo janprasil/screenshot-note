@@ -183,6 +183,7 @@ The checks cover filenames and collisions, export modes, persistent drafts, prev
 | `Sources/ScreenshotNoteKit/Cloud/Outbox/CloudLibrary.swift` | Device pairing, REST uploads, persistent outbox and share links |
 | `Sources/ScreenshotNoteKit/Cloud/API/CloudEndpoint.swift`, `CloudTransport.swift`, `CloudModels.swift`, `Cloud/Account/CloudKeychain.swift` | Build origin, Keychain credentials, HTTP transport and wire models |
 | `Sources/ScreenshotNoteKit/Cloud/FolderSync/CloudFolders.swift`, `CloudFolderModels.swift` | Cloud folder sync and its models |
+| `Sources/ScreenshotNoteKit/Cloud/FolderSync/CloudFolders+*.swift` | Folder sync jobs: `StopSync` (detach, stop/resume, delete folder), `Edits` (local edits, tags, transfers), `Settings` (create/update, AI and default title), `Refresh`, `DeletePropagation`, `LocalTrash`, `Download` (incl. receipts and web links), `Combined`, `Attachments`, `Subfolders` |
 | `Sources/ScreenshotNoteKit/Cloud/UI/CloudSettings.swift` | Native cloud connection and retry controls |
 | `Sources/ScreenshotNoteTestHost/Cloud*Tests.swift`, `TeamFolderTests.swift`, `ReviewFindingTests.swift`, `CloudTestSupport.swift` | Offline and loopback native cloud checks |
 | `Sources/ScreenshotNoteKit/Session/Composer.swift` | Capture window (incl. Copy link) |

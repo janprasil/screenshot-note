@@ -422,9 +422,7 @@ struct ContextSummary {
       }
       if int(cut["console"]) > 0 {
         parts.append(
-          LF(
-            "browser.consoleEntries", int(cut["console"])
-          ))
+          LF("browser.consoleEntries", int(cut["console"])))
       }
       if int(cut["elements"]) > 0 {
         parts.append(

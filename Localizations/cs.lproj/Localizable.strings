@@ -653,7 +653,7 @@
 
 /* folders.settings.sync: FolderSettingsWindow+Sync.swift */
 "folders.settings.sync.deleteFolder" = "Smazat složku „%@“?";
-"folders.settings.sync.folderDeletedCloud30" = "Složka se smaže i v cloudu (bude 30 dní v Koši na webu). Lokální soubory se přesunou do Koše v macOS.";
+"folders.settings.sync.deleteAlsoInCloud" = "Složka se smaže i v cloudu (bude 30 dní v Koši na webu). Lokální soubory se přesunou do Koše v macOS.";
 "folders.settings.sync.folderRemovedAppLocal" = "Složka zmizí z aplikace a její lokální soubory se přesunou do Koše v macOS.";
 "folders.settings.sync.saveFolderChangesFirstStop" = "Nejdřív ulož změny složky, pak synchronizaci ukonči.";
 "folders.settings.sync.saveFolderChangesFirstSync" = "Nejdřív ulož změny složky, pak ji synchronizuj s cloudem.";
@@ -704,7 +704,7 @@
 "folders.subfolders.subfolderCreatedCloudMac" = "Podsložka se vytvoří v cloudu a hned potom na tomto Macu.";
 "folders.subfolders.subfolderCreatedFoldersLocal" = "Podsložka se vytvoří v místním adresáři složky.";
 "folders.subfolders.subfolderName" = "Název podsložky";
-"folders.subfolders.subfolderNameUp50" = "Název podsložky: nejvýš 50 písmen, číslic, mezer, pomlček nebo podtržítek. „assets“ je vyhrazený pro složku obrázků.";
+"folders.subfolders.nameRules" = "Název podsložky: nejvýš 50 písmen, číslic, mezer, pomlček nebo podtržítek. „assets“ je vyhrazený pro složku obrázků.";
 "folders.subfolders.subfolderNewSession" = "Podsložka nové relace";
 "folders.subfolders.up50LettersNumbers" = "Nejvýš 50 písmen, číslic, mezer, pomlček nebo podtržítek.";
 

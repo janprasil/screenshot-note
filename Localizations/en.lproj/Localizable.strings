@@ -653,7 +653,7 @@
 
 /* folders.settings.sync: FolderSettingsWindow+Sync.swift */
 "folders.settings.sync.deleteFolder" = "Delete folder “%@”?";
-"folders.settings.sync.folderDeletedCloud30" = "The folder will also be deleted in the cloud (30 days in the web Trash). Local files will be moved to the macOS Trash.";
+"folders.settings.sync.deleteAlsoInCloud" = "The folder will also be deleted in the cloud (30 days in the web Trash). Local files will be moved to the macOS Trash.";
 "folders.settings.sync.folderRemovedAppLocal" = "The folder will be removed from the app and its local files moved to the macOS Trash.";
 "folders.settings.sync.saveFolderChangesFirstStop" = "Save the folder changes first, then stop syncing.";
 "folders.settings.sync.saveFolderChangesFirstSync" = "Save the folder changes first, then sync it with the cloud.";
@@ -704,7 +704,7 @@
 "folders.subfolders.subfolderCreatedCloudMac" = "The subfolder is created in the cloud and then on this Mac.";
 "folders.subfolders.subfolderCreatedFoldersLocal" = "The subfolder is created in the folder’s local directory.";
 "folders.subfolders.subfolderName" = "Subfolder name";
-"folders.subfolders.subfolderNameUp50" = "Subfolder name: up to 50 letters, numbers, spaces, hyphens or underscores. “assets” is reserved for the images folder.";
+"folders.subfolders.nameRules" = "Subfolder name: up to 50 letters, numbers, spaces, hyphens or underscores. “assets” is reserved for the images folder.";
 "folders.subfolders.subfolderNewSession" = "Subfolder for the new session";
 "folders.subfolders.up50LettersNumbers" = "Up to 50 letters, numbers, spaces, hyphens or underscores.";
 

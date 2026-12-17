@@ -106,7 +106,7 @@ extension TopicSettings {
     alert.messageText = LF("folders.settings.sync.deleteFolder", topic.displayName)
     alert.informativeText =
       topic.cloudFolderID != nil
-      ? L("folders.settings.sync.folderDeletedCloud30")
+      ? L("folders.settings.sync.deleteAlsoInCloud")
       : L("folders.settings.sync.folderRemovedAppLocal")
     // Cizí soubory v adresáři zůstávají; uživatel to ví předem.
     if !topic.folder.isEmpty, CloudFolders.shared.hasUnknownFiles(topic.folder) {

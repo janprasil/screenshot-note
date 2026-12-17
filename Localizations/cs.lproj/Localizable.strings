@@ -166,6 +166,8 @@
 /* capture.quick: QuickCapture.swift */
 "capture.quick.openIphoneShotsNew" = "Snímky z iPhonu můžeš otevřít jako novou relaci, nebo počkat a zkusit to později z menu Neuložené relace.";
 "capture.quick.openNewSession" = "Otevřít jako novou relaci";
+"capture.quick.deleteAllUnsavedConfirm" = "Smazat všechny neuložené relace?";
+"capture.quick.deleteUnsavedTrashInfo" = "Snímky se přesunou do Koše, odkud je ještě obnovíte.";
 "capture.quick.saveDiscardCurrentDraft" = "Nejdřív ulož nebo zahoď rozpracovanou poznámku.";
 "capture.quick.screenshotCouldntAddedSession" = "Snímek se nepodařilo přidat do relace.";
 "capture.quick.screenshotsNotSetAside" = "Snímky se nepodařilo bezpečně odložit (%@). Zkopíruj si je ze složky %@.";
@@ -488,6 +490,7 @@
 "common.createNewNote" = "Vytvořit novou poznámku.";
 "common.defaultFolder" = "Výchozí složka";
 "common.delete" = "Smazat";
+"common.deleteAll" = "Smazat vše";
 "common.discard" = "Zahodit";
 "common.done" = "Hotovo";
 "common.eachChromeScreenshotUploads" = "Ke každému snímku z Chromu se nahraje adresa a titulek stránky, konzole, seznam requestů (HAR) a mapa prvků s texty podle nastavení. Cookies a autorizační hlavičky se skrývají vždy. Přílohy uvidí všichni členové složky na webu a v MCP.";

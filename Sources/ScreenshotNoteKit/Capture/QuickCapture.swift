@@ -194,13 +194,11 @@ extension AppDelegate {
     }.sorted { $0.modified > $1.modified }
   }
   /// "Unsaved sessions" menu: the chosen session opens in the window only when there is no other draft (the app has one draft slot).
+  /// Sessions can be deleted (moved to the Trash) from the list even while a draft is open.
   @objc func openUnsaved() {
     let list = unsavedQuickSessions()
     guard !list.isEmpty else { return }
-    let parked =
-      (try? readDraft(draftRoot)).map { !$0.images.isEmpty || !$0.comment.isEmpty || !($0.title ?? "").isEmpty }
-      ?? false
-    guard composer == nil, !parked, !isBusy else {
+    guard !isBusy else {
       showError(L("capture.quick.saveDiscardCurrentDraft"))
       return
     }
@@ -211,11 +209,43 @@ extension AppDelegate {
           + (item.draft.topic.map { " · " + $0.displayName } ?? ""),
         images: item.draft.images.map { item.root.appendingPathComponent($0) })
     }
+    let dialog = SessionChoiceDialog()
+    dialog.deletable = true
     browsingSavedSessions = true
-    let index = SessionChoiceDialog().run(title: L("capture.quick.unsavedSessions"), choices: rows)
+    let index = dialog.run(title: L("capture.quick.unsavedSessions"), choices: rows)
     browsingSavedSessions = false
+    if let deletion = dialog.deletion {
+      if deleteUnsaved(deletion, in: list.map(\.root)) { openUnsaved() }
+      return
+    }
     guard let index else { return }
+    let parked =
+      (try? readDraft(draftRoot)).map { !$0.images.isEmpty || !$0.comment.isEmpty || !($0.title ?? "").isEmpty }
+      ?? false
+    guard composer == nil, !parked else {
+      showError(L("capture.quick.saveDiscardCurrentDraft"))
+      return
+    }
     presentUnsaved(list[index].draft, root: list[index].root)
+  }
+  /// Moves parked sessions to the Trash (recoverable there); "delete all" asks first. false = cancelled or failed.
+  func deleteUnsaved(_ deletion: SessionChoiceDialog.Deletion, in roots: [URL]) -> Bool {
+    let targets: [URL]
+    switch deletion {
+    case .one(let i): targets = [roots[i]]
+    case .all:
+      guard
+        ask(
+          L("capture.quick.deleteAllUnsavedConfirm"), L("capture.quick.deleteUnsavedTrashInfo"),
+          buttons: [L("common.deleteAll"), L("common.cancel")]) == 0
+      else { return true }
+      targets = roots
+    }
+    do { try targets.forEach { try fm.trashItem(at: $0, resultingItemURL: nil) } } catch {
+      showError(error.localizedDescription)
+      return false
+    }
+    return true
   }
   /// Opens a parked session in the window; iPhone screenshots are merged with the current version of the target session.
   func presentUnsaved(_ draft: Draft, root: URL) {

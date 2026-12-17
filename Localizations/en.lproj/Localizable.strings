@@ -166,6 +166,8 @@
 /* capture.quick: QuickCapture.swift */
 "capture.quick.openIphoneShotsNew" = "You can open the iPhone shots as a new session, or wait and try again later from the Unsaved sessions menu.";
 "capture.quick.openNewSession" = "Open as a new session";
+"capture.quick.deleteAllUnsavedConfirm" = "Delete all unsaved sessions?";
+"capture.quick.deleteUnsavedTrashInfo" = "Their screenshots move to the Trash, where you can still restore them.";
 "capture.quick.saveDiscardCurrentDraft" = "Save or discard the current draft first.";
 "capture.quick.screenshotCouldntAddedSession" = "The screenshot couldn’t be added to the session.";
 "capture.quick.screenshotsNotSetAside" = "The screenshots could not be set aside safely (%@). Copy them from %@.";
@@ -488,6 +490,7 @@
 "common.createNewNote" = "Create a new note.";
 "common.defaultFolder" = "Default folder";
 "common.delete" = "Delete";
+"common.deleteAll" = "Delete all";
 "common.discard" = "Discard";
 "common.done" = "Done";
 "common.eachChromeScreenshotUploads" = "Each Chrome screenshot uploads the page address and title, the console, the request list (HAR) and the element map with texts as configured. Cookies and authorization headers are always hidden. All folder members can see the attachments on the web and in MCP.";

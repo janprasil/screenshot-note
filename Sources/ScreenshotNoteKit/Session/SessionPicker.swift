@@ -10,7 +10,11 @@ final class ChoiceRow: AppButton {
   override func hitTest(_ point: NSPoint) -> NSView? { bounds.contains(convert(point, from: superview)) ? self : nil }
 }
 final class SessionChoiceDialog: ModalDialog {
+  enum Deletion: Equatable { case one(Int), all }
   var selected: Int?
+  /// Rows get a delete button and the footer "Delete all"; the caller reads `deletion` when `run` returns nil.
+  var deletable = false
+  var deletion: Deletion?
   var choices: [SessionChoice] = []
   func run(title: String, choices: [SessionChoice], current: Int = 0) -> Int? {
     self.choices = choices
@@ -58,6 +62,16 @@ final class SessionChoiceDialog: ModalDialog {
         }
       }
       document.addSubview(row)
+      // A sibling above the row, not a child: ChoiceRow takes every click inside its bounds.
+      if deletable {
+        let trash = styledButton(
+          "", symbol: "trash", role: .quiet, frame: NSRect(x: 576, y: top + height - 40, width: 28, height: 28),
+          target: self, action: #selector(deleteOne(_:)))
+        trash.tag = i
+        trash.toolTip = L("common.delete")
+        trash.setAccessibilityLabel(L("common.delete") + ": " + choice.title)
+        document.addSubview(trash)
+      }
     }
     scroll.documentView = document
     document.scroll(NSPoint(x: 0, y: max(0, total - scroll.contentSize.height)))
@@ -67,11 +81,25 @@ final class SessionChoiceDialog: ModalDialog {
       action: #selector(cancel))
     cancel.keyEquivalent = "\u{1b}"
     view.addSubview(cancel)
+    if deletable {
+      view.addSubview(
+        styledButton(
+          L("common.deleteAll"), symbol: "trash", role: .quiet, frame: NSRect(x: 492, y: 22, width: 160, height: 34),
+          target: self, action: #selector(deleteAll)))
+    }
     presentScreenshotPanel(window)
     guard runModal(export: choices.contains { !$0.images.isEmpty } ? "session-picker" : "configuration-picker") else {
       return nil
     }
     return selected
+  }
+  @objc func deleteOne(_ sender: NSButton) {
+    deletion = .one(sender.tag)
+    NSApp.stopModal()
+  }
+  @objc func deleteAll() {
+    deletion = .all
+    NSApp.stopModal()
   }
   @objc func choose(_ sender: NSButton) {
     selected = sender.tag

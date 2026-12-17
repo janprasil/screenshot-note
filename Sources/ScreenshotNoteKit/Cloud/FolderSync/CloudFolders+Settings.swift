@@ -142,7 +142,7 @@ extension CloudFolders {
   static func friendly(_ failure: CloudFailure) -> CloudFailure {
     switch failure.code {
     case .folderNameTaken?:
-      return failure.withMessage(L("cloud.folders.cloudFolderNameAlready"))
+      return failure.withMessage(L("cloud.folders.folderNameTaken"))
     case .folderLimit?: return failure.withMessage(L("cloud.folders.reachedCloudFolderLimit"))
     case .notFound?: return failure.withMessage(L("cloud.folders.cloudFolderNoLonger"))
     case .folderTrashed?:
@@ -213,7 +213,7 @@ extension CloudFolders {
       case .aiNoticeOutdated?:
         throw failure.withMessage(
           L("cloud.folders.noticeAboutDataTransfer"))
-      case .aiTitleUnavailable?: throw failure.withMessage(L("cloud.folders.aiSessionTitlesNot"))
+      case .aiTitleUnavailable?: throw failure.withMessage(L("cloud.folders.aiTitlesUnavailable"))
       default: throw Self.friendly(failure)
       }
     }

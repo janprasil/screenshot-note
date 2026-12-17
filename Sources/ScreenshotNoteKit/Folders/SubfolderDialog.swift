@@ -127,7 +127,7 @@ extension Composer {
       showError(
         problem.isEmpty
           ? L(
-            "folders.subfolders.subfolderNameUp50"
+            "folders.subfolders.nameRules"
           ) : problem)
       return
     }

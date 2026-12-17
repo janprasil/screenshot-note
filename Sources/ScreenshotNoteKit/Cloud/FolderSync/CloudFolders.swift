@@ -157,10 +157,8 @@ final class CloudFolders {
     messages + missingRoots.map { LF("common.localDirectoryFolderMissing", $0.displayName) }
       + unmountedRoots.map { LF("cloud.folders.diskFolderNotConnected", $0.displayName) }
       + heldFolders.map {
-        LP(
-          $0.1, "cloud.folders.sessionsDisappearedFolderWaiting.one",
-          "cloud.folders.sessionsDisappearedFolderWaiting.few",
-          "cloud.folders.sessionsDisappearedFolderWaiting.many", $0.0.displayName,
+        LF(
+          "cloud.folders.sessionsDisappearedFolderWaiting", $0.0.displayName,
           $0.1)
       }
   }

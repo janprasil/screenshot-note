@@ -146,7 +146,7 @@ final class TemplateDefaults {
 }
 
 /// Nápověda proměnných šablon pro editor; jediné místo textu.
-var tagLineProblem: String { L("notes.templates.lineTagsMustNot") }
+var tagLineProblem: String { L("notes.templates.tagsLineSingleVariable") }
 var sessionTemplateHint: String {
   L("notes.templates.variablesTitleTagsScreenshots")
 }
@@ -154,7 +154,7 @@ var commentTemplateHint: String { L("notes.templates.variablesTextNameDate") }
 var imageTemplateHint: String {
   L("notes.templates.variablesImageRequiredDescription")
 }
-var fileTemplateHint: String { L("notes.templates.variablesFoldernameFolderdescriptionSessions") }
+var fileTemplateHint: String { L("notes.templates.fileTemplateVariables") }
 /// Počet relací ve složce, kterých se změna šablony týká.
 func indexedSessionCount(_ topic: Topic) -> Int {
   let folder = SessionIndex.key(topic.destination)

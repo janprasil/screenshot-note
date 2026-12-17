@@ -139,7 +139,7 @@ extension CloudLibrary {
     try requireAccount()
     guard let c = connection, let owner = c.ownerID else { throw CloudFailure.invalid }
     guard (1...30).contains(draft.images.count) else {
-      throw CloudFailure(L("cloud.uploads.cloudSessionContain1"))
+      throw CloudFailure(L("cloud.uploads.screenshotCountLimit"))
     }
     let id = sessionID
     let title = draft.title?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -252,7 +252,7 @@ extension CloudLibrary {
       {
         throw CloudFailure(
           LF(
-            "cloud.uploads.videoItemLarger16",
+            "cloud.uploads.videoTooLarge",
             index + 1))
       }
       // Nečitelné video se taky nezahodí potichu.

@@ -253,7 +253,25 @@ func languageTests(root: URL) throws {
     languageKeys = keys
     for (key, value) in values { assert(!value.isEmpty && L(key) == value) }
   }
+  // Plurals come from Localizable.stringsdict; the rules follow the app language, not the system one.
+  let plurals = ["cs", "en"].map {
+    Set(
+      (NSDictionary(contentsOf: AppLanguage.bundle($0)!.url(forResource: "Localizable", withExtension: "stringsdict")!)
+        as! [String: Any]).keys)
+  }
+  assert(plurals[0] == plurals[1] && plurals[0].contains("common.screenshots"))
+  let counts = [0, 1, 2, 4, 5, 21, 22, 25, 100]
+  AppLanguage.override = "cs"
+  assert(
+    counts.map { LF("common.screenshots", $0) } == [
+      "0 snímků", "1 snímek", "2 snímky", "4 snímky", "5 snímků", "21 snímků", "22 snímků", "25 snímků", "100 snímků",
+    ])
   AppLanguage.override = "en"
+  assert(
+    counts.map { LF("common.screenshots", $0) } == [
+      "0 screenshots", "1 screenshot", "2 screenshots", "4 screenshots", "5 screenshots", "21 screenshots",
+      "22 screenshots", "25 screenshots", "100 screenshots",
+    ])
   assert(L("common.save") == "Save" && L("common.about") == "About")
   // A language without a catalog falls back to English text, not to the key.
   AppLanguage.override = "de"

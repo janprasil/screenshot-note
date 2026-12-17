@@ -767,10 +767,7 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
         let result = rerenderFolder(topic, previous: previous)
         if result.edited > 0 {
           showStatus(
-            LP(
-              result.edited, "folders.settings.sessionsEditedHandNew.one",
-              "folders.settings.sessionsEditedHandNew.few",
-              "folders.settings.sessionsEditedHandNew.many", result.edited), warning: true)
+            LF("folders.settings.sessionsEditedHandNew", result.edited), warning: true)
         }
       }
     } catch { showError(error.localizedDescription) }

@@ -31,7 +31,7 @@ struct PreviousSession {
   var textFromIndex = false
   var display: String {
     [
-      title, place, localizedImageCount(images.count), URL(fileURLWithPath: target.path).lastPathComponent,
+      title, place, LF("common.screenshots", images.count), URL(fileURLWithPath: target.path).lastPathComponent,
       LF("common.section", section),
     ].compactMap { $0 }.joined(separator: " · ")
   }
@@ -54,7 +54,7 @@ let markdownReadLimit = 67_108_864
 func boundedData(_ url: URL, max: Int) throws -> Data {
   let values = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
   guard values.isRegularFile == true, let size = values.fileSize, size <= max else {
-    throw CloudFailure(L("notes.previous.fileTooLargeNot"))
+    throw CloudFailure(L("notes.previous.fileTooLargeOrNotRegular"))
   }
   return try Data(contentsOf: url, options: .mappedIfSafe)
 }

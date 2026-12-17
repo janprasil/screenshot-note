@@ -56,7 +56,7 @@ final class FolderTransfers {
     _ source: Topic, to target: Topic, library: CloudLibrary = .shared, folders: CloudFolders = .shared
   ) async throws -> Bool {
     guard !busy else {
-      throw CloudFailure(L("cloud.transfers.folderMoveCloudAlready"))
+      throw CloudFailure(L("cloud.transfers.folderMoveRunning"))
     }
     guard let c = library.connection, let owner = c.ownerID, source.cloudFolderID == nil,
       target.cloudOrigin == c.endpoint,

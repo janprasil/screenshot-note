@@ -149,7 +149,7 @@ extension CloudLibrary {
     if item.kind == .edit {
       let target = editsDirectory.appendingPathComponent(lower + ".json")
       guard !fm.fileExists(atPath: target.path) else {
-        throw CloudFailure(L("cloud.library.anotherEditSessionAlready"))
+        throw CloudFailure(L("cloud.library.editAlreadyWaiting"))
       }
       try fm.createDirectory(
         at: editsDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])

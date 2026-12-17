@@ -212,10 +212,7 @@ enum FolderDialogs {
         alert.messageText = LF(
           "cloud.folderDialogs.sessionDeletedDiskMove", records[0].title)
       } else {
-        alert.messageText = LP(
-          records.count, "cloud.folderDialogs.sessionsDeletedDiskFolder.few",
-          "cloud.folderDialogs.sessionsDeletedDiskFolder.few", "cloud.folderDialogs.sessionsDeletedDiskFolder.many",
-          topic.displayName, records.count)
+        alert.messageText = LF("cloud.folderDialogs.sessionsDeletedDiskFolder", topic.displayName, records.count)
         alert.informativeText =
           records.prefix(5).map { "• " + $0.title }.joined(separator: "\n") + (records.count > 5 ? "\n…" : "") + "\n\n"
           + L("cloud.folderDialogs.moveThemWebTrash")
@@ -251,10 +248,8 @@ enum FolderDialogs {
       if !manual && deferredHeld.contains(batch) { continue }
       NSApp.activate(ignoringOtherApps: true)
       let choice = ask(
-        LP(
-          count, "cloud.folderDialogs.sessionsDisappearedFolderMove.one",
-          "cloud.folderDialogs.sessionsDisappearedFolderMove.few",
-          "cloud.folderDialogs.sessionsDisappearedFolderMove.many", topic.displayName,
+        LF(
+          "cloud.folderDialogs.sessionsDisappearedFolderMove", topic.displayName,
           count),
         buttons: [
           L("cloud.folderDialogs.moveTrash"), L("cloud.folderDialogs.downloadSessionsAgain"), L("common.later"),
@@ -514,10 +509,7 @@ enum FolderDialogs {
     ]
     if pending > 0 {
       info.append(
-        LP(
-          pending, "cloud.folderDialogs.changesNotCloudDont.one",
-          "cloud.folderDialogs.changesNotCloudDont.few",
-          "cloud.folderDialogs.changesNotCloudDont.many", pending))
+        LF("cloud.folderDialogs.unsentChangesStayOnMac", pending))
     }
     if !online { info.append(L("cloud.folderDialogs.macOfflineOnlyFolder")) }
     // Smazat z cloudu jde jen u osobní složky a jen online; výchozí vypnuto.
@@ -625,13 +617,13 @@ enum FolderDialogs {
     if !failed.isEmpty {
       showError(
         LF(
-          "cloud.folderDialogs.someUnsentChangesNot",
+          "cloud.folderDialogs.unsentChangesSetAside",
           failed.joined(separator: ", ")))
     }
     if trash, let local {
       do { try await folders.trashStopped(local) } catch {
         showError(
-          L("cloud.folderDialogs.folderDisconnectedMacBut") + " "
+          L("cloud.folderDialogs.cloudDeleteFailed") + " "
             + error.localizedDescription)
       }
     }
@@ -689,7 +681,7 @@ enum FolderDialogs {
         item.stranded
         ? LF("cloud.folderDialogs.sessionWaitingQueueAnother", item.title)
         : item.kind == .removal
-          ? LF("cloud.folderDialogs.pageContextSessionNot", item.title)
+          ? LF("cloud.folderDialogs.pageContextNotRemoved", item.title)
           : LF("cloud.folderDialogs.sessionNotUploadedCloud", item.title)
       var info: [String] = []
       switch item.kind {

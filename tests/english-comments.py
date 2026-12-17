@@ -90,7 +90,7 @@ if __name__ == '__main__':
     assert check('a.swift', 'let s = "// čeština"\nlet t = #"\\("x")"# // ok\n/* a\n é */') == ['a.swift:3: /* a\n é */']
     assert check('a.py', "x = '# čeština'  # ok\n# ž\n") == ['a.py:2: # ž']
     files = sys.argv[1:] or [p for pattern in ('Sources/**/*.swift', 'Assets/*.swift', 'tests/*.py', 'scripts/*.py', 'scripts/*.sh',
-                                               'scripts/*.swift', 'build.sh', 'Package.swift')
+                                               'scripts/*.swift', 'build.sh', 'Package.swift', '.github/**/*.yml')
                              for p in sorted(glob.glob(pattern, recursive=True))]
     errors = [e for path in files for e in check(path, open(path, encoding='utf-8').read())]
     if errors:

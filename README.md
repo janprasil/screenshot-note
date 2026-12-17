@@ -176,7 +176,10 @@ The checks cover filenames and collisions, export modes, persistent drafts, prev
 |---|---|
 | `Package.swift` | Swift package: `BridgeWire`, `ScreenshotNoteKit`, app, bridge helper and test host |
 | `Sources/ScreenshotNote/main.swift` | Thin executable calling `ScreenshotNoteApp.main()` |
-| `Sources/ScreenshotNoteKit/App/AppDelegate.swift` | Menu bar app and capture workflow |
+| `Sources/ScreenshotNoteKit/App/AppDelegate.swift` | App lifecycle, shared state and the cloud folder refresh timer |
+| `Sources/ScreenshotNoteKit/App/StatusMenu.swift` | Status bar menu: items, icons, folder submenu and menu actions |
+| `Sources/ScreenshotNoteKit/Capture/CaptureFlow.swift` | Capture and recording flow, draft persistence and the note window |
+| `Sources/ScreenshotNoteKit/Link/RemoteSessions.swift` | iPhone link wiring (`startLink`), library for the iPhone and remote handover |
 | `Sources/ScreenshotNoteKit/App/Launch.swift` | Launch flags, design export and single instance |
 | `Sources/ScreenshotNoteTestHost/` | Regression checks (`main.swift`, cloud and bridge tests); never shipped |
 | `Sources/ScreenshotNoteKit/Notes/CaptureNote.swift` | Drafts, filenames and Markdown export |

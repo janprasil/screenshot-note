@@ -378,6 +378,10 @@ if CommandLine.arguments.contains("--self-test") {
   assert(!celebrate(in: host, reduceMotion: true) && host.sublayers == nil)
   assert(celebrate(in: host, reduceMotion: false) && host.sublayers?.first is CAEmitterLayer)
   print("PASS: directory picker, plain alert setup and confetti that Reduce Motion skips")
+  let menuImage = menuIcon("folder")
+  assert(menuImage?.isTemplate == true && menuImage?.size == NSSize(width: 18, height: 18))
+  assert(menuIcon("no.such.symbol.screenshot-note") == nil)
+  print("PASS: status menu icons are 18 pt templates")
   installEditingMenu()
   let selectAll = NSApp.mainMenu!.items[1].submenu!.items.last!
   assert(

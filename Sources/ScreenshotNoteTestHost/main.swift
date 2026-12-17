@@ -336,6 +336,29 @@ if CommandLine.arguments.contains("--self-test") {
   formattingView.wrap("`", "`")
   assert(formattingView.string == "A `😀` B" && formattingView.selectedRange().length == 2)
   print("PASS: link/code toolbar actions, empty and selected content, Unicode ranges, glyph layout and native drawing")
+  // ModalDialog: the shared panel setup, and closing the window ends the modal loop but keeps the window.
+  let modal = ModalDialog()
+  modal.makeWindow(width: 200, height: 100, style: .resizable)
+  assert(
+    modal.window is ScreenshotPanel && modal.window.delegate === modal
+      && modal.window.styleMask == [.nonactivatingPanel, .resizable] && modal.window.frame.size.width == 200)
+  if interactiveUITests {
+    var timedOut = false
+    let close = Timer(timeInterval: 0.05, repeats: false) { _ in assert(!modal.windowShouldClose(modal.window)) }
+    RunLoop.main.add(close, forMode: .modalPanel)
+    let timeout = Timer(timeInterval: 3, repeats: false) { _ in
+      timedOut = true
+      NSApp.abortModal()
+    }
+    RunLoop.main.add(timeout, forMode: .modalPanel)
+    modal.window.setFrameOrigin(NSPoint(x: -12000, y: -12000))
+    assert(modal.runModal(export: "unused"))
+    timeout.invalidate()
+    assert(!timedOut && !modal.window.isVisible)
+  } else {
+    assert(!modal.windowShouldClose(modal.window))
+  }
+  print("PASS: modal dialog panel setup; closing the window stops the modal loop and keeps the window")
   installEditingMenu()
   let selectAll = NSApp.mainMenu!.items[1].submenu!.items.last!
   assert(

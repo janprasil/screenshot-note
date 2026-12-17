@@ -189,7 +189,7 @@ The checks cover filenames and collisions, export modes, persistent drafts, prev
 | `Sources/ScreenshotNoteKit/Cloud/UI/CloudSettings.swift` | Native cloud connection and retry controls |
 | `Sources/ScreenshotNoteTestHost/Cloud*Tests.swift`, `TeamFolderTests.swift`, `ReviewFindingTests.swift`, `CloudTestSupport.swift` | Offline and loopback native cloud checks |
 | `Sources/ScreenshotNoteKit/Session/Composer.swift` | Capture window (incl. Copy link) |
-| `Sources/ScreenshotNoteKit/UI/ScreenshotPanel.swift`, `Capture/Hotkeys.swift` | Capture panels and global shortcuts |
+| `Sources/ScreenshotNoteKit/UI/ScreenshotPanel.swift`, `Capture/Hotkeys.swift` | Capture panels, shared modal dialog base and global shortcuts |
 | `Sources/ScreenshotNoteKit/Settings/SettingsController.swift`, `ShortcutSettings.swift` | Settings and shortcut editor |
 | `Sources/ScreenshotNoteKit/UI/InterfaceSupport.swift` | Error alerts, labels and the editing menu |
 | `Sources/ScreenshotNoteKit/Session/SessionPicker.swift` | Configuration/session selection dialogs |

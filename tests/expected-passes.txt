@@ -40,6 +40,7 @@ PASS: legacy folder records migrate to account = owner, team records need a /me 
 PASS: legacy GUID downloads migrate to readable names when unmodified, edited ones stay, combined assets/<uuid> renamed
 PASS: light/dark input rendering, compact/expand state preservation, adding screenshots to open session and unlimited screenshots
 PASS: link/code toolbar actions, empty and selected content, Unicode ranges, glyph layout and native drawing
+PASS: modal dialog panel setup; closing the window stops the modal loop and keeps the window
 PASS: list/detail responses up to 16 MB, one failing session or folder no longer stops the others
 PASS: live Markdown headings, bold text, source and selection preserved
 PASS: local rename/move inside folder keeps session, move to .trash trashes on web at once, Finder delete after two scans, pending upload blocks

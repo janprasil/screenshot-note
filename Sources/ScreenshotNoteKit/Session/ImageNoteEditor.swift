@@ -1,15 +1,11 @@
 import AppKit
 
 /// A per-image note is saved separately from bitmap annotations.
-final class ImageNoteEditor: NSObject, NSWindowDelegate {
-  var window: NSWindow!
+final class ImageNoteEditor: ModalDialog {
   let field = SessionCommentField()
   var accepted = false
   func run(_ initial: String, image: URL? = nil) -> String? {
-    window = ScreenshotPanel(
-      contentRect: NSRect(x: 0, y: 0, width: 560, height: 216), styleMask: [.nonactivatingPanel], backing: .buffered,
-      defer: false)
-    window.delegate = self
+    makeWindow(width: 560, height: 216)
     let root = installDesignRoot(window, headerHeight: 72, showClose: false)
     var headingX: CGFloat = 28
     if let image = image {
@@ -54,12 +50,7 @@ final class ImageNoteEditor: NSObject, NSWindowDelegate {
     root.addSubview(save)
     presentScreenshotPanel(window)
     window.makeFirstResponder(field)
-    if isExportingDesign {
-      exportDesignWindow(window, name: "image-note")
-      return nil
-    }
-    NSApp.runModal(for: window)
-    window.orderOut(nil)
+    guard runModal(export: "image-note") else { return nil }
     return accepted ? field.markdownText : nil
   }
   @objc func expand() {
@@ -72,10 +63,5 @@ final class ImageNoteEditor: NSObject, NSWindowDelegate {
     window.makeFirstResponder(nil)
     accepted = true
     NSApp.stopModal()
-  }
-  @objc func cancel() { NSApp.stopModal() }
-  func windowShouldClose(_ sender: NSWindow) -> Bool {
-    cancel()
-    return false
   }
 }

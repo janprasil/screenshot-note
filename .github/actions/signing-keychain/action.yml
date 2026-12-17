@@ -10,7 +10,7 @@ inputs:
 runs:
   using: composite
   steps:
-    # Certifikát žije jen v dočasné klíčence tohoto běhu; job ji na konci smaže.
+    # The certificate lives only in this run's temporary keychain; the job deletes it at the end.
     - shell: bash
       env:
         MACOS_CERT_P12: ${{ inputs.p12 }}

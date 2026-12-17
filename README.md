@@ -33,14 +33,16 @@ Your folder/
     Note title_2.png
 ```
 
-Notes use Obsidian image links. Each configuration can customize the output layout using `{title}`, `{screenshots}` and `{text}` (optionally `{comments}`, `{context}` and, for cloud sessions, `{author}` and `{issues}`). `{screenshots}` renders each image with the folder's image template (`{image}` required, `{description}`, `{comments}`, `{number}`, `{context}`, `{elements}`; paragraphs with only empty placeholders are left out), and comments use the comment template (`{text}`, `{name}`, `{date}` in the app language). Comments on one screenshot appear under that image. With the browser connection on, a capture of a frontmost Chromium browser stores the extension's context next to the image (`assets/<name>.context.json` and `assets/<name>.har`), adds a collapsible callout under the image and fills `{context}` with a per-session summary; cloud folders drop the context for now. Each local folder chooses what the extension attaches (console, network, request bodies, element map and element text) and adds headers and query parameters to hide; cookies and authorization headers are always hidden. A folder with the context switched off sends no request. In the composer a badge on the thumbnail shows the number of errors and failed requests, and its menu removes the context; for a reopened session the exported context files are deleted after the Markdown is saved. Filenames remove diacritics and add a numeric suffix on collision. Existing files are not silently overwritten. New installations default to `~/Pictures/Screenshot Note`.
+Notes use Obsidian image links. Each configuration can customize the output layout using `{title}`, `{screenshots}` and `{text}` (optionally `{tags}`, `{comments}`, `{context}` and, for cloud sessions, `{author}` and `{issues}`). `{screenshots}` renders each image with the folder's image template (`{image}` required, `{description}`, `{comments}`, `{number}`, `{context}`, `{elements}`; paragraphs with only empty placeholders are left out), and comments use the comment template (`{text}`, `{name}`, `{date}` in the app language). Comments on one screenshot appear under that image. With the browser connection on, a capture of a frontmost Chromium browser stores the extension's context next to the image (`assets/<name>.context.json` and `assets/<name>.har`), adds a collapsible callout under the image and fills `{context}` with a per-session summary; cloud folders drop the context for now. Each local folder chooses what the extension attaches (console, network, request bodies, element map and element text) and adds headers and query parameters to hide; cookies and authorization headers are always hidden. A folder with the context switched off sends no request. In the composer a badge on the thumbnail shows the number of errors and failed requests, and its menu removes the context; for a reopened session the exported context files are deleted after the Markdown is saved. Filenames remove diacritics and add a numeric suffix on collision. Existing files are not silently overwritten. New installations default to `~/Documents/ScreenshotNote/Default`; existing installs that already use `~/Pictures/Screenshot Note` keep it.
 
 ### Markdown template
 
-Settings → Manage configurations → Markdown template opens the template editor. Save the configuration after editing. The default is:
+Settings → Folders → Manage… → Markdown template… opens the template editor. Save the folder after editing. The default is:
 
 ```markdown
 # {title}
+
+Tags: {tags}
 
 # Screenshots
 
@@ -49,7 +51,11 @@ Settings → Manage configurations → Markdown template opens the template edit
 # Description
 
 {text}
+
+{comments}
 ```
+
+Without tags the `Tags:` line is left out.
 
 Exported Markdown contains no hidden markers. The app remembers its sessions in an index in Application Support (plus an extended attribute on the file) and finds edited sessions by heading and image links. Changes to text inside the original layout can be reloaded; changing the template structure may prevent recognition. Older notes with `<!-- screenshot-note -->` comments stay readable; unmodified ones lose the comment once. Legacy notes using the earlier fixed headings remain discoverable. Switching sessions asks before transferring the current screenshots; the file is updated only when saving.
 
@@ -61,7 +67,7 @@ Requires macOS 13 or later, Python 3 and Xcode or the Xcode Command Line Tools. 
 ./build.sh
 ```
 
-The script compiles with Swift Package Manager (`Package.swift`) for the host architecture with a macOS 13 deployment target, assembles and signs the app bundle, verifies the signature and runs the regression checks. It prints the path to the completed app (`Vytvořeno:`) and to the test host (`Testy:`). Copy that app to `~/Applications` or `/Applications` and launch it.
+The script compiles with Swift Package Manager (`Package.swift`) for the host architecture with a macOS 13 deployment target, assembles and signs the app bundle, verifies the signature and runs the regression checks. It prints the path to the completed app on a `Vytvořeno:` line (Czech for "Created:") and to the test host on a `Testy:` line ("Tests:"); CI reads both lines, so the markers stay as they are. Copy that app to `~/Applications` or `/Applications` and launch it.
 
 Allow Screenshot Note in System Settings → Privacy & Security → Screen Recording when prompted.
 
@@ -313,19 +319,16 @@ Screenshot Note is available under the [MIT License](LICENSE).
 Cloud Library connects this Mac through the Screenshot Note web pairing page.
 Check the comparison code and account in your browser before approving. The
 native credential is saved in Keychain. The app never asks for a Supabase key,
-project URL or account password. The production build connects only to screenshotnote.com;
-cloud pairing/uploads still require a separately activated server deployment.
+project URL or account password. The production build connects only to screenshotnote.com.
 Local notes work without an account.
 
-Under Settings → Manage folders, local folders export on this Mac. Cloud folders
+Under Settings → Folders → Manage…, local folders export on this Mac. Cloud folders
 load from your connected account; optionally assign a different local download
 directory on each Mac. Directories cannot be shared by two local/cloud entries.
 Existing notes and notes added by other Macs download automatically into
 `YYYY-MM-DD Title/YYYY-MM-DD Title.md` and `assets/`. Sessions trashed on the web move to `.trash/`. Local edits are preserved and are not
 uploaded back. See [folder synchronization](docs/LOCAL-CLOUD-FOLDERS.md).
 
-Cloud folder creation/rename requires the corresponding server migration and
-feature activation; the source change does not activate the cloud backend.
 Cloud notes first enter the durable outbox and materialize in the local download
 directory after their upload is confirmed.
 Cloud copies are converted to sRGB RGB/RGBA8 PNG, with at most 30 images and
@@ -349,4 +352,3 @@ Revoking links happens on the web.
 Forget connection removes only local access. Revoke an active Mac in web
 Settings. [Transport, tests and release acceptance](docs/CLOUD-REST.md) explain
 the boundaries; [current implementation status](docs/PLAN.md) tracks the work.
-No installer, production deployment or backend feature activation is included.

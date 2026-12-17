@@ -7,7 +7,7 @@ updates:
     groups:
       actions:
         patterns: ["*"]
-  # Bezpečnostní vydání Sparkle přijdou jako PR.
+  # Sparkle security releases arrive as PRs.
   - package-ecosystem: swift
     directory: /
     schedule:

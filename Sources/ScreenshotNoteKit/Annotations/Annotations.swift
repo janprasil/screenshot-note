@@ -1184,7 +1184,6 @@ final class AnnotationEditor: NSObject, NSWindowDelegate {
     sync()
   }
   @objc func undoMark() { canvas.undoChange() }
-  @objc func deleteMark() { canvas.delete(nil) }
 
   /// Esc a Enter při výběru elementu patří editoru elementu, ne tlačítkům okna.
   func elementKey(_ code: UInt16) -> Bool {

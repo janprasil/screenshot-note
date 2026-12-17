@@ -168,11 +168,6 @@ class AppButton: NSButton {
   }
   return button
 }
-func configureButton(_ button: NSButton, role: AppButton.Role = .secondary) {
-  button.font = .systemFont(ofSize: 13, weight: .medium)
-  if let styled = button as? AppButton { styled.role = role }
-  button.needsDisplay = true
-}
 @discardableResult func designLabel(
   _ value: String, _ frame: NSRect, size: CGFloat = 13, weight: NSFont.Weight = .regular, color: NSColor = .labelColor
 ) -> NSTextField {

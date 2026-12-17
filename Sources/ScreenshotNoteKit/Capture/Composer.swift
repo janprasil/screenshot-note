@@ -567,7 +567,6 @@ final class Composer: NSObject, NSWindowDelegate, NSTextFieldDelegate {
       refreshSubfolder()
     } catch { showError(error.localizedDescription) }
   }
-  @objc func refreshSavedSessions() { refreshPreviousSessions() }
   func refreshPreviousSessions() {
     do {
       let topic = draft.topic ?? Topics.defaultTopic
@@ -716,39 +715,6 @@ final class Composer: NSObject, NSWindowDelegate, NSTextFieldDelegate {
       if draft.previous != nil && draft.topic?.id != chosen.id { switchToNewSession() }
       draft.topic = chosen
       refreshTopics()
-    }
-    window.makeKeyAndOrderFront(nil)
-  }
-  @objc func chooseSession() {
-    guard draft.topic?.savesLocally != false else { return }
-    childEditorOpen = true
-    defer { childEditorClosed() }
-    snapshotFields()
-    refreshPreviousSessions()
-    var rows = [SessionChoice(title: L("Nová relace"), detail: L("Vytvořit novou poznámku z aktuálních snímků."))]
-    rows += previousChoices.map { session in
-      let assets = URL(fileURLWithPath: session.target.path).deletingLastPathComponent().appendingPathComponent(
-        "assets")
-      return SessionChoice(
-        title: session.title, detail: session.display + (session.comment.isEmpty ? "" : " · " + session.comment),
-        images: session.images.map { assets.appendingPathComponent($0) })
-    }
-    let picker = SessionChoiceDialog()
-    if let index = picker.run(title: L("Vybrat relaci"), choices: rows, current: sessionPicker.indexOfSelectedItem) {
-      let id = index == 0 ? nil : previousChoices[index - 1].target.id
-      if id != draft.previous?.id && !draft.images.isEmpty {
-        let alert = NSAlert()
-        alert.messageText = L("Přesunout všechny snímky do vybrané relace?")
-        alert.informativeText = L("Aktuální snímky se přidají do vybrané relace. Změny se zapíší až po uložení.")
-        alert.addButton(withTitle: L("Přesunout snímky"))
-        alert.addButton(withTitle: L("Zrušit"))
-        guard alert.runModal() == .alertFirstButtonReturn else {
-          window.makeKeyAndOrderFront(nil)
-          return
-        }
-      }
-      sessionPicker.selectItem(at: index)
-      changePreviousSession()
     }
     window.makeKeyAndOrderFront(nil)
   }
@@ -1663,7 +1629,6 @@ extension Composer {
       (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate).map { (url, $0) }
     }.filter { $0.1 >= since.addingTimeInterval(-2) }.max { $0.1 < $1.1 }?.0
   }
-  @objc func openFolderInApp() { open(in: OpenIn.current) }
   func open(in app: FolderApp) {
     guard let target = openInTarget() else { return }
     OpenIn.open(target.folder, file: target.file, in: app) { [weak self] message in

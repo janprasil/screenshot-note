@@ -206,17 +206,6 @@ final class NoteEditorBox: NSView {
 }
 
 extension DrawingView {
-  /// Bod odznaku čísla anotace v souřadnicích obrázku.
-  func badgeCenter(_ mark: Mark) -> NSPoint? {
-    guard let number = mark.noteNumber, number > 0 else { return nil }
-    let clipped = mark.bounds.intersection(viewport)
-    if mark.tool == .element && clipped.isNull { return nil }
-    let anchor = mark.tool == .element ? NSPoint(x: clipped.minX, y: clipped.maxY) : mark.badgeAnchor
-    let size = badgeSize(mark)
-    return NSPoint(
-      x: max(viewport.minX + size / 2, min(viewport.maxX - size / 2, anchor.x)),
-      y: max(viewport.minY + size / 2, min(viewport.maxY - size / 2, anchor.y)))
-  }
   /// Velikost odznaku: roste s obrázkem, aby číslo bylo čitelné i u velkých snímků.
   func badgeSize(_ mark: Mark) -> CGFloat {
     max(24, mark.width * 6, round(min(viewport.width, viewport.height) * 0.03))

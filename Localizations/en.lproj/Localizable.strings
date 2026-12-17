@@ -121,24 +121,9 @@
 "app.menu.unsavedSessionsEllipsis" = "Unsaved sessions…";
 
 /* browser: CaptureContext.swift */
-"browser.consoleEntries.few" = "%ld console entries";
-"browser.consoleEntries.many" = "%ld console entries";
-"browser.consoleEntries.one" = "%ld console entry";
-"browser.elements.few" = "%ld elements";
-"browser.elements.many" = "%ld elements";
-"browser.elements.one" = "%ld element";
-"browser.errors.few" = "%ld errors";
-"browser.errors.many" = "%ld errors";
-"browser.errors.one" = "%ld error";
-"browser.failedRequests.few" = "%ld failed requests";
-"browser.failedRequests.many" = "%ld failed requests";
-"browser.failedRequests.one" = "%ld failed request";
 "browser.moreFailedRequests" = "… more failed requests: %ld";
 "browser.noErrors" = "no errors";
 "browser.notSaveBrowserContext" = "Could not save the browser context.";
-"browser.requests.few" = "%ld requests";
-"browser.requests.many" = "%ld requests";
-"browser.requests.one" = "%ld request";
 "browser.trimmedFitSizeLimit" = "Trimmed to fit the size limit";
 "browser.withoutBodies" = "without bodies";
 
@@ -230,9 +215,6 @@
 "cloud.folderDialogs.additionalScreenshotsExistingSession" = "Additional screenshots for an existing session.";
 "cloud.folderDialogs.allTeamMembersSee" = "All team members can see and add to a team folder.";
 "cloud.folderDialogs.attachmentsNotRemovedStay" = "Attachments that were not removed will stay in the cloud.";
-"cloud.folderDialogs.changesNotCloudDont.few" = "%ld changes are not in the cloud yet. If you don't send them now, they stay only on this Mac.";
-"cloud.folderDialogs.changesNotCloudDont.many" = "%ld changes are not in the cloud yet. If you don't send them now, they stay only on this Mac.";
-"cloud.folderDialogs.changesNotCloudDont.one" = "%ld change is not in the cloud yet. If you don't send it now, it stays only on this Mac.";
 "cloud.folderDialogs.chooseAnotherDirectoryEllipsis" = "Choose Another Directory…";
 "cloud.folderDialogs.chooseFolderMacFirst" = "Choose a folder on this Mac first, then save the session.";
 "cloud.folderDialogs.chooseLocalDirectoryFolder" = "Choose a local directory for folder “%@”.";
@@ -286,11 +268,6 @@
 "cloud.folderDialogs.sessionNotUploadedCloud" = "The session “%@” was not uploaded to the cloud.";
 "cloud.folderDialogs.sessionWaitingQueueAnother" = "The session “%@” is waiting in the queue of another account or a disconnected Mac.";
 "cloud.folderDialogs.sessionsCloudNothingDeleted" = "The sessions are still in the cloud and nothing was deleted. Download them again, choose another directory, or disconnect the folder on this Mac.";
-"cloud.folderDialogs.sessionsDeletedDiskFolder.few" = "%2$ld sessions were deleted from disk in folder %1$@:";
-"cloud.folderDialogs.sessionsDeletedDiskFolder.many" = "%2$ld sessions were deleted from disk in folder %1$@:";
-"cloud.folderDialogs.sessionsDisappearedFolderMove.few" = "%2$ld sessions disappeared from folder %1$@. Move them to the web Trash? They can be restored for 30 days.";
-"cloud.folderDialogs.sessionsDisappearedFolderMove.many" = "%2$ld sessions disappeared from folder %1$@. Move them to the web Trash? They can be restored for 30 days.";
-"cloud.folderDialogs.sessionsDisappearedFolderMove.one" = "%2$ld session disappeared from folder %1$@. Move it to the web Trash? It can be restored for 30 days.";
 "cloud.folderDialogs.sessionsNotCloudUploaded" = "Sessions that are not in the cloud yet are uploaded and cloud sessions are downloaded. Differing versions are saved alongside as _cloud.md.";
 "cloud.folderDialogs.someUnsentChangesNot" = "Some unsent changes could not be saved to the folder. You will find them under Set Aside…: %@";
 "cloud.folderDialogs.stopSyncing" = "Stop Syncing";
@@ -326,9 +303,6 @@
 "cloud.folders.sessionCantRestoredCloudTeam" = "The session “%@” can’t be restored in the cloud: in a team folder only its author or an admin can restore it. Local files stay.";
 "cloud.folders.sessionNotAvailableCloud" = "A session in %@ is not available in the cloud; the local files are in the folder's trash (.trash).";
 "cloud.folders.sessionWebTrashBut" = "The session “%@” is in the web trash, but the local copy was edited, so it stays in place.";
-"cloud.folders.sessionsDisappearedFolderWaiting.few" = "%2$ld sessions disappeared from folder %1$@. Waiting for confirmation to move them to the Trash (Missing sessions…).";
-"cloud.folders.sessionsDisappearedFolderWaiting.many" = "%2$ld sessions disappeared from folder %1$@. Waiting for confirmation to move them to the Trash (Missing sessions…).";
-"cloud.folders.sessionsDisappearedFolderWaiting.one" = "%2$ld session disappeared from folder %1$@. Waiting for confirmation to move it to the Trash (Missing sessions…).";
 
 /* cloud.library: CloudLibrary+Edits.swift, CloudLibrary+Parked.swift, CloudLibrary+Removals.swift and 1 more */
 "cloud.library.anotherEditSessionAlready" = "Another edit for this session is already waiting. Try again after it uploads.";
@@ -554,9 +528,6 @@
 "common.save" = "Save";
 "common.screenshotNote" = "Screenshot note";
 "common.screenshotNoteTakesOver" = "Screenshot Note takes over ⇧⌘4, ⇧⌘3 and ⇧⌘5 and turns off the system screenshot shortcuts.";
-"common.screenshots.few" = "%ld screenshots";
-"common.screenshots.many" = "%ld screenshots";
-"common.screenshots.one" = "%ld screenshot";
 "common.section" = "Section %ld";
 "common.selectedArea" = "Selected area";
 "common.selectedFoldersUploadedCloud" = "Selected folders will be uploaded to the cloud and available on the web and other devices. For matching names you'll choose to merge or rename. Local files are kept.";
@@ -633,9 +604,6 @@
 "folders.settings.separateMarkdownFileEach" = "A separate Markdown file for each session";
 "folders.settings.separateSessions" = "Separate sessions";
 "folders.settings.sessionsBeingMatchedCloud" = "Sessions are being matched with the cloud and uploaded. This can take a while.";
-"folders.settings.sessionsEditedHandNew.few" = "%ld sessions were edited by hand; the new version is saved alongside (_template).";
-"folders.settings.sessionsEditedHandNew.many" = "%ld sessions were edited by hand; the new version is saved alongside (_template).";
-"folders.settings.sessionsEditedHandNew.one" = "%ld session was edited by hand; the new version is saved alongside (_template).";
 "folders.settings.sessionsOnlyMacNow" = "Sessions are only on this Mac for now.";
 "folders.settings.sessionsUploadCloudDownload" = "Sessions upload to the cloud and download here.";
 "folders.settings.sharedFile" = "Shared file";
@@ -704,9 +672,6 @@
 "folders.settings.templates.image" = "Image";
 "folders.settings.templates.newCloudFoldersGet" = "New cloud folders get a subfolder here.";
 "folders.settings.templates.notSetIAsk" = "Not set; I ask for each new cloud folder.";
-"folders.settings.templates.templateAppliedAllSessions.few" = "The template will be applied to all %ld sessions in folder %@.";
-"folders.settings.templates.templateAppliedAllSessions.many" = "The template will be applied to all %ld sessions in folder %@.";
-"folders.settings.templates.templateAppliedAllSessions.one" = "The template will be applied to %ld session in folder %@.";
 "folders.settings.templates.templateMustContainTitle" = "The template must contain {title}, {screenshots}, and {text}.";
 
 /* folders.settings.titles: FolderSettingsWindow+Titles.swift, AITitleTests.swift */

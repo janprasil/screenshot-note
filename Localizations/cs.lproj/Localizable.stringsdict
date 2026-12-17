@@ -1,0 +1,222 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>browser.consoleEntries</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>few</key>
+			<string>%ld záznamy konzole</string>
+			<key>one</key>
+			<string>%ld záznam konzole</string>
+			<key>other</key>
+			<string>%ld záznamů konzole</string>
+		</dict>
+	</dict>
+	<key>browser.elements</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>few</key>
+			<string>%ld elementy</string>
+			<key>one</key>
+			<string>%ld element</string>
+			<key>other</key>
+			<string>%ld elementů</string>
+		</dict>
+	</dict>
+	<key>browser.errors</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>few</key>
+			<string>%ld chyby</string>
+			<key>one</key>
+			<string>%ld chyba</string>
+			<key>other</key>
+			<string>%ld chyb</string>
+		</dict>
+	</dict>
+	<key>browser.failedRequests</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>few</key>
+			<string>%ld selhané requesty</string>
+			<key>one</key>
+			<string>%ld selhaný request</string>
+			<key>other</key>
+			<string>%ld selhaných requestů</string>
+		</dict>
+	</dict>
+	<key>browser.requests</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>few</key>
+			<string>%ld requesty</string>
+			<key>one</key>
+			<string>%ld request</string>
+			<key>other</key>
+			<string>%ld requestů</string>
+		</dict>
+	</dict>
+	<key>cloud.folderDialogs.changesNotCloudDont</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>few</key>
+			<string>%ld změny ještě nejsou v cloudu. Pokud je teď neodešleš, zůstanou jen na tomto Macu.</string>
+			<key>one</key>
+			<string>%ld změna ještě není v cloudu. Pokud ji teď neodešleš, zůstane jen na tomto Macu.</string>
+			<key>other</key>
+			<string>%ld změn ještě není v cloudu. Pokud je teď neodešleš, zůstanou jen na tomto Macu.</string>
+		</dict>
+	</dict>
+	<key>cloud.folderDialogs.sessionsDeletedDiskFolder</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%2$#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>few</key>
+			<string>Ve složce %1$@ byly z disku smazány %2$ld relace:</string>
+			<key>one</key>
+			<string>Ve složce %1$@ byly z disku smazány %2$ld relace:</string>
+			<key>other</key>
+			<string>Ve složce %1$@ bylo z disku smazáno %2$ld relací:</string>
+		</dict>
+	</dict>
+	<key>cloud.folderDialogs.sessionsDisappearedFolderMove</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%2$#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>few</key>
+			<string>Ve složce %1$@ zmizely %2$ld relace. Přesunout je do Koše na webu? Lze je obnovit 30 dní.</string>
+			<key>one</key>
+			<string>Ve složce %1$@ zmizela %2$ld relace. Přesunout ji do Koše na webu? Lze ji obnovit 30 dní.</string>
+			<key>other</key>
+			<string>Ve složce %1$@ zmizelo %2$ld relací. Přesunout je do Koše na webu? Lze je obnovit 30 dní.</string>
+		</dict>
+	</dict>
+	<key>cloud.folders.sessionsDisappearedFolderWaiting</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%2$#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>few</key>
+			<string>Ve složce %1$@ zmizely %2$ld relace. Čeká na potvrzení přesunu do Koše (Zmizelé relace…).</string>
+			<key>one</key>
+			<string>Ve složce %1$@ zmizela %2$ld relace. Čeká na potvrzení přesunu do Koše (Zmizelé relace…).</string>
+			<key>other</key>
+			<string>Ve složce %1$@ zmizelo %2$ld relací. Čeká na potvrzení přesunu do Koše (Zmizelé relace…).</string>
+		</dict>
+	</dict>
+	<key>common.screenshots</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>few</key>
+			<string>%ld snímky</string>
+			<key>one</key>
+			<string>%ld snímek</string>
+			<key>other</key>
+			<string>%ld snímků</string>
+		</dict>
+	</dict>
+	<key>folders.settings.sessionsEditedHandNew</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>few</key>
+			<string>%ld relace byly ručně upraveny, nová verze je uložená vedle (_template).</string>
+			<key>one</key>
+			<string>%ld relace byla ručně upravena, nová verze je uložená vedle (_template).</string>
+			<key>other</key>
+			<string>%ld relací bylo ručně upraveno, nová verze je uložená vedle (_template).</string>
+		</dict>
+	</dict>
+	<key>folders.settings.templates.templateAppliedAllSessions</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>few</key>
+			<string>Šablona se použije na všechny %ld relace ve složce %@.</string>
+			<key>one</key>
+			<string>Šablona se použije na %ld relaci ve složce %@.</string>
+			<key>other</key>
+			<string>Šablona se použije na všech %ld relací ve složce %@.</string>
+		</dict>
+	</dict>
+</dict>
+</plist>

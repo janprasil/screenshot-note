@@ -1,0 +1,198 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>browser.consoleEntries</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%ld console entry</string>
+			<key>other</key>
+			<string>%ld console entries</string>
+		</dict>
+	</dict>
+	<key>browser.elements</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%ld element</string>
+			<key>other</key>
+			<string>%ld elements</string>
+		</dict>
+	</dict>
+	<key>browser.errors</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%ld error</string>
+			<key>other</key>
+			<string>%ld errors</string>
+		</dict>
+	</dict>
+	<key>browser.failedRequests</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%ld failed request</string>
+			<key>other</key>
+			<string>%ld failed requests</string>
+		</dict>
+	</dict>
+	<key>browser.requests</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%ld request</string>
+			<key>other</key>
+			<string>%ld requests</string>
+		</dict>
+	</dict>
+	<key>cloud.folderDialogs.changesNotCloudDont</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%ld change is not in the cloud yet. If you don't send it now, it stays only on this Mac.</string>
+			<key>other</key>
+			<string>%ld changes are not in the cloud yet. If you don't send them now, they stay only on this Mac.</string>
+		</dict>
+	</dict>
+	<key>cloud.folderDialogs.sessionsDeletedDiskFolder</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%2$#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$ld sessions were deleted from disk in folder %1$@:</string>
+			<key>other</key>
+			<string>%2$ld sessions were deleted from disk in folder %1$@:</string>
+		</dict>
+	</dict>
+	<key>cloud.folderDialogs.sessionsDisappearedFolderMove</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%2$#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$ld session disappeared from folder %1$@. Move it to the web Trash? It can be restored for 30 days.</string>
+			<key>other</key>
+			<string>%2$ld sessions disappeared from folder %1$@. Move them to the web Trash? They can be restored for 30 days.</string>
+		</dict>
+	</dict>
+	<key>cloud.folders.sessionsDisappearedFolderWaiting</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%2$#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$ld session disappeared from folder %1$@. Waiting for confirmation to move it to the Trash (Missing sessions…).</string>
+			<key>other</key>
+			<string>%2$ld sessions disappeared from folder %1$@. Waiting for confirmation to move them to the Trash (Missing sessions…).</string>
+		</dict>
+	</dict>
+	<key>common.screenshots</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%ld screenshot</string>
+			<key>other</key>
+			<string>%ld screenshots</string>
+		</dict>
+	</dict>
+	<key>folders.settings.sessionsEditedHandNew</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%ld session was edited by hand; the new version is saved alongside (_template).</string>
+			<key>other</key>
+			<string>%ld sessions were edited by hand; the new version is saved alongside (_template).</string>
+		</dict>
+	</dict>
+	<key>folders.settings.templates.templateAppliedAllSessions</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>The template will be applied to %ld session in folder %@.</string>
+			<key>other</key>
+			<string>The template will be applied to all %ld sessions in folder %@.</string>
+		</dict>
+	</dict>
+</dict>
+</plist>

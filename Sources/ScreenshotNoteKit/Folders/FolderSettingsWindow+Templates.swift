@@ -107,11 +107,8 @@ extension TopicSettings {
     let count = indexedSessionCount(original)
     guard count > 0, !isExportingDesign else { return true }
     return ask(
-      LP(
-        count, "folders.settings.templates.templateAppliedAllSessions.one",
-        "folders.settings.templates.templateAppliedAllSessions.few",
-        "folders.settings.templates.templateAppliedAllSessions.many",
-        count, original.name), buttons: [L("folders.settings.apply"), L("common.cancel")]) == 0
+      LF("folders.settings.templates.templateAppliedAllSessions", count, original.name),
+      buttons: [L("folders.settings.apply"), L("common.cancel")]) == 0
   }
   @objc func editTemplate() {
     let sessionError = L("folders.settings.templates.templateMustContainTitle")

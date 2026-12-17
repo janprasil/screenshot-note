@@ -31,7 +31,7 @@ struct PreviousSession {
   var textFromIndex = false
   var display: String {
     [
-      title, place, localizedImageCount(images.count), URL(fileURLWithPath: target.path).lastPathComponent,
+      title, place, LF("common.screenshots", images.count), URL(fileURLWithPath: target.path).lastPathComponent,
       LF("common.section", section),
     ].compactMap { $0 }.joined(separator: " · ")
   }

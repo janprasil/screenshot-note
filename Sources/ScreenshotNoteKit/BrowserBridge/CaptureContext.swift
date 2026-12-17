@@ -418,33 +418,26 @@ struct ContextSummary {
       if cut["bodies"] as? Bool == true { parts.append(L("browser.withoutBodies")) }
       if int(cut["network"]) > 0 {
         parts.append(
-          LP(
-            int(cut["network"]), "browser.requests.one", "browser.requests.few", "browser.requests.many",
-            int(cut["network"])))
+          LF("browser.requests", int(cut["network"])))
       }
       if int(cut["console"]) > 0 {
         parts.append(
-          LP(
-            int(cut["console"]), "browser.consoleEntries.one", "browser.consoleEntries.few",
-            "browser.consoleEntries.many", int(cut["console"])
+          LF(
+            "browser.consoleEntries", int(cut["console"])
           ))
       }
       if int(cut["elements"]) > 0 {
         parts.append(
-          LP(
-            int(cut["elements"]), "browser.elements.one", "browser.elements.few", "browser.elements.many",
-            int(cut["elements"])))
+          LF("browser.elements", int(cut["elements"])))
       }
       trimmed = L("browser.trimmedFitSizeLimit") + (parts.isEmpty ? "" : ": " + parts.joined(separator: ", "))
     }
   }
   var counts: String {
     let parts = [
-      errors > 0 ? LP(errors, "browser.errors.one", "browser.errors.few", "browser.errors.many", errors) : nil,
+      errors > 0 ? LF("browser.errors", errors) : nil,
       failedCount > 0
-        ? LP(
-          failedCount, "browser.failedRequests.one", "browser.failedRequests.few", "browser.failedRequests.many",
-          failedCount) : nil,
+        ? LF("browser.failedRequests", failedCount) : nil,
     ].compactMap { $0 }
     return parts.isEmpty ? L("browser.noErrors") : parts.joined(separator: ", ")
   }

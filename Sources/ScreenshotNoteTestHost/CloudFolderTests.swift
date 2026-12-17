@@ -615,21 +615,17 @@ import AppKit
   assert(!h.store.notices.contains { $0.contains("6") })
   let language = AppLanguage.override
   defer { AppLanguage.override = language }
-  let forms = (
-    "cloud.folderDialogs.sessionsDisappearedFolderMove.one",
-    "cloud.folderDialogs.sessionsDisappearedFolderMove.few",
-    "cloud.folderDialogs.sessionsDisappearedFolderMove.many"
-  )
+  let key = "cloud.folderDialogs.sessionsDisappearedFolderMove"
   AppLanguage.override = "cs"
   assert(
-    LP(1, forms.0, forms.1, forms.2, "X", 1).hasPrefix("Ve složce X zmizela 1 relace.")
-      && LP(3, forms.0, forms.1, forms.2, "X", 3).hasPrefix("Ve složce X zmizely 3 relace.")
-      && LP(5, forms.0, forms.1, forms.2, "X", 5).hasPrefix("Ve složce X zmizelo 5 relací.")
-      && LP(0, forms.0, forms.1, forms.2, "X", 0).contains("zmizelo 0 relací"))
+    LF(key, "X", 1).hasPrefix("Ve složce X zmizela 1 relace.")
+      && LF(key, "X", 3).hasPrefix("Ve složce X zmizely 3 relace.")
+      && LF(key, "X", 5).hasPrefix("Ve složce X zmizelo 5 relací.")
+      && LF(key, "X", 0).contains("zmizelo 0 relací"))
   AppLanguage.override = "en"
   assert(
-    LP(1, forms.0, forms.1, forms.2, "X", 1).hasPrefix("1 session disappeared from folder X.")
-      && LP(3, forms.0, forms.1, forms.2, "X", 3).hasPrefix("3 sessions disappeared"))
+    LF(key, "X", 1).hasPrefix("1 session disappeared from folder X.")
+      && LF(key, "X", 3).hasPrefix("3 sessions disappeared"))
   AppLanguage.override = language
   // Znovu stáhnout: dávka se zruší a soubory se vrátí.
   let k2 = try DeletionFixture(root.appendingPathComponent("mass-restore"), count: 3, combined: false)

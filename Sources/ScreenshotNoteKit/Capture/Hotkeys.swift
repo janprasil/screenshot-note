@@ -153,6 +153,53 @@ enum SystemScreenshotShortcuts {
   }
 }
 
+/// Live macOS shortcuts (System Settings › Keyboard › Shortcuts) read from the current login session.
+enum SystemHotkeys {
+  struct Entry: Equatable {
+    var enabled: Bool
+    var key: UInt32
+    var flags: UInt64
+  }
+  /// Symbolic hot key IDs to look at; macOS uses well under 300.
+  static let idRange: ClosedRange<Int32> = 0...300
+  /// Every system shortcut with its combination (CoreGraphics, private API); empty when it is unavailable.
+  static func live() -> [Entry] {
+    typealias Pointer16 = UnsafeMutablePointer<UInt16>
+    typealias Get = @convention(c) (Int32, Pointer16, Pointer16, UnsafeMutablePointer<UInt64>) -> Int32
+    typealias IsEnabled = @convention(c) (Int32) -> Bool
+    guard let handle = dlopen(nil, RTLD_NOW), let getSymbol = dlsym(handle, "CGSGetSymbolicHotKeyValue"),
+      let enabledSymbol = dlsym(handle, "CGSIsSymbolicHotKeyEnabled")
+    else { return [] }
+    let get = unsafeBitCast(getSymbol, to: Get.self)
+    let isEnabled = unsafeBitCast(enabledSymbol, to: IsEnabled.self)
+    return idRange.compactMap { id in
+      var character: UInt16 = 0, key: UInt16 = 0, flags: UInt64 = 0
+      guard get(id, &character, &key, &flags) == 0 else { return nil }
+      return Entry(enabled: isEnabled(id), key: UInt32(key), flags: flags)
+    }
+  }
+  /// Carbon modifiers of a Shortcut as the modifier flags macOS stores for its shortcuts.
+  static func flags(carbon modifiers: UInt32) -> UInt64 {
+    var flags: UInt64 = 0
+    if modifiers & UInt32(shiftKey) != 0 { flags |= UInt64(NSEvent.ModifierFlags.shift.rawValue) }
+    if modifiers & UInt32(controlKey) != 0 { flags |= UInt64(NSEvent.ModifierFlags.control.rawValue) }
+    if modifiers & UInt32(optionKey) != 0 { flags |= UInt64(NSEvent.ModifierFlags.option.rawValue) }
+    if modifiers & UInt32(cmdKey) != 0 { flags |= UInt64(NSEvent.ModifierFlags.command.rawValue) }
+    return flags
+  }
+  /// An enabled system shortcut has this combination, so macOS catches it before the app.
+  static func takes(_ shortcut: Shortcut, from entries: [Entry]) -> Bool {
+    let mask = UInt64(NSEvent.ModifierFlags([.shift, .control, .option, .command]).rawValue)
+    let wanted = flags(carbon: shortcut.modifiers)
+    return entries.contains { $0.enabled && $0.key == shortcut.key && $0.flags & mask == wanted }
+  }
+}
+
+/// Whether the app's shortcut works now: registered by the app and not caught by an enabled macOS shortcut.
+func shortcutAvailable(_ id: Int, hotkeys: Hotkeys, system: [SystemHotkeys.Entry] = SystemHotkeys.live()) -> Bool {
+  hotkeys.isRegistered(id) && !SystemHotkeys.takes(Shortcut.load(id), from: system)
+}
+
 /// Whether settings offer to undo: the app holds ⇧⌘4/3/5, or the system shortcuts are off.
 func macShortcutsTakenOver() -> Bool { usesMacShortcuts() || SystemScreenshotShortcuts.takenOver }
 
@@ -225,6 +272,8 @@ final class Hotkeys {
   var callback: ((Int) -> Void)?
   private var monitor: Any?
   private var registered = Set<Int>()
+  /// Registered with the system by the last register(); a shortcut another app holds is missing here.
+  func isRegistered(_ id: Int) -> Bool { registered.contains(id) }
   private var lastTrigger: (Int, TimeInterval)?
   @discardableResult func trigger(_ id: Int, at time: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
     if let last = lastTrigger, last.0 == id, time - last.1 < 0.2 { return false }

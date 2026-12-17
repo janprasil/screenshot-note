@@ -26,6 +26,9 @@ func cloudUnitTests() throws {
     !CloudManifest.captionWithinLimits(
       "- **[1] x" + String(repeating: "b", count: 99_000) + "\n  \u{301}" + String(repeating: "c", count: 5_000)))
   assert(CloudManifest.captionWithinLimits(part + "\r\n" + annotation(1)))
+  // API responses unwrap their {"data": ...} envelope; a missing envelope fails instead of decoding partly.
+  assert((try? APIEnvelope<[Int]>.decode(Data(#"{"data":[1,2]}"#.utf8))) == [1, 2])
+  assert((try? APIEnvelope<[Int]>.decode(Data("[1,2]".utf8))) == nil)
   assert(CloudEndpoint("https://screenshotnote.com") != nil)
   for url in [
     "https://user:secret@example.test", "https://example.test/a", "https://example.test/?token=secret",

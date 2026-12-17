@@ -18,150 +18,75 @@ if CommandLine.arguments.contains(where: {
   TemplateDefaults.shared = TemplateDefaults(
     store: UserDefaults(suiteName: "sn-test-" + UUID().uuidString)!, connection: { nil })
 }
-if CommandLine.arguments.contains("--folder-sync-self-test") {
+/// Runs an async suite when `flag` is given and never returns then: no Dock icon, exit 0 on success, 1 on failure.
+/// `timeout` ends a stuck run with a readable error before the caller's own timeout.
+func runSuite(_ flag: String, _ name: String, timeout: Int? = nil, _ body: @escaping () async throws -> Void) {
+  guard CommandLine.arguments.contains(flag) else { return }
   _ = NSApplication.shared
   NSApp.setActivationPolicy(.prohibited)
-  // Výstup do roury se hned propisuje a zaseknutý běh skončí čitelnou chybou dřív než timeout volajícího.
-  setvbuf(stdout, nil, _IOLBF, 0)
-  DispatchQueue.global().asyncAfter(deadline: .now() + 75) {
-    fputs("Cloud folder sync test timed out after 75 s.\n", stderr)
-    exit(1)
-  }
-  Task { @MainActor in
-    do {
-      try await cloudFolderSyncTests()
-      exit(0)
-    } catch {
-      fputs("Cloud folder sync test failed: \(error)\n", stderr)
+  if let timeout {
+    DispatchQueue.global().asyncAfter(deadline: .now() + .seconds(timeout)) {
+      fputs("\(name) timed out after \(timeout) s.\n", stderr)
       exit(1)
     }
-  }
-  dispatchMain()
-}
-
-if CommandLine.arguments.contains("--folder-safety-self-test") {
-  _ = NSApplication.shared
-  NSApp.setActivationPolicy(.prohibited)
-  Task { @MainActor in
-    do {
-      try await missingRootTests()
-      try await nestedFolderTests()
-      try await subfolderTests()
-      try await notFoundTransientTests()
-      try await outboxNotFoundTests()
-      outboxDispositionTableTests()
-      writeParkedReasonTests()
-      try await outboxFollowupTests()
-      try await outboxReviewTests()
-      try await stopSyncTests()
-      try await cloudRenameTests()
-      try await refreshQueueTests()
-      try await linkedRemoteTests()
-      print("Folder safety self-test passed")
-      exit(0)
-    } catch {
-      fputs("Folder safety test failed: \(error)\n", stderr)
-      exit(1)
-    }
-  }
-  dispatchMain()
-}
-
-if CommandLine.arguments.contains("--folder-transfer-self-test") {
-  _ = NSApplication.shared
-  NSApp.setActivationPolicy(.prohibited)
-  Task { @MainActor in
-    do {
-      try await folderTransferTests()
-      exit(0)
-    } catch {
-      fputs("Folder transfer test failed: \(error)\n", stderr)
-      exit(1)
-    }
-  }
-  dispatchMain()
-}
-
-if CommandLine.arguments.contains("--bridge-self-test") {
-  _ = NSApplication.shared
-  NSApp.setActivationPolicy(.prohibited)
-  Task {
-    do {
-      try await browserBridgeTests()
-      exit(0)
-    } catch {
-      fputs("Browser bridge test failed: \(error)\n", stderr)
-      exit(1)
-    }
-  }
-  dispatchMain()
-}
-
-if CommandLine.arguments.contains("--link-self-test") {
-  _ = NSApplication.shared
-  NSApp.setActivationPolicy(.prohibited)
-  DispatchQueue.global().asyncAfter(deadline: .now() + 60) {
-    fputs("iPhone link test timed out after 60 s.\n", stderr)
-    exit(1)
   }
   Task {
     do {
-      try await linkHostTests()
-      try await linkHandshakeTests()
-      try await linkPairingSessionTests()
-      try await linkDevicesTests()
-      try await remoteCaptureTests()
-      try await remoteBatchTests()
-      try await remoteImageLimitTests()
-      try remoteTargetTests()
-      try await remoteStagingTests()
+      try await body()
       exit(0)
     } catch {
-      fputs("iPhone link test failed: \(error)\n", stderr)
+      fputs("\(name) failed: \(error)\n", stderr)
       exit(1)
     }
   }
   dispatchMain()
 }
 
-if CommandLine.arguments.contains("--context-self-test") {
-  _ = NSApplication.shared
-  NSApp.setActivationPolicy(.prohibited)
-  Task { @MainActor in
-    do {
-      try await captureContextTests()
-      try bridgeContractTests()
-      try elementMappingTests()
-      try frozenScreensTests()
-      try elementAnnotationTests()
-      try curvedArrowTests()
-      try textFitTests()
-      try cloudAttachmentTests()
-      try cloudAttachmentPolicyTests()
-      print("Capture context self-test passed")
-      exit(0)
-    } catch {
-      fputs("Capture context test failed: \(error)\n", stderr)
-      exit(1)
-    }
-  }
-  dispatchMain()
+runSuite("--folder-sync-self-test", "Cloud folder sync test", timeout: 75) { @MainActor in
+  try await cloudFolderSyncTests()
 }
-
-if CommandLine.arguments.contains("--cloud-self-test") {
-  _ = NSApplication.shared
-  NSApp.setActivationPolicy(.prohibited)
-  Task { @MainActor in
-    do {
-      try await cloudIntegrationTest()
-      exit(0)
-    } catch {
-      fputs("Native REST integration failed: \(error)\n", stderr)
-      exit(1)
-    }
-  }
-  dispatchMain()
+runSuite("--folder-safety-self-test", "Folder safety test") { @MainActor in
+  try await missingRootTests()
+  try await nestedFolderTests()
+  try await subfolderTests()
+  try await notFoundTransientTests()
+  try await outboxNotFoundTests()
+  outboxDispositionTableTests()
+  writeParkedReasonTests()
+  try await outboxFollowupTests()
+  try await outboxReviewTests()
+  try await stopSyncTests()
+  try await cloudRenameTests()
+  try await refreshQueueTests()
+  try await linkedRemoteTests()
+  print("Folder safety self-test passed")
 }
+runSuite("--folder-transfer-self-test", "Folder transfer test") { @MainActor in try await folderTransferTests() }
+runSuite("--bridge-self-test", "Browser bridge test") { try await browserBridgeTests() }
+runSuite("--link-self-test", "iPhone link test", timeout: 60) {
+  try await linkHostTests()
+  try await linkHandshakeTests()
+  try await linkPairingSessionTests()
+  try await linkDevicesTests()
+  try await remoteCaptureTests()
+  try await remoteBatchTests()
+  try await remoteImageLimitTests()
+  try remoteTargetTests()
+  try await remoteStagingTests()
+}
+runSuite("--context-self-test", "Capture context test") { @MainActor in
+  try await captureContextTests()
+  try bridgeContractTests()
+  try elementMappingTests()
+  try frozenScreensTests()
+  try elementAnnotationTests()
+  try curvedArrowTests()
+  try textFitTests()
+  try cloudAttachmentTests()
+  try cloudAttachmentPolicyTests()
+  print("Capture context self-test passed")
+}
+runSuite("--cloud-self-test", "Native REST integration") { @MainActor in try await cloudIntegrationTest() }
 
 if CommandLine.arguments.contains("--self-test") {
   try cloudUnitTests()

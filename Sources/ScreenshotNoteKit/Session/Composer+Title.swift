@@ -16,7 +16,7 @@ extension Composer {
         && URL(fileURLWithPath: $0.target.path).deletingLastPathComponent().standardizedFileURL.path == destination
     }
   }
-  /// The selected saved session as listed (its stored title).
+  /// The selected saved session as listed in the picker.
   var loadedSession: PreviousSession? {
     draft.previous.flatMap { target in previousChoices.first { $0.target.id == target.id } }
   }

@@ -1,10 +1,10 @@
 import AppKit
 
-// MARK: Název relace a otevření složky
+// MARK: Session title and opening the folder
 extension Composer {
-  /// Uložené relace aktuální složky podle názvu, nejnovější první.
+  /// Saved sessions of the current folder by title, newest first.
   var sessionsByTitle: [PreviousSession] { previousChoices.sorted { $0.modified > $1.modified } }
-  /// Jiná uložená relace se stejným názvem ve stejném cílovém adresáři (aktuálně vybraná se nepočítá).
+  /// Another saved session with the same title in the same target directory (the one selected now does not count).
   func existingSession(titled value: String) -> PreviousSession? {
     let key = sessionTitleKey(value)
     guard !key.isEmpty else { return nil }
@@ -20,7 +20,7 @@ extension Composer {
   var loadedSession: PreviousSession? {
     draft.previous.flatMap { target in previousChoices.first { $0.target.id == target.id } }
   }
-  /// Převzaté snímky s neuloženými úpravami (obsah, anotace nebo poznámka se liší od relace).
+  /// Copied screenshots with unsaved edits (content, annotations or note differ from the session).
   func editedCopies(_ copies: Set<String>) -> [String] {
     let origins = draft.imageOrigins
     let session = loadedSession
@@ -37,7 +37,7 @@ extension Composer {
   }
   var isKeyEvent: Bool { NSApp.currentEvent?.type == .keyDown }
   func sessionPlace(_ session: PreviousSession) -> String {
-    // Ve společném MD souboru rozliší relace číslo části.
+    // In a combined MD file the part number tells sessions apart.
     let shared = previousChoices.filter { $0.target.path == session.target.path }.count > 1
     return [
       session.place, URL(fileURLWithPath: session.target.path).lastPathComponent,
@@ -58,7 +58,7 @@ extension Composer {
       if candidate.hasPrefix(key) { prefix.append(session) } else { other.append(session) }
     }
     let sessions = Array((prefix + other).prefix(SuggestionList.limit))
-    // Přesná shoda jako jediný návrh nic nepřidá.
+    // An exact match as the only suggestion adds nothing.
     if sessions.count == 1, sessionTitleKey(sessions[0].title) == key {
       titleSuggestions.hide()
       return
@@ -81,7 +81,7 @@ extension Composer {
   func controlTextDidChange(_ notification: Notification) {
     guard notification.object as? NSTextField === titleField else { return }
     if let target = draft.previous, !renameAllowed.contains(target.id) {
-      // Dialog až po dokončení úpravy textu, ne uvnitř zpětného volání pole.
+      // The dialog only after the text edit finishes, not inside the field's callback.
       guard !renamePending else { return }
       renamePending = true
       DispatchQueue.main.async { [weak self] in
@@ -97,7 +97,7 @@ extension Composer {
   func controlTextDidEndEditing(_ notification: Notification) {
     guard notification.object as? NSTextField === titleField else { return }
     titleSuggestions.hide()
-    // Odchod z pole (ne programové uložení stavu ani vlastní dialog) zkontroluje, jestli relace s názvem už existuje.
+    // Leaving the field (not a programmatic state save or our own dialog) checks whether a session with the title exists.
     guard !snapshotting, !resolvingTitle, !childEditorOpen, !renamePending else { return }
     let title = titleField.stringValue
     DispatchQueue.main.async { [weak self] in
@@ -129,12 +129,12 @@ extension Composer {
     }
   }
 
-  /// Název se shoduje s jinou uloženou relací. Nová relace se k ní může přidat, přejmenování musí zvolit jiný název. False zastaví uložení.
+  /// The title matches another saved session. A new session may be added to it, a rename must pick another title. False stops the save.
   @discardableResult func confirmUniqueTitle(_ chosen: PreviousSession? = nil) -> Bool {
     guard !resolvingTitle else { return true }
     var typed = titleField.stringValue
     if draft.previous != nil {
-      // Uložená relace: kontrola jen při změně názvu; prázdný název zapíše výchozí.
+      // Saved session: check only when the title changes; an empty title writes the default.
       if typed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { typed = DefaultTitle.resolve(draft.topic) }
       if sessionTitleKey(typed) == sessionTitleKey(loadedSession?.title ?? "") { return true }
     }
@@ -145,7 +145,7 @@ extension Composer {
     childEditorOpen = true
     defer { childEditorClosed() }
     if draft.previous == nil {
-      // Jeden dialog: přidat k relaci, nebo zadat jiný název (pak jen fokus do pole).
+      // One dialog: add to the session, or enter another title (then just focus the field).
       let choice = ask(
         LF("session.title.sessionAlreadyExists", match.title),
         L("session.title.addCurrentScreenshotsSession") + "\n" + sessionPlace(match),
@@ -153,14 +153,14 @@ extension Composer {
       if choice == 0,
         let index = previousChoices.firstIndex(where: { $0.target.id == match.target.id })
       {
-        // Podle ID, popup slučuje stejné popisky.
+        // By ID; the popup merges identical labels.
         sessionPicker.selectItem(at: index + 1)
         applyPreviousSession(index + 1)
         window.makeKeyAndOrderFront(nil)
         return false
       }
     } else {
-      // Přejmenování na název jiné relace: jediný dialog s vysvětlením.
+      // Renaming to another session's title: a single dialog with an explanation.
       ask(
         LF("session.title.sessionAlreadyExists", match.title),
         L("session.title.enterDifferentSessionName") + "\n" + sessionPlace(match),
@@ -172,7 +172,7 @@ extension Composer {
     return false
   }
 
-  /// První úprava názvu vybrané relace: přejmenovat ji, nebo z nových snímků založit novou relaci.
+  /// First title edit of the selected session: rename it, or start a new session from the new screenshots.
   func askRenameOrNew(_ target: PreviousSessionTarget) {
     let typed = titleField.stringValue
     let caret = titleField.currentEditor()?.selectedRange
@@ -183,7 +183,7 @@ extension Composer {
       fresh.isEmpty
       ? L("session.title.renameSelectedSessionNew")
       : L("session.title.renameSelectedSessionCreate")
-    // Úpravy snímků původní relace se při založení nové zahodí; uživatel to musí vědět předem.
+    // Edits to the original session's screenshots are discarded when a new one starts; the user must know beforehand.
     let edited = fresh.isEmpty ? [] : editedCopies(copies)
     if !edited.isEmpty {
       info +=
@@ -217,15 +217,15 @@ extension Composer {
     default: restoreCaret(original)
     }
   }
-  /// Snímky převzaté z uložených relací; pořízené v okně mezi ně nepatří.
+  /// Screenshots copied from saved sessions; those taken in the window are not among them.
   var copiedFromSession: Set<String> {
     let origins = draft.imageOrigins
     return Set(draft.images.filter { origins[$0] != nil })
   }
-  /// Nová relace jen se snímky pořízenými teď; převzaté snímky uložené relace odejdou.
+  /// A new session with only the screenshots taken now; the saved session's copied screenshots are dropped.
   func startNewSessionWithFreshImages(title: String, copies: Set<String>) {
     guard let target = draft.previous else { return }
-    // Původ se čte před přepnutím, starší koncept ho odvozuje z vybrané relace.
+    // The origins are read before switching; an older draft derives them from the selected session.
     let origins = draft.imageOrigins
     switchToNewSession()
     for name in draft.images where copies.contains(name) {
@@ -237,7 +237,7 @@ extension Composer {
     draft.images.removeAll { copies.contains($0) }
     draft.origins = origins.filter { !copies.contains($0.key) }
     if draft.contexts?.isEmpty == true { draft.contexts = nil }
-    // Opuštěná relace si nepamatuje název napsaný pro novou.
+    // The abandoned session does not remember the title typed for the new one.
     draft.title = title
     titleField.stringValue = title
     selectionText["new"] = nil

@@ -1,13 +1,13 @@
 import AppKit
 
 extension Mark {
-  /// Šipka: konce jsou points[0] a points[1], volitelný points[2] je bod uprostřed oblouku.
+  /// Arrow: the ends are points[0] and points[1]; the optional points[2] is the middle of the curve.
   var arrowStart: NSPoint { points.first ?? .zero }
   var arrowEnd: NSPoint { points.count > 1 ? points[1] : arrowStart }
   var arrowMid: NSPoint {
     points.count > 2 ? points[2] : NSPoint(x: (arrowStart.x + arrowEnd.x) / 2, y: (arrowStart.y + arrowEnd.y) / 2)
   }
-  /// Řídicí bod kvadratické křivky, která prochází `arrowMid` v polovině.
+  /// Control point of the quadratic curve that passes through `arrowMid` at its halfway point.
   var arrowControl: NSPoint {
     let a = arrowStart
     let b = arrowEnd
@@ -21,7 +21,7 @@ extension Mark {
     let u = 1 - t
     return NSPoint(x: u * u * a.x + 2 * u * t * c.x + t * t * b.x, y: u * u * a.y + 2 * u * t * c.y + t * t * b.y)
   }
-  /// Otočení zapečené do bodů; změna středu oblouku pak neposune pivot ani konce.
+  /// Rotation baked into the points; moving the curve's middle then does not move the pivot or the ends.
   var unrotatedArrow: Mark {
     guard rotation != 0 else { return self }
     var result = self
@@ -29,7 +29,7 @@ extension Mark {
     result.rotation = 0
     return result
   }
-  /// Nový střed oblouku; blízko rovné čáry se šipka narovná.
+  /// New middle of the curve; close to a straight line the arrow straightens.
   func bendingArrow(to mid: NSPoint, tolerance: CGFloat) -> Mark {
     var result = self
     let a = arrowStart
@@ -143,7 +143,7 @@ struct AnnotationTransformDrag {
   var kind: Kind
 }
 extension DrawingView {
-  /// Text nesmí přetéct pravý okraj obrázku: zalomí se na zbývající šířku, u samého okraje se posune doleva.
+  /// Text must not overflow the image's right edge: it wraps to the remaining width, and right at the edge it moves left.
   func fitTextToImage(_ index: Int) {
     guard marks.indices.contains(index), marks[index].tool == .text, marks[index].rotation == 0,
       var origin = marks[index].points.first
@@ -233,7 +233,7 @@ extension DrawingView {
       dot.stroke()
     }
   }
-  /// Puntík uprostřed šipky; tažením se šipka prohne.
+  /// Dot in the middle of the arrow; dragging it bends the arrow.
   func bendHandle(_ mark: Mark) -> NSPoint { displayPoint(mark.rotatedPoint(mark.arrowMid)) }
   func installTransformCursors() {
     guard tool == .select, editingIndex == nil, let i = selected, marks.indices.contains(i), marks[i].tool != .element

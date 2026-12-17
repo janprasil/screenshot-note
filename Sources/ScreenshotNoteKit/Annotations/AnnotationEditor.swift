@@ -11,7 +11,7 @@ final class ModalColorWell: NSColorWell {
   }
 }
 final class AnnotationToolButton: NSButton {
-  // Hover: světlejší podklad a tenký rámeček, aktivní nástroj zůstává fialový.
+  // Hover: lighter background and a thin border; the active tool stays purple.
   private var hovered = false
   private var hoverArea: NSTrackingArea?
   override func updateTrackingAreas() {
@@ -46,10 +46,10 @@ final class AnnotationToolButton: NSButton {
     super.viewDidChangeEffectiveAppearance()
     needsDisplay = true
   }
-  /// Popisek vedle ikony; nil = jen ikona.
+  /// Caption next to the icon; nil = icon only.
   var caption: String? { didSet { needsDisplay = true } }
   static let captionFont = NSFont.systemFont(ofSize: 13, weight: .semibold)
-  /// Šířka tlačítka s popiskem: okraj, ikona, mezera, text, okraj.
+  /// Width of a button with a caption: margin, icon, gap, text, margin.
   static func labeledWidth(_ text: String) -> CGFloat {
     ceil(10 + 18 + 6 + (text as NSString).size(withAttributes: [.font: captionFont]).width + 12)
   }
@@ -77,7 +77,7 @@ final class AnnotationToolButton: NSButton {
     drawAdaptiveSymbol(image, in: glyph, color: color)
   }
 }
-// 131 = spodní lišta 65 + hlavička 62 + mezera 4; obraz nesmí zasahovat do hlavičky.
+// 131 = bottom bar 65 + header 62 + gap 4; the image must not reach into the header.
 func annotationWindowSize(image: NSSize, available: NSSize) -> NSSize {
   let maxW = max(400, available.width - 60)
   let maxH = max(300, available.height - 85)
@@ -89,7 +89,7 @@ func annotationWindowSize(image: NSSize, available: NSSize) -> NSSize {
 final class AnnotationEditor: ModalDialog {
   var canvas: DrawingView!
   var accepted = false
-  /// Panel poznámky ke snímku vpravo (~20 % šířky); `noteResult` je nová hodnota, nil = beze změny.
+  /// Note panel for the screenshot on the right (~20 % of the width); `noteResult` is the new value, nil = unchanged.
   private var noteView: NSTextView?
   private var initialNote = ""
   private(set) var noteResult: String?
@@ -99,11 +99,11 @@ final class AnnotationEditor: ModalDialog {
   var initialCrop: NSRect?
   var tools: [Tool] = [.select, .pen, .arrow, .ellipse, .rectangle, .text, .crop]
   var toolButtons: [NSButton] = []
-  /// Krátké popisky nástrojů a oddělovač za nimi; rozvržení lišty počítá `layoutToolbar`.
+  /// Short tool captions and the divider after them; `layoutToolbar` lays out the bar.
   var toolLabels: [String] = []
   var toolDivider: NSView?
   var onValuePickerPresented: ((NSWindow, [NSButton]) -> Void)?
-  /// Položka s videem: anotace se kreslí nad přehrávačem a při uložení se vypálí do MP4.
+  /// Video item: annotations are drawn over the player and burned into the MP4 on save.
   var isVideo = false
   var videoPlayer: VideoAnnotationPlayer?
   var burning = false
@@ -124,7 +124,7 @@ final class AnnotationEditor: ModalDialog {
     window.contentView!.addSubview(b)
     return b
   }
-  /// `caption` je popisek obrázku; čísla nových anotací Element navážou na řádky v něm.
+  /// `caption` is the image caption; numbers of new Element annotations continue its lines.
   func run(url: URL, caption: String = "", note: Bool = false) -> Bool {
     workingURL = url
     initialNote = caption
@@ -144,24 +144,24 @@ final class AnnotationEditor: ModalDialog {
     let video = videoSidecars(url)
     let info = fm.fileExists(atPath: video[0].path) ? readVideoInfo(video[1]) : nil
     isVideo = info != nil
-    // Bez dokumentu anotací je základem současné video; odložený originál by smazal vypálené anotace.
+    // Without an annotation document the current video is the base; a parked original would delete the burned-in annotations.
     if isVideo, document == nil { try? fm.removeItem(at: videoOriginals(url)) }
-    // Zbytky přerušené výměny ve složce snímků.
+    // Leftovers of an interrupted swap in the screenshots folder.
     if isVideo {
       for name in (try? fm.contentsOfDirectory(atPath: video[1].path)) ?? []
       where name.hasPrefix(".backup-") || name.hasPrefix(".original-") {
         try? fm.removeItem(at: video[1].appendingPathComponent(name))
       }
     }
-    // Video se neořezává; starší oříznutí plakátu se u videa nepoužije.
+    // Video is not cropped; an older poster crop is not used for video.
     if isVideo { document?.crop = NSRect(origin: .zero, size: image.size) }
     let screen =
       NSApp.keyWindow?.screen?.visibleFrame ?? capturePresentationScreen?.visibleFrame ?? NSScreen.main?.visibleFrame
       ?? NSRect(x: 0, y: 0, width: 1200, height: 850)
     let dimensions = annotationWindowSize(image: document?.crop.size ?? image.size, available: screen.size)
-    // S poznámkou se okno rozšíří o panel vpravo, obraz dostane zhruba 80 % šířky.
+    // With a note the window grows by a panel on the right; the image gets about 80 % of the width.
     let notePanel: CGFloat = note ? min(320, max(240, round(dimensions.width * 0.25))) : 0
-    // Panel potřebuje výšku pro poznámku i seznam komentářů.
+    // The panel needs height for the note and the comment list.
     let w = min(dimensions.width + notePanel, screen.width - 40)
     let h = note ? min(max(dimensions.height, 540), screen.height - 40) : dimensions.height
     makeWindow(width: w, height: h, style: .resizable)
@@ -179,14 +179,14 @@ final class AnnotationEditor: ModalDialog {
       L("annotations.typeDirectlyImage"),
       L("annotations.cropDragSelectArea"),
     ]
-    // Video se neořezává; anotace platí pro celý záznam.
+    // Video is not cropped; annotations apply to the whole recording.
     if isVideo {
       tools.removeAll { $0 == .crop }
       symbols.removeLast()
       helps.removeLast()
       labels.removeLast()
     }
-    // Nástroj Element jen u obrázku s mapou elementů z prohlížeče.
+    // The Element tool only for an image with an element map from the browser.
     let elements = elementTargets(
       mapElements(contextFile: contextSidecars(url)[0], imageSize: image.size), imageHeight: image.size.height)
     if !elements.isEmpty {
@@ -259,7 +259,7 @@ final class AnnotationEditor: ModalDialog {
       addNotePanel(frame: NSRect(x: w - 16 - notePanel, y: 65, width: notePanel, height: h - 131), text: caption)
     }
     if let info {
-      // Přehrávač ukazuje původní záznam, jinak by se dřívější anotace zobrazily dvakrát.
+      // The player shows the original recording, otherwise earlier annotations would show twice.
       let original = videoOriginals(url).appendingPathComponent("video.mp4")
       let source = fm.fileExists(atPath: original.path) ? original : video[0]
       let player = VideoAnnotationPlayer(source: source, durationMs: info.durationMs)
@@ -300,12 +300,12 @@ final class AnnotationEditor: ModalDialog {
     window.makeFirstResponder(canvas)
     return runModal(export: "annotations") && accepted
   }
-  /// Nástroje s popisky, když se lišta vejde do šířky okna; jinak jen ikony s tooltipem.
+  /// Tools with captions when the bar fits the window width; otherwise icons only, with a tooltip.
   func layoutToolbar() {
     guard let content = window?.contentView, toolButtons.count == toolLabels.count else { return }
     let y = content.bounds.height - 48
     let widths = toolLabels.map { AnnotationToolButton.labeledWidth($0) }
-    // Za nástroji: oddělovač, barva, tloušťka a tři styly textu, vpravo zavření.
+    // After the tools: divider, color, width and three text styles; close on the right.
     let labeled = 78 + widths.reduce(0, +) + CGFloat(widths.count - 1) * 6 + 12 + 250 + 60 <= content.bounds.width
     var x: CGFloat = 78
     for (i, button) in toolButtons.enumerated() {
@@ -340,7 +340,7 @@ final class AnnotationEditor: ModalDialog {
     hasUnsavedChanges || noteChanged ? confirm() : .discard
   }
   var noteChanged: Bool { noteView.map { $0.string != initialNote } ?? false }
-  /// Pravý panel: poznámka ke snímku a komentáře anotací; pole komentáře se otevírá v něm.
+  /// Right panel: the screenshot note and annotation comments; the comment field opens in it.
   func addNotePanel(frame: NSRect, text: String) {
     guard let content = window.contentView else { return }
     let panel = AnnotationCommentPanel(frame: frame, note: text)
@@ -357,7 +357,7 @@ final class AnnotationEditor: ModalDialog {
       throw NSError(
         domain: "ScreenshotNote", code: 6, userInfo: [NSLocalizedDescriptionKey: L("annotations.notSaveAnnotations")])
     }
-    // Video se připraví předem; položka se změní až po zápisu plakátu a anotací.
+    // The video is prepared first; the item changes only after the poster and annotations are written.
     let overlay = canvas.overlay()
     let side = try JSONEncoder().encode(AnnotationDocument(base: baseData, marks: canvas.marks, crop: canvas.viewport))
     let old = try Data(contentsOf: url)
@@ -365,7 +365,7 @@ final class AnnotationEditor: ModalDialog {
     var prepared: URL?
     if isVideo { prepared = try whileBurning { try prepareVideoAnnotations(poster: url, overlay: overlay) } }
     var wroteSide = false
-    // Vrátí plakát; anotace jen pokud se nové zapsaly.
+    // Restores the poster; the annotations only if new ones were written.
     func rollback() {
       try? old.write(to: url, options: .atomic)
       guard wroteSide else { return }
@@ -386,11 +386,11 @@ final class AnnotationEditor: ModalDialog {
       throw error
     }
   }
-  /// Vypálení běží mimo hlavní vlákno; okno mezitím ukazuje průběh.
+  /// Burning runs off the main thread; meanwhile the window shows progress.
   func whileBurning<T>(_ work: @escaping () throws -> T) throws -> T {
     burning = true
     burnProgress.startAnimation(nil)
-    // Vstup uživatele během vypalování se zahodí; jinak by po zavření editoru dorazil do jiného okna.
+    // User input during burning is dropped; otherwise it would reach another window after the editor closes.
     defer {
       burning = false
       burnProgress.stopAnimation(nil)
@@ -477,9 +477,9 @@ final class AnnotationEditor: ModalDialog {
   }
   @objc func undoMark() { canvas.undoChange() }
 
-  /// Esc a Enter při výběru elementu patří editoru elementu, ne tlačítkům okna.
+  /// Esc and Enter while selecting an element belong to the element editor, not to the window buttons.
   func elementKey(_ code: UInt16) -> Bool {
-    // Pole komentáře tvaru je otevřené i v nástroji Výběr.
+    // A shape's comment field is open in the Select tool too.
     guard canvas != nil, canvas.tool == .element || canvas.elementField != nil, let event = NSApp.currentEvent,
       event.type == .keyDown, event.keyCode == code
     else { return false }
@@ -492,7 +492,7 @@ final class AnnotationEditor: ModalDialog {
       canvas.cancelActiveElement()
       return true
     }
-    // V rozbaleném Markdownu Enter vloží řádek, potvrzuje ⌘Enter.
+    // In expanded Markdown, Enter inserts a line; ⌘Enter confirms.
     if code == 36 || code == 76, let box = canvas.noteBox, box.expanded, !event.modifierFlags.contains(.command) {
       box.textView.insertNewline(nil)
       return true

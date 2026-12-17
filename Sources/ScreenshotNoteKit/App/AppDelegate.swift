@@ -5,9 +5,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   var folderEntry: NSMenuItem?
   var parkedEntry: NSMenuItem?
   var pausedEntry: NSMenuItem?
-  // Složky se zmizelým místním adresářem; skryté, dokud žádná nechybí.
+  // Folders whose local directory is gone; hidden while none is missing.
   var missingEntry: NSMenuItem?
-  /// Neuložené relace z „hned uložit“; skryté, dokud žádná není.
+  /// Unsaved sessions from "save right away"; hidden while there are none.
   var unsavedEntry: NSMenuItem?
   var updateEntry: NSMenuItem?
   let cloudSettings = CloudSettings()
@@ -19,38 +19,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   var capturing = false { didSet { syncBrowserSession() } }
   var browsingSavedSessions = false
   var session: URL?
-  /// Appka končí: vzdálené série se odkládají bez oken.
+  /// The app is quitting: remote series are parked without windows.
   var terminatingRemote = false
-  /// Název cílové relace po sériích pro indikátor.
+  /// Target session title after the series, for the indicator.
   var remoteTitles: [UUID: String] = [:]
-  /// Knihovna pro iPhone bez otevřené relace; iPhone se ptá po pár sekundách a čtení všech relací je drahé.
+  /// Library for the iPhone without an open session; the iPhone asks every few seconds and reading all sessions is expensive.
   var remoteLibraryCache: (snapshot: LibrarySnapshot, at: Date, composer: ObjectIdentifier?)?
-  /// Od kdy je relace v okně otevřená; stálé datum, aby se knihovna bez změny neměnila.
+  /// Since when the session in the window has been open; a fixed date, so the library does not change when nothing changed.
   var remoteOpenSince: (id: String, date: Date)?
   private var folderTimer: Timer?
   private var nextFolderRefresh = Date.distantPast
   let recording = RecordingController()
   var stopEntry: NSMenuItem?
   var recordEntry: NSMenuItem?
-  /// Okno prohlížeče v popředí při startu záznamu; kontext se po stopu žádá od něj.
+  /// Browser window in front when the recording starts; the context is requested from it after stop.
   var recordingBrowser: [String: Any]?
-  /// Požadavek akce Zkratek pro video (složka, texty, hned uložit).
+  /// Shortcuts action request for a video (folder, texts, save right away).
   var recordingRequest: CaptureRequest?
-  /// Hotové video čeká na kontext a doručení do konceptu; snímek ani nový záznam zatím ne.
+  /// The finished video waits for its context and delivery into the draft; no screenshot or new recording yet.
   var deliveringRecording = false { didSet { syncBrowserSession() } }
-  /// Snímek nebo záznam právě začíná: relace se otevře dřív, než vznikne okno, snímání nebo stav záznamu.
+  /// A capture or recording is starting: the session opens before the window, the capture or the recording state exists.
   var browserSessionStarting = false { didSet { syncBrowserSession() } }
   var browserSessionEnd: DispatchWorkItem?
-  /// Snímek, výběr relace nebo záznam právě běží; nová akce by se tiše nespustila.
-  /// Zrušení probíhajícího výběru oblasti zvenku (zastavená zkratka); jen do výběru, pak už je snímek pořízený.
+  /// Cancels the region selection in progress from outside (stopped shortcut); works only until a region is chosen, after that the screenshot is already taken.
   var cancelPendingCapture: (() -> Void)?
+  /// A capture, session picker or recording is running; a new action would silently not start.
   var isBusy: Bool { capturing || browsingSavedSessions || recording.state != .idle || deliveringRecording }
   func applicationDidFinishLaunching(_ notification: Notification) {
-    // Průvodce se rozhoduje před zafixováním staré složky, ta by jinak vypadala jako stávající instalace.
+    // The guide decides before the old folder is pinned, otherwise that folder would look like an existing install.
     let automated = CommandLine.arguments.dropFirst().contains(where: { $0.hasPrefix("--") })
     let showGuide =
       CommandLine.arguments.contains("--onboarding") || (!automated && !isExportingDesign && Onboarding.pending())
-    // Stará složka se fixuje i při spuštění z automatizace (--capture), jinak by první snímek odešel do nové výchozí.
+    // The old folder is pinned also when launched from automation (--capture), otherwise the first screenshot would go to the new default.
     if !isExportingDesign && !CommandLine.arguments.contains(where: { $0.hasSuffix("-test") }) {
       pinLegacyDestination()
       if !showGuide { Topics.prepareLocalDirectories() }
@@ -60,12 +60,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     CloudFolders.shared.activate(CloudLibrary.shared.connection)
     CloudLibrary.shared.onEditConflict = { id, fields in CloudFolders.shared.keepLocalEdit(id, fields) }
     CloudLibrary.shared.onTagsRejected = { CloudFolders.shared.tagsRejected($0, $1) }
-    // 401 při synchronizaci složek přepne Mac do stavu nového párování.
+    // 401 during folder sync switches the Mac to the re-pairing state.
     CloudFolders.shared.onUnauthorized = { token in CloudLibrary.shared.markRevoked(token: token) }
-    // Fronta neodešle nic do složky, kterou tento Mac přestal synchronizovat.
+    // The queue sends nothing to a folder this Mac stopped syncing.
     CloudLibrary.shared.isStopped = { folder, session in CloudFolders.shared.isStopped(folder: folder, session: session)
     }
-    // 403 device_forbidden: hned ověřit stav zařízení, odebraný Mac přejde do stavu odpojeno.
+    // 403 device_forbidden: check the device state right away; a removed Mac goes to the disconnected state.
     let verify: (String) -> Void = { [weak self] token in
       DispatchQueue.main.async {
         if CloudLibrary.shared.verifySoon(token: token) { self?.nextFolderRefresh = .distantPast }
@@ -74,7 +74,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     CloudFolders.shared.onDeviceForbidden = verify
     CloudLibrary.shared.onDeviceForbidden = verify
     SessionIndex.onWriteFailure = { message in DispatchQueue.main.async { showError(message) } }
-    // Záloha konceptu z minulého běhu (pád, vynucené ukončení) se vrátí jako rozpracovaná poznámka.
+    // A draft backup from the last run (crash, force quit) comes back as an unfinished note.
     do {
       if try restoreRecoveredDraft() {
         DispatchQueue.main.async {
@@ -83,8 +83,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       }
     } catch { NSLog("Draft recovery failed: %@", error.localizedDescription) }
     TrashNotifier.shared.install()
-    // Osobní tarif nebo úložiště: dialog s odkazem na plán, nejvýš jednou denně.
-    // Týmová složka: hláška se jménem týmu, každá nejvýš jednou za hodinu.
+    // Personal plan or storage: a dialog with a link to the plan, at most once a day.
+    // Team folder: a message with the team name, each at most once an hour.
     var teamQuotaShown: [String: Date] = [:]
     CloudLibrary.shared.onQuotaFailure = { failure in
       DispatchQueue.main.async { [weak self] in
@@ -94,7 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
           showError(failure.message)
           return
         }
-        // Jen záznam; dialog ukáže takt obnovy, když se nesnímá ani needituje.
+        // Only stored here; the refresh tick shows the dialog when nothing is being captured or edited.
         SyncBlockNotice.shared.record(failure)
         _ = self
       }
@@ -112,15 +112,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     NotificationCenter.default.addObserver(forName: .cloudConnectionActivated, object: nil, queue: .main) {
       [weak self] _ in
-      // Až po dokončení refreshConnection (connecting už je false).
+      // Only after refreshConnection finishes (connecting is already false).
       DispatchQueue.main.async {
         self?.nextFolderRefresh = .distantPast
         self?.refreshCloudFolders()
       }
     }
     refreshCloudFolders()
-    // Starší místní poznámky jednou přijdou o skryté značky.
-    // Nová instalace žádné starší značky nemá; čtení výchozí složky v ~/Documents by hned spustilo dotaz na přístup.
+    // Older local notes lose their hidden markers once.
+    // A new install has no older markers; reading the default folder in ~/Documents would trigger an access prompt right away.
     if !showGuide {
       for topic in Topics.local where topic.savesLocally {
         migrateLegacyMarkers(in: topic.destination)
@@ -128,7 +128,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       }
     }
     NativeHostRegistration.applyStoredSetting()
-    // Listener pro iPhony jen v buildech s flagem; běží jen se spárovaným zařízením nebo otevřeným párováním.
+    // iPhone listener only in builds with the flag; it runs only with a paired device or open pairing.
     if LinkFeature.enabled && !CommandLine.arguments.contains(where: { $0.hasSuffix("-test") }) { startLink() }
     Updates.shared.start()
     settings = SettingsController(hotkeys: hotkeys)
@@ -149,7 +149,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     DistributedNotificationCenter.default().addObserver(
       self, selector: #selector(external(_:)), name: captureNotification, object: nil)
     settings.showGuide = { [weak self] in self?.onboarding.show(at: .welcome) }
-    // Průvodce prvním spuštěním (ne v testech a automatických bězích s přepínači); --onboarding ho vynutí.
+    // First-launch guide (not in tests or automated runs with switches); --onboarding forces it.
     if showGuide { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.onboarding.show() } }
     if CommandLine.arguments.contains("--preview-test") {
       previewTest()
@@ -166,7 +166,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     guide.manageFolders = { [weak self] in self?.settings.topicSettings.show() }
     guide.onFinish = { [weak self] capture in
       guard let self else { return }
-      // Dialogy složek čekaly na konec průvodce; s prvním snímkem počkají na zavření poznámky.
+      // Folder dialogs waited for the guide to end; with the first screenshot they wait for the note to close.
       if capture {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.capture(full: false) }
       } else {
@@ -176,30 +176,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     return guide
   }()
-  /// Dialogy synchronizace složek se neukazují přes jiné modální okno ani během průvodce.
-  /// Upozornění na pozastavenou synchronizaci nepřeruší snímání, editaci ani záznam.
+  /// Folder sync dialogs are not shown over another modal window or during the guide.
+  /// The sync paused notice does not interrupt capturing, editing or recording.
   var canNotifySyncBlock: Bool {
     dialogsAllowed && composer == nil && !capturing && !deliveringRecording && recording.state == .idle
   }
-  // Výběr synchronizace v okně Cloudové knihovny nahrazuje dialogy složek po párování.
+  // Choosing what to sync in the Cloud Library window replaces the folder dialogs after pairing.
   var dialogsAllowed: Bool { NSApp.modalWindow == nil && !onboarding.isVisible && !cloudSettings.choosingSync }
   func refreshCloudFolders() {
-    // Pětisekundový takt; nečeká na stahování složek, odložení drží dialog jednou denně.
+    // Five-second tick; does not wait for folder downloads, snoozing keeps the dialog to once a day.
     if canNotifySyncBlock { SyncBlockNotice.shared.present() }
     CloudFolders.shared.activate(CloudLibrary.shared.connection)
     guard Date() >= nextFolderRefresh, !CloudFolders.shared.syncing else { return }
     nextFolderRefresh = Date().addingTimeInterval(60)
     Task { @MainActor in
       let library = CloudLibrary.shared
-      // Aktivní připojení se občas ověří; odvolané nebo vypršelé přejde do stavu nového párování.
+      // The active connection is checked now and then; a revoked or expired one goes to the re-pairing state.
       if library.connection?.ownerID != nil, !library.needsRepair { try? await library.refreshConnection() }
       if library.needsRepair { return }
-      // Běžící průchod může ještě čekat na AI název; stahování počká na jeho konec.
+      // A running pass may still wait for an AI title; the download waits for it to finish.
       if library.syncing || library.pendingCount > 0 { await library.sync() }
-      // Plné stažení pokryje i složky změněné nahráním; další uložení je nestahuje znovu.
+      // A full download also covers folders changed by uploads; the next save does not download them again.
       _ = library.takeChangedFolders()
       await FolderTransfers.shared.resume()
-      // Po chybě složky počkají na Retry-After nebo rostoucí odstup.
+      // After an error, folders wait for Retry-After or a growing backoff.
       if Date() >= CloudFolders.shared.retryAt { await CloudFolders.shared.refresh(library.connection) }
       await TemplateDefaults.shared.refresh()
       if self.dialogsAllowed { await FolderDialogs.resolveHeld() }
@@ -212,7 +212,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       if self.composer == nil, self.dialogsAllowed, CloudFolders.shared.lastError == nil {
         await FolderDialogs.mapUnmapped()
       }
-      // Po každém připojení Macu nabídne nahrání lokálních složek; bez tarifu počká, až bude aktivní.
+      // After each Mac connection, offers to upload local folders; without a plan it waits until one is active.
       if self.composer == nil, self.dialogsAllowed, CloudFolders.shared.lastError == nil, !FolderTransfers.shared.busy,
         CloudFolders.shared.canMoveToCloud, let c = CloudLibrary.shared.connection, let owner = c.ownerID,
         !Topics.local.isEmpty
@@ -234,7 +234,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
   }
   func applicationWillTerminate(_ notification: Notification) {
-    // Bridge po ukončení appky pošle offline hello taky; tohle ukončí relaci hned.
+    // The bridge also sends an offline hello after the app quits; this ends the session right away.
     BrowserBridge.shared.setSession(Self.browserSession, open: false)
     if LinkFeature.enabled {
       terminatingRemote = true
@@ -242,7 +242,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       RemoteCaptureService.shared.clear()
     }
   }
-  /// Ukončení aplikace (i odhlášení systému) odloží otevřenou poznámku jako rozpracovanou.
+  /// Quitting the app (also system logout) parks the open note as unfinished.
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     guard let composer, let root = session else { return .terminateNow }
     composer.snapshotFields()

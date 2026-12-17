@@ -6,7 +6,7 @@ final class AnnotationTextView: NSTextView {
 }
 final class DrawingView: NSView, NSTextViewDelegate {
   let image: NSImage
-  // Změna anotací zruší zvýraznění čísla; další pohyb myši ho spočítá znovu.
+  // Changing annotations clears the number highlight; the next mouse move computes it again.
   var marks: [Mark] = [] {
     didSet {
       if hoverBadge != nil {
@@ -18,9 +18,9 @@ final class DrawingView: NSView, NSTextViewDelegate {
   var pending: Mark?
   var selected: Int?
   var viewport: NSRect
-  /// Měřítko podkladu (2 = Retina); uložené PNG ho nese v DPI.
+  /// Scale of the base image (2 = Retina); the saved PNG carries it in its DPI.
   var density: CGFloat = 1
-  // Číslo v kroužku pod kurzorem: zvýrazní se, ukáže komentář a klik anotaci vybere.
+  // Circled number under the cursor: it is highlighted, shows the comment, and a click selects the annotation.
   var hoverBadge: Int?
   var tool: Tool = .select {
     didSet {
@@ -85,9 +85,9 @@ final class DrawingView: NSView, NSTextViewDelegate {
     super.init(frame: frame)
   }
   required init?(coder: NSCoder) { fatalError() }
-  /// False u videa: obraz kreslí přehrávač pod plátnem.
+  /// False for video: the player under the canvas draws the image.
   var drawsImage = true
-  /// Změna velikosti plátna (přehrávač videa sleduje oblast obrazu).
+  /// Canvas size change (the video player follows the image area).
   var layoutChanged: (() -> Void)?
   override func setFrameSize(_ newSize: NSSize) {
     super.setFrameSize(newSize)
@@ -158,7 +158,7 @@ final class DrawingView: NSView, NSTextViewDelegate {
       for q in mark.points.dropFirst() { p.line(to: q) }
       p.stroke()
     case .arrow:
-      // Kvadratický oblouk přes bod uprostřed; hrot míří po tečně v konci.
+      // Quadratic curve through the middle point; the head points along the tangent at the end.
       let a = mark.arrowStart
       let b = mark.arrowEnd
       let c = mark.arrowControl
@@ -199,7 +199,7 @@ final class DrawingView: NSView, NSTextViewDelegate {
     AppPalette.canvas.setFill()
     bounds.fill()
     let r = imageRect
-    // U videa je pod plátnem přehrávač; oblast obrazu zůstane průhledná.
+    // For video the player is under the canvas; the image area stays transparent.
     if !drawsImage {
       NSColor.clear.setFill()
       r.fill(using: .copy)
@@ -272,7 +272,7 @@ final class DrawingView: NSView, NSTextViewDelegate {
     changed?()
   }
   override func mouseDown(with event: NSEvent) {
-    // Číslo se určí podle stavu před ukončením editace textu (editovaná anotace číslo nekreslí).
+    // The number is found from the state before text editing ends (the annotation being edited draws no number).
     let badgeTarget = badgeTarget(for: event)
     finishText()
     window?.makeFirstResponder(self)
@@ -282,7 +282,7 @@ final class DrawingView: NSView, NSTextViewDelegate {
       return
     }
     let p = point(event)
-    // Klik na číslo v kroužku (nástroj Výběr) vybere anotaci a panel ukáže její komentář.
+    // A click on a circled number (Select tool) selects the annotation and the panel shows its comment.
     if let badge = badgeTarget, marks.indices.contains(badge) {
       choose(badge)
       return
@@ -545,7 +545,7 @@ final class DrawingView: NSView, NSTextViewDelegate {
     needsDisplay = true
     changed?()
   }
-  /// Jen anotace na průhledném pozadí v rozměru obrazu; bez anotací nil.
+  /// Only the annotations on a transparent background at the image size; nil without annotations.
   func overlay() -> CGImage? {
     guard !marks.isEmpty,
       let rep = NSBitmapImageRep(

@@ -35,12 +35,12 @@ extension TopicSettings {
       return
     }
     guard signedIn else { return }
-    // Přesun pracuje s uloženou složkou; neuložené změny by se ztratily.
+    // The move works with the saved folder; unsaved changes would be lost.
     if hasUnsavedChanges {
       showError(L("folders.settings.sync.saveFolderChangesFirstSync"))
       return
     }
-    // Dřívější cloudová složka odpojená na tomto Macu se vrátí do stejné cloudové složky.
+    // A former cloud folder disconnected on this Mac returns to the same cloud folder.
     if CloudFolders.shared.isStopped(topic) || topic.detachedCopy == true {
       Task { @MainActor in
         guard await FolderDialogs.resumeSync(topic) else { return }
@@ -65,7 +65,6 @@ extension TopicSettings {
       self.reloadFolders()
     }
   }
-  /// Smaže složku: cloudovou i na webu (30 dní v Koši), adresář jde do Koše v macOS.
   @objc func syncNow() {
     Task { @MainActor in
       await CloudLibrary.shared.sync()
@@ -100,6 +99,7 @@ extension TopicSettings {
       self.reloadFolders()
     }
   }
+  /// Deletes the folder: a cloud folder also on the web (30 days in Trash); the directory goes to the macOS Trash.
   @objc func deleteTopic() {
     guard let topic = list.first(where: { $0.id == editingID }) else { return }
     let alert = NSAlert()
@@ -108,7 +108,7 @@ extension TopicSettings {
       topic.cloudFolderID != nil
       ? L("folders.settings.sync.deleteAlsoInCloud")
       : L("folders.settings.sync.folderRemovedAppLocal")
-    // Cizí soubory v adresáři zůstávají; uživatel to ví předem.
+    // Other files in the directory stay; the user is told beforehand.
     if !topic.folder.isEmpty, CloudFolders.shared.hasUnknownFiles(topic.folder) {
       alert.informativeText +=
         "\n\n"

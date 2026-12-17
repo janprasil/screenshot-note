@@ -1,20 +1,20 @@
 import AppKit
 
-/// Šipka posunu snímků: klik ani hover neprojdou na snímek pod ní, ani když je vypnutá.
+/// Screenshot scroll arrow: neither clicks nor hover pass through to the screenshot under it, even when it is disabled.
 final class ShotArrowButton: AppButton {
   override func hitTest(_ point: NSPoint) -> NSView? { isHidden ? nil : (frame.contains(point) ? self : nil) }
   override func mouseDown(with event: NSEvent) { if isEnabled { super.mouseDown(with: event) } }
 }
 
 final class ScreenshotThumbnailButton: NSButton {
-  /// Atributy čísla karty jednou: font vytvářený při každém kreslení se při posunu řady (macOS 26) vrátil jako nil a CoreText spadl.
+  /// Card number attributes made once: a font created on every draw came back nil while the row scrolled (macOS 26) and CoreText crashed.
   static let numberAttributes: [NSAttributedString.Key: Any] = [
     .font: nonNilFont(NSFont.monospacedSystemFont(ofSize: 10, weight: .medium), fallback: 10),
     .foregroundColor: AppPalette.secondary,
   ]
   let notePreview = NSTextField(labelWithString: "")
   var imageDisplayRect: NSRect {
-    // Nahoře odebrání a odznaky videa či kontextu, dole číslo a poznámka.
+    // Removal and video or context badges at the top, number and note at the bottom.
     let space = NSRect(x: 7, y: 34, width: bounds.width - 14, height: bounds.height - 68)
     guard let image, image.size.width > 0, image.size.height > 0 else { return space }
     let scale = min(space.width / image.size.width, space.height / image.size.height)
@@ -33,7 +33,7 @@ final class ScreenshotThumbnailButton: NSButton {
     addTrackingArea(area)
     hoverTracking = area
   }
-  // Odebraný náhled si sledování myši smaže, aby AppKit neposílal události uvolněnému objektu.
+  // A removed thumbnail deletes its mouse tracking, so AppKit does not send events to a freed object.
   override func viewWillMove(toWindow newWindow: NSWindow?) {
     super.viewWillMove(toWindow: newWindow)
     if newWindow == nil, let area = hoverTracking {
@@ -45,7 +45,7 @@ final class ScreenshotThumbnailButton: NSButton {
     hover = value
     needsDisplay = true
   }
-  /// Hover jen když kurzor míří na kartu, ne na šipku nebo křížek nad ní.
+  /// Hover only when the cursor points at the card, not at the arrow or the cross above it.
   private func covered(_ event: NSEvent) -> Bool {
     guard let content = window?.contentView,
       let hit = content.hitTest(content.convert(event.locationInWindow, from: nil))
@@ -57,7 +57,7 @@ final class ScreenshotThumbnailButton: NSButton {
     let value = !covered(event)
     if value != hover { setHovered(value) }
   }
-  /// Klik otevře editor; podržení a tažení do strany posouvá řadu snímků jako skrytý posuvník.
+  /// A click opens the editor; holding and dragging sideways scrolls the screenshot row like a hidden scroller.
   override func mouseDown(with event: NSEvent) {
     guard let scroll = enclosingScrollView, let window else {
       super.mouseDown(with: event)
@@ -92,7 +92,7 @@ final class ScreenshotThumbnailButton: NSButton {
     AppPalette.raised.setFill()
     card.fill()
     if let image { image.draw(in: imageDisplayRect) }
-    // Číslo sedí na účaří poznámky vedle něj.
+    // The number sits on the baseline of the note next to it.
     let font = Self.numberAttributes[.font] as? NSFont
     let baseline =
       notePreview.superview === self
@@ -108,7 +108,7 @@ final class ScreenshotThumbnailButton: NSButton {
 
 }
 
-/// Zmenšená kopie snímku pro pruh náhledů; velké PNG by při posunu zpomalovaly kreslení.
+/// Scaled-down copy of the screenshot for the thumbnail strip; large PNGs would slow down drawing while scrolling.
 func thumbnailImage(_ url: URL, maxPixel: Int = 480) -> NSImage? {
   guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
     let image = CGImageSourceCreateThumbnailAtIndex(
@@ -121,7 +121,7 @@ func thumbnailImage(_ url: URL, maxPixel: Int = 480) -> NSImage? {
   return NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
 }
 
-/// Systémové API fontů je anotované jako nenulové, ale může vrátit nil; nil ve slovníku atributů shodí CoreText.
+/// The system font API is annotated as non-null but can return nil; nil in an attributes dictionary crashes CoreText.
 func nonNilFont(_ font: NSFont, fallback size: CGFloat) -> NSFont {
   unsafeBitCast(font, to: Int.self) == 0 ? (NSFont(name: "Menlo", size: size) ?? NSFont.systemFont(ofSize: size)) : font
 }

@@ -10,32 +10,32 @@ struct Draft: Codable {
   var topic: Topic? = nil
   var previous: PreviousSessionTarget? = nil
   var imageNotes: [String: String]? = nil
-  // Relace otevřená z webu jen v dočasné složce (její cloudová složka na tomto Macu není): základ pro doplnění ze serveru
-  // místo indexu stažených relací. Uložení ji nahraje do cloudu, na Macu po zavření nic nezůstane.
+  // Session opened from the web only in a temporary folder (its cloud folder is not on this Mac): the base for filling in from
+  // the server instead of the index of downloaded sessions. Saving uploads it to the cloud; nothing stays on the Mac after closing.
   var remote: RemoteBase? = nil
-  // Texty čekající cloudové úpravy, ze kterých koncept vznikl; nová úprava se na ně položí.
+  // Texts of the pending cloud edit the draft came from; a new edit goes on top of them.
   var cloudBase: CloudLibrary.CloudEdit.Fields? = nil
-  // Obrázek → soubor kontextu z prohlížeče v pracovní složce (`<obrázek>.context.json`, vedle něj `.har`).
+  // Image → browser context file in the working folder (`<image>.context.json`, with `.har` next to it).
   var contexts: [String: String]? = nil
-  // Názvy v assets/ znovuotevřené relace, jejichž kontext uživatel odebral; smažou se po uložení.
+  // Names in assets/ of a reopened session whose context the user removed; deleted after saving.
   var removedContexts: [String]? = nil
-  // Podsložka nové relace: ID (cloud) nebo relativní cesta (místní složka); nil = kořen.
+  // Subfolder of a new session: ID (cloud) or relative path (local folder); nil = root.
   var subfolder: String? = nil
-  // Obrázek → zdrojový soubor v assets/ uložené relace; snímky pořízené v okně v mapě nejsou.
+  // Image → source file in assets/ of the saved session; screenshots taken in the window are not in the map.
   var origins: [String: String]? = nil
-  // Štítky znovuotevřené relace; zapíšou se zpět do {tags}.
+  // Tags of a reopened session; written back to {tags}.
   var tags: [String]? = nil
-  // ID nové relace dané předem (vzdálené snímky z iPhonu); bez něj vznikne náhodné.
+  // ID of a new session given in advance (remote screenshots from the iPhone); without it a random one is made.
   var sessionID: String? = nil
-  // Uložená relace, ke které čekají snímky z iPhonu; okno je spojí s její aktuální verzí až při otevření.
+  // Saved session that iPhone screenshots are waiting for; the window joins them with its current version only when it opens.
   var appendTo: String? = nil
-  // Relace v Koši, za kterou snímky z iPhonu dostala tahle nová; při otevření jde obnovit a sloučit.
+  // Session in the Trash that this new one replaced for the iPhone screenshots; on opening it can be restored and merged.
   var replacing: String? = nil
-  // Otisky položek z Fotek iPhonu; zahození konceptu je uvolní, aby šly poslat znovu.
+  // Fingerprints of items from the iPhone's Photos; discarding the draft releases them so they can be sent again.
   var remoteKeys: [String]? = nil
-  // Soubor → otisk položky z Fotek; odebraný snímek uvolní svou položku.
+  // File → fingerprint of the Photos item; a removed screenshot releases its item.
   var remoteFileKeys: [String: String]? = nil
-  /// Původ snímků; starší koncept bez mapy ho odvodí z převzatých snímků vybrané relace.
+  /// Screenshot origins; an older draft without the map derives them from the selected session's copied screenshots.
   var imageOrigins: [String: String] {
     if let origins { return origins }
     guard let previous else { return [:] }
@@ -43,7 +43,7 @@ struct Draft: Codable {
     return previous.imported.mapValues { assets.appendingPathComponent($0).path }
   }
 }
-/// Otisk obsahu konceptu (text, popisky a bajty snímků) pro zjištění neuložené práce.
+/// Fingerprint of the draft content (text, captions and screenshot bytes) to detect unsaved work.
 func draftSignature(_ draft: Draft, root: URL) -> String {
   var parts = [draft.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "", draft.comment]
   for image in draft.images {
@@ -57,8 +57,8 @@ func draftSignature(_ draft: Draft, root: URL) -> String {
   return sessionFingerprint(Data(parts.joined(separator: "\u{0}").utf8))
 }
 let recoveryRoot = draftRoot.deletingLastPathComponent().appendingPathComponent("Draft Recovery", isDirectory: true)
-/// Text ze serveru nesmí v Markdownu vytvořit obrázek ani oddělovač relací.
-/// Escapování je vratné: před `[` za `!` a před `---` na samostatném řádku přibude vždy jedno zpětné lomítko.
+/// Text from the server must not create an image or a session separator in Markdown.
+/// The escaping is reversible: exactly one backslash is added before `[` after `!` and before `---` on its own line.
 func escapeServerMarkdown(_ text: String) -> String {
   text.replacingOccurrences(of: "!(\\\\*)\\[", with: "!$1\\\\[", options: .regularExpression)
     .replacingOccurrences(of: "(?m)^(\\\\*)(---[ \\t]*)$", with: "$1\\\\$2", options: .regularExpression)
@@ -71,23 +71,23 @@ private func oneLine(_ text: String) -> String {
   text.replacingOccurrences(of: "\r\n", with: " ").replacingOccurrences(of: "\n", with: " ").replacingOccurrences(
     of: "\r", with: " ")
 }
-/// Jméno komentujícího ze serveru je vždy jeden řádek a nevloží obrázek (autor relace jde přes `titleWithoutLinks`).
+/// A commenter's name from the server is always one line and inserts no image (the session author goes through `titleWithoutLinks`).
 func serverTitle(_ title: String) -> String { escapeServerMarkdown(oneLine(title)) }
-/// Název relace a issue bez odkazů a obrázků (IN-2, stejně jako web `titleWithoutLinks`): `\ [ ]` se escapují přímo ze vstupu,
-/// takže vykreslený název je původní text i se zpětnými lomítky. Ostatní Markdown (zvýraznění, autolinky) zůstává.
+/// Session and issue title without links and images (IN-2, same as the web's `titleWithoutLinks`): `\ [ ]` are escaped right from the input,
+/// so the rendered title is the original text, backslashes included. Other Markdown (emphasis, autolinks) stays.
 func titleWithoutLinks(_ title: String) -> String {
   oneLine(title).replacingOccurrences(of: "[\\\\\\[\\]]", with: "\\\\$0", options: .regularExpression)
     .replacingOccurrences(of: "(?m)^(\\\\*)(---[ \\t]*)$", with: "$1\\\\$2", options: .regularExpression)
 }
-/// Název přečtený zpět z Markdownu. Umí tvar `titleWithoutLinks` i starší soubory, kde bylo escapované jen `![` a `---`.
+/// Title read back from Markdown. Handles the `titleWithoutLinks` form and older files where only `![` and `---` were escaped.
 func unescapeTitle(_ text: String) -> String {
   text.replacingOccurrences(of: "(?m)^(\\\\*)\\\\(---[ \\t]*)$", with: "$1$2", options: .regularExpression)
     .replacingOccurrences(of: "\\\\([\\\\\\[\\]])", with: "$1", options: .regularExpression)
 }
 let fm = FileManager.default
-// Data appky leží ve složce prostředí (Screenshot Note, … (Staging), … (Local)); ostatní cesty se odvozují od ní.
+// App data is in the environment folder (Screenshot Note, … (Staging), … (Local)); other paths derive from it.
 let draftRoot = AppEnvironment.current.supportDirectory.appendingPathComponent("Draft", isDirectory: true)
-// Výchozí složky mají v názvu prostředí, ať staging a lokální build nepíšou do produkční (a nesynchronizují ji jinam).
+// Default folders have the environment in their name, so staging and local builds do not write to the production one (or sync it elsewhere).
 private let environmentSuffix = AppEnvironment.current.label.map { " (\($0))" } ?? ""
 var destination: URL {
   URL(
@@ -95,12 +95,12 @@ var destination: URL {
       ?? fm.homeDirectoryForCurrentUser.appendingPathComponent("Documents/ScreenshotNote\(environmentSuffix)/Default")
       .path, isDirectory: true)
 }
-/// Dřívější výchozí složka; instalace, které ji už používají, si ji ponechají.
+/// Former default folder; installs that already use it keep it.
 let legacyDestination = fm.homeDirectoryForCurrentUser.appendingPathComponent(
   "Pictures/Screenshot Note\(environmentSuffix)", isDirectory: true)
-/// Stávající instalace bez uložené cesty a složek zůstane u staré výchozí složky, pokud na disku existuje.
+/// An existing install without a saved path and folders stays with the old default folder if it exists on disk.
 func pinLegacyDestination(_ defaults: UserDefaults = .standard, legacy: URL = legacyDestination) {
-  // Prázdný seznam složek (vše přesunuté do cloudu) je jako žádný; výchozí složka pak dál vychází z destination.
+  // An empty folder list (everything moved to the cloud) counts as none; the default folder then still comes from destination.
   let topics = defaults.data(forKey: "topics").flatMap { try? JSONDecoder().decode([Topic].self, from: $0) }
   guard defaults.object(forKey: "destination") == nil,
     defaults.data(forKey: "topics") == nil || topics?.isEmpty == true, fm.fileExists(atPath: legacy.path)
@@ -111,7 +111,7 @@ func readDraft(_ root: URL) throws -> Draft {
   let file = root.appendingPathComponent("draft.json")
   guard fm.fileExists(atPath: file.path) else { return Draft(images: [], comment: "") }
   var draft = try JSONDecoder().decode(Draft.self, from: Data(contentsOf: file))
-  // Kontext bez obrázku nebo bez souboru se zahodí, snímek zůstane.
+  // A context without an image or without a file is dropped; the screenshot stays.
   draft.contexts = draft.contexts?.filter {
     draft.images.contains($0.key) && $0.value == $0.key + ".context.json"
       && fm.fileExists(atPath: root.appendingPathComponent($0.value).path)
@@ -153,7 +153,7 @@ func finish(_ draft: Draft, root: URL, dest: URL, combinedFile: String? = nil, p
   if let previous = previous { _ = try checkedPreviousFile(previous) }
   let assets = dest.appendingPathComponent("assets", isDirectory: true)
   try fm.createDirectory(at: assets, withIntermediateDirectories: true)
-  // Plochá složka: „YYYY-MM-DD Název.md“ v kořeni a obrázky „YYYY-MM-DD Název-N.png“ ve společném assets/.
+  // Flat folder: "YYYY-MM-DD Title.md" in the root and images "YYYY-MM-DD Title-N.png" in a shared assets/.
   let readable = readableSessionName(draft.title ?? "", created: Date(), fallback: DefaultTitle.resolve(draft.topic))
   let markdown =
     previous.map { URL(fileURLWithPath: $0.path) } ?? combinedFile.map { dest.appendingPathComponent($0) }
@@ -162,7 +162,7 @@ func finish(_ draft: Draft, root: URL, dest: URL, combinedFile: String? = nil, p
   let name = combinedFile == nil ? markdown.deletingPathExtension().lastPathComponent : readable
   var copied: [URL] = []
   var imageNames: [String] = []
-  // Kontext odebraný u znovupoužitého obrázku; z assets/ se smaže až po zápisu Markdownu.
+  // Context removed from a reused image; deleted from assets/ only after the Markdown is written.
   var removedContext: [String: [URL]] = [:]
   let importedOriginals = Set(previous?.imported.values.map { $0 } ?? [])
   for original in draft.removedContexts ?? [] where importedOriginals.contains(original) && !original.contains("/") {
@@ -170,7 +170,7 @@ func finish(_ draft: Draft, root: URL, dest: URL, combinedFile: String? = nil, p
     if !stale.isEmpty { removedContext[original] = stale }
   }
   do {
-    // Kontext z prohlížeče jde jen do lokálních složek; u cloudových se zahodí (upload přijde později).
+    // Browser context goes only to local folders; for cloud folders it is dropped (the upload comes later).
     let keepContext = draft.topic?.effectiveContextPolicy != nil
     func copyContext(_ image: String, as filename: String) throws {
       guard keepContext, draft.contexts?[image] != nil else { return }
@@ -183,7 +183,7 @@ func finish(_ draft: Draft, root: URL, dest: URL, combinedFile: String? = nil, p
       adjustContextCapture(
         assetContextFiles(assets, filename)[0], annotations: annotationSidecar(root.appendingPathComponent(image)))
     }
-    // Video jde vždy (není to kontext z prohlížeče): `<název>.mp4` a `<název>.frames/` vedle posteru.
+    // Video always goes (it is not browser context): `<name>.mp4` and `<name>.frames/` next to the poster.
     func copyVideo(_ image: String, as filename: String) throws {
       let sources = videoSidecars(root.appendingPathComponent(image))
       let targets = assetVideoFiles(assets, filename)
@@ -192,7 +192,7 @@ func finish(_ draft: Draft, root: URL, dest: URL, combinedFile: String? = nil, p
         copied.append(targets[0])
       }
       guard fm.fileExists(atPath: sources[1].path), !fm.fileExists(atPath: targets[1].path) else { return }
-      // Záznam bez anotací (original/) ani dočasné soubory do assets/ nejdou; anotace mohou něco zakrývat.
+      // The recording without annotations (original/) and temporary files do not go to assets/; annotations may cover up something.
       try fm.createDirectory(at: targets[1], withIntermediateDirectories: false)
       copied.append(targets[1])
       for name in try fm.contentsOfDirectory(atPath: sources[1].path) where name != "original" && !name.hasPrefix(".") {
@@ -209,7 +209,7 @@ func finish(_ draft: Draft, root: URL, dest: URL, combinedFile: String? = nil, p
         imageNames.append(originalName)
         continue
       }
-      // Název musí být volný pro obrázek i pro oba soubory kontextu.
+      // The name must be free for the image and for both context files.
       let base = uniqueName(name + "-\(index+1)") { candidate in
         ["png", "context.json", "har", "mp4", "frames"].contains {
           fm.fileExists(atPath: assets.appendingPathComponent(candidate + "." + $0).path)
@@ -223,8 +223,8 @@ func finish(_ draft: Draft, root: URL, dest: URL, combinedFile: String? = nil, p
       try copyVideo(image, as: filename)
       imageNames.append(filename)
     }
-    // Anotace Element se vypíšou pod popisek obrázku a zůstanou v něm i pro přerenderování.
-    // Bez kontextu (odebraný nebo vypnutý politikou) jdou ven jen čísla a popisy, ne data stránky.
+    // Element annotations are written under the image caption and stay in it for re-rendering.
+    // Without context (removed or turned off by the policy) only numbers and descriptions go out, not page data.
     let captions = draft.images.map {
       captionWithElements(
         draft.imageNotes?[$0] ?? "", image: root.appendingPathComponent($0),
@@ -244,7 +244,7 @@ func finish(_ draft: Draft, root: URL, dest: URL, combinedFile: String? = nil, p
       tags: tags)
     var notes: [String: String] = [:]
     for (filename, caption) in zip(imageNames, captions) { notes[filename] = caption }
-    // Markdown nenese žádné skryté značky; identitu drží index a xattr.
+    // Markdown carries no hidden markers; the index and xattr hold the identity.
     let content = body
     let index = SessionIndex.shared
     let length = (content as NSString).length
@@ -292,7 +292,7 @@ func finish(_ draft: Draft, root: URL, dest: URL, combinedFile: String? = nil, p
       if fm.fileExists(atPath: markdown.path) {
         data = try Data(contentsOf: markdown)
         let tail = Data(footer.utf8)
-        // Nová relace patří před patičku šablony, pokud jí soubor pořád končí.
+        // A new session goes before the template footer if the file still ends with it.
         if !tail.isEmpty, data.count >= tail.count, data.suffix(tail.count) == tail {
           head = Data(data.prefix(data.count - tail.count))
           if !head.isEmpty { head.append(Data("\n\n---\n\n".utf8)) }
@@ -337,7 +337,7 @@ func clearDraft(_ draft: Draft, root: URL) {
 
 func finishSession(_ draft: Draft, root: URL, folders: [Topic]? = nil) throws {
   var draft = draft
-  // Kontext podle aktuálního nastavení složky, ne podle kopie v konceptu.
+  // Context by the folder's current settings, not by the copy in the draft.
   if let saved = draft.topic {
     draft.topic?.contextPolicy =
       saved.currentContextPolicy(in: folders ?? Topics.all)
@@ -348,12 +348,12 @@ func finishSession(_ draft: Draft, root: URL, folders: [Topic]? = nil) throws {
       }()
   }
   let topic = draft.topic ?? Topics.defaultTopic
-  // Dřív uložené vnoření snímek neblokuje; nové vnoření se odmítá při nastavení složky.
+  // A nesting saved earlier does not block the screenshot; a new nesting is refused when configuring the folder.
   try Topics.validateDestination(
     topic,
     folder: draft.previous.map { URL(fileURLWithPath: $0.path).deletingLastPathComponent() } ?? topic.destination,
     nested: true)
-  // Nová relace místní složky jde do zvolené podsložky; doplnění zůstává ve svém souboru.
+  // A new session of a local folder goes to the chosen subfolder; an addition stays in its own file.
   let folder =
     try draft.previous.map { URL(fileURLWithPath: $0.path).deletingLastPathComponent() }
     ?? localSubfolderDirectory(topic, draft.subfolder)
@@ -363,15 +363,15 @@ func finishSession(_ draft: Draft, root: URL, folders: [Topic]? = nil) throws {
 
 let defaultMarkdownTemplate =
   "# {title}\n\nTags: {tags}\n\n# Screenshots\n\n{screenshots}\n\n# Description\n\n{text}\n\n{comments}\n"
-// Vestavěná šablona před štítky; vykresluje se jako současná.
+// Built-in template before tags; rendered like the current one.
 let previousDefaultMarkdownTemplate =
   "# {title}\n\n# Screenshots\n\n{screenshots}\n\n# Description\n\n{text}\n\n{comments}\n"
-// Dřívější vestavěná šablona; uložené šablony se nemění.
+// Former built-in template; saved templates are not changed.
 let legacyDefaultMarkdownTemplate = "# {title}\n\n# Screenshots\n\n{screenshots}\n\n# Description\n\n{text}\n"
-/// `{author}` je jméno autora cloudové relace, jinak prázdné; vestavěné šablony ho nemají.
-/// `{context}` je souhrn kontextu z prohlížeče za relaci; vestavěné šablony ho nemají.
-/// `{issues}` jsou odkazy cloudové relace, lokálně prázdné.
-/// `{tags}` jsou seřazené štítky; bez štítků zmizí celý řádek šablony.
+/// `{author}` is the cloud session author's name, otherwise empty; built-in templates do not have it.
+/// `{context}` is the browser context summary for the session; built-in templates do not have it.
+/// `{issues}` are the cloud session's links, empty locally.
+/// `{tags}` are the sorted tags; without tags the whole template line disappears.
 func renderSessionTemplate(
   _ template: String, title: String, screenshots: String, text: String, comments: String = "", author: String = "",
   context: String = "", issues: String = "", tags: [String] = []
@@ -383,7 +383,7 @@ func renderSessionTemplate(
     "{context}": context, "{issues}": issues, "{tags}": tagsMarkdown(tags),
   ]
   var output = fillPlaceholders(template, values)
-  // Bez komentářů nezůstanou na konci prázdné řádky.
+  // Without comments no empty lines stay at the end.
   if template.contains("{comments}") && comments.isEmpty {
     while let last = output.last, last.isWhitespace { output.removeLast() }
   }
@@ -400,7 +400,7 @@ func fillPlaceholders(_ template: String, _ values: [String: String]) -> String 
   }
   return output
 }
-/// Hlavička a patička společného souboru podle šablony s {sessions}.
+/// Header and footer of the combined file from the template with {sessions}.
 func combinedTemplateParts(_ template: String, folderName: String, folderDescription: String) -> (String, String) {
   let pieces = template.components(separatedBy: "{sessions}")
   guard pieces.count == 2 else { return ("", "") }
@@ -409,7 +409,7 @@ func combinedTemplateParts(_ template: String, folderName: String, folderDescrip
   while header.contains("\n\n\n") { header = header.replacingOccurrences(of: "\n\n\n", with: "\n\n") }
   return (header, fillPlaceholders(pieces[1], values))
 }
-/// Název a popis cloudové složky jsou data ze serveru; lokální složky zůstávají beze změny.
+/// The cloud folder's name and description are data from the server; local folders stay unchanged.
 func combinedFolderText(_ topic: Topic?) -> (String, String) {
   guard let topic else { return ("", "") }
   return topic.cloudFolderID == nil
@@ -419,7 +419,7 @@ func validCombinedTemplate(_ template: String) -> Bool {
   template.components(separatedBy: "{sessions}").count == 2 && template.count <= 20000 && !template.contains("\0")
 }
 
-/// Stav cloudové relace v době stažení do dočasné složky: otisky snímků, texty a revize ze serveru, právo ji doplnit.
+/// State of a cloud session when downloaded to a temporary folder: screenshot fingerprints, texts and revision from the server, the right to add to it.
 struct RemoteBase: Codable, Equatable {
   var title: String
   var shas: [String]

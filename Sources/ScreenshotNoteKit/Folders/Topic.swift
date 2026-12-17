@@ -13,42 +13,42 @@ struct Topic: Codable, Equatable {
   var cloudFolderID: UUID? = nil
   var cloudOwnerID: UUID? = nil
   var cloudOrigin: String? = nil
-  // Šablona celého společného souboru; nil znamená výchozí.
+  // Template of the whole combined file; nil means the default.
   var combinedTemplate: String? = nil
-  // Šablony komentáře a obrázku; nil znamená vestavěnou.
+  // Comment and image templates; nil means the built-in one.
   var commentTemplate: String? = nil
   var imageTemplate: String? = nil
-  // Dřívější cloudová složka po odhlášení; slouží k nabídce znovupropojení.
+  // Former cloud folder after sign-out; used to offer reconnecting.
   var formerCloudFolderID: UUID? = nil
   var formerCloudOwnerID: UUID? = nil
   var formerCloudOrigin: String? = nil
-  // Odpojená kopie týmové složky: název týmu pro popisek.
+  // Detached copy of a team folder: team name for the label.
   var formerCloudOwnerName: String? = nil
   var detachedCopy: Bool? = nil
-  // Jen pro cloudovou složku na tomto Macu: false = smazání z disku jde do Koše bez dotazu.
+  // Only for a cloud folder on this Mac: false = deleting from disk goes to the Trash without a prompt.
   var confirmLocalDeletes: Bool? = nil
-  // Týmová složka: název týmu a role přihlášeného uživatele z katalogu.
+  // Team folder: the team name and the signed-in user's role from the catalog.
   var cloudOwnerName: String? = nil
   var cloudTeam: Bool? = nil
   var cloudRole: String? = nil
-  // Cloudová složka: AI návrh názvu relace (nastavení serveru).
+  // Cloud folder: AI session title suggestion (server setting).
   var aiTitle: Bool? = nil
-  // Výchozí název relace bez názvu; nil = globální nastavení.
+  // Default title of an untitled session; nil = global setting.
   var defaultTitle: String? = nil
-  // Kontext z prohlížeče u lokální složky; nil znamená výchozí politiku.
+  // Browser context for a local folder; nil means the default policy.
   var contextPolicy: ContextPolicy? = nil
-  // Cloudová složka: strom podsložek ze serveru.
+  // Cloud folder: subfolder tree from the server.
   var subfolders: [CloudSubfolder]? = nil
-  /// Zobrazovaný název; týmová složka má vždy předponu týmu.
+  /// Display name; a team folder always has the team prefix.
   var displayName: String {
     cloudTeam == true ? LF("folders.topic.teamFolderName", cloudOwnerName ?? L("common.team"), name) : name
   }
-  /// Přejmenovat, nastavit a smazat týmovou složku smí jen vlastník nebo správce týmu.
+  /// Only the team owner or an admin may rename, configure and delete a team folder.
   var canManageCloudFolder: Bool { cloudTeam != true || LibraryRole.manages(cloudRole) }
   var savesLocally: Bool { cloudFolderID == nil ? cloudOnly != true : !folder.isEmpty }
   var savesToCloud: Bool { cloudFolderID != nil || cloudOnly == true || uploadToCloud == true }
   var destination: URL { URL(fileURLWithPath: folder, isDirectory: true) }
-  /// Typ úložiště pro výběr složky: tým, osobní cloud, nebo jen na tomto Macu.
+  /// Storage kind for the folder picker: team, personal cloud, or only on this Mac.
   var storageKind: String {
     cloudTeam == true
       ? LF("common.teamNamed", cloudOwnerName ?? L("common.team"))
@@ -61,7 +61,7 @@ struct Topic: Codable, Equatable {
     cloudTeam == true
       ? "person.2" : cloudFolderID != nil ? "icloud" : detachedCopy == true ? "person.2.slash" : "folder"
   }
-  /// Řádek pod názvem ve výběru: typ, popis a místní adresář bez prázdných částí.
+  /// Line under the name in the picker: kind, description and local directory, without empty parts.
   var choiceDetail: String { [storageKind, detail, folder].filter { !$0.isEmpty }.joined(separator: " · ") }
 }
 enum Topics {
@@ -109,7 +109,7 @@ enum Topics {
     }
     return key(lhs) == key(rhs)
   }
-  /// `child` leží uvnitř `parent`; porovnává se po předcích jako `sameDestination`.
+  /// `child` lies inside `parent`; compared through ancestors like `sameDestination`.
   static func inside(_ child: URL, _ parent: URL) -> Bool {
     if parent.standardizedFileURL.path == "/" { return child.standardizedFileURL.path != "/" }
     var current = child.standardizedFileURL
@@ -119,21 +119,21 @@ enum Topics {
     }
     return false
   }
-  /// Stejný adresář, předek nebo potomek; složky se nesmí překrývat.
+  /// Same directory, ancestor or descendant; folders must not overlap.
   static func overlaps(_ lhs: URL, _ rhs: URL) -> Bool {
     sameDestination(lhs, rhs) || inside(lhs, rhs) || inside(rhs, lhs)
   }
   static func nestedError(_ other: Topic) -> CloudFailure {
     CloudFailure(LF("folders.topic.directoryInsideFolderContains", other.displayName))
   }
-  /// První jiná složka, se kterou se adresář překrývá (i dřív uložené vnoření).
+  /// The first other folder the directory overlaps with (also a nesting saved earlier).
   static func overlapping(_ topic: Topic, among list: [Topic]) -> Topic? {
     guard topic.savesLocally, let target = try? checkedDestination(topic.folder) else { return nil }
     return list.first {
       $0.id != topic.id && $0.savesLocally && (try? checkedDestination($0.folder)).map { overlaps(target, $0) } == true
     }
   }
-  /// Nadřazená složka cloudu nesmí být složkou ani ležet uvnitř žádné složky.
+  /// The cloud parent folder must not be one of the folders or lie inside any of them.
   static func validateParent(_ root: URL, among list: [Topic]) throws {
     let target = try checkedDestination(root.path)
     for other in list where other.savesLocally {
@@ -141,7 +141,7 @@ enum Topics {
       if sameDestination(target, folder) || inside(target, folder) { throw nestedError(other) }
     }
   }
-  /// Uložený seznam: kolize jen u stejného adresáře, aby starší vnořené složky nezablokovaly ukládání ostatních.
+  /// Saved list: a collision only for the same directory, so older nested folders do not block saving the others.
   static func validateDestinations(_ list: [Topic]) throws {
     var checked: [(Topic, URL)] = []
     for topic in list where topic.savesLocally {
@@ -153,7 +153,7 @@ enum Topics {
       checked.append((topic, target))
     }
   }
-  /// Adresář nastavované složky; `nested` povolí dřív uložené vnoření (synchronizace, ukládání snímku).
+  /// Directory of the folder being configured; `nested` allows a nesting saved earlier (sync, saving a screenshot).
   static func validateDestination(_ topic: Topic, folder: URL, among supplied: [Topic]? = nil, nested: Bool = false)
     throws
   {
@@ -169,7 +169,7 @@ enum Topics {
       if !nested, inside(target, existing) || inside(existing, target) { throw nestedError(other) }
     }
   }
-  /// Adresář leží na disku v /Volumes, který teď není připojený; nesmí vzniknout na systémovém disku.
+  /// The directory is on a disk under /Volumes that is not mounted now; it must not be created on the system disk.
   static func volumeMissing(_ path: String) -> Bool {
     let parts = URL(fileURLWithPath: path).standardizedFileURL.pathComponents
     return parts.count >= 3 && parts[1] == "Volumes" && !fm.fileExists(atPath: "/Volumes/" + parts[2])
@@ -179,14 +179,14 @@ enum Topics {
       throw CloudFailure(L("folders.topic.diskFolderNotConnected"))
     }
   }
-  /// Lokální složka, jejíž adresář zmizel, ačkoli do něj aplikace dřív ukládala relace.
+  /// Local folder whose directory disappeared, although the app saved sessions into it before.
   static func missingLocal(_ topic: Topic) -> Bool {
     guard topic.cloudFolderID == nil, topic.savesLocally, !topic.folder.isEmpty, !fm.fileExists(atPath: topic.folder)
     else { return false }
     let key = SessionIndex.key(topic.destination) + "/"
     return SessionIndex.shared.all.contains { !$0.isCloud && $0.file.hasPrefix(key) }
   }
-  /// Nový adresář lokální složky po zmizení starého; kontroluje kolize i vnoření.
+  /// New directory of a local folder after the old one disappeared; checks collisions and nesting.
   static func relocateLocal(_ topic: Topic, to url: URL) throws {
     guard CloudFolders.shared.readable else { throw CloudFailure.invalid }
     var list = storedLocal
@@ -229,8 +229,8 @@ enum Topics {
       index += 1
     }
   }
-  // Nová relace začíná ve složce, kam se naposledy ukládalo.
-  // Cloudová složka bez místního adresáře nemá kam ukládat, proto se nenabízí jako první.
+  // A new session starts in the folder saved to last.
+  // A cloud folder without a local directory has nowhere to save, so it is not offered first.
   static func hasNoLocalDirectory(_ topic: Topic) -> Bool { topic.cloudFolderID != nil && topic.folder.isEmpty }
   static var initialTopic: Topic {
     let list = all
@@ -246,13 +246,13 @@ enum Topics {
     let list = all
     return list.first { $0.id == UserDefaults.standard.string(forKey: "defaultTopic") } ?? list[0]
   }
-  /// Uloží lokální složky bez kontroly; volající kontroluje kolize sám.
+  /// Saves local folders without checks; the caller checks collisions itself.
   static func storeLocal(_ list: [Topic]) throws {
     UserDefaults.standard.set(try JSONEncoder().encode(list.filter { $0.cloudFolderID == nil }), forKey: "topics")
     prepareLocalDirectories()
   }
-  /// Adresář lokální složky vznikne hned, ne až s první relací (jinak v nastavení ukazuje cestu, která na disku není).
-  /// Adresář, který zmizel po uložení relací, se nezakládá znovu: appka se zeptá, kam se složka přesunula (missingLocal).
+  /// The local folder's directory is created right away, not with the first session (otherwise settings show a path that is not on disk).
+  /// A directory that disappeared after sessions were saved is not created again: the app asks where the folder moved (missingLocal).
   static func prepareLocalDirectories() {
     for topic in local
     where topic.savesLocally && !topic.folder.isEmpty && !fm.fileExists(atPath: topic.folder)

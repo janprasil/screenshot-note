@@ -54,9 +54,9 @@ private func orderFrontFading(_ window: NSWindow) {
   if fresh { animateDesign { window.animator().alphaValue = 1 } }
 }
 
-/// Otevřená relace (poznámka nebo snímání); nastaví AppDelegate podle skutečného stavu, ne podle úrovně oken.
+/// The open session (note or capture); AppDelegate sets it by the real state, not by window level.
 var sessionIsOpen: () -> Bool = { false }
-/// Okna appky (nastavení, cloud, průvodce, dialogy složek) jsou běžná okna; plavou jen nad otevřenou relací, aby pod ní nezmizela.
+/// App windows (settings, cloud, guide, folder dialogs) are normal windows; they float only above an open session, so they do not disappear under it.
 func presentAppWindow(_ window: NSWindow) {
   let sessionOpen = sessionIsOpen()
   if sessionOpen {
@@ -73,7 +73,7 @@ func presentAppWindow(_ window: NSWindow) {
   let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main
   if !window.isVisible { center(window, on: screen) }
   if isExportingDesign { return }
-  // Appka v liště není aktivní; bez aktivace by okno zůstalo za ostatními.
+  // The menu bar app is not active; without activation the window would stay behind the others.
   NSApp.activate(ignoringOtherApps: true)
   orderFrontFading(window)
 }

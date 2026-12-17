@@ -1,6 +1,6 @@
 import Foundation
 
-// Štítky relace v Markdownu; formát a pořadí stejné jako web (lib/tag-model.ts).
+// Session tags in Markdown; format and order the same as the web (lib/tag-model.ts).
 let maxTagPart = 40
 private let tagLetters =
   "ßàáâãäåæçèéêëìíîïðñòóôõöøùúûüýþÿāăąćĉċčďđēĕėęěĝğġģĥħĩīĭįıĳĵķĺļľŀłńņňŋōŏőœŕŗřśŝşšţťŧũūŭůűųŵŷźżž"
@@ -11,7 +11,7 @@ func normalizeTagLabel(_ value: String) -> String {
   value.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCanonicalMapping.lowercased()
 }
 
-/// Platný popisek v normalizované podobě (`skupina:hodnota` nebo `hodnota`), jinak nil.
+/// A valid label in normalized form (`group:value` or `value`), otherwise nil.
 func validTagLabel(_ value: String) -> String? {
   let clean = normalizeTagLabel(value)
   guard !clean.isEmpty, clean.count <= maxTagPart * 2 + 1 else { return nil }
@@ -25,7 +25,7 @@ func validTagLabel(_ value: String) -> String? {
 }
 
 private let tagCollation = Locale(identifier: "en")
-/// Pořadí jako webové compareTags: skupiny abecedně, bez skupiny na konci.
+/// Order like the web's compareTags: groups alphabetically, ungrouped at the end.
 func compareTagLabels(_ a: String, _ b: String) -> Bool {
   func split(_ label: String) -> (String?, String) {
     let parts = label.components(separatedBy: ":")
@@ -39,14 +39,14 @@ func compareTagLabels(_ a: String, _ b: String) -> Bool {
     return ga.compare(gb, locale: tagCollation) == .orderedAscending
   }
   let order = na.compare(nb, locale: tagCollation)
-  // Shodné podle jazyka (např. ĳ a ij) se řadí podle kódových bodů, aby výstup byl stálý.
+  // Labels equal by language (e.g. ĳ and ij) are ordered by code points, so the output is stable.
   return order == .orderedSame ? a < b : order == .orderedAscending
 }
 func sortedTags(_ tags: [String]) -> [String] { Array(Set(tags)).sorted(by: compareTagLabels) }
-/// Hodnota pro {tags}: seřazené popisky oddělené čárkou a mezerou.
+/// Value for {tags}: sorted labels separated by a comma and a space.
 func tagsMarkdown(_ tags: [String]) -> String { sortedTags(tags).joined(separator: ", ") }
 
-/// Popisky z řádku {tags}; prázdné části se vynechají, neplatné zůstávají beze změny.
+/// Labels from the {tags} line; empty parts are left out, invalid ones stay unchanged.
 func parseTagsValue(_ value: String) -> [String] {
   value.components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.map {
     validTagLabel($0) ?? $0
@@ -55,7 +55,7 @@ func parseTagsValue(_ value: String) -> [String] {
 
 private let sessionVariableExpression = try! NSRegularExpression(
   pattern: "\\{(?:title|screenshots|text|comments|author|context|issues)\\}")
-/// Řádek s {tags} nenese jinou proměnnou relace (jako webové validTagLines).
+/// A line with {tags} carries no other session variable (like the web's validTagLines).
 func validTagLines(_ template: String) -> Bool {
   template.components(separatedBy: "\n").allSatisfy {
     !$0.contains("{tags}")
@@ -63,10 +63,10 @@ func validTagLines(_ template: String) -> Bool {
         == nil
   }
 }
-/// Šablona bez řádků s {tags}: s řádkem zmizí následující prázdný, jinak předchozí prázdný (jako webové dropTagLines, včetně bloků a \\r\\n).
+/// Template without the {tags} lines: with the line the following empty line disappears, otherwise the preceding empty one (like the web's dropTagLines, including blocks and \\r\\n).
 func templateWithoutTags(_ template: String) -> String {
   guard template.contains("{tags}") else { return template }
-  // Řádky i se znakem konce řádku; prázdný řádek je právě "\n" nebo "\r\n".
+  // Lines include the line end; an empty line is exactly "\n" or "\r\n".
   func blank(_ line: String) -> Bool {
     line.unicodeScalars.elementsEqual("\n".unicodeScalars) || line.unicodeScalars.elementsEqual("\r\n".unicodeScalars)
   }
@@ -86,13 +86,13 @@ func templateWithoutTags(_ template: String) -> String {
       i += 1
       continue
     }
-    // Řádek s jinou proměnnou zůstane, zmizí z něj jen {tags}.
+    // A line with another variable stays; only {tags} is removed from it.
     if !validTagLines(lines[i]) {
       lines[i] = lines[i].replacingOccurrences(of: "{tags}", with: "")
       i += 1
       continue
     }
-    // Souvislý blok řádků se štítky se bere jako jeden řádek.
+    // A contiguous block of tag lines counts as one line.
     var end = i + 1
     while end < lines.count, lines[end].contains("{tags}"), validTagLines(lines[end]) { end += 1 }
     lines.removeSubrange(i..<end)
@@ -106,16 +106,16 @@ func templateWithoutTags(_ template: String) -> String {
   return lines.joined()
 }
 
-/// Dřívější vestavěná šablona (s {comments}, bez štítků) se vykresluje a čte jako současná.
+/// The former built-in template (with {comments}, without tags) renders and reads like the current one.
 func effectiveSessionTemplate(_ template: String) -> String {
   template == previousDefaultMarkdownTemplate ? defaultMarkdownTemplate : template
 }
-/// Vestavěná šablona tak, jak ji vrací API (webové compatibleSessionTemplate).
+/// The built-in template as the API returns it (the web's compatibleSessionTemplate).
 func compatibleSessionTemplate(_ template: String) -> String {
   template == defaultMarkdownTemplate ? previousDefaultMarkdownTemplate : template
 }
 
-/// Blok relace v souboru: rozsah a otisk v naposledy zapsaném textu, šablona a štítky, se kterými se zapsal.
+/// Session block in the file: range and fingerprint in the text written last, and the template and tags it was written with.
 struct TagBlock {
   var start: Int
   var length: Int
@@ -123,16 +123,16 @@ struct TagBlock {
   var tags: [String]
   var hash: String?
 }
-/// Vrátí řádky štítků do zapsané podoby; vrací vrácený text, štítky v souboru a rozsahy bloků v upraveném textu.
-/// Smazaný řádek se vrátí jen tam, kde blok pak sedí na otisk; jinak nil.
+/// Restores the tag lines to their written form; returns the restored text, the tags in the file and the block ranges in the edited text.
+/// A deleted line is restored only where the block then matches its fingerprint; otherwise nil.
 func revertTagLines(_ text: String, blocks: [TagBlock]) -> (restored: String, tags: [[String]], ranges: [NSRange])? {
   let output = NSMutableString(string: text)
   var tags: [[String]] = []
   var ranges: [NSRange] = []
   var shift = 0
   for (index, block) in blocks.enumerated() {
-    // Nezměněný blok se nečte; doslovné „Tags:“ v jeho textu se nesplete s řádkem štítků.
-    // Poslední blok může mít nový řádek štítků až za svým koncem.
+    // An unchanged block is not read; a literal "Tags:" in its text is not mistaken for a tag line.
+    // The last block may have a new tag line after its end.
     if let hash = block.hash, block.start + block.length <= output.length,
       index < blocks.count - 1 || block.start + block.length == output.length,
       sessionFingerprint(Data(output.substring(with: NSRange(location: block.start, length: block.length)).utf8))
@@ -146,7 +146,7 @@ func revertTagLines(_ text: String, blocks: [TagBlock]) -> (restored: String, ta
       $0.contains("{tags}") && validTagLines($0)
     }
     let parts = lines.first?.components(separatedBy: "{tags}") ?? []
-    // Jen jeden řádek štítků s vlastním textem (např. „Tags: “); samostatné {tags} nejde spolehlivě poznat.
+    // Only a single tag line with its own text (e.g. "Tags: "); a standalone {tags} cannot be recognized reliably.
     guard lines.count == 1, parts.count == 2, !(parts[0] + parts[1]).trimmingCharacters(in: .whitespaces).isEmpty,
       let expression = try? NSRegularExpression(
         pattern: "(?m)^" + NSRegularExpression.escapedPattern(for: parts[0]) + "([^\\n]*?)"
@@ -156,14 +156,14 @@ func revertTagLines(_ text: String, blocks: [TagBlock]) -> (restored: String, ta
       ranges.append(NSRange(location: block.start + shift, length: block.length))
       continue
     }
-    // Poslední blok smí mít řádek i za koncem (šablona končí řádkem štítků); ověří to otisk.
+    // The last block may have the line after its end too (the template ends with a tag line); the fingerprint checks it.
     let limit = index == blocks.count - 1 ? output.length + 1 : min(output.length, block.start + block.length)
     let match =
       block.start <= output.length
       ? expression.firstMatch(
         in: output as String, range: NSRange(location: block.start, length: output.length - block.start)) : nil
     let line = parts[0] + tagsMarkdown(block.tags) + parts[1].replacingOccurrences(of: "\r", with: "")
-    // Smazaný řádek: zkusí se vložit na začátek prvních řádků bloku a ověří se otiskem bloku.
+    // Deleted line: try inserting it at the start of the block's first lines and check with the block fingerprint.
     func recover() -> Int? {
       guard let hash = block.hash else { return nil }
       let ns = output as NSString
@@ -209,7 +209,7 @@ func revertTagLines(_ text: String, blocks: [TagBlock]) -> (restored: String, ta
       parseTagsValue(output.substring(with: match.range(at: 1)).replacingOccurrences(of: "\r", with: "")))
     let before = output.length
     if block.tags.isEmpty {
-      // Blok byl bez štítků: řádek zmizí i s jedním sousedním prázdným řádkem jako při vykreslení.
+      // The block had no tags: the line disappears with one adjacent empty line, as when rendering.
       var remove = match.range
       let ns = output as NSString
       if NSMaxRange(remove) < ns.length, ns.character(at: NSMaxRange(remove)) == 10 { remove.length += 1 }
@@ -229,7 +229,7 @@ func revertTagLines(_ text: String, blocks: [TagBlock]) -> (restored: String, ta
       let saved = output as String
       let cr = (output.substring(with: match.range).hasSuffix("\r") ? "\r" : "")
       output.replaceCharacters(in: match.range, with: line + cr)
-      // Nalezený řádek může patřit další relaci (vlastní byl smazán); rozhodne otisk bloku.
+      // The found line may belong to the next session (its own was deleted); the block fingerprint decides.
       if let hash = block.hash, block.start + block.length <= output.length,
         sessionFingerprint(Data(output.substring(with: NSRange(location: block.start, length: block.length)).utf8))
           != hash

@@ -15,7 +15,7 @@ final class StarButton: AppButton {
   }
 }
 final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, NSWindowDelegate {
-  /// O kolik je okno vyšší než původních 620 px; horní část formuláře se posouvá o stejnou hodnotu.
+  /// How much taller the window is than the original 620 px; the top of the form moves up by the same amount.
   static let lift: CGFloat = 32
   var window: NSWindow!
   var list = Topics.all
@@ -24,7 +24,7 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
   private let connection: () -> CloudConnection?
   var signedIn: Bool { connection()?.ownerID != nil }
   var rows: [Topic] { list }
-  // Náhledy designu nemění skutečnou výchozí složku.
+  // Design previews do not change the real default folder.
   var previewDefaultID: String?
   var defaultID: String { previewDefaultID ?? Topics.defaultTopic.id }
   init(connection: @escaping () -> CloudConnection? = { CloudLibrary.shared.connection }) {
@@ -32,7 +32,7 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
   }
   var editingCloud: Bool { list.first { $0.id == editingID }?.cloudFolderID != nil }
   private(set) var deleteButton: AppButton!
-  // Viditelné jen u cloudové složky, kde uživatel dotaz před smazáním vypnul.
+  // Visible only for a cloud folder where the user turned off the prompt before deleting.
   let askBeforeDelete = NSButton(checkboxWithTitle: "", target: nil, action: nil)
   private(set) var syncButton: AppButton!
   let syncMenuButton = SplitChevronButton()
@@ -46,36 +46,35 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
   private let nameClick = NSClickGestureRecognizer()
   var fileLabel: NSTextField!
   private(set) var syncCaption: NSTextField!
-  // Náhled stromu podsložek; spravuje se ve snímání nebo na webu.
   let name = CenteredTextField(), detail = CenteredTextField(), folder = CenteredTextField(), file = CenteredTextField()
   var template = defaultMarkdownTemplate
   var fileTemplate: String?
   var commentTemplate: String?
   var imageTemplate: String?
   var pendingDefault = false
-  // Nová složka dostane kopii výchozích šablon.
+  // A new folder gets a copy of the default templates.
   var defaults = TemplateDefaults.shared
   let saveStatus = NSTextField(labelWithString: "")
-  // Politika kontextu z prohlížeče; uloží se spolu se složkou.
+  // Browser context policy; saved together with the folder.
   var contextPolicy = ContextPolicy()
   let contextToggle = NSButton(checkboxWithTitle: "", target: nil, action: nil)
   private(set) var contextButton: AppButton!
   private(set) var contextCaption: NSTextField!
-  // AI návrh názvu jen u cloudové složky; mění ho vlastník nebo správce, platí hned na serveru.
+  // AI title suggestion only for a cloud folder; the owner or an admin changes it, and it applies on the server right away.
   let aiTitleToggle = NSButton(checkboxWithTitle: "", target: nil, action: nil)
-  // Ikona s vysvětlením, proč je přepínač AI názvů vypnutý.
+  // Icon explaining why the AI title toggle is off.
   let aiTitleInfo = NSImageView()
-  // Výchozí název relace bez názvu; u cloudové složky platí hned na serveru, u místní s uložením.
+  // Default title of an untitled session; for a cloud folder it applies on the server right away, for a local one on save.
   private(set) var defaultTitleButton: AppButton!
   var defaultTitleValue: String? = nil
   let mode = NSPopUpButton()
-  // Stav formuláře po načtení složky; rozdíl znamená neuložené změny.
+  // Form state after the folder loaded; a difference means unsaved changes.
   private var loadedForm: [String]?
-  // Zapínání AI názvu čeká na server; mezitím přepínač drží zvolenou hodnotu.
+  // Turning on the AI title waits for the server; meanwhile the toggle keeps the chosen value.
   var pendingAITitle: (id: String, value: Bool)?
-  // AI nastavení a limit složky se dotáže nejvýš jednou za otevření okna; chyba dotaz uvolní.
+  // AI settings and the folder limit are requested at most once per window opening; an error allows another request.
   var aiTitleRequested = Set<String>()
-  // Poslední známý limit AI názvů podle složky.
+  // Last known AI title limit per folder.
   var aiTitleSettings: [String: CloudFolders.AITitleSetting] = [:]
   func show(present: Bool = true, reload: Bool = true) {
     resetAITitleSettings()
@@ -117,11 +116,11 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
     table.frame.size.width = scroll.contentSize.width
     table.autoresizingMask = [.width]
     sidebar.addSubview(scroll)
-    // Úzký překryvný posuvník; čára odděluje seznam od tlačítek dole.
+    // Narrow overlay scroller; a line separates the list from the buttons below.
     scroll.scrollerStyle = .overlay
     scroll.verticalScroller?.controlSize = .small
     sidebar.addSubview(DesignDivider(NSRect(x: 16, y: 64, width: 208, height: 1)))
-    // Dole jen Nová složka; výchozí název a šablony jsou v menu „⋯“.
+    // Only New folder at the bottom; default title and templates are in the "⋯" menu.
     addButton = styledButton(
       L("folders.settings.newFolder"), symbol: "plus", frame: NSRect(x: 16, y: 16, width: 160, height: 34),
       target: self,
@@ -133,7 +132,7 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
     more.toolTip = L("folders.settings.defaultTitleTemplates")
     more.setAccessibilityLabel(L("folders.settings.defaultTitleTemplates"))
     sidebar.addSubview(more)
-    // Název je nadpis; tužka nebo klik ho přepne do úprav.
+    // The name is a heading; the pencil or a click switches it to editing.
     nameShell.isHidden = true
     view.addSubview(nameShell)
     name.isBordered = false
@@ -178,7 +177,7 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
       L("folders.settings.syncCloud"), symbol: "icloud.and.arrow.up",
       frame: NSRect(x: 272, y: 314, width: 250, height: 34), target: self, action: #selector(syncSelected))
     view.addSubview(syncButton)
-    // Šipka u cloudové složky nabídne synchronizaci hned a odpojení na tomto Macu.
+    // The arrow on a cloud folder offers sync now and disconnecting on this Mac.
     syncMenuButton.frame = NSRect(x: 492, y: 314, width: 30, height: 34)
     syncMenuButton.ink = AppPalette.success
     syncMenuButton.target = self
@@ -239,14 +238,14 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
       "", symbol: "textformat", role: .secondary, frame: NSRect(x: 680, y: 98, width: 192, height: 34), target: self,
       action: #selector(editTopicDefaultTitle))
     view.addSubview(defaultTitleButton)
-    // Linka ve stejné výšce jako v postranním panelu, tlačítka s odstupem pod ní.
+    // The line at the same height as in the sidebar, the buttons spaced below it.
     view.addSubview(DesignDivider(NSRect(x: 272, y: 64, width: 600, height: 1)))
     deleteButton = styledButton(
       L("folders.settings.deleteFolderEllipsis"), symbol: "trash", role: .quiet,
       frame: NSRect(x: 524, y: 16, width: 166, height: 34),
       target: self, action: #selector(deleteTopic))
     view.addSubview(deleteButton)
-    // Hláška svisle na středu tlačítek.
+    // Message vertically centered on the buttons.
     saveStatus.frame = NSRect(x: 272, y: 25, width: 244, height: 16)
     saveStatus.font = .systemFont(ofSize: 11)
     saveStatus.textColor = AppPalette.secondary
@@ -261,7 +260,7 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
       self, selector: #selector(foldersChanged), name: .cloudFoldersChanged, object: nil)
     NotificationCenter.default.addObserver(
       self, selector: #selector(syncWorkChanged), name: .folderSyncWorkChanged, object: nil)
-    // Horní část formuláře jde o lift výš; kontext a výchozí název dole tak mají místo nad linkou.
+    // The top of the form goes up by lift; the context and default title at the bottom then have room above the line.
     for child in view.subviews + sidebar.subviews
     where child !== sidebar && child.frame.minY >= 150 && child.autoresizingMask.isEmpty {
       child.frame.origin.y += Self.lift
@@ -278,7 +277,7 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
     resetAITitleSettings()
     if !isExportingDesign { list = Topics.all }
     guard window?.isVisible == true else { return }
-    // Rozpracovaná nová složka zůstane otevřená i po změně seznamu.
+    // A new folder being created stays open even after the list changes.
     if editingID == nil, loadedForm != nil {
       table.reloadData()
       return
@@ -326,7 +325,7 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
     let team = topic.cloudTeam == true
     let icon = NSImageView(frame: NSRect(x: 10, y: 18, width: 24, height: 22))
     let copy = topic.detachedCopy == true
-    // Zapínání synchronizace: místo ikony kolečko.
+    // While sync is being turned on: a spinner instead of the icon.
     if FolderDialogs.working.contains(topic.id) {
       let spinner = NSProgressIndicator(frame: NSRect(x: 13, y: 20, width: 18, height: 18))
       spinner.style = .spinning
@@ -354,7 +353,7 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
     }
     cell.addSubview(
       designLabel(topic.displayName, NSRect(x: 46, y: 28, width: 152, height: 21), size: 13, weight: .medium))
-    // Starší vnořená složka má místo popisu varování.
+    // An older nested folder has a warning instead of a description.
     let nested = Topics.overlapping(topic, among: list) != nil
     let secondary =
       FolderDialogs.working.contains(topic.id)
@@ -372,22 +371,22 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
     cell.toolTip = topic.displayName + (topic.id == defaultID ? "\n" + L("common.defaultFolder") : "")
     return cell
   }
-  // Znovuvybrání stejné složky po překreslení seznamu nesmí přepsat rozpracovaný formulář.
+  // Selecting the same folder again after the list redraws must not overwrite the form in progress.
   func tableViewSelectionDidChange(_ notification: Notification) {
     let row = table.selectedRow
     if rows.indices.contains(row) {
       if rows[row].id != editingID { load(rows[row]) }
     }
-    // Zrušený výběr uložené složky vrátí uložené hodnoty, aby formulář neukazoval zahozené změny.
+    // Deselecting a saved folder restores the saved values, so the form does not show discarded changes.
     else if let saved = list.first(where: { $0.id == editingID }), hasUnsavedChanges {
       load(saved)
     }
   }
-  /// Programové zrušení výběru (Nová složka) se na neuložené změny znovu neptá.
+  /// Deselecting from code (New folder) does not ask about unsaved changes again.
   private var skipLeaveCheck = false
   func selectionShouldChange(in tableView: NSTableView) -> Bool { skipLeaveCheck || confirmLeave() }
   func windowShouldClose(_ sender: NSWindow) -> Bool { confirmLeave() }
-  /// Hodnoty formuláře; u cloudové složky se kontext a výchozí název ukládají hned, proto se nepočítají.
+  /// Form values; for a cloud folder the context and default title save right away, so they are not counted.
   private func formState() -> [String] {
     let cloud = editingCloud
     let encoder = JSONEncoder()
@@ -405,10 +404,10 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
     guard !isExportingDesign, let loadedForm else { return false }
     return formState() != loadedForm
   }
-  /// Neuložené změny: zůstat, nebo odejít bez uložení.
+  /// Unsaved changes: stay, or leave without saving.
   func confirmLeave() -> Bool {
     guard hasUnsavedChanges else { return true }
-    // Základ se obnoví až načtením jiné složky; formulář, který zůstal otevřený, se dál hlídá.
+    // The baseline is reset only by loading another folder; a form that stayed open is still watched.
     return ask(
       editingID == nil ? L("folders.settings.newFolderIsntSaved") : L("folders.settings.folderUnsavedChanges"),
       L("folders.settings.leaveChangesDiscarded"),
@@ -444,7 +443,7 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
       showStatus(Topics.nestedError(other).message, warning: true)
     }
   }
-  /// Týmovou složku smí nastavovat jen vlastník nebo správce; člen mění jen místní adresář.
+  /// Only the owner or an admin may configure a team folder; a member changes only the local directory.
   var editingManaged: Bool { list.first { $0.id == editingID }?.canManageCloudFolder ?? true }
   func layoutHeading() {
     let editing = name.isEditable
@@ -493,7 +492,7 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
       layoutHeading()
       return
     }
-    // Výchozí složka jde jen přepnout na jinou, ne zrušit.
+    // The default folder can only be switched to another one, not removed.
     guard editingID != defaultID else { return }
     if isExportingDesign {
       previewDefaultID = editingID
@@ -518,7 +517,7 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
       syncButton.isHidden = false
       syncButton.toolTip = L("folders.settings.folderSyncsCloudClick")
       syncCaption.stringValue = L("folders.settings.sessionsUploadCloudDownload")
-      // Bez místního adresáře není co ponechat; odpojení řeší dialog chybějícího adresáře.
+      // Without a local directory there is nothing to keep; the missing directory dialog handles disconnecting.
       let mapped = list.first { $0.id == editingID }.map { !$0.folder.isEmpty } ?? false
       syncButton.trailingInset = mapped ? 30 : 0
       syncMenuButton.isHidden = !mapped
@@ -534,7 +533,7 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
         signedIn
         ? (saved ? L("folders.settings.sessionsOnlyMacNow") : L("folders.settings.turnSyncAfterSaving"))
         : L("folders.settings.syncConnectMacCloud")
-      // Bez tarifu tlačítko vede na tarify místo přesunu.
+      // Without a plan the button leads to plans instead of the move.
       if signedIn, saved, !CloudFolders.shared.canMoveToCloud {
         syncButton.title = L("folders.settings.activateCloudEllipsis")
         syncButton.image = NSImage(systemSymbolName: "icloud", accessibilityDescription: nil)
@@ -544,7 +543,7 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
     }
     deleteButton?.isHidden = !saved || !editingManaged
     let current = list.first { $0.id == editingID }
-    // Člen týmu nemění nastavení týmové složky, jen místní adresář.
+    // A team member does not change the team folder settings, only the local directory.
     let managed = editingManaged
     if editingID != nil { detail.isEnabled = managed }
     mode.isEnabled = managed
@@ -569,7 +568,7 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
     askBeforeDelete.isHidden = !(cloud && current?.confirmLocalDeletes == false) || combined
     askBeforeDelete.state = .off
     updateContext()
-    // Během zapínání synchronizace tlačítko nejde stisknout znovu.
+    // While sync is being turned on the button cannot be pressed again.
     let working = editingID.map { FolderDialogs.working.contains($0) } ?? false
     if working {
       syncButton.title = L("folders.settings.turningSyncEllipsis")
@@ -617,7 +616,7 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
     markLoaded()
     beginNameEdit()
   }
-  /// Jeden společný Markdown je zatím schovaný; složka, která ho už má, ho vidí a může přepnout zpět.
+  /// A single combined Markdown is hidden for now; a folder that already has it sees it and can switch back.
   private func showCombinedChoice(_ visible: Bool) { mode.superview?.isHidden = !visible }
   @objc func chooseFolder() {
     let start = folder.stringValue.isEmpty ? nil : URL(fileURLWithPath: folder.stringValue)
@@ -643,9 +642,9 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
     let filename = (filenameFromTitle(rawFile) ?? filenameFromTitle(title) ?? "Screenshoty") + ".md"
     if editingCloud {
       guard let original = list.first(where: { $0.id == editingID }) else { return }
-      // Politika kontextu cloudové složky je místní nastavení tohoto Macu.
+      // The context policy of a cloud folder is a local setting of this Mac.
       if let folder = original.cloudFolderID { CloudContextPolicies.set(contextPolicy, for: folder) }
-      // Člen týmu ukládá jen místní adresář; nastavení složky na server neposílá.
+      // A team member saves only the local directory; the folder settings are not sent to the server.
       if !original.canManageCloudFolder {
         do { if original.folder != path { try CloudFolders.shared.setFolder(original, path: path) } } catch {
           showError(error.localizedDescription)
@@ -740,7 +739,7 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
     }
     var updated = list.filter { $0.cloudFolderID == nil }
     if let i = updated.firstIndex(where: { $0.id == topic.id }) { updated[i] = topic } else { updated.append(topic) }
-    // Nový nebo změněný adresář nesmí ležet v jiné složce; ostatní složky se ukládají i se starším vnořením.
+    // A new or changed directory must not sit inside another folder; other folders save even with an older nesting.
     if previous?.folder != path {
       do {
         try Topics.validateDestination(topic, folder: topic.destination, among: updated + CloudFolders.shared.allTopics)
@@ -758,7 +757,7 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
       reloadTable()
       load(topic)
       showStatus(L("folders.settings.configurationSaved"))
-      // Změněná šablona se použije na všechny relace složky.
+      // A changed template applies to all sessions of the folder.
       if let previous,
         previous.markdownTemplate != topic.markdownTemplate || previous.combinedTemplate != topic.combinedTemplate
           || previous.imageTemplate != topic.imageTemplate

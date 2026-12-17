@@ -55,9 +55,9 @@ final class DesignDivider: DesignSurface {
 class AppButton: NSButton {
   enum Role { case primary, secondary, quiet, success, selected }
   var role: Role = .secondary
-  // Barva textu záložky (vybraná akcent, ostatní tlumená); nil = podle role.
+  // Tab text color (selected accent, others muted); nil = by role.
   var tabInk: NSColor?
-  // Místo vpravo pro překryvnou šipku rozděleného tlačítka; obsah se centruje ve zbytku.
+  // Room on the right for the split button's overlay arrow; the content is centered in the rest.
   var trailingInset: CGFloat = 0
   var hovered = false
   private var tracking: NSTrackingArea?
@@ -73,7 +73,7 @@ class AppButton: NSButton {
     super.resetCursorRects()
     if isEnabled { addCursorRect(bounds, cursor: .pointingHand) }
   }
-  // Odebrané tlačítko nesmí dostávat události myši (sledování vlastníka nedrží), jinak posun pod kurzorem padá.
+  // A removed button must not receive mouse events (tracking does not retain the owner), otherwise scrolling under the cursor crashes.
   override func viewWillMove(toWindow newWindow: NSWindow?) {
     super.viewWillMove(toWindow: newWindow)
     if newWindow == nil, let area = tracking {
@@ -90,7 +90,7 @@ class AppButton: NSButton {
     hovered = false
     needsDisplay = true
   }
-  // Systémový modrý rámeček nezná tvar tlačítka (u řádků výběru se kreslí kolem textu); fokus kreslí draw() sám.
+  // The system blue focus ring does not know the button's shape (for picker rows it is drawn around the text); draw() draws the focus itself.
   override var focusRingType: NSFocusRingType {
     get { .none }
     set {}
@@ -298,7 +298,7 @@ func animateDesign(_ block: () -> Void) {
   return true
 }
 final class DesignTopicRow: NSTableRowView {
-  // Vybraný řádek má světlé pozadí; text a ikony zůstávají v běžných barvách.
+  // The selected row has a light background; text and icons keep their normal colors.
   override var isEmphasized: Bool {
     get { false }
     set {}
@@ -336,9 +336,9 @@ final class ContextLinkButton: AppButton {
   }
 }
 
-/// Šipka rozděleného primárního tlačítka: leží na jeho pravém okraji, kreslí jen oddělovač a šipku.
+/// Arrow of the split primary button: it sits on its right edge and draws only the divider and the arrow.
 final class SplitChevronButton: NSButton {
-  // Barva šipky a dělicí čáry; nil = bílá na primárním tlačítku.
+  // Color of the arrow and divider line; nil = white on the primary button.
   var ink: NSColor?
   override init(frame: NSRect) {
     super.init(frame: frame)

@@ -1,23 +1,23 @@
 import AppKit
 import BridgeWire
 
-/// Snímek z druhé spuštěné kopie stejného prostředí; jiná prostředí ho nedostanou.
+/// Capture request from a second running copy of the same environment; other environments do not get it.
 let captureNotification = NSNotification.Name(AppEnvironment.current.identifier("capture"))
 
-/// Start appky; volá ho tenký executable.
+/// App start; called by the thin executable.
 public enum ScreenshotNoteApp {
   public static func main() throws {
     if CommandLine.arguments.contains("--language-check") {
       print(AppLanguage.current)
       exit(0)
     }
-    // Testy jsou v testovacím hostu; starý přepínač nesmí spustit appku ani snímání.
+    // Tests are in the test host; the old switch must not start the app or a capture.
     if CommandLine.arguments.contains(where: { $0.hasSuffix("-self-test") || $0 == "--interactive-ui-tests" }) {
       fputs("Tests run from \(AppEnvironment.current.appName) Tests.app built by build.sh.\n", stderr)
       exit(64)
     }
 
-    // Testy a náhledy pracují s vlastním dočasným indexem.
+    // Tests and previews work with their own temporary index.
     if CommandLine.arguments.contains(where: {
       ($0.hasSuffix("-test") && $0 != "--preview-test") || $0 == "--design-export"
     }) {
@@ -37,7 +37,7 @@ public enum ScreenshotNoteApp {
     }
     let running = NSRunningApplication.runningApplications(withBundleIdentifier: AppEnvironment.current.bundleID).filter
     { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }
-    // Starší staging a lokální kopie (před #94) mají produkční bundle ID a data; souběžně s nimi běžet nejde.
+    // Older staging and local copies (before #94) have the production bundle ID and data; they cannot run alongside.
     let environment = { (bundle: URL?) in
       bundle.flatMap { Bundle(url: $0)?.object(forInfoDictionaryKey: "ScreenshotNoteEnvironment") as? String }
     }
@@ -61,7 +61,7 @@ public enum ScreenshotNoteApp {
     }
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
-    // NSApplication.delegate je slabý odkaz; delegát musí žít po celý běh.
+    // NSApplication.delegate is a weak reference; the delegate must live for the whole run.
     let delegate = AppDelegate()
     app.delegate = delegate
     withExtendedLifetime(delegate) { app.run() }

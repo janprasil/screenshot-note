@@ -1,8 +1,8 @@
 import AppKit
 
-// Anotace Element: výběr prvku stránky z mapy elementů (PROTOCOL.md, Mapování elementů).
+// Element annotation: picking a page element from the element map (PROTOCOL.md, "Mapping elements onto the screenshot").
 
-/// Data prvku uložená v anotaci; číslo určuje pořadí v exportu.
+/// Element data stored in the annotation; the number sets the order in the export.
 struct ElementInfo: Codable, Equatable {
   var number: Int
   var selector: String
@@ -10,19 +10,18 @@ struct ElementInfo: Codable, Equatable {
   var name: String
   var text: String
 }
-/// Prvek mapy v souřadnicích editoru (pixely obrázku, počátek vlevo dole).
-/// Rozpracovaný výběr: anotace, aktuální prvek, prvek pod prvním klikem a zda je popis potvrzený.
+/// Selection in progress: the annotation, the current element, the element under the first click and whether the description is confirmed.
 struct ActiveElement {
   var mark: Int
   var target: Int
   var origin: Int
   var confirmed = false
 }
-/// Číslo a text komentáře anotace: Element má popis v `text`, ostatní tvary v `comment`.
+/// Number and comment text of an annotation: Element has its description in `text`, other shapes in `comment`.
 extension Mark {
   var noteNumber: Int? { tool == .element ? element?.number : number }
   var noteText: String { tool == .element ? text : (comment ?? "") }
-  /// Odznak čísla: u čar u počátku, u ostatních tvarů v levém horním rohu.
+  /// Number badge: at the start for lines, in the top left corner for other shapes.
   var badgeAnchor: NSPoint {
     [.pen, .arrow].contains(tool) ? (points.first ?? bounds.origin) : NSPoint(x: bounds.minX, y: bounds.maxY)
   }
@@ -37,7 +36,7 @@ extension Mark {
     }
   }
 }
-/// Nejvyšší číslo anotace, které už popisek obsahuje (relace otevřená znovu).
+/// Highest annotation number the caption already contains (session opened again).
 func highestElementNumber(in caption: String) -> Int {
   let expression = try! NSRegularExpression(
     pattern:
@@ -48,6 +47,7 @@ func highestElementNumber(in caption: String) -> Int {
     Int(ns.substring(with: $0.range(at: 1)))
   }.max() ?? 0
 }
+/// Map element in editor coordinates (image pixels, origin bottom left).
 struct ElementTarget: Equatable {
   var index: Int
   var selector: String
@@ -65,7 +65,7 @@ func elementTargets(_ mapped: [MappedElement], imageHeight: CGFloat) -> [Element
       rect: NSRect(x: $0.rect.minX, y: imageHeight - $0.rect.maxY, width: $0.rect.width, height: $0.rect.height))
   }
 }
-/// Ořez editoru prvky ořízne, prvky mimo něj vynechá.
+/// Clips elements to the editor crop and leaves out elements outside it.
 func clippedTargets(_ targets: [ElementTarget], to viewport: NSRect) -> [ElementTarget] {
   targets.compactMap { target in
     let rect = target.rect.intersection(viewport)
@@ -76,13 +76,13 @@ func clippedTargets(_ targets: [ElementTarget], to viewport: NSRect) -> [Element
   }
 }
 private func area(_ rect: NSRect) -> CGFloat { rect.width * rect.height }
-/// Nejmenší prvek pod bodem; při shodě vyhrává hlubší.
+/// Smallest element under the point; on a tie the deeper one wins.
 func smallestElement(at point: NSPoint, in targets: [ElementTarget]) -> ElementTarget? {
   targets.filter { $0.rect.contains(point) }.min {
     area($0.rect) != area($1.rect) ? area($0.rect) < area($1.rect) : $0.depth > $1.depth
   }
 }
-/// Nejbližší prvek, který obsahuje daný; shodný obdélník je rodičem jen s menší hloubkou.
+/// Nearest element that contains the given one; an identical rectangle is a parent only with a smaller depth.
 func parentElement(of target: ElementTarget, in targets: [ElementTarget]) -> ElementTarget? {
   targets.filter {
     $0.index != target.index && $0.rect.insetBy(dx: -1, dy: -1).contains(target.rect)
@@ -90,7 +90,7 @@ func parentElement(of target: ElementTarget, in targets: [ElementTarget]) -> Ele
   }
   .min { area($0.rect) != area($1.rect) ? area($0.rect) < area($1.rect) : $0.depth > $1.depth }
 }
-/// Posune uložený výřez snímku na oříznutou část obrázku, aby mapa seděla i po exportu.
+/// Moves the stored capture region to the cropped part of the image, so the map still fits after export.
 func croppedCapture(_ capture: CaptureGeometry, crop: NSRect) -> CaptureGeometry {
   let scale = capture.imageScale
   let height = capture.rect.height * scale
@@ -130,10 +130,10 @@ private func codeSpan(_ value: String) -> String {
   let pad = value.hasPrefix("`") || value.hasSuffix("`") ? " " : ""
   return fence + pad + value + pad + fence
 }
-/// Komentář je text uživatele; obrázkový odkaz v něm se escapuje, jinak by ho znovuotevření bralo jako snímek.
-/// Víceřádkový komentář pokračuje odsazenými řádky téže položky seznamu.
+/// The comment is user text; an image link in it is escaped, otherwise reopening would take it as a screenshot.
+/// A multi-line comment continues with indented lines of the same list item.
 private func safeNote(_ value: String) -> String {
-  // Vstup se předem omezí; výsledek se měří až po vykreslení (odsazení řádků přidává bajty).
+  // The input is limited first; the result is measured only after rendering (line indents add bytes).
   var limited = value
   if limited.utf8.count > 90_000 {
     var bytes = 0
@@ -158,8 +158,8 @@ private func safeNote(_ value: String) -> String {
       return bytes <= 89_990
     }) + "…"
 }
-/// Skrytá poloha anotace v exportovaném obrázku: podíly šířky a výšky, počátek vlevo nahoře.
-/// HTML komentář Markdown nezobrazí; web podle něj zvýrazní místo na obrázku.
+/// Hidden position of the annotation in the exported image: fractions of width and height, origin top left.
+/// Markdown does not show an HTML comment; the web uses it to highlight the spot on the image.
 func areaMarker(_ mark: Mark, crop: NSRect) -> String {
   var rect = mark.bounds
   if mark.rotation != 0 {
@@ -185,13 +185,13 @@ func areaMarker(_ mark: Mark, crop: NSRect) -> String {
     format: " <!-- sn:area %.4f,%.4f,%.4f,%.4f -->", (rect.minX - crop.minX) / crop.width,
     (crop.maxY - rect.maxY) / crop.height, rect.width / crop.width, rect.height / crop.height)
 }
-/// Text bez skrytých poloh anotací; export musí odpovídat webu (stripAreas).
+/// Text without the hidden annotation positions; the export must match the web (stripAreas).
 func stripAreas(_ text: String) -> String {
   guard text.contains("<!-- sn:area") else { return text }
   return text.replacingOccurrences(of: " ?<!-- sn:area [0-9.,]{1,60} -->", with: "", options: .regularExpression)
 }
-/// Řádky `- **[1] Element** `selector` „name“: popis` a `- **[2] Rámeček**: komentář` seřazené podle čísla; anotace mimo ořez vynechá.
-/// S `areas` dostane každý řádek skrytou polohu anotace (cloud).
+/// Lines `- **[1] Element** `selector` „name“: description` and `- **[2] Rectangle**: comment` sorted by number; leaves out annotations outside the crop.
+/// With `areas` every line gets the annotation's hidden position (cloud).
 func elementMarkdownLines(_ marks: [Mark], crop: NSRect?, pageData: Bool = true, areas: Bool = false) -> String {
   marks.compactMap { mark -> (Int, String)? in
     if let crop, mark.bounds.intersection(crop).isNull { return nil }
@@ -205,7 +205,7 @@ func elementMarkdownLines(_ marks: [Mark], crop: NSRect?, pageData: Bool = true,
       )
     }
     guard mark.tool == .element, let info = mark.element else { return nil }
-    // Selektor nesmí vypadat jako odkaz na obrázek, jinak by ho znovuotevření relace bralo jako snímek.
+    // The selector must not look like an image link, otherwise reopening the session would take it as a screenshot.
     var selector = flattened(info.selector, limit: 300)
     if !imageLinks(selector).isEmpty {
       selector = flattened(info.tag, limit: 40)
@@ -220,8 +220,8 @@ func elementMarkdownLines(_ marks: [Mark], crop: NSRect?, pageData: Bool = true,
     return (info.number, line)
   }.sorted { $0.0 < $1.0 }.map { $0.1 }.joined(separator: "\n")
 }
-/// Popisek obrázku doplněný o řádky anotací Element z pracovní kopie anotací.
-/// Bez `pageData` vynechá selektor a text stránky.
+/// Image caption with the Element annotation lines from the working copy of the annotations.
+/// Without `pageData` it leaves out the selector and the page text.
 func captionWithElements(_ note: String, image: URL, pageData: Bool = true, areas: Bool = false) -> String {
   guard let data = try? Data(contentsOf: annotationSidecar(image)),
     let document = try? JSONDecoder().decode(ElementSidecar.self, from: data)
@@ -230,7 +230,7 @@ func captionWithElements(_ note: String, image: URL, pageData: Bool = true, area
     !$0.isEmpty
   }.joined(separator: "\n\n")
 }
-/// Po ořezu v editoru přepíše `capture` v exportovaném kontextu na oříznutou část.
+/// After a crop in the editor, rewrites `capture` in the exported context to the cropped part.
 func adjustContextCapture(_ contextFile: URL, annotations: URL) {
   guard let data = try? Data(contentsOf: annotations),
     let document = try? JSONDecoder().decode(ElementSidecar.self, from: data),
@@ -246,12 +246,12 @@ func adjustContextCapture(_ contextFile: URL, annotations: URL) {
     full.insetBy(dx: -0.5, dy: -0.5).contains(document.crop)
   else { return }
   object["capture"] = croppedCapture(capture, crop: document.crop).json
-  // Nový soubor vzniká rovnou jen pro vlastníka a pak nahradí původní.
+  // The new file is created owner-only and then replaces the original.
   let temporary = contextFile.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString).tmp")
   guard let output = try? JSONSerialization.data(withJSONObject: object),
     fm.createFile(atPath: temporary.path, contents: output, attributes: [.posixPermissions: 0o600])
   else { return }
-  // replaceItemAt převezme práva původního souboru, proto se nastaví znovu.
+  // replaceItemAt takes over the original file's permissions, so they are set again.
   if (try? fm.replaceItemAt(contextFile, withItemAt: temporary)) == nil {
     try? fm.removeItem(at: temporary)
     return
@@ -273,7 +273,7 @@ extension DrawingView: NSTextFieldDelegate {
     return mark
   }
   func renumberElements() {
-    // Elementy i komentované tvary sdílejí jednu řadu čísel.
+    // Elements and commented shapes share one number sequence.
     let order = marks.indices.filter { marks[$0].noteNumber != nil }.sorted {
       marks[$0].noteNumber! < marks[$1].noteNumber!
     }
@@ -285,7 +285,7 @@ extension DrawingView: NSTextFieldDelegate {
       }
     }
   }
-  /// Klik vybere nejmenší prvek; opakovaný klik na stejný prvek nebo s ⌥ posune výběr na rodiče.
+  /// A click selects the smallest element; another click on the same element, or with ⌥, moves the selection to its parent.
   func elementClick(_ point: NSPoint, parent: Bool) {
     let visible = visibleElements
     let smallest = smallestElement(at: point, in: visible)
@@ -319,7 +319,7 @@ extension DrawingView: NSTextFieldDelegate {
     choose(marks.count - 1)
     startElementNote(marks.count - 1)
   }
-  /// Esc zruší rozpracovaný výběr; bez něj ukončí nástroj.
+  /// Esc cancels the selection in progress; without one it ends the tool.
   func cancelActiveElement() {
     dropElementField()
     if let active = activeElement, !active.confirmed, marks.indices.contains(active.mark),
@@ -387,7 +387,7 @@ extension DrawingView: NSTextFieldDelegate {
     window?.makeFirstResponder(self)
     updateNoteButton()
   }
-  /// Esc: komentář tvaru jen zavře, u elementu zruší rozpracovaný výběr.
+  /// Esc: for a shape it only closes the comment, for an element it cancels the selection in progress.
   func cancelNote() {
     if let i = elementFieldIndex, marks.indices.contains(i), marks[i].tool != .element {
       dropElementField()
@@ -395,12 +395,12 @@ extension DrawingView: NSTextFieldDelegate {
       cancelActiveElement()
     }
   }
-  /// Enter potvrdí popis; výběr zůstává aktivní pro opakovaný klik na rodiče.
+  /// Enter confirms the description; the selection stays active, so another click moves to the parent.
   func confirmElementNote() {
     commitElementNote()
     activeElement?.confirmed = true
   }
-  /// Plocha anotace Element pro výběr: okraj a odznak, aby šlo vybrat i anotace pod ní.
+  /// Hit area of an Element annotation: border and badge, so annotations under it can be selected too.
   func elementHit(_ mark: Mark, at point: NSPoint, tolerance: CGFloat) -> Bool {
     let rect = mark.bounds
     let size = badgeSize(mark)
@@ -417,7 +417,7 @@ extension DrawingView: NSTextFieldDelegate {
       marks[i].text = value
       changed?()
     }
-    // Komentář tvaru dostane další číslo; prázdný číslo odebere a ostatní se přečíslují.
+    // A shape's comment gets the next number; an empty one removes the number and the others are renumbered.
     else if marks.indices.contains(i), marks[i].tool != .element, (marks[i].comment ?? "") != value {
       snapshot()
       if value.isEmpty {
@@ -446,7 +446,7 @@ extension DrawingView: NSTextFieldDelegate {
     return false
   }
 
-  /// Pravé tlačítko na anotaci: komentář i u textu, kde dvojklik upravuje samotný text.
+  /// Right click on an annotation: comment also for text, where a double click edits the text itself.
   override func menu(for event: NSEvent) -> NSMenu? {
     guard tool == .select, imageRect.contains(convert(event.locationInWindow, from: nil)), let index = hit(point(event))
     else { return nil }
@@ -477,7 +477,7 @@ extension DrawingView: NSTextFieldDelegate {
     needsDisplay = true
     changed?()
   }
-  /// Přerušovaný obdélník a číselný odznak; obojí zůstává uvnitř ořezu.
+  /// Dashed rectangle and number badge; both stay inside the crop.
   func paintElement(_ mark: Mark) {
     let rect = mark.bounds.intersection(viewport)
     guard !rect.isNull else { return }
@@ -489,7 +489,7 @@ extension DrawingView: NSTextFieldDelegate {
     guard let number = mark.element?.number else { return }
     paintBadge(number, at: NSPoint(x: rect.minX, y: rect.maxY), mark: mark)
   }
-  /// Kruhový odznak s číslem anotace, vždy celý uvnitř ořezu.
+  /// Round badge with the annotation number, always fully inside the crop.
   func paintBadge(_ number: Int, at anchor: NSPoint, mark: Mark) {
     let size = badgeSize(mark)
     let x = max(viewport.minX + size / 2, min(viewport.maxX - size / 2, anchor.x))
@@ -507,7 +507,7 @@ extension DrawingView: NSTextFieldDelegate {
     let text = label.size(withAttributes: attributes)
     label.draw(at: NSPoint(x: badge.midX - text.width / 2, y: badge.midY - text.height / 2), withAttributes: attributes)
   }
-  /// Střed a velikost čísla v kroužku v souřadnicích obrázku (stejně jako paintBadge, před otočením).
+  /// Center and size of the circled number in image coordinates (same as paintBadge, before rotation).
   func badgeCircle(_ mark: Mark) -> (center: NSPoint, size: CGFloat)? {
     guard let number = mark.noteNumber, number > 0 else { return nil }
     let anchor: NSPoint
@@ -525,7 +525,7 @@ extension DrawingView: NSTextFieldDelegate {
         y: max(viewport.minY + size / 2, min(viewport.maxY - size / 2, anchor.y))), size
     )
   }
-  /// Anotace, jejíž číslo v kroužku leží pod bodem (horní první); jen viditelná čísla uvnitř ořezu.
+  /// Annotation whose circled number is under the point (topmost first); only visible numbers inside the crop.
   func badgeHit(_ p: NSPoint) -> Int? {
     return marks.indices.reversed().first { i in
       guard i != editingIndex, let circle = badgeCircle(marks[i]),
@@ -535,7 +535,7 @@ extension DrawingView: NSTextFieldDelegate {
       return hypot(local.x - circle.center.x, local.y - circle.center.y) <= circle.size / 2
     }
   }
-  /// Cíl kliknutí nebo najetí na číslo: jen nástroj Výběr, mimo editaci textu a mimo úchyty transformace vybrané anotace.
+  /// Target of a click or hover on a number: Select tool only, not while editing text and not on the selected annotation's transform handles.
   func badgeTarget(for event: NSEvent) -> Int? {
     let p = convert(event.locationInWindow, from: nil)
     guard tool == .select, editingIndex == nil, noteBox == nil, imageRect.contains(p) else { return nil }
@@ -547,7 +547,7 @@ extension DrawingView: NSTextFieldDelegate {
     return badgeHit(imagePoint(p))
   }
   func updateBadgeHover(_ event: NSEvent) { setBadgeHover(badgeTarget(for: event)) }
-  /// Zvýraznění, ruka a komentář v tooltipu.
+  /// Highlight, hand cursor and the comment in a tooltip.
   func setBadgeHover(_ index: Int?) {
     let text = index.map { marks[$0].noteText }
     guard index != hoverBadge || (text ?? "") != (toolTip ?? "") else { return }
@@ -561,7 +561,7 @@ extension DrawingView: NSTextFieldDelegate {
       window?.invalidateCursorRects(for: self)
     }
   }
-  /// Prstenec kolem čísla pod kurzorem; jen v editoru, do exportu se nekreslí.
+  /// Ring around the number under the cursor; only in the editor, not drawn into the export.
   func paintBadgeHalo(_ mark: Mark) {
     guard let circle = badgeCircle(mark) else { return }
     NSGraphicsContext.saveGraphicsState()

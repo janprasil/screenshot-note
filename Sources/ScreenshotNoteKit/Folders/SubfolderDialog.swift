@@ -6,7 +6,7 @@ extension Composer {
       subfolderLink.isHidden = true
       return
     }
-    // Starší server strom neposílá; složka jen v cloudu nemá místní adresáře.
+    // An older server does not send the tree; a cloud-only folder has no local directories.
     let supported = topic.cloudFolderID != nil ? topic.subfolders != nil : topic.savesLocally
     let choices = supported ? subfolderChoices(topic) : []
     if let key = draft.subfolder, !choices.contains(where: { $0.key == key }) { draft.subfolder = nil }
@@ -41,7 +41,7 @@ extension Composer {
       title: L("folders.subfolders.newSubfolderEllipsis"), action: #selector(newSubfolder), keyEquivalent: "")
     create.target = self
     create.image = NSImage(systemSymbolName: "folder.badge.plus", accessibilityDescription: nil)
-    // Strukturu týmové složky spravuje vlastník nebo správce.
+    // The owner or an admin manages the structure of a team folder.
     create.isEnabled = topic.canManageCloudFolder
     if !create.isEnabled { create.toolTip = L("common.onlyTeamOwnersAdmins") }
     menu.addItem(create)
@@ -52,7 +52,7 @@ extension Composer {
     if let topic = draft.topic { LastSubfolder.set(topic, draft.subfolder) }
     refreshSubfolder()
   }
-  /// Dialog nové podsložky: název a umístění (kořen nebo podsložka první úrovně).
+  /// New subfolder dialog: name and location (root or a first-level subfolder).
   func subfolderAlert(_ topic: Topic) -> (NSAlert, NSTextField, NSPopUpButton, [SubfolderChoice]) {
     let parents = subfolderChoices(topic).filter { $0.depth == 0 }
     let alert = NSAlert()
@@ -65,7 +65,7 @@ extension Composer {
     let field = NSTextField(frame: NSRect(x: 0, y: 68, width: 300, height: 24))
     field.placeholderString = L("folders.subfolders.subfolderName")
     view.addSubview(field)
-    // Chyba názvu přímo pod polem, Vytvořit jde jen s platným názvem.
+    // Name error right under the field; Create works only with a valid name.
     let error = NSTextField(wrappingLabelWithString: "")
     error.frame = NSRect(x: 0, y: 32, width: 300, height: 32)
     error.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
@@ -74,7 +74,7 @@ extension Composer {
     let parent = NSPopUpButton(frame: NSRect(x: -2, y: 0, width: 304, height: 26))
     parent.addItem(withTitle: L("folders.subfolders.folderRoot"))
     for choice in parents { parent.addItem(withTitle: LF("folders.subfolders.inSubfolder", choice.name)) }
-    // Vnořit jde jen do první úrovně; vybraná podsložka je předvolená.
+    // Nesting only into the first level; the selected subfolder is preselected.
     let current = draft.subfolder.flatMap { key in subfolderChoices(topic).first { $0.key == key } }.flatMap {
       $0.parent ?? $0.key
     }
@@ -92,7 +92,7 @@ extension Composer {
     check.update()
     return (alert, field, parent, parents)
   }
-  /// Důvod, proč název nejde použít; prázdný název jen vypne tlačítko.
+  /// Why the name cannot be used; an empty name only disables the button.
   func subfolderNameProblem(_ raw: String, topic: Topic, parentKey: String?) -> String? {
     let name = cleanSubfolderName(raw)
     if name.isEmpty { return "" }
@@ -122,7 +122,7 @@ extension Composer {
     window.makeKeyAndOrderFront(nil)
     let name = cleanSubfolderName(field.stringValue)
     let parentKey = parent.indexOfSelectedItem > 0 ? parents[parent.indexOfSelectedItem - 1].key : nil
-    // Seznam podsložek se mohl během dialogu změnit (synchronizace), proto kontrola znovu.
+    // The subfolder list may have changed during the dialog (sync), so check again.
     if let problem = subfolderNameProblem(name, topic: topic, parentKey: parentKey) {
       showError(
         problem.isEmpty
@@ -157,7 +157,7 @@ extension Composer {
   }
 }
 
-/// Živá kontrola názvu v dialogu nové podsložky.
+/// Live name check in the new subfolder dialog.
 final class SubfolderNameCheck: NSObject {
   let field: NSTextField, parent: NSPopUpButton, error: NSTextField, create: NSButton, problem: (String, Int) -> String?
   init(

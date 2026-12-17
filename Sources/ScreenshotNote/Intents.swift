@@ -1,7 +1,7 @@
 import AppIntents
 import ScreenshotNoteKit
 
-// Metadata akcí generuje build.sh (appintentsmetadataprocessor) jen z tohoto modulu.
+// build.sh (appintentsmetadataprocessor) generates the action metadata from this module only.
 // Texts are Localizable.strings keys in English (Apple convention); the system translates them from the bundle.
 
 struct FolderEntity: AppEntity {
@@ -60,7 +60,7 @@ struct CaptureFullScreenIntent: AppIntent {
   }
 }
 
-/// Délky záznamu; horní mez odpovídá RecordingLimits.maxDuration.
+/// Recording lengths; the upper bound matches RecordingLimits.maxDuration.
 enum RecordingLength: Int, AppEnum {
   case s5 = 5
   case s10 = 10

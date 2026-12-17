@@ -42,7 +42,7 @@ final class AboutController: NSObject {
     body.textColor = AppPalette.secondary
     body.alignment = .center
     view.addSubview(body)
-    // Tři body jako jeden blok uprostřed: ikony v jednom sloupci, texty zarovnané vlevo.
+    // Three points as one centered block: icons in one column, texts aligned left.
     let points = [
       ("folder", L("app.about.filesMac")), ("doc.plaintext", L("app.about.openMarkdownFormat")),
       ("photo.on.rectangle", L("app.about.notesEveryScreenshot")),
@@ -78,7 +78,7 @@ final class AboutController: NSObject {
     presentAppWindow(panel)
   }
   @objc func close() { window?.orderOut(nil) }
-  // Soubor s licencemi skládá build.sh; bez něj (vývojový běh) zůstane stránka licencí na webu.
+  // build.sh assembles the licenses file; without it (development run) the licenses page on the web is used.
   @objc func openLicences() {
     if let file = Bundle.main.url(forResource: "THIRD-PARTY-NOTICES", withExtension: "txt") {
       NSWorkspace.shared.open(file)

@@ -42,14 +42,14 @@ extension AppDelegate {
         menu.addItem(update)
       }
       if symbol == "icloud" {
-        // Odložené položky fronty jsou vidět i bez otevřeného okna cloudu.
+        // Parked queue items are visible even without the cloud window open.
         let parked = NSMenuItem(
           title: L("app.menu.setAsideCloudItems"), action: #selector(openParked), keyEquivalent: "")
         parked.target = self
         parked.image = menuIcon("exclamationmark.icloud")
         parkedEntry = parked
         menu.addItem(parked)
-        // Pozastavená synchronizace s důvodem; klik ukáže dialog s řešením.
+        // Paused sync with the reason; a click shows the dialog with the fix.
         let paused = NSMenuItem(title: "", action: #selector(openSyncBlock), keyEquivalent: "")
         paused.target = self
         let pausedIcon = NSImage(systemSymbolName: "exclamationmark.icloud.fill", accessibilityDescription: nil)?
@@ -77,7 +77,7 @@ extension AppDelegate {
         menu.addItem(unsaved)
       }
     }
-    // Staging a lokální build mají nahoře v menu řádek s prostředím, ať je poznat od produkce.
+    // Staging and local builds have an environment line at the top of the menu, so they can be told from production.
     if let label = AppEnvironment.current.label {
       let environment = NSMenuItem(title: label.uppercased(), action: nil, keyEquivalent: "")
       environment.isEnabled = false
@@ -90,7 +90,7 @@ extension AppDelegate {
   }
   @objc func area() { capture(full: false) }
   @objc func full() { capture(full: true) }
-  /// Menu bar: Zastavit záznam (jen během záznamu) a Nahrát video, které otevře nastavení záznamu.
+  /// Menu bar: Stop recording (only while recording) and Record video, which opens the recording setup.
   func addRecordingItems(to menu: NSMenu) {
     let stop = NSMenuItem(title: L("common.stopRecording"), action: #selector(stopRecording), keyEquivalent: "")
     stop.target = self
@@ -148,7 +148,7 @@ extension AppDelegate {
       let submenu = NSMenu(title: L("common.configurations"))
       submenu.autoenablesItems = false
       for configuration in configurations {
-        // Týmová složka má tým v názvu; podtitul říká, kde se ukládá.
+        // A team folder has the team in its name; the subtitle says where it saves.
         let child = NSMenuItem(
           title: configuration.cloudTeam == true ? configuration.name : configuration.displayName,
           action: #selector(openFolder(_:)), keyEquivalent: "")

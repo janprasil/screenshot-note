@@ -145,7 +145,7 @@ final class MarkdownEditor: ModalDialog {
     guard runModal(export: "comment") else { return nil }
     return accepted ? text.string : nil
   }
-  /// Editor s více záložkami, třeba šablona relace a šablona souboru.
+  /// Editor with several tabs, e.g. the session template and the file template.
   func run(
     title: String, tabs: [(title: String, text: String, hint: String)], selected: Int = 0, apply: String? = nil,
     present: Bool = true
@@ -153,7 +153,7 @@ final class MarkdownEditor: ModalDialog {
     self.tabs = tabs
     selectedTab = selected
     build(tabs[selected].text, title: title, hint: tabs[selected].hint, apply: apply, present: present)
-    // Záložky pod nadpisem: text s podtržením vybrané, linka přes celou šířku.
+    // Tabs under the heading: text with the selected one underlined, a line across the full width.
     let strip = NSView(frame: NSRect(x: 28, y: 540, width: 744, height: 34))
     strip.autoresizingMask = [.width, .minYMargin]
     window.contentView!.addSubview(strip)
@@ -194,7 +194,7 @@ final class MarkdownEditor: ModalDialog {
     window.makeFirstResponder(text)
   }
   private var tabLine: DesignSurface?
-  /// Vybraná záložka: zvýrazněný text a čára pod ní.
+  /// Selected tab: highlighted text and a line under it.
   private func markTab(_ index: Int) {
     for (i, button) in tabButtons.enumerated() {
       button.tabInk = i == index ? AppPalette.accent : AppPalette.secondary
@@ -211,7 +211,7 @@ final class MarkdownEditor: ModalDialog {
     makeWindow(width: 800, height: 640, style: .resizable)
     window.title = L("common.comment")
     window.minSize = NSSize(width: 650, height: 460)
-    // Se záložkami je pod nadpisem řada záložek; obsah se posune níž.
+    // With tabs there is a row of tabs under the heading; the content moves down.
     let shift: CGFloat = tabs.isEmpty ? 0 : 40
     let view = installDesignRoot(window, headerHeight: 154 + shift, showClose: false)
     let heading = designLabel(

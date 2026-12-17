@@ -231,13 +231,9 @@ extension AppDelegate {
       if let root = FolderDialogs.cloudRoot, fm.fileExists(atPath: root.path) {
         try FolderDialogs.assign([topic], root: root, folders: .shared)
       } else {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.canCreateDirectories = true
-        panel.prompt = L("Vybrat")
-        panel.message = LF("Vyber místní adresář pro cloudovou složku „%@“.", topic.displayName)
-        guard panel.runModal() == .OK, let url = panel.url else { return nil }
+        guard
+          let url = chooseDirectory(message: LF("Vyber místní adresář pro cloudovou složku „%@“.", topic.displayName))
+        else { return nil }
         try CloudFolders.shared.setFolder(topic, path: url.path)
       }
     } catch {

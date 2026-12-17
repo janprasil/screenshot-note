@@ -572,14 +572,10 @@ final class CloudSettings: NSObject, NSWindowDelegate {
   }
   @objc private func chooseRoot() {
     guard let window else { return }
-    let panel = NSOpenPanel()
-    panel.canChooseDirectories = true
-    panel.canChooseFiles = false
-    panel.canCreateDirectories = true
-    panel.prompt = L("Vybrat")
-    panel.message = L(
-      "V této složce se vytvoří podsložky pojmenované podle cloudových složek. Nové cloudové složky se sem uloží samy; změníš to ve Složkách v menu ⋯."
-    )
+    let panel = directoryPanel(
+      message: L(
+        "V této složce se vytvoří podsložky pojmenované podle cloudových složek. Nové cloudové složky se sem uloží samy; změníš to ve Složkách v menu ⋯."
+      ))
     panel.beginSheetModal(for: window) { [weak self] response in
       guard let self, response == .OK, let url = panel.url, self.setup != nil else { return }
       self.setup?.root = url
@@ -656,8 +652,10 @@ final class CloudSettings: NSObject, NSWindowDelegate {
       if !chosen.isEmpty, samePairing() { await FolderDialogs.move(chosen, confirm: false, pairing: pairing.id) }
     }
   }
+  /// Pop of the hero icon with confetti; Reduce Motion skips both.
   private func celebrate() {
-    guard !isExportingDesign, let layer = window?.contentView?.layer, let heroLayer = hero.layer else { return }
+    guard let layer = window?.contentView?.layer, let heroLayer = hero.layer, ScreenshotNoteKit.celebrate(in: layer)
+    else { return }
     let pop = CAKeyframeAnimation(keyPath: "transform.scale")
     pop.values = [0.4, 1.25, 0.95, 1]
     pop.keyTimes = [0, 0.45, 0.75, 1]
@@ -665,62 +663,15 @@ final class CloudSettings: NSObject, NSWindowDelegate {
     heroLayer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
     heroLayer.position = CGPoint(x: hero.frame.midX, y: hero.frame.midY)
     heroLayer.add(pop, forKey: "pop")
-    let emitter = CAEmitterLayer()
-    emitter.emitterPosition = CGPoint(x: layer.bounds.midX, y: layer.bounds.maxY + 10)
-    emitter.emitterShape = .line
-    emitter.emitterSize = CGSize(width: layer.bounds.width, height: 1)
-    let colors: [NSColor] = [.systemGreen, .systemYellow, .systemPink, .systemBlue, .systemOrange, AppPalette.accent]
-    emitter.emitterCells = colors.map { color in
-      let cell = CAEmitterCell()
-      cell.birthRate = 9
-      cell.lifetime = 4
-      cell.velocity = 160
-      cell.velocityRange = 60
-      cell.emissionLongitude = -.pi / 2
-      cell.emissionRange = .pi / 5
-      cell.spin = 3
-      cell.spinRange = 5
-      cell.yAcceleration = -180
-      cell.scale = 0.6
-      cell.scaleRange = 0.3
-      cell.color = color.cgColor
-      cell.contents = confettiPiece()
-      return cell
-    }
-    layer.addSublayer(emitter)
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { emitter.birthRate = 0 }
-    DispatchQueue.main.asyncAfter(deadline: .now() + 5) { emitter.removeFromSuperlayer() }
-  }
-  private func confettiPiece() -> CGImage? {
-    let size = CGSize(width: 12, height: 7)
-    guard
-      let ctx = CGContext(
-        data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8, bytesPerRow: 0,
-        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-    else { return nil }
-    ctx.setFillColor(NSColor.white.cgColor)
-    ctx.fill(CGRect(origin: .zero, size: size))
-    return ctx.makeImage()
   }
   @objc private func connect() {
     window?.makeFirstResponder(nil)
     Task { @MainActor in
-      do {
-        // Nové párování po odvolání: staré pověření zmizí, složky a fronta zůstávají.
-        if library.needsRepair { try library.forgetConnection() }
-        try await library.startPairing(endpoint: library.endpoint, name: Host.current().localizedName ?? "Mac")
-        openBrowser()
-      } catch {
-        library.lastError = (error as? CloudFailure)?.message ?? L("Připojení se nezdařilo. Zkus to později znovu.")
-      }
+      await library.connectThisMac()
       refresh()
     }
   }
-  @objc private func openBrowser() {
-    guard let c = library.connection, let endpoint = CloudEndpoint(c.endpoint) else { return }
-    let url = c.ownerID == nil ? CloudLibrary.browserURL(c) : endpoint.path("/library")
-    if let url { NSWorkspace.shared.open(url) }
-  }
+  @objc private func openBrowser() { library.openInBrowser() }
   @objc private func openPlan() { if let url = SyncBlockNotice.planURL(library) { NSWorkspace.shared.open(url) } }
   @objc private func disconnect() { _ = disconnectMac() }
   /// Odpojí Mac a cloudové složky převede na lokální; volá i dialog Používat jen lokálně. Vrací chybu.
@@ -743,11 +694,7 @@ final class CloudSettings: NSObject, NSWindowDelegate {
   }
   @objc private func cancelPending() {
     Task { @MainActor in
-      do { try await library.cancelPairing() } catch {
-        library.lastError =
-          (error as? CloudFailure)?.message
-          ?? L("Párování nelze zrušit. Můžeš zapomenout místní připojení; nedokončené párování vyprší.")
-      }
+      await library.cancelPendingPairing()
       refresh()
     }
   }

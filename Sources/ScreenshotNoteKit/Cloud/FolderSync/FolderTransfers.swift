@@ -549,15 +549,12 @@ enum FolderDialogs {
     var mapped = false
     switch answer.choice {
     case 0:
-      let panel = NSOpenPanel()
-      panel.canChooseDirectories = true
-      panel.canChooseFiles = false
-      panel.canCreateDirectories = true
-      panel.prompt = L("Vybrat")
-      panel.message = L(
-        "V této složce se vytvoří podsložky pojmenované podle cloudových složek. Nové cloudové složky se sem uloží samy; změníš to ve Složkách v menu ⋯."
-      )
-      guard panel.runModal() == .OK, let root = panel.url else { break }
+      guard
+        let root = chooseDirectory(
+          message: L(
+            "V této složce se vytvoří podsložky pojmenované podle cloudových složek. Nové cloudové složky se sem uloží samy; změníš to ve Složkách v menu ⋯."
+          ))
+      else { break }
       do {
         try assign(unmapped, root: root, folders: folders)
         mapped = true
@@ -565,13 +562,9 @@ enum FolderDialogs {
       } catch { showError(error.localizedDescription) }
     case 1:
       for topic in unmapped {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.canCreateDirectories = true
-        panel.prompt = L("Vybrat")
-        panel.message = LF("Vyber místní adresář pro cloudovou složku „%@“.", topic.displayName)
-        guard panel.runModal() == .OK, let url = panel.url else { continue }
+        guard
+          let url = chooseDirectory(message: LF("Vyber místní adresář pro cloudovou složku „%@“.", topic.displayName))
+        else { continue }
         do {
           try folders.setFolder(topic, path: url.path)
           mapped = true
@@ -664,14 +657,11 @@ enum FolderDialogs {
           try fm.createDirectory(at: topic.destination, withIntermediateDirectories: true)
         }
       case .alertSecondButtonReturn:
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.canCreateDirectories = true
-        panel.prompt = L("Vybrat")
-        panel.message = LF("Vyber místní adresář pro složku „%@“.", topic.displayName)
-        panel.directoryURL = topic.destination.deletingLastPathComponent()
-        guard panel.runModal() == .OK, let url = panel.url else { return nil }
+        guard
+          let url = chooseDirectory(
+            message: LF("Vyber místní adresář pro složku „%@“.", topic.displayName),
+            start: topic.destination.deletingLastPathComponent())
+        else { return nil }
         if cloud { try folders.relocate(topic, path: url.path) } else { try Topics.relocateLocal(topic, to: url) }
       case .alertThirdButtonReturn where cloud: try folders.detach(topic)
       default: return nil
@@ -870,13 +860,8 @@ enum FolderDialogs {
     alert.addButton(withTitle: L("Vybrat složku…"))
     alert.addButton(withTitle: L("Zrušit"))
     guard alert.runModal() == .alertFirstButtonReturn else { return nil }
-    let panel = NSOpenPanel()
-    panel.canChooseDirectories = true
-    panel.canChooseFiles = false
-    panel.canCreateDirectories = true
-    panel.prompt = L("Vybrat")
-    panel.message = LF("Vyber místní adresář pro cloudovou složku „%@“.", topic.displayName)
-    guard panel.runModal() == .OK, let url = panel.url else { return nil }
+    guard let url = chooseDirectory(message: LF("Vyber místní adresář pro cloudovou složku „%@“.", topic.displayName))
+    else { return nil }
     do { try folders.setFolder(topic, path: url.path) } catch {
       showError(error.localizedDescription)
       return nil
@@ -928,14 +913,12 @@ enum FolderDialogs {
           try library.retryParked(item)
           Task { @MainActor in await library.sync() }
         case "save":
-          let panel = NSOpenPanel()
-          panel.canChooseDirectories = true
-          panel.canChooseFiles = false
-          panel.canCreateDirectories = true
-          panel.prompt = L("Uložit sem")
-          panel.message = L("Vyber místní adresář; relace se do něj uloží jako Markdown se snímky.")
-          if let local = Topics.local.first(where: \.savesLocally) { panel.directoryURL = local.destination }
-          guard panel.runModal() == .OK, let url = panel.url else { continue }
+          guard
+            let url = chooseDirectory(
+              prompt: L("Uložit sem"),
+              message: L("Vyber místní adresář; relace se do něj uloží jako Markdown se snímky."),
+              start: Topics.local.first(where: \.savesLocally)?.destination)
+          else { continue }
           NSWorkspace.shared.activateFileViewerSelecting([try library.saveParkedLocally(item, to: url)])
         default:
           let confirm = NSAlert()

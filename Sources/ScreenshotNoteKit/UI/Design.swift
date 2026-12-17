@@ -256,6 +256,47 @@ func animateDesign(_ block: () -> Void) {
     block()
   }
 }
+/// Short confetti from the top edge of `layer`; false = skipped (Reduce Motion or design export).
+@discardableResult func celebrate(
+  in layer: CALayer, reduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+) -> Bool {
+  guard !isExportingDesign, !reduceMotion else { return false }
+  let emitter = CAEmitterLayer()
+  emitter.emitterPosition = CGPoint(x: layer.bounds.midX, y: layer.bounds.maxY + 10)
+  emitter.emitterShape = .line
+  emitter.emitterSize = CGSize(width: layer.bounds.width, height: 1)
+  let piece: CGImage? = {
+    let ctx = CGContext(
+      data: nil, width: 12, height: 7, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    ctx?.setFillColor(NSColor.white.cgColor)
+    ctx?.fill(CGRect(x: 0, y: 0, width: 12, height: 7))
+    return ctx?.makeImage()
+  }()
+  emitter.emitterCells = [
+    NSColor.systemGreen, .systemYellow, .systemPink, .systemBlue, .systemOrange, AppPalette.accent,
+  ].map { color in
+    let cell = CAEmitterCell()
+    cell.birthRate = 9
+    cell.lifetime = 4
+    cell.velocity = 160
+    cell.velocityRange = 60
+    cell.emissionLongitude = -.pi / 2
+    cell.emissionRange = .pi / 5
+    cell.spin = 3
+    cell.spinRange = 5
+    cell.yAcceleration = -180
+    cell.scale = 0.6
+    cell.scaleRange = 0.3
+    cell.color = color.cgColor
+    cell.contents = piece
+    return cell
+  }
+  layer.addSublayer(emitter)
+  DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { emitter.birthRate = 0 }
+  DispatchQueue.main.asyncAfter(deadline: .now() + 5) { emitter.removeFromSuperlayer() }
+  return true
+}
 final class DesignTopicRow: NSTableRowView {
   // Vybraný řádek má světlé pozadí; text a ikony zůstávají v běžných barvách.
   override var isEmphasized: Bool {

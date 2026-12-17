@@ -621,14 +621,11 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
     menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
   }
   @objc func chooseCloudRoot() {
-    let panel = NSOpenPanel()
-    panel.canChooseDirectories = true
-    panel.canChooseFiles = false
-    panel.canCreateDirectories = true
-    panel.prompt = L("Vybrat")
-    panel.message = L("V této složce se vytvoří podsložky pojmenované podle cloudových složek.")
-    panel.directoryURL = FolderDialogs.cloudRoot
-    guard panel.runModal() == .OK, let url = panel.url else { return }
+    guard
+      let url = chooseDirectory(
+        message: L("V této složce se vytvoří podsložky pojmenované podle cloudových složek."),
+        start: FolderDialogs.cloudRoot)
+    else { return }
     do { try Topics.validateParent(url, among: Topics.all) } catch {
       showError(error.localizedDescription)
       return
@@ -1462,12 +1459,8 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
     }
   }
   @objc func chooseFolder() {
-    let panel = NSOpenPanel()
-    panel.canChooseDirectories = true
-    panel.canChooseFiles = false
-    panel.canCreateDirectories = true
-    if !folder.stringValue.isEmpty { panel.directoryURL = URL(fileURLWithPath: folder.stringValue) }
-    if panel.runModal() == .OK, let url = panel.url { folder.stringValue = url.path }
+    let start = folder.stringValue.isEmpty ? nil : URL(fileURLWithPath: folder.stringValue)
+    if let url = chooseDirectory(prompt: nil, start: start) { folder.stringValue = url.path }
   }
   @objc func editTemplate() {
     let sessionError = L("Šablona musí obsahovat {title}, {screenshots} a {text}.")

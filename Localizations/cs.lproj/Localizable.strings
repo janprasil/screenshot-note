@@ -70,7 +70,7 @@
 "app.backNote" = "Zpět k poznámce";
 "app.draftNoteCannotSaved" = "Rozpracovanou poznámku nejde uložit.";
 "app.quitAnyway" = "Přesto ukončit";
-"app.unsavedNotePreviousRun" = "Neuložená poznámka z minulého spuštění byla obnovena. Otevřeš ji v menu Otevřít relaci.";
+"app.unsavedNotePreviousRun" = "Neuložená poznámka z minulého spuštění byla obnovena. Otevřeš ji v menu Neuložené relace.";
 
 /* app.about: About.swift */
 "app.about.filesMac" = "Soubory na vašem Macu";
@@ -166,6 +166,8 @@
 /* capture.quick: QuickCapture.swift */
 "capture.quick.openIphoneShotsNew" = "Snímky z iPhonu můžeš otevřít jako novou relaci, nebo počkat a zkusit to později z menu Neuložené relace.";
 "capture.quick.openNewSession" = "Otevřít jako novou relaci";
+"capture.quick.deleteAllUnsavedConfirm" = "Smazat všechny neuložené relace?";
+"capture.quick.deleteUnsavedTrashInfo" = "Snímky se přesunou do Koše, odkud je ještě obnovíte.";
 "capture.quick.saveDiscardCurrentDraft" = "Nejdřív ulož nebo zahoď rozpracovanou poznámku.";
 "capture.quick.screenshotCouldntAddedSession" = "Snímek se nepodařilo přidat do relace.";
 "capture.quick.screenshotsNotSetAside" = "Snímky se nepodařilo bezpečně odložit (%@). Zkopíruj si je ze složky %@.";
@@ -488,6 +490,7 @@
 "common.createNewNote" = "Vytvořit novou poznámku.";
 "common.defaultFolder" = "Výchozí složka";
 "common.delete" = "Smazat";
+"common.deleteAll" = "Smazat vše";
 "common.discard" = "Zahodit";
 "common.done" = "Hotovo";
 "common.eachChromeScreenshotUploads" = "Ke každému snímku z Chromu se nahraje adresa a titulek stránky, konzole, seznam requestů (HAR) a mapa prvků s texty podle nastavení. Cookies a autorizační hlavičky se skrývají vždy. Přílohy uvidí všichni členové složky na webu a v MCP.";
@@ -529,6 +532,7 @@
 "common.screenshotNote" = "Poznámka ke snímku";
 "common.screenshotNoteTakesOver" = "Screenshot Note převezme ⇧⌘4, ⇧⌘3 a ⇧⌘5 a systémové zkratky pro snímky vypne.";
 "common.section" = "Část %ld";
+"common.search" = "Hledat";
 "common.selectedArea" = "Vybraná oblast";
 "common.selectedFoldersUploadedCloud" = "Vybrané složky se nahrají do cloudu a budou dostupné na webu i dalších zařízeních. U shodných názvů vybereš sloučení nebo přejmenování. Místní soubory zůstanou zachované.";
 "common.sessionTemplate" = "Šablona relace";

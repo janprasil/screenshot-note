@@ -4,14 +4,38 @@ struct SessionChoice {
   var title: String
   var detail: String
   var images: [URL] = []
+  /// Searchable texts by priority (title, note, image notes, annotation notes).
+  /// Empty = always shown (New session).
+  var search: [String] = []
+}
+/// Rows matching every word of the query (case and diacritics ignored), best first:
+/// a word found in an earlier field ranks higher, ties keep the list order, always-shown rows stay on top.
+func sessionSearch(_ choices: [SessionChoice], query: String) -> [Int] {
+  func fold(_ value: String) -> String {
+    value.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+  }
+  let words = fold(query).split(whereSeparator: \.isWhitespace).map(String.init)
+  guard !words.isEmpty else { return Array(choices.indices) }
+  return choices.indices.compactMap { i -> (rank: Int, index: Int)? in
+    let fields = choices[i].search.map(fold)
+    if fields.isEmpty { return (-1, i) }
+    guard words.allSatisfy({ word in fields.contains { $0.contains(word) } }) else { return nil }
+    return (fields.firstIndex { field in words.contains { field.contains($0) } }!, i)
+  }.sorted { ($0.rank, $0.index) < ($1.rank, $1.index) }.map(\.index)
 }
 final class ChoiceRow: AppButton {
   override var isFlipped: Bool { false }
   override func hitTest(_ point: NSPoint) -> NSView? { bounds.contains(convert(point, from: superview)) ? self : nil }
 }
 final class SessionChoiceDialog: ModalDialog {
+  enum Deletion: Equatable { case one(Int), all }
   var selected: Int?
+  /// Rows get a delete button and the footer "Delete all"; the caller reads `deletion` when `run` returns nil.
+  var deletable = false
+  var deletion: Deletion?
   var choices: [SessionChoice] = []
+  private var scroll: NSScrollView?
+  private var current = 0
   func run(title: String, choices: [SessionChoice], current: Int = 0) -> Int? {
     self.choices = choices
     let heights = choices.map { CGFloat($0.images.isEmpty ? 78 : 154) }
@@ -19,17 +43,56 @@ final class SessionChoiceDialog: ModalDialog {
     let panelHeight = contentHeight + 174
     makeWindow(width: 680, height: panelHeight)
     let view = installDesignRoot(window, headerHeight: 88, showClose: false)
+    let searchable = choices.contains { !$0.search.isEmpty }
     view.addSubview(
-      designLabel(title, NSRect(x: 28, y: panelHeight - 60, width: 624, height: 32), size: 23, weight: .semibold))
+      designLabel(
+        title, NSRect(x: 28, y: panelHeight - 60, width: searchable ? 360 : 624, height: 32), size: 23,
+        weight: .semibold))
+    if searchable {
+      let search = NSSearchField(frame: NSRect(x: 400, y: panelHeight - 58, width: 252, height: 28))
+      search.placeholderString = L("common.search")
+      search.sendsSearchStringImmediately = true
+      search.target = self
+      search.action = #selector(filter(_:))
+      view.addSubview(search)
+      window.initialFirstResponder = search
+    }
     let scroll = NSScrollView(frame: NSRect(x: 20, y: 76, width: 640, height: contentHeight))
     scroll.hasVerticalScroller = true
     scroll.autohidesScrollers = true
     scroll.drawsBackground = false
+    self.scroll = scroll
+    self.current = current
+    fill(Array(choices.indices))
+    view.addSubview(scroll)
+    let cancel = styledButton(
+      L("common.cancel"), role: .quiet, frame: NSRect(x: 28, y: 22, width: 100, height: 34), target: self,
+      action: #selector(cancel))
+    cancel.keyEquivalent = "\u{1b}"
+    view.addSubview(cancel)
+    if deletable {
+      view.addSubview(
+        styledButton(
+          L("common.deleteAll"), symbol: "trash", role: .quiet, frame: NSRect(x: 492, y: 22, width: 160, height: 34),
+          target: self, action: #selector(deleteAll)))
+    }
+    presentScreenshotPanel(window)
+    guard runModal(export: choices.contains { !$0.images.isEmpty } ? "session-picker" : "configuration-picker") else {
+      return nil
+    }
+    return selected
+  }
+  @objc func filter(_ sender: NSSearchField) { fill(sessionSearch(choices, query: sender.stringValue)) }
+  /// Lays out the given rows (indexes into `choices`); the buttons keep the original index as their tag.
+  private func fill(_ visible: [Int]) {
+    guard let scroll else { return }
+    let heights = visible.map { CGFloat(choices[$0].images.isEmpty ? 78 : 154) }
     let total = max(scroll.contentSize.height, heights.reduce(0, +))
     let document = NSView(frame: NSRect(x: 0, y: 0, width: 620, height: total))
     var top = total
-    for (i, choice) in choices.enumerated() {
-      let height = heights[i]
+    for (position, i) in visible.enumerated() {
+      let choice = choices[i]
+      let height = heights[position]
       top -= height
       let row = ChoiceRow(title: "", target: self, action: #selector(choose(_:)))
       row.frame = NSRect(x: 4, y: top + 4, width: 612, height: height - 8)
@@ -58,20 +121,27 @@ final class SessionChoiceDialog: ModalDialog {
         }
       }
       document.addSubview(row)
+      // A sibling above the row, not a child: ChoiceRow takes every click inside its bounds.
+      if deletable {
+        let trash = styledButton(
+          "", symbol: "trash", role: .quiet, frame: NSRect(x: 576, y: top + height - 40, width: 28, height: 28),
+          target: self, action: #selector(deleteOne(_:)))
+        trash.tag = i
+        trash.toolTip = L("common.delete")
+        trash.setAccessibilityLabel(L("common.delete") + ": " + choice.title)
+        document.addSubview(trash)
+      }
     }
     scroll.documentView = document
     document.scroll(NSPoint(x: 0, y: max(0, total - scroll.contentSize.height)))
-    view.addSubview(scroll)
-    let cancel = styledButton(
-      L("common.cancel"), role: .quiet, frame: NSRect(x: 28, y: 22, width: 100, height: 34), target: self,
-      action: #selector(cancel))
-    cancel.keyEquivalent = "\u{1b}"
-    view.addSubview(cancel)
-    presentScreenshotPanel(window)
-    guard runModal(export: choices.contains { !$0.images.isEmpty } ? "session-picker" : "configuration-picker") else {
-      return nil
-    }
-    return selected
+  }
+  @objc func deleteOne(_ sender: NSButton) {
+    deletion = .one(sender.tag)
+    NSApp.stopModal()
+  }
+  @objc func deleteAll() {
+    deletion = .all
+    NSApp.stopModal()
   }
   @objc func choose(_ sender: NSButton) {
     selected = sender.tag

@@ -174,8 +174,33 @@ func cancelAndRecoveryTests(root: URL, topic: Topic) throws {
   assert(
     (try! readDraft(storage)).images.isEmpty
       && parkedImages.allSatisfy { !fm.fileExists(atPath: storage.appendingPathComponent($0).path) })
+  // Keep for later ends in Unsaved sessions; the draft slot is empty again, an empty draft is not parked, text alone is listed.
+  let unsavedList = root.appendingPathComponent("unsaved-list")
+  try recoveryProbe.persist(unsaved, root: cancelRoot, to: storage)
+  try recoveryProbe.parkDraftInUnsaved(from: storage, into: unsavedList)
+  assert(!fm.fileExists(atPath: storage.path))
+  try recoveryProbe.parkDraftInUnsaved(from: storage, into: unsavedList)
+  let textOnly = Draft(images: [], comment: "Jen text", topic: topic)
+  try recoveryProbe.persist(textOnly, root: cancelRoot, to: storage)
+  try recoveryProbe.parkDraftInUnsaved(from: storage, into: unsavedList)
+  let listed = recoveryProbe.unsavedQuickSessions(in: unsavedList)
+  assert(
+    listed.count == 2 && listed.contains { $0.draft.title == "Neuloženo" && $0.draft.images.count == 1 }
+      && listed.contains { $0.draft.comment == "Jen text" })
+  // Search: every word must match, title beats note beats image note beats annotation note, diacritics ignored.
+  let found = [
+    SessionChoice(title: "Nová relace", detail: ""),
+    SessionChoice(title: "A", detail: "", search: ["Jiné", "", "", "přihlášení"]),
+    SessionChoice(title: "B", detail: "", search: ["Jiné", "", "Přihlášení selhalo", ""]),
+    SessionChoice(title: "C", detail: "", search: ["Přihlášení", "", "", ""]),
+    SessionChoice(title: "D", detail: "", search: ["Jiné", "prihlaseni", "", ""]),
+    SessionChoice(title: "E", detail: "", search: ["Nic", "", "", ""]),
+  ]
+  assert(sessionSearch(found, query: "PRIHLASENI") == [0, 3, 4, 2, 1])
+  assert(sessionSearch(found, query: "přihlášení selhalo") == [0, 2])
+  assert(sessionSearch(found, query: "  ") == [0, 1, 2, 3, 4, 5])
   print(
-    "PASS: cancel/close with unsaved work asks (keep/later/discard), unchanged drafts close directly, autosaved draft is recovered on next launch"
+    "PASS: cancel/close with unsaved work asks (keep/later/discard), unchanged drafts close directly, autosaved draft is recovered on next launch, kept drafts land in Unsaved sessions, session search ranks by field"
   )
 }
 

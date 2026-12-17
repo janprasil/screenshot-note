@@ -1,14 +1,14 @@
 import AppKit
 
-/// Aplikace nebo AI nástroj, ve kterém jde otevřít místní složku relace.
+/// An app or AI tool that can open a session's local folder.
 struct FolderApp: Equatable {
-  /// Běžná aplikace, nebo nová konverzace AI nad složkou (desktop přes odkaz, CLI v terminálu).
+  /// A regular app, or a new AI conversation over the folder (desktop via a link, CLI in a terminal).
   enum Kind: Equatable { case app, claudeCLI, claudeDesktop, codexDesktop, codexCLI }
   let bundleID: String
   let fallbackName: String
   var kind: Kind = .app
   var isAI: Bool { kind != .app }
-  /// Aplikace, která cíl otevře: u AI obsluha odkazu, u CLI Terminal.
+  /// The app that opens the target: for AI the link handler, for CLI Terminal.
   var url: URL? {
     switch kind {
     case .app: return NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
@@ -26,7 +26,7 @@ struct FolderApp: Equatable {
       : fallbackName
   }
   var icon: NSImage {
-    // CLI nástroje mají ikonu terminálu, desktop AI svou aplikaci.
+    // CLI tools get the terminal icon, desktop AI its own app.
     let source = (kind == .claudeCLI || kind == .codexCLI) ? OpenIn.terminal : url
     let image =
       source.map { NSWorkspace.shared.icon(forFile: $0.path) } ?? NSImage(
@@ -36,12 +36,12 @@ struct FolderApp: Equatable {
   }
 }
 
-/// Otevření složky v Obsidianu, editoru, IDE nebo Finderu; poslední volba se pamatuje.
+/// Opens a folder in Obsidian, an editor, an IDE or Finder; the last choice is remembered.
 enum OpenIn {
   static let key = "openFolderApp"
   static let finder = FolderApp(bundleID: "com.apple.finder", fallbackName: "Finder")
   static let obsidian = "md.obsidian"
-  // Pořadí nabídky i výchozí volby: Obsidian, VS Code, Cursor, další editory a IDE, terminály, Finder.
+  // Order of the menu and of the default choice: Obsidian, VS Code, Cursor, other editors and IDEs, terminals, Finder.
   static let known: [FolderApp] = [
     FolderApp(bundleID: obsidian, fallbackName: "Obsidian"),
     FolderApp(bundleID: "com.microsoft.VSCode", fallbackName: "Visual Studio Code"),
@@ -61,7 +61,7 @@ enum OpenIn {
     FolderApp(bundleID: "com.googlecode.iterm2", fallbackName: "iTerm"),
     finder,
   ]
-  // Nová prázdná konverzace AI v dané složce.
+  // A new empty AI conversation in the given folder.
   static let ai: [FolderApp] = [
     FolderApp(bundleID: "ai.claude-cli", fallbackName: L("capture.openIn.claudeCodeTerminal"), kind: .claudeCLI),
     FolderApp(bundleID: "ai.claude-desktop", fallbackName: L("capture.openIn.claudeDesktop"), kind: .claudeDesktop),
@@ -72,7 +72,7 @@ enum OpenIn {
   static var installedAI: [FolderApp] { ai.filter { $0.url != nil } }
   static var terminal: URL? { NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Terminal") }
   private static var cliPaths: [String: String?] = [:]
-  /// Cesta k CLI z přihlašovacího shellu (GUI appka nemá uživatelský PATH); výsledek se drží do konce běhu.
+  /// CLI path from the login shell (a GUI app does not have the user's PATH); the result is kept until the app quits.
   static func cliPath(_ name: String) -> String? {
     if let cached = cliPaths[name] { return cached }
     let process = Process()
@@ -92,30 +92,30 @@ enum OpenIn {
     cliPaths[name] = found
     return found
   }
-  /// Hodnota parametru odkazu (RFC 3986, i lomítko).
+  /// Link parameter value (RFC 3986, slash included).
   static func queryValue(_ value: String) -> String { uriValue(value) }
   static let aiKey = "askAIApp"
-  /// Poslední aplikace pro Otevřít v (bez AI).
+  /// Last app for Open in (without AI).
   static var current: FolderApp {
     let saved = UserDefaults.standard.string(forKey: key)
     let apps = installed
     return apps.first { $0.bundleID == saved } ?? apps.first ?? finder
   }
-  /// Poslední AI nástroj pro Zeptat se v; nil, když žádný není nainstalovaný.
+  /// Last AI tool for Ask in; nil when none is installed.
   static var currentAI: FolderApp? {
     let saved = UserDefaults.standard.string(forKey: aiKey)
     let tools = installedAI
     return tools.first { $0.bundleID == saved } ?? tools.first
   }
-  /// Aplikace a AI mají každá svou zapamatovanou volbu.
+  /// Apps and AI each have their own remembered choice.
   static func remember(_ app: FolderApp) {
     guard !isExportingDesign else { return }
     UserDefaults.standard.set(app.bundleID, forKey: app.isAI ? aiKey : key)
   }
 
-  /// Otevře složku; Obsidian umí jen trezory, `file` je Markdown vybrané relace.
+  /// Opens the folder; Obsidian only opens vaults, `file` is the Markdown of the selected session.
   static func open(_ folder: URL, file: URL?, in app: FolderApp, fail: @escaping (String) -> Void) {
-    // Chybějící složku nevytváříme, uložení ji pak řeší vlastním dialogem.
+    // A missing folder is not created; saving handles it with its own dialog.
     var isDirectory: ObjCBool = false
     guard fm.fileExists(atPath: folder.path, isDirectory: &isDirectory), isDirectory.boolValue else {
       fail(L("common.unableOpenFolder") + folder.path)
@@ -139,7 +139,7 @@ enum OpenIn {
     }
   }
 
-  /// Odkaz na prázdnou konverzaci AI v dané složce; nil u CLI bez odkazu.
+  /// Link to an empty AI conversation in the given folder; nil for a CLI without a link.
   static func aiURL(_ folder: URL, kind: FolderApp.Kind) -> URL? {
     let path = queryValue(folder.path)
     switch kind {
@@ -151,7 +151,7 @@ enum OpenIn {
     default: return nil
     }
   }
-  /// Skript pro Terminal: přejde do složky a spustí CLI (bez oprávnění k ovládání Terminalu).
+  /// Terminal script: goes to the folder and runs the CLI (no permission to control Terminal needed).
   static func terminalScript(_ folder: URL, command: String) -> String {
     let quoted = "'" + folder.path.replacingOccurrences(of: "'", with: "'\\''") + "'"
     return "#!/bin/zsh -l\ncd -- " + quoted + " && exec " + command + "\n"
@@ -161,7 +161,7 @@ enum OpenIn {
       if !NSWorkspace.shared.open(url) { fail(LF("capture.openIn.notOpen", app.name)) }
       return
     }
-    // CLI bez odkazu: jednorázový .command soubor otevřený v Terminalu.
+    // CLI without a link: a one-off .command file opened in Terminal.
     guard let terminal, let command = app.kind == .codexCLI ? cliPath("codex") : cliPath("claude") else {
       fail(LF("capture.openIn.notInstalled", app.name))
       return
@@ -177,7 +177,7 @@ enum OpenIn {
     } catch { fail(error.localizedDescription) }
   }
 
-  /// Trezory Obsidianu z jeho konfigurace (`id` → cesta).
+  /// Obsidian vaults from its config (`id` → path).
   static func obsidianVaults() -> [(id: String, path: String)] {
     let config = fm.homeDirectoryForCurrentUser.appendingPathComponent(
       "Library/Application Support/obsidian/obsidian.json")
@@ -187,7 +187,7 @@ enum OpenIn {
     else { return [] }
     return vaults.compactMap { id, value in ((value as? [String: Any])?["path"] as? String).map { (id, $0) } }
   }
-  /// Nejbližší trezor, ve kterém složka leží.
+  /// The nearest vault that contains the folder.
   static func obsidianVault(containing folder: URL, vaults: [(id: String, path: String)] = obsidianVaults()) -> (
     id: String, root: String
   )? {
@@ -198,13 +198,13 @@ enum OpenIn {
     }.max { $0.root.count < $1.root.count }
   }
   static func resolvedPath(_ url: URL) -> String { url.standardizedFileURL.resolvingSymlinksInPath().path }
-  /// Hodnota parametru odkazu Obsidianu v NFC: kóduje se vše kromě nevyhrazených znaků, i lomítko.
+  /// Obsidian link parameter value in NFC: everything except unreserved characters is encoded, slash included.
   static func uriValue(_ value: String) -> String {
     value.precomposedStringWithCanonicalMapping.addingPercentEncoding(
       withAllowedCharacters: CharacterSet(
         charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")) ?? value
   }
-  /// Odkaz na trezor; se souborem uvnitř trezoru otevře rovnou ten soubor.
+  /// Link to the vault; with a file inside the vault it opens that file directly.
   static func obsidianURL(vault: (id: String, root: String), file: URL?) -> URL? {
     var query = "vault=" + uriValue(vault.id)
     if let file {
@@ -223,13 +223,12 @@ enum OpenIn {
       return
     }
   }
-  /// Složka mimo trezor: Obsidian ji neotevře odkazem, uživatel ji přidá jako trezor sám.
-  /// Složka mimo trezor: Obsidian ji neotevře odkazem, uživatel ji přidá jako trezor sám (API na to není).
+  /// A folder outside a vault: Obsidian cannot open it by link, the user adds it as a vault themselves (there is no API for it).
   static func askObsidianVault(_ folder: URL) {
     let alert = NSAlert()
     alert.messageText = L("capture.openIn.folderNotAnyObsidian")
     alert.informativeText = L("capture.openIn.obsidianChooseOpenFolder")
-    // Cesta ke zkopírování; tlačítko dialog nezavře.
+    // Path to copy; the button does not close the dialog.
     let box = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 28))
     let path = NSTextField(string: folder.path)
     path.isEditable = false
@@ -256,7 +255,7 @@ enum OpenIn {
   }
 }
 
-/// Zkopíruje cestu a na chvíli ukáže potvrzení.
+/// Copies the path and briefly shows a confirmation.
 final class CopyPathButton: NSButton {
   var path = ""
   @objc func copyPath() {
@@ -269,9 +268,9 @@ final class CopyPathButton: NSButton {
 
 }
 
-/// Tlačítko s barevnou ikonou aplikace a názvem (AppButton by ikonu přebarvil).
+/// Button with the app's colored icon and name (AppButton would recolor the icon).
 final class AppIconButton: AppButton {
-  /// Odkaz v řádku složky: akcentová barva jako ostatní odkazy.
+  /// Link in the folder row: accent color like other links.
   var accent = false
   func fittingWidth(maximum: CGFloat) -> CGFloat {
     min(
@@ -310,7 +309,7 @@ final class AppIconButton: AppButton {
   }
 }
 
-/// Řádek návrhu: název (shoda tučně) a pod ním šedě umístění; zvýraznění přes celou šířku.
+/// Suggestion row: name (match in bold) and the location in gray below; highlight across the full width.
 final class SuggestionRow: NSView {
   var selected = false { didSet { needsDisplay = true } }
   var onHover: (() -> Void)?
@@ -328,7 +327,7 @@ final class SuggestionRow: NSView {
     }
     let text = NSMutableAttributedString(
       string: item.title, attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.labelColor])
-    // Napsaná část názvu tučně, bez ohledu na velikost písmen a diakritiku.
+    // The typed part of the name in bold, ignoring case and diacritics.
     let range = (item.title as NSString).range(
       of: query.trimmingCharacters(in: .whitespaces), options: [.caseInsensitive, .diacriticInsensitive])
     if range.location != NSNotFound, !query.isEmpty {
@@ -366,7 +365,7 @@ final class SuggestionRow: NSView {
   }
 }
 
-/// Seznam návrhů pod polem názvu; okno nepřebírá fokus, psaní zůstává v poli.
+/// Suggestion list below the name field; the window does not take focus, typing stays in the field.
 final class SuggestionList: NSObject {
   private var panel: NSPanel?
   private var rows: [SuggestionRow] = []
@@ -376,7 +375,7 @@ final class SuggestionList: NSObject {
   var isVisible: Bool { panel?.isVisible == true }
   var window: NSWindow? { panel }
   var selected: Int? { selectedIndex.flatMap { items.indices.contains($0) ? $0 : nil } }
-  // Víc než 6 návrhů se v malém panelu špatně čte; další písmeno je rychlejší než šipky.
+  // More than 6 suggestions are hard to read in a small panel; another letter is faster than the arrow keys.
   static let limit = 6, rowHeight: CGFloat = 40, padding: CGFloat = 6
 
   func show(_ items: [(title: String, detail: String?)], below field: NSView, query: String = "") {
@@ -440,13 +439,13 @@ final class SuggestionList: NSObject {
   }
 }
 
-/// Porovnání názvů relací bez ohledu na velikost písmen, diakritiku a okrajové mezery.
+/// Compares session names ignoring case, diacritics and surrounding spaces.
 func sessionTitleKey(_ value: String) -> String {
   value.trimmingCharacters(in: .whitespacesAndNewlines).folding(
     options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
 }
 
-/// Název relace bez zadaného názvu: výchozí název a čas, aby se relace nepletly.
+/// Name of a session without an entered name: the default name and the time, so sessions don't get mixed up.
 func timestampedSessionTitle(_ base: String, at date: Date = Date()) -> String {
   let format = DateFormatter()
   format.locale = Locale(identifier: Locale.preferredLanguages.first ?? "en")

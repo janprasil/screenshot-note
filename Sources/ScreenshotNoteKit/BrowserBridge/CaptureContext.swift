@@ -3,28 +3,28 @@ import BridgeWire
 import CoreGraphics
 import os
 
-// Diagnostika kontextu: jen geometrie a důvody, žádné adresy ani titulky (NSLog by obsah skryl jako <private>).
+// Context diagnostics: only geometry and reasons, no URLs or titles (NSLog would hide the content as <private>).
 let contextLog = Logger(subsystem: AppEnvironment.current.bundleID, category: "context")
 
-// Kontext z prohlížeče ke snímku: cíl okna, souběžná žádost, soubory vedle obrázku a souhrn do Markdownu.
+// Browser context for a screenshot: window target, concurrent request, files next to the image and the Markdown summary.
 let chromiumBundleIDs: Set<String> = [
   "com.google.Chrome", "com.google.Chrome.beta", "com.google.Chrome.canary", "com.microsoft.edgemac",
   "com.brave.Browser", "company.thebrowser.Browser", "org.chromium.Chromium",
 ]
-// Bundle má v rozšíření strop 16 MiB; po přeserializování může mírně narůst.
+// The extension caps the bundle at 16 MiB; it may grow a little after re-serialization.
 let maxContextBytes = 32 << 20
 
-/// Soubory kontextu v pracovní složce: `<obrázek>.context.json` a `<obrázek>.har`.
+/// Context files in the working folder: `<image>.context.json` and `<image>.har`.
 func contextSidecars(_ image: URL) -> [URL] {
   [image.appendingPathExtension("context.json"), image.appendingPathExtension("har")]
 }
-/// Soubory kontextu v assets/: `<název>.context.json` a `<název>.har` vedle `<název>.png`.
+/// Context files in assets/: `<name>.context.json` and `<name>.har` next to `<name>.png`.
 func assetContextFiles(_ assets: URL, _ image: String) -> [URL] {
   let base = (image as NSString).deletingPathExtension
   return [assets.appendingPathComponent(base + ".context.json"), assets.appendingPathComponent(base + ".har")]
 }
 
-/// Okno prohlížeče v popředí: proces, bounds a cíl pro capture.request.
+/// Frontmost browser window: process, bounds and the target for capture.request.
 struct BrowserWindow {
   let pid: pid_t, target: [String: Any]
   var bounds: CGRect? {
@@ -34,7 +34,7 @@ struct BrowserWindow {
     return CGRect(x: x, y: y, width: width, height: height)
   }
 }
-/// Cíl pro capture.request, když je v popředí Chromium prohlížeč; jinak nil.
+/// Target for capture.request when a Chromium browser is frontmost; otherwise nil.
 func browserCaptureTarget() -> [String: Any]? { browserCaptureWindow()?.target }
 func browserCaptureWindow() -> BrowserWindow? {
   let own = ProcessInfo.processInfo.processIdentifier
@@ -42,7 +42,7 @@ func browserCaptureWindow() -> BrowserWindow? {
     (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]])
     ?? []
   var app = NSWorkspace.shared.frontmostApplication
-  // Při otevřeném komposeru je v popředí appka sama; rozhoduje nejvyšší cizí okno.
+  // With the composer open, the app itself is frontmost; the topmost foreign window decides.
   if app?.processIdentifier == own,
     let pid = windows.lazy.filter({ windowNumber($0, kCGWindowLayer) == 0 }).compactMap({
       windowNumber($0, kCGWindowOwnerPID)
@@ -55,7 +55,7 @@ func browserCaptureWindow() -> BrowserWindow? {
     return nil
   }
   let target = captureTarget(windows: windows, pid: app.processIdentifier)
-  // Diagnostika kontextu (fullscreen): jen geometrie, žádné adresy ani titulky.
+  // Context diagnostics (fullscreen): only geometry, no URLs or titles.
   let screens = displayBounds().map { "\(Int($0.width))x\(Int($0.height))@\(Int($0.minX)),\(Int($0.minY))" }.joined(
     separator: " ")
   if let b = target?["windowBounds"] as? [String: CGFloat] {
@@ -70,7 +70,7 @@ func browserCaptureWindow() -> BrowserWindow? {
 private func windowNumber(_ window: [String: Any], _ key: CFString) -> Int? {
   (window[key as String] as? NSNumber)?.intValue
 }
-/// Displeje v souřadnicích oken (počátek vlevo nahoře hlavního displeje).
+/// Displays in window coordinates (origin at the top left of the main display).
 func displayBounds() -> [CGRect] {
   var count: UInt32 = 0
   guard CGGetActiveDisplayList(0, nil, &count) == .success, count > 0 else { return [] }
@@ -78,7 +78,7 @@ func displayBounds() -> [CGRect] {
   guard CGGetActiveDisplayList(count, &ids, &count) == .success else { return [] }
   return ids.prefix(Int(count)).map { CGDisplayBounds($0) }
 }
-/// Nejvyšší běžné okno procesu (vrstva 0) v bodech s počátkem vlevo nahoře.
+/// The process's topmost regular window (layer 0) in points with the origin at the top left.
 func captureTarget(windows: [[String: Any]], pid: pid_t, screens: [CGRect] = displayBounds()) -> [String: Any]? {
   let own = windows.filter { windowNumber($0, kCGWindowLayer) == 0 && windowNumber($0, kCGWindowOwnerPID) == Int(pid) }
   func bounds(_ window: [String: Any]) -> CGRect? {
@@ -88,8 +88,8 @@ func captureTarget(windows: [[String: Any]], pid: pid_t, screens: [CGRect] = dis
   }
   for window in own {
     guard var rect = bounds(window), rect.width >= 100, rect.height >= 100 else { continue }
-    // Celá obrazovka: Chrome okno rozdělí na pruhy, které pokryjí displej (nahoře může chybět pruh pod výřezem kamery); jeho okno (chrome.windows, window.screenY) je největší pruh s obsahem.
-    // Pruh s obsahem leží pod horním pruhem a navazuje na něj; dvě samostatná okna (přední a maximalizované za ním) se tak nezamění.
+    // Full screen: Chrome splits the window into strips that cover the display (the strip below the camera notch may be missing at the top); its window (chrome.windows, window.screenY) is the largest strip with content.
+    // The content strip lies below the top strip and adjoins it; so two separate windows (a front one and a maximized one behind it) are not confused.
     if let screen = screens.first(where: { $0.contains(CGPoint(x: rect.midX, y: rect.midY)) }) {
       let parts = own.compactMap(bounds).filter { screen.insetBy(dx: -1, dy: -1).contains($0) }
       let union = parts.reduce(CGRect.null) { $0.union($1) }
@@ -110,9 +110,9 @@ func captureTarget(windows: [[String: Any]], pid: pid_t, screens: [CGRect] = dis
   return nil
 }
 
-/// Tolerance shody okna v bodech, stejná jako v rozšíření (docs/fixtures/contract.json rozšíření).
+/// Window match tolerance in points, same as in the extension (the extension's docs/fixtures/contract.json).
 let bridgeWindowTolerance: CGFloat = 8
-/// Bundle pochází z okna s danými bounds (tolerance `bridgeWindowTolerance`, zoom stránky přepočte měřítko geometrie).
+/// The bundle comes from the window with the given bounds (tolerance `bridgeWindowTolerance`, the page zoom rescales the geometry).
 func bundleMatches(_ data: Data, bounds: [String: CGFloat]?) -> Bool {
   guard let bounds else { return true }
   guard let x = bounds["x"], let y = bounds["y"], let width = bounds["width"], let height = bounds["height"], width > 0,
@@ -135,7 +135,7 @@ func bundleMatches(_ data: Data, bounds: [String: CGFloat]?) -> Bool {
   }
   return ok
 }
-/// Bundle rozdělený na kontext bez HAR a samotný HAR.
+/// The bundle split into the context without HAR and the HAR itself.
 struct CaptureContextFiles {
   let context: Data
   let har: Data?
@@ -145,7 +145,7 @@ struct CaptureContextFiles {
       object["format"] as? String == "screenshot-note-context", (object["version"] as? NSNumber)?.intValue == 1
     else { return nil }
     let har = object.removeValue(forKey: "har") as? [String: Any]
-    // Geometrii výřezu doplňuje jen Mac, ne rozšíření.
+    // Only the Mac adds the region geometry, not the extension.
     object.removeValue(forKey: "capture")
     object.removeValue(forKey: "elementsOutsideCapture")
     guard
@@ -159,19 +159,19 @@ struct CaptureContextFiles {
     self.context = context
     self.har = har
   }
-  /// Jen elementy viditelné ve výřezu (mapa podle geometrie); bez geometrie nebo mapy beze změny.
-  /// Pořadí zůstává, index v anotacích pak odpovídá novému seznamu.
+  /// Only elements visible in the region (mapped by geometry); unchanged without geometry or a map.
+  /// The order stays, so the index in annotations matches the new list.
   func restrictingElements(to capture: CaptureGeometry?) -> CaptureContextFiles {
     guard let capture, var object = (try? JSONSerialization.jsonObject(with: context)) as? [String: Any],
       let elements = object["elements"] as? [Any], !elements.isEmpty,
-      // Nejistá poloha obsahu stránky (např. DevTools bez Accessibility) není důkaz, že elementy leží mimo výřez.
+      // An uncertain page content position (e.g. DevTools without Accessibility) does not prove the elements are outside the region.
       let geometry = (object["page"] as? [String: Any])?["geometry"] as? [String: Any],
       pageContentFrame(geometry, capture: capture) != nil
     else { return self }
     let visible = Set(mapElements(object, capture: capture).map(\.index))
     guard visible.count < elements.count else { return self }
     object["elements"] = elements.enumerated().filter { visible.contains($0.offset) }.map(\.element)
-    // Kolik elementů leželo mimo výřez (vlastní klíč; `trimmed` znamená ořez kvůli velikosti).
+    // How many elements were outside the region (own key; `trimmed` means cut for size).
     object["elementsOutsideCapture"] = elements.count - visible.count
     guard
       let data = try? JSONSerialization.data(
@@ -179,20 +179,20 @@ struct CaptureContextFiles {
     else { return self }
     return CaptureContextFiles(context: data, har: har)
   }
-  /// Kontext s geometrií výřezu pod klíčem `capture`. Velký objekt se znovu neparsuje, klíč se vloží na začátek.
+  /// Context with the region geometry under the `capture` key. A large object is not parsed again, the key is inserted at the start.
   func attaching(_ capture: CaptureGeometry?) -> CaptureContextFiles {
-    // Prázdný objekt by po vložení skončil čárkou.
+    // An empty object would end with a comma after the insert.
     guard let capture, context.first == UInt8(ascii: "{"),
       let body = context.dropFirst().first(where: { !" \n\r\t".utf8.contains($0) }), body != UInt8(ascii: "}"),
       let extra = try? JSONSerialization.data(withJSONObject: ["capture": capture.json], options: [.sortedKeys])
     else { return self }
     return CaptureContextFiles(context: extra.dropLast() + Data(",".utf8) + context.dropFirst(), har: har)
   }
-  /// Zapíše soubory vedle obrázku v pracovní složce, čitelné jen pro vlastníka.
+  /// Writes the files next to the image in the working folder, readable only by the owner.
   func write(besides image: URL) throws {
     let sides = contextSidecars(image)
     do {
-      // Soubor vzniká rovnou s 0600, ne až po zápisu.
+      // The file is created with 0600 right away, not after writing.
       for (data, url) in zip([context, har], sides) {
         guard let data else { continue }
         try? fm.removeItem(at: url)
@@ -207,15 +207,15 @@ struct CaptureContextFiles {
   }
 }
 
-/// Politika kontextu lokální složky. Rozšíření z ní smí redakci jen přidat; cookies a autorizační hlavičky skryje vždy.
+/// Context policy of a local folder. The extension may only add redaction to it; it always hides cookies and authorization headers.
 struct ContextPolicy: Codable, Equatable {
   var enabled = true, includeConsole = true, includeNetwork = true, includeElements = true, includeElementText = true,
     includeBodies = false
   var redactHeaders: [String] = [], redactQueryParams: [String] = []
   init() {}
-  // Chybějící nebo poškozené pole dostane výchozí hodnotu, aby nespadl celý seznam složek.
+  // A missing or damaged field gets the default, so the whole folder list does not fail.
   init(from decoder: Decoder) throws {
-    // Jiný tvar než objekt (starší nebo novější verze) znamená výchozí politiku.
+    // A shape other than an object (older or newer version) means the default policy.
     guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
     let d = ContextPolicy()
     func flag(_ key: CodingKeys, _ fallback: Bool) -> Bool {
@@ -233,9 +233,9 @@ struct ContextPolicy: Codable, Equatable {
     redactHeaders = list(.redactHeaders)
     redactQueryParams = list(.redactQueryParams)
   }
-  /// Limity seznamů jako v rozšíření (docs/fixtures/contract.json): nejvýš tolik jmen, každé nejvýš tolik znaků.
+  /// List limits as in the extension (docs/fixtures/contract.json): at most this many names, each at most this many characters.
   static let maxNames = 200, maxNameChars = 200
-  /// Jména ze seznamu oddělená čárkou nebo řádkem; bez prázdných, řídicích znaků a duplicit bez ohledu na velikost písmen.
+  /// Names from a comma- or newline-separated list; without empty ones, control characters and case-insensitive duplicates.
   static func names(_ values: [String]) -> [String] {
     var result: [String] = []
     for value in values.flatMap({ $0.components(separatedBy: CharacterSet(charactersIn: ",;").union(.newlines)) }) {
@@ -250,7 +250,7 @@ struct ContextPolicy: Codable, Equatable {
     }
     return result
   }
-  /// `CapturePolicy` pro capture.request podle PROTOCOL.md.
+  /// `CapturePolicy` for capture.request per PROTOCOL.md.
   var protocolJSON: [String: Any] {
     [
       "includeConsole": includeConsole, "includeNetwork": includeNetwork,
@@ -261,7 +261,7 @@ struct ContextPolicy: Codable, Equatable {
     ]
   }
 }
-/// Politika kontextu cloudových složek uložená v UserDefaults tohoto Macu; bez záznamu je kontext vypnutý.
+/// Context policy of cloud folders stored in this Mac's UserDefaults; without an entry, context is off.
 enum CloudContextPolicies {
   static let key = "CloudContextPolicies"
   static var defaults = UserDefaults.standard
@@ -284,25 +284,25 @@ enum CloudContextPolicies {
   }
 }
 extension Topic {
-  /// Cloudová složka má politiku jen na tomto Macu (výchozí vypnuto); snímek draftu ji nese v `contextPolicy`.
+  /// A cloud folder has a policy only on this Mac (off by default); a draft snapshot carries it in `contextPolicy`.
   var effectiveContextPolicy: ContextPolicy? {
     let policy = contextPolicy ?? cloudFolderID.map { CloudContextPolicies.policy($0) } ?? ContextPolicy()
     return policy.enabled ? policy : nil
   }
-  /// Aktuální nastavení složky ze seznamu; složka, která už neexistuje nebo se přesunula do cloudu, kontext nepřikládá.
+  /// The folder's current setting from the list; a folder that no longer exists or moved to the cloud attaches no context.
   func currentContextPolicy(in folders: [Topic]) -> ContextPolicy? {
     folders.first { $0.id == id }?.effectiveContextPolicy
   }
 }
 
-/// Kontext vyžádaný souběžně se screencapture. Bez spojení s rozšířením se nečeká vůbec.
+/// Context requested alongside screencapture. Without a connection to the extension there is no wait at all.
 final class PendingCaptureContext: @unchecked Sendable {
   private let lock = NSLock()
   private var done = false
   private var files: CaptureContextFiles?
   private var waiters: [(CaptureContextFiles?) -> Void] = []
-  /// Složka s vypnutým kontextem request vůbec nepošle.
-  /// `windowMs` u videa pokryje celou dobu záznamu; mapa elementů k videu nepatří.
+  /// A folder with context turned off does not send the request at all.
+  /// For video, `windowMs` covers the whole recording; the element map does not belong to a video.
   static func start(
     topic: Topic?, bridge: BrowserBridge = .shared, windowMs: Int? = nil,
     target: () -> [String: Any]? = browserCaptureTarget
@@ -323,9 +323,9 @@ final class PendingCaptureContext: @unchecked Sendable {
     }
     return PendingCaptureContext(bridge: bridge, target: target, policy: json, timeout: windowMs == nil ? 30 : 5)
   }
-  /// Deadline pokrývá i interaktivní výběr výřezu; po snímku se čeká jen `wait(upTo:)`.
+  /// The deadline also covers interactive region selection; after the capture only `wait(upTo:)` waits.
   init(bridge: BrowserBridge, target: [String: Any]?, policy: [String: Any]? = nil, timeout: TimeInterval = 30) {
-    // Víc prohlížečů odpovídá souběžně; platí jen bundle z cílového okna.
+    // Several browsers answer at once; only the bundle from the target window counts.
     let bounds = target?["windowBounds"] as? [String: CGFloat]
     Task.detached {
       let data = await bridge.request(
@@ -347,7 +347,7 @@ final class PendingCaptureContext: @unchecked Sendable {
     lock.unlock()
     DispatchQueue.main.async { for waiter in pending { waiter(result) } }
   }
-  /// Volá se na hlavním vlákně; výsledek předá hned, nebo nejpozději po `limit` sekundách nil.
+  /// Called on the main thread; passes the result right away, or nil after `limit` seconds at the latest.
   func wait(upTo limit: TimeInterval, _ completion: @escaping (CaptureContextFiles?) -> Void) {
     dispatchPrecondition(condition: .onQueue(.main))
     var called = false
@@ -370,11 +370,11 @@ final class PendingCaptureContext: @unchecked Sendable {
   }
 }
 
-/// Text ze stránky jako jednořádkový kód; nevytvoří odkaz ani formátování.
+/// Page text as single-line code; creates no link or formatting.
 func inlineCode(_ text: String, limit: Int = 200) -> String {
   var plain = text.components(separatedBy: CharacterSet.controlCharacters.union(.newlines)).joined(separator: " ")
     .replacingOccurrences(of: "`", with: "'").trimmingCharacters(in: .whitespaces)
-  // Limit platí i pro skalární hodnoty, aby kombinující znaky nenafoukly řádek.
+  // The limit also applies to scalar values, so combining characters cannot inflate the line.
   if plain.count > limit || plain.unicodeScalars.count > limit * 4 {
     var scalars = String.UnicodeScalarView()
     scalars.append(contentsOf: plain.unicodeScalars.prefix(limit * 4))
@@ -382,7 +382,7 @@ func inlineCode(_ text: String, limit: Int = 200) -> String {
   }
   return "`" + (plain.isEmpty ? "?" : plain) + "`"
 }
-/// Souhrn kontextu pro callout a {context}. `summary` z rozšíření popisuje vždy celá data.
+/// Context summary for the callout and {context}. The extension's `summary` always describes the full data.
 struct ContextSummary {
   var url = "", errors = 0, failedCount = 0
   var failed: [String] = [], messages: [String] = []
@@ -440,13 +440,13 @@ struct ContextSummary {
     return parts.isEmpty ? L("browser.noErrors") : parts.joined(separator: ", ")
   }
 }
-/// Odkazy na exportované soubory kontextu.
+/// Links to the exported context files.
 func contextLinks(_ base: String, har: Bool) -> String {
   ((har ? ["[HAR](<assets/\(base).har>)"] : []) + ["[" + L("common.console") + "](<assets/\(base).context.json>)"])
     .joined(
       separator: " · ")
 }
-/// Sbalitelný callout pod obrázkem podle PROTOCOL.md.
+/// Collapsible callout below the image per PROTOCOL.md.
 func contextCallout(_ summary: ContextSummary, base: String, har: Bool) -> String {
   var lines = ["> [!bug]- " + L("common.context") + ": " + inlineCode(summary.url) + " (" + summary.counts + ")"]
   lines += summary.failed.map { "> - " + $0 }
@@ -458,14 +458,14 @@ func contextCallout(_ summary: ContextSummary, base: String, har: Bool) -> Strin
   lines.append("> - " + contextLinks(base, har: har))
   return lines.joined(separator: "\n")
 }
-/// Placeholder {context}: jeden řádek za každý snímek s kontextem.
+/// The {context} placeholder: one line per screenshot with context.
 func sessionContextMarkdown(_ items: [(number: Int, summary: ContextSummary, base: String, har: Bool)]) -> String {
   items.map {
     "- Screenshot \($0.number): " + inlineCode($0.summary.url) + " (" + $0.summary.counts + ") · "
       + contextLinks($0.base, har: $0.har)
   }.joined(separator: "\n")
 }
-// Callout na konci popisku obrázku; při čtení uložené relace se z popisku odstraní.
+// Callout at the end of the image caption; removed from the caption when a saved session is read.
 private let calloutExpression = try! NSRegularExpression(
   pattern:
     "(?:\\A|\\n\\n)> \\[!bug\\]- [^\\n]*(?:\\n> [^\\n]*)*?\\n> - [^\\n]*\\]\\(<assets/[^>\\n]+\\.context\\.json>\\)\\s*\\z"
@@ -476,7 +476,7 @@ func stripContextCallout(_ note: String) -> String {
   else { return note }
   return (note as NSString).substring(to: match.range.location)
 }
-/// Zkopíruje kontext exportovaného obrázku z assets/ do pracovní složky. Vrací true, když kontext existoval.
+/// Copies the context of an exported image from assets/ to the working folder. Returns true when context existed.
 func importAssetContext(assets: URL, image: String, to destination: URL) throws -> Bool {
   let sources = assetContextFiles(assets, image)
   let targets = contextSidecars(destination)
@@ -492,8 +492,8 @@ func importAssetContext(assets: URL, image: String, to destination: URL) throws 
   }
   return true
 }
-/// {screenshots} s callouty pod obrázky a {context} podle souborů kontextu v assets/.
-/// Obrázky se vykreslí šablonou obrázku složky (nil = vestavěná).
+/// {screenshots} with callouts below the images and {context} from the context files in assets/.
+/// Images are rendered with the folder's image template (nil = built-in).
 func screenshotsWithContext(
   _ names: [String], _ captions: [String], assets: URL, without excluded: Set<String> = [], imageTemplate: String? = nil
 ) -> (screenshots: String, context: String) {

@@ -1,7 +1,7 @@
 import BridgeWire
 import Foundation
 
-// Native Messaging host: Chrome (stdio) ↔ appka (Unix socket). Běží i bez appky.
+// Native Messaging host: Chrome (stdio) ↔ app (Unix socket). Runs without the app too.
 @main enum BridgeHost {
   static func main() {
     signal(SIGPIPE, SIG_IGN)
@@ -61,12 +61,12 @@ final class BridgeRelay: @unchecked Sendable {
     lock.lock()
     defer { lock.unlock() }
     if type == "hello" { hello = data }
-    // Zavření a hlášení offline nechá na čtecím vlákně, aby se číslo fd nerecyklovalo pod rukama.
+    // Closing and reporting offline is left to the reader thread, so the fd number is not reused under our feet.
     if socket >= 0 {
       if !BridgeWire.writeAll(socket, BridgeWire.frame(data)) { shutdown(socket, SHUT_RDWR) }
       return
     }
-    // Offline odpověď pod zámkem, aby nepředběhla online hello z nového spojení.
+    // Offline reply under the lock, so it cannot overtake the online hello from a new connection.
     if type == "hello" { toBrowser(offline) }
   }
 

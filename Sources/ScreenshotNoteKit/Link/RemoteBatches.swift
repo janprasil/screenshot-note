@@ -5,12 +5,12 @@ import ImageIO
 import ScreenshotNoteLink
 import UniformTypeIdentifiers
 
-/// Příjem dávek z Fotek iPhonu: části po kouscích s navázáním, otisk před předáním, výsledky a otisky položek na disku.
-/// Ověřené snímky jdou ke kontrole na Macu; samy se nikdy neuloží ani nenahrají.
+/// Receives batches from iPhone Photos: parts in chunks with resume, fingerprint before hand-over, results and item fingerprints on disk.
+/// Verified screenshots go to review on the Mac; they are never saved or uploaded by themselves.
 final class RemoteBatchReceiver {
-  /// Ověřená dávka připravená ke kontrole; soubory PNG seřazené podle data pořízení, u videa poster s `.mp4` a `.frames` vedle.
-  /// `notes` jsou popisky podle názvu souboru (části dlouhého videa); `keys` patří doručeným položkám, zahození kontroly je uvolní (`release`).
-  /// `fileKeys`: soubor → otisk jeho položky; odebraný snímek tak uvolní jen svou položku.
+  /// Verified batch ready for review; PNG files sorted by capture date, for a video the poster with `.mp4` and `.frames` next to it.
+  /// `notes` are captions by file name (parts of a long video); `keys` belong to the delivered items, discarding the review releases them (`release`).
+  /// `fileKeys`: file → fingerprint of its item; so a removed screenshot releases only its own item.
   struct Delivery {
     let device: UUID
     let batchID: UUID
@@ -21,13 +21,13 @@ final class RemoteBatchReceiver {
     var notes: [String: String] = [:]
     var fileKeys: [String: String] = [:]
   }
-  /// Převedená položka: jeden PNG, nebo postery částí videa.
+  /// Converted item: one PNG, or the posters of the video parts.
   private struct Converted {
     let item: ItemHeader
     let files: [URL]
     let notes: [String: String]
   }
-  /// Trvalé záznamy: otisky položek po cílech a výsledky dávek po zařízeních.
+  /// Persistent records: item fingerprints per target and batch results per device.
   struct Ledger: Codable {
     struct Stored: Codable {
       var result: BatchResult
@@ -38,33 +38,33 @@ final class RemoteBatchReceiver {
     var results: [String: Stored] = [:]
   }
 
-  /// Předá ověřenou dávku ke kontrole; false = nepovedlo se a dávka se nezapíše jako doručená.
+  /// Hands a verified batch over for review; false = it failed and the batch is not recorded as delivered.
   var deliver: (Delivery) -> Bool = { _ in false }
-  /// Rozhodnutí o cíli podle aktuální knihovny Macu.
+  /// Decides the target from the Mac's current library.
   var resolve: (SessionRef) -> DeliveryDecision = { _ in .reject(.unknownSession) }
   var now: () -> Date = Date.init
-  /// Průběh příjmu pro HUD: přijaté a celkové bajty dávky.
+  /// Receive progress for the HUD: received and total bytes of the batch.
   var onProgress: ((UUID, BatchHeader, Int64, Int64) -> Void)?
-  /// Dokončená dávka pro HUD, úspěch i chyba.
+  /// Finished batch for the HUD, success or error.
   var onResult: ((UUID, BatchHeader, BatchResult) -> Void)?
-  /// Volné místo svazku; test ho podstrčí.
+  /// Free space of the volume; tests inject it.
   var freeSpace: () -> Int64? = { nil }
 
   let root: URL
   private var open: [UUID: BatchHeader] = [:]
-  /// Dávky, které se právě ověřují a převádějí; další začátek nebo konec dostane jejich výsledek.
+  /// Batches being verified and converted right now; a further start or end gets their result.
   private var waiters: [String: [(LinkMessage) -> Void]] = [:]
   private(set) var ledger = Ledger()
-  /// Výsledky starší než tohle se zahodí; iPhone dávku zkouší znovu nejvýš pár dní.
+  /// Results older than this are dropped; the iPhone retries a batch for a few days at most.
   static let resultLifetime: TimeInterval = 30 * 24 * 3600
-  /// Otisky cíle, do kterého dlouho nic nepřišlo, se zahodí.
+  /// Fingerprints of a target that has not received anything for a long time are dropped.
   static let targetLifetime: TimeInterval = 180 * 24 * 3600
   static let maxKeysPerTarget = 5000
-  /// Rozpracované části opuštěné dávky se po týdnu smažou.
+  /// Unfinished parts of an abandoned batch are deleted after a week.
   static let partLifetime: TimeInterval = 7 * 24 * 3600
-  /// Rozpracované části jednoho iPhonu zaberou nejvýš tolik; opuštěné dávky ustoupí nové.
+  /// Unfinished parts of one iPhone take at most this much; abandoned batches make room for a new one.
   static let maxStagingPerDevice: Int64 = 16 << 30
-  /// Rezerva volného místa na převod a zbytek systému.
+  /// Free space reserve for the conversion and the rest of the system.
   static let reserve: Int64 = 1 << 30
   var stagingLimit = RemoteBatchReceiver.maxStagingPerDevice
   private var lastSweep = Date.distantPast
@@ -86,7 +86,7 @@ final class RemoteBatchReceiver {
   private var ledgerURL: URL { root.appendingPathComponent("ledger.json") }
   private var partsRoot: URL { root.appendingPathComponent("Parts", isDirectory: true) }
 
-  /// Zpracuje zprávu dávky; ostatní zprávy vrátí false. `reply` posílá odpověď, `finished` končí bez ní.
+  /// Handles a batch message; returns false for other messages. `reply` sends a reply, `finished` ends without one.
   func handle(
     _ message: LinkMessage, body: Data, device: UUID, authorized: @escaping () -> Bool = { true },
     reply: @escaping (LinkMessage) -> Void, finished: @escaping () -> Void
@@ -101,7 +101,7 @@ final class RemoteBatchReceiver {
     return true
   }
 
-  /// Zahozená kontrola uvolní otisky; stejné položky pak půjde poslat znovu.
+  /// A discarded review releases the fingerprints; the same items can then be sent again.
   func release(_ keys: [String]) {
     var changed = false
     for entry in keys {
@@ -130,12 +130,12 @@ final class RemoteBatchReceiver {
       return
     }
     let key = Self.resultKey(device, header.batchID)
-    // Už doručená dávka dostane uložený výsledek; nic se nezdvojí.
+    // An already delivered batch gets the stored result; nothing is duplicated.
     if let stored = ledger.results[key] {
       reply(.batchResult(stored.result))
       return
     }
-    // Dávka se právě ověřuje (třeba po výpadku spojení); odpověď přijde s jejím výsledkem.
+    // The batch is being verified right now (e.g. after a connection drop); the reply comes with its result.
     if waiters[key] != nil {
       waiters[key]?.append(reply)
       return
@@ -146,7 +146,7 @@ final class RemoteBatchReceiver {
       return
     }
     if now().timeIntervalSince(lastSweep) > 3600 { sweep() }
-    // Části z dřívějšího exportu, které nová hlavička nezná, jsou přežité.
+    // Parts from an earlier export that the new header does not know are stale.
     let batch = batchDirectory(device, header.batchID)
     let expected = Set(header.items.map { partURL(device, header.batchID, $0).lastPathComponent })
     for url in (try? FileManager.default.contentsOfDirectory(at: batch, includingPropertiesForKeys: nil)) ?? []
@@ -169,7 +169,7 @@ final class RemoteBatchReceiver {
     reply(.resume(ResumeState(batchID: header.batchID, received: received)))
   }
 
-  /// Místo pro dávku: limit na iPhone (opuštěné dávky ustoupí, nejstarší první) a volné místo na disku.
+  /// Room for a batch: a per-iPhone limit (abandoned batches make room, oldest first) and free disk space.
   private func makeRoom(device: UUID, keeping batchID: UUID, total: Int64, missing: Int64) -> Bool {
     guard total <= stagingLimit else { return false }
     let fm = FileManager.default
@@ -192,8 +192,8 @@ final class RemoteBatchReceiver {
     return true
   }
 
-  /// Jen souvislý zápis v rámci ohlášené velikosti; jinak dávka končí chybou a další části se tiše zahodí.
-  /// Chyba zápisu ukončí dávku i kartu příjmu.
+  /// Only contiguous writes within the announced size; otherwise the batch ends with an error and further parts are silently dropped.
+  /// A write error ends the batch and the receive card.
   private func abort(_ header: BatchHeader, device: UUID, _ failure: DeliveryFailure) -> LinkMessage {
     open[device] = nil
     progress[device] = nil
@@ -229,7 +229,7 @@ final class RemoteBatchReceiver {
     return nil
   }
 
-  /// Otisky a převod na PNG běží mimo hlavní vlákno; o cíli a duplicitách se rozhodne až po nich.
+  /// Fingerprints and PNG conversion run off the main thread; the target and duplicates are decided only after them.
   private func end(
     _ batchID: UUID, device: UUID, authorized: @escaping () -> Bool, reply: @escaping (LinkMessage) -> Void
   ) {
@@ -264,7 +264,7 @@ final class RemoteBatchReceiver {
           }
           for part in parts {
             if part.item.kind == .screenRecording {
-              // Video podle limitů nahrávání; delší než 60 s se rozdělí na části s popiskem.
+              // Video per upload limits; longer than 60 s is split into parts with a caption.
               let stored = try RemoteVideo.store(
                 part.url, fileExtension: part.item.fileExtension, into: directory, name: name)
               converted.append(
@@ -288,14 +288,14 @@ final class RemoteBatchReceiver {
         guard let self else { return }
         var result: BatchResult
         if let failure {
-          // Poškozené části se smažou, celé zůstanou pro další pokus.
+          // Damaged parts are deleted, complete ones stay for the next attempt.
           if failure == .internalError { self.removeParts(header, device: device) }
           for part in (failure == .checksumMismatch ? bad : []) { try? FileManager.default.removeItem(at: part.url) }
           if failure == .checksumMismatch { self.progress[device] = nil }
           try? FileManager.default.removeItem(at: directory)
           result = BatchResult(batchID: batchID, sessionID: nil, delivered: 0, failure: failure)
         } else if !authorized() {
-          // iPhone byl mezitím odebraný; nic se nedoručí.
+          // The iPhone was removed meanwhile; nothing is delivered.
           try? FileManager.default.removeItem(at: directory)
           self.removeParts(header, device: device)
           result = BatchResult(batchID: batchID, sessionID: nil, delivered: 0, failure: .internalError)
@@ -309,10 +309,9 @@ final class RemoteBatchReceiver {
     }
   }
 
-  /// Zapíše záznamy a předá dávku ke kontrole; selhání zápisu je selhání doručení.
-  /// Ověřená data, která nejde přečíst jako obrázek nebo video, opakování nespraví; plný disk ano.
+  /// Verified data that cannot be read as an image or video will not be fixed by a retry; a full disk will.
   private static func conversionFailure(_ error: Error) -> DeliveryFailure {
-    // Plný disk hlásí AVFoundation často jen jako vnořenou chybu.
+    // AVFoundation often reports a full disk only as an underlying error.
     var chain: NSError? = error as NSError
     while let current = chain {
       if current.domain == NSCocoaErrorDomain, current.code == CocoaError.fileWriteOutOfSpace.rawValue {
@@ -330,20 +329,21 @@ final class RemoteBatchReceiver {
     return .diskFull
   }
 
-  /// Méně než 200 MB volného místa bere Mac jako plný disk.
+  /// The Mac treats less than 200 MB of free space as a full disk.
   static func lowOnSpace(_ url: URL) -> Bool {
     let free = (try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
       .volumeAvailableCapacityForImportantUsage
     return free.map { $0 < 200_000_000 } ?? false
   }
 
+  /// Writes the records and hands the batch over for review; a failed write is a failed delivery.
   private func commit(_ header: BatchHeader, device: UUID, converted: [Converted], directory: URL) -> BatchResult {
     let batchID = header.batchID
     if let stored = ledger.results[Self.resultKey(device, batchID)] {
       try? FileManager.default.removeItem(at: directory)
       return stored.result
     }
-    // Cíl se rozhoduje až teď; relace mohla během přenosu skončit v koši.
+    // The target is decided only now; the session may have ended up in the trash during the transfer.
     let targetID: LibraryID
     let notices: [DeliveryNotice]
     switch resolve(header.target) {
@@ -379,7 +379,7 @@ final class RemoteBatchReceiver {
     let result = BatchResult(
       batchID: batchID, sessionID: targetID, delivered: fresh.count, skippedDuplicates: duplicates,
       notices: resultNotices)
-    // Záznam se zapíše před předáním; když zápis selže, nic se nedoručí a iPhone to zkusí znovu.
+    // The record is written before the hand-over; if the write fails, nothing is delivered and the iPhone retries.
     let previous = ledger
     let keys = fresh.map { Self.itemKey($0.item) }
     ledger.items[target] = Array(((ledger.items[target] ?? []) + keys).suffix(Self.maxKeysPerTarget))
@@ -407,7 +407,7 @@ final class RemoteBatchReceiver {
       ledger = previous
       _ = saveLedger()
       try? FileManager.default.removeItem(at: directory)
-      // Odložení ke kontrole selže hlavně na plném disku; iPhone dávku pošle znovu.
+      // Parking for review fails mainly on a full disk; the iPhone sends the batch again.
       return BatchResult(
         batchID: batchID, sessionID: nil, delivered: 0, failure: Self.lowOnSpace(root) ? .diskFull : .internalError)
     }
@@ -416,7 +416,7 @@ final class RemoteBatchReceiver {
     return result
   }
 
-  /// Staré výsledky a otisky dlouho nepoužitých cílů pryč; záznam tak neroste bez konce.
+  /// Removes old results and fingerprints of long unused targets, so the record does not grow without end.
   private func prune() {
     let results = now().addingTimeInterval(-Self.resultLifetime)
     let targets = now().addingTimeInterval(-Self.targetLifetime)
@@ -437,7 +437,7 @@ final class RemoteBatchReceiver {
     }
   }
 
-  /// Opuštěné části a nepředané převody se po čase smažou; běží při spuštění a nejvýš jednou za hodinu.
+  /// Abandoned parts and conversions not handed over are deleted after a while; runs at launch and at most once an hour.
   private func sweep() {
     lastSweep = now()
     let fm = FileManager.default
@@ -446,18 +446,18 @@ final class RemoteBatchReceiver {
       in (try? fm.contentsOfDirectory(
         at: partsRoot, includingPropertiesForKeys: [.isDirectoryKey, .contentModificationDateKey])) ?? []
     {
-      // Starší rozložení (části přímo v Parts) už nejde navázat.
+      // An older layout (parts directly in Parts) cannot be resumed.
       guard (try? entry.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true else {
         try? fm.removeItem(at: entry)
         continue
       }
-      // Dávka zmizí, když se do žádné její části týden nezapsalo.
+      // A batch disappears when none of its parts was written to for a week.
       for batch in (try? fm.contentsOfDirectory(at: entry, includingPropertiesForKeys: [.contentModificationDateKey]))
         ?? [] where Self.latest(batch) < limit
       { try? fm.removeItem(at: batch) }
       if ((try? fm.contentsOfDirectory(atPath: entry.path)) ?? []).isEmpty { try? fm.removeItem(at: entry) }
     }
-    // Nepředané převody jen po stejné době; z nepřesunuté složky může uživatel fotky ještě zachraňovat.
+    // Conversions not handed over only after the same time; the user may still rescue photos from a folder that was not moved.
     for url in (try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
     where url.lastPathComponent.hasPrefix("Ready-") {
       if let date = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate,
@@ -472,13 +472,13 @@ final class RemoteBatchReceiver {
     try? FileManager.default.removeItem(at: batchDirectory(device, header.batchID))
   }
 
-  /// Části jedné dávky jednoho iPhonu leží spolu; přežité i opuštěné jdou smazat celé.
+  /// Parts of one batch of one iPhone lie together; stale and abandoned ones can be deleted as a whole.
   func batchDirectory(_ device: UUID, _ batchID: UUID) -> URL {
     partsRoot.appendingPathComponent(device.uuidString, isDirectory: true).appendingPathComponent(
       batchID.uuidString, isDirectory: true)
   }
 
-  /// Rozpracovaná část podle položky a otisku; jiný obsah začne od nuly.
+  /// Unfinished part by item and fingerprint; different content starts from zero.
   func partURL(_ device: UUID, _ batchID: UUID, _ item: ItemHeader) -> URL {
     let key = Data(item.id.utf8) + item.sha256 + withUnsafeBytes(of: item.byteCount.bigEndian) { Data($0) }
     return batchDirectory(device, batchID).appendingPathComponent(
@@ -490,7 +490,7 @@ final class RemoteBatchReceiver {
       Int64(0)
     ) { $0 + Int64((try? $1.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0) }
   }
-  /// Poslední zápis do složky nebo kteréhokoli souboru v ní.
+  /// Last write to the folder or any file in it.
   private static func latest(_ url: URL) -> Date {
     let files =
       (try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: [.contentModificationDateKey]))
@@ -516,15 +516,15 @@ final class RemoteBatchReceiver {
     return Data(hasher.finalize())
   }
 
-  /// Jen formáty snímků z Fotek; obsah rozhoduje, ne přípona.
+  /// Only Photos screenshot formats; the content decides, not the extension.
   static let acceptedImageTypes: Set<String> = [
     UTType.png.identifier, UTType.jpeg.identifier, UTType.heic.identifier, UTType.heif.identifier,
   ]
-  /// Strop rozměrů před dekódováním (Pro Display XDR 6K má 6016 px; panorama z Fotek může být delší).
+  /// Size cap before decoding (Pro Display XDR 6K has 6016 px; a panorama from Photos can be longer).
   static let maxImageSide = 16_384
   static let maxImagePixels = 100_000_000
 
-  /// PNG, JPEG i HEIC z Fotek; do relace jde vždy PNG, otočené podle EXIF.
+  /// PNG, JPEG and HEIC from Photos; the session always gets a PNG, rotated per EXIF.
   static func writePNG(from source: URL, to destination: URL) throws {
     guard let input = CGImageSourceCreateWithURL(source as CFURL, nil),
       let type = CGImageSourceGetType(input) as String?, acceptedImageTypes.contains(type),

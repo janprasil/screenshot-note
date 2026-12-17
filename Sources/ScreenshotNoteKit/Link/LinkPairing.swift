@@ -1,7 +1,7 @@
 import Foundation
 import ScreenshotNoteLink
 
-/// Spojení s iPhonem je jen v buildech s flagem `ScreenshotNoteLinkEnabled` (výchozí zapnutý, `SCREENSHOT_NOTE_LINK=0` ho vypne).
+/// The iPhone link exists only in builds with the `ScreenshotNoteLinkEnabled` flag (on by default, `SCREENSHOT_NOTE_LINK=0` turns it off).
 enum LinkFeature {
   static func isEnabled(info: [String: Any]?) -> Bool {
     info?["ScreenshotNoteLinkEnabled"] as? Bool == true
@@ -10,41 +10,41 @@ enum LinkFeature {
 }
 
 extension Notification.Name {
-  /// Změnil se seznam spárovaných iPhonů.
+  /// The list of paired iPhones changed.
   static let linkDevicesChanged = Notification.Name("ScreenshotNoteLinkDevicesChanged")
 }
 
-/// Proč párování skončilo bez spárování.
-/// `saveFailed`: Klíčenka klíč neuložila, iPhone spárovaný není.
+/// Why pairing ended without the devices being paired.
+/// `saveFailed`: the Keychain did not save the key, the iPhone is not paired.
 enum LinkPairingEnd: Equatable { case expired, declined, interrupted, unavailable, saveFailed }
 
 enum LinkPairingState: Equatable {
   case idle
-  /// QR kód s pozvánkou.
+  /// QR code with the invite.
   case invite(PairingInvite)
-  /// iPhone čeká na potvrzení kódu.
+  /// The iPhone waits for the code to be confirmed.
   case confirm(LinkPairingRequest)
-  /// Potvrzeno, čeká se na dokončení.
+  /// Confirmed, waiting for completion.
   case confirming(LinkPairingRequest)
   case paired(name: String)
   case ended(LinkPairingEnd)
 }
 
-/// Párování pro okno: obsluha `LinkHost` převedená na stav. Běží na hlavním vlákně.
+/// Pairing for the window: `LinkHost` handling turned into state. Runs on the main thread.
 final class LinkPairingSession {
   let host: LinkHost
   private(set) var state: LinkPairingState = .idle { didSet { if state != oldValue { onChange?() } } }
   private(set) var localNetworkDenied = false { didSet { if localNetworkDenied != oldValue { onChange?() } } }
   var onChange: (() -> Void)?
   private var active = false
-  /// Každé otevření okna má vlastní generaci; zpětná volání starších se zahodí.
+  /// Each opening of the window has its own generation; callbacks of older ones are dropped.
   private var generation = 0
-  /// Pozvánka, ke které patří zobrazený požadavek.
+  /// The invite the shown request belongs to.
   private var invite: PairingInvite?
 
   init(host: LinkHost) { self.host = host }
 
-  /// Připojí obsluhu a ukáže novou pozvánku.
+  /// Attaches the handlers and shows a new invite.
   func start() {
     if !active {
       active = true
@@ -55,12 +55,12 @@ final class LinkPairingSession {
       }
       host.observePairing(
         request: { r in current { $0.received(r) } },
-        // Neúspěšné potvrzení vrací zařízení zpět; počet v nastavení se musí obnovit i po zavření okna.
+        // A failed confirmation removes the device again; the count in settings must refresh even after the window closes.
         ended: { e in
           Self.devicesChanged()
           current { $0.pairingEnded(e) }
         },
-        // Seznam zařízení se mění i po zavření okna; oznámení jde mimo generaci.
+        // The device list changes even after the window closes; the notification ignores the generation.
         paired: { d in
           Self.devicesChanged()
           current { $0.paired(d) }
@@ -79,7 +79,7 @@ final class LinkPairingSession {
     state = .invite(fresh)
   }
 
-  /// Schválí právě zobrazený požadavek.
+  /// Approves the request shown now.
   func confirm() {
     guard active, case .confirm(let r) = state else { return }
     if host.confirmPairing(r) { state = .confirming(r) } else { end(endReason()) }
@@ -87,16 +87,16 @@ final class LinkPairingSession {
 
   func decline() {
     guard active, case .confirm(let r) = state else { return }
-    // Zobrazený požadavek mezitím mohl skončit; jiný iPhone se odmítnutím netrefí.
+    // The shown request may have ended meanwhile; declining cannot hit another iPhone.
     end(host.declinePairing(r) ? .declined : endReason())
   }
 
-  /// Okno se zavřelo: pozvánka končí, obsluha se odpojí. Už potvrzené párování doběhne.
+  /// The window closed: the invite ends, the handlers detach. A pairing already confirmed finishes.
   func close() {
     guard active else { return }
     active = false
     generation += 1
-    // Na hlavní frontě: pozorovatel čte hosta a fronta hosta nesmí čekat na hlavní vlákno.
+    // On the main queue: the observer reads the host, and the host queue must not wait for the main thread.
     host.observePairing(
       request: nil, ended: { _ in Self.devicesChanged() }, paired: { _ in Self.devicesChanged() }, localNetwork: nil)
     host.closePairing()
@@ -104,7 +104,7 @@ final class LinkPairingSession {
     state = .idle
   }
 
-  /// Kontrola platnosti pozvánky; volá ji časovač okna.
+  /// Checks the invite's validity; called by the window timer.
   func tick(now: Date = Date()) {
     guard active, case .invite(let i) = state, i.isExpired(at: now) else { return }
     end(.expired)
@@ -112,8 +112,8 @@ final class LinkPairingSession {
 
   func received(_ r: LinkPairingRequest) {
     guard active else { return }
-    // Okno požadavek neukazuje; iPhone nesmí čekat na potvrzení, které nepřijde.
-    // Požadavek k nahrazenému QR kódu okno nepřepíše.
+    // The window does not show the request; the iPhone must not wait for a confirmation that never comes.
+    // A request for a replaced QR code does not overwrite the window.
     guard case .invite(let shown) = state, r.inviteID == shown.inviteID else {
       host.declinePairing(r)
       return
@@ -121,7 +121,7 @@ final class LinkPairingSession {
     state = .confirm(r)
   }
 
-  /// Konec jiného požadavku (třeba z dřívějšího okna) zobrazené párování neukončí.
+  /// The end of another request (e.g. from an earlier window) does not end the shown pairing.
   func pairingEnded(_ ended: LinkPairingEnded) {
     guard active else { return }
     switch state {
@@ -139,14 +139,14 @@ final class LinkPairingSession {
     }
   }
 
-  /// QR bez běžícího listeneru je k ničemu; okno nabídne nový pokus.
+  /// A QR code without a running listener is useless; the window offers a new attempt.
   func listenerFailed() {
-    // Selhání staršího pokusu se nepočítá, pokud mezitím vznikl nový listener.
+    // A failure of an older attempt does not count if a new listener was created meanwhile.
     guard active, case .invite = state, host.listenerFailed else { return }
     end(.unavailable)
   }
 
-  /// Na hlavní frontě: pozorovatel čte hosta a fronta hosta nesmí čekat na hlavní vlákno.
+  /// On the main queue: the observer reads the host, and the host queue must not wait for the main thread.
   static func devicesChanged() {
     DispatchQueue.main.async { NotificationCenter.default.post(name: .linkDevicesChanged, object: nil) }
   }
@@ -156,13 +156,13 @@ final class LinkPairingSession {
     localNetworkDenied = denied
   }
 
-  /// Pevný stav pro export designu; s hostem nic nedělá.
+  /// Fixed state for the design export; does nothing with the host.
   func preview(_ state: LinkPairingState, localNetworkDenied: Bool) {
     self.state = state
     self.localNetworkDenied = localNetworkDenied
   }
 
-  /// Neúspěšný konec: stará pozvánka přestane platit, další pokus potřebuje nový kód.
+  /// Failed end: the old invite stops being valid, the next attempt needs a new code.
   private func end(_ reason: LinkPairingEnd) {
     host.closePairing()
     state = .ended(reason)

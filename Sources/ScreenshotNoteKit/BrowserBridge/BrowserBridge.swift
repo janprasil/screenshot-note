@@ -1,7 +1,7 @@
 import BridgeWire
 import Foundation
 
-// Socket server pro screenshot-note-bridge. Každý připojený prohlížeč je jeden klient.
+// Socket server for screenshot-note-bridge. Each connected browser is one client.
 struct BrowserClientInfo {
   let id: Int
   let connectedAt: Date
@@ -28,7 +28,7 @@ final class BrowserBridge: @unchecked Sendable {
   private var nextID = 1
   private var pending: [String: Pending] = [:]
   private var socketInode: ino_t?
-  // Otevřené relace pro režim rozšíření „jen během relace“; nové spojení je dostane po hello.
+  // Open sessions for the extension's "only during a session" mode; a new connection gets them after hello.
   private var openSessions: Set<String> = []
   init(socketPath: String) { self.socketPath = socketPath }
 
@@ -42,7 +42,7 @@ final class BrowserBridge: @unchecked Sendable {
       let now = Date()
       info = BrowserClientInfo(id: id, connectedAt: now, lastSeen: now)
     }
-    // Po zavření se fd už nepoužije, i kdyby ho systém přidělil novému klientovi.
+    // After closing, the fd is not used again, even if the system gives it to a new client.
     func send(_ payload: Data) {
       writeLock.lock()
       defer { writeLock.unlock() }
@@ -92,7 +92,7 @@ final class BrowserBridge: @unchecked Sendable {
     try FileManager.default.createDirectory(
       atPath: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     chmod(directory, 0o700)
-    // Starý socket po pádu smažeme, jiný typ souboru necháme být.
+    // Delete a stale socket left after a crash; leave other file types alone.
     var existing = stat()
     if lstat(socketPath, &existing) == 0 {
       guard existing.st_mode & S_IFMT == S_IFSOCK else {
@@ -143,7 +143,7 @@ final class BrowserBridge: @unchecked Sendable {
     lock.unlock()
     for connection in all { connection.disconnect() }
     for item in waiting { item.finish(nil) }
-    // Cizí socket (jiná instance) nemažeme.
+    // Do not delete someone else's socket (another instance).
     var current = stat()
     if let inode = socketInode, lstat(socketPath, &current) == 0, current.st_ino == inode { unlink(socketPath) }
     socketInode = nil
@@ -154,7 +154,7 @@ final class BrowserBridge: @unchecked Sendable {
       let fd = accept(listenFD, nil, nil)
       if fd < 0 {
         if errno == EINTR { continue }
-        // Při vyčerpání fd zůstane spojení ve frontě, zdroj na chvíli uspíme.
+        // When fds run out, the connection stays queued and the source sleeps for a while.
         lock.lock()
         let source = listener
         lock.unlock()
@@ -168,7 +168,7 @@ final class BrowserBridge: @unchecked Sendable {
       _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) & ~O_NONBLOCK)
       BridgeWire.noSigPipe(fd)
       BridgeWire.sendTimeout(fd)
-      // Jen procesy stejného uživatele.
+      // Same-user processes only.
       var uid = uid_t(0)
       var gid = gid_t(0)
       guard getpeereid(fd, &uid, &gid) == 0, uid == getuid() else {
@@ -200,7 +200,7 @@ final class BrowserBridge: @unchecked Sendable {
       case .end: break loop
       }
     }
-    // Odpojený klient už neodpoví; jeho čekající requesty se hned uzavřou.
+    // A disconnected client will not answer; its pending requests close right away.
     lock.lock()
     connections[connection.info.id] = nil
     let waiting = pending.filter { $0.value.waiting.contains(connection.info.id) }.map(\.key)
@@ -241,8 +241,8 @@ final class BrowserBridge: @unchecked Sendable {
       {
         connection.send(reply)
       }
-      // Hello v rozšíření ukončí všechny relace, otevřené se proto pošlou znovu hned po něm.
-      // Pod zámkem, aby souběžný setSession nepředběhl zastaralý session.start.
+      // Hello in the extension ends all sessions, so the open ones are sent again right after it.
+      // Under the lock, so a concurrent setSession is not overtaken by a stale session.start.
       lock.lock()
       for id in openSessions.sorted() {
         if let message = BridgeWire.sessionMessage(id, open: true) { connection.send(message) }
@@ -251,7 +251,7 @@ final class BrowserBridge: @unchecked Sendable {
     case "pong": if let id { resolve(id, Data()) }
     case "capture.result":
       guard let id else { return }
-      // Odpověď, kterou volající nepřijme (jiné okno), se počítá jako odmítnutí tohoto klienta.
+      // A reply the caller does not accept (another window) counts as this client's refusal.
       lock.lock()
       let accept = pending[id]?.accept
       lock.unlock()
@@ -275,7 +275,7 @@ final class BrowserBridge: @unchecked Sendable {
     lock.unlock()
     item?.finish(data)
   }
-  // Request končí bez výsledku, až odmítnou všichni oslovení klienti.
+  // A request ends without a result once all addressed clients refuse.
   private func fail(_ id: String, client: Int) {
     lock.lock()
     guard let item = pending[id] else {
@@ -309,14 +309,14 @@ final class BrowserBridge: @unchecked Sendable {
       }
       pending[id] = Pending(Set(targets.map(\.info.id)), accept) { continuation.resume(returning: $0) }
       lock.unlock()
-      // Deadline běží od začátku a zápisy jdou mimo volající vlákno.
+      // The deadline runs from the start and writes happen off the caller's thread.
       queue.asyncAfter(deadline: .now() + timeout) { [weak self] in self?.resolve(id, nil) }
       for target in targets { DispatchQueue.global(qos: .userInitiated).async { target.send(payload) } }
     }
   }
 
-  /// Začátek nebo konec relace pro rozšíření. Posílá se jen změna, synchronně, aby předešla následující capture.request.
-  /// Zápis běží pod zámkem (zprávy jsou malé), takže pořadí start/end platí i proti opětovnému odeslání po hello.
+  /// Session start or end for the extension. Sent only on change, synchronously, so it precedes the following capture.request.
+  /// The write runs under the lock (messages are small), so the start/end order holds even against the resend after hello.
   func setSession(_ id: String, open: Bool) {
     lock.lock()
     defer { lock.unlock() }
@@ -325,17 +325,17 @@ final class BrowserBridge: @unchecked Sendable {
     else { return }
     for target in connections.values where target.info.helloAt != nil { target.send(message) }
   }
-  /// Jen pro self-test.
+  /// Self-test only.
   var openSessionIDs: Set<String> {
     lock.lock()
     defer { lock.unlock() }
     return openSessions
   }
 
-  /// True, když aspoň jeden prohlížeč odpoví na ping.
+  /// True when at least one browser answers the ping.
   func ping(timeout: TimeInterval = 1) async -> Bool { await ask(["type": "ping"], timeout: timeout) != nil }
 
-  /// Vyžádá kontext od připojených prohlížečů. Vrací JSON bundlu z první přijaté odpovědi, nebo nil.
+  /// Asks the connected browsers for context. Returns the bundle JSON from the first reply received, or nil.
   func request(
     policy: [String: Any]? = nil, target: [String: Any]? = nil, timeout: TimeInterval = 1,
     accept: ((Data) -> Bool)? = nil
@@ -346,7 +346,7 @@ final class BrowserBridge: @unchecked Sendable {
     return await ask(message, timeout: timeout, accept: accept)
   }
 
-  // Jen pro self-test.
+  // Self-test only.
   func broadcast(_ payload: Data) {
     lock.lock()
     let all = Array(connections.values)
@@ -355,14 +355,14 @@ final class BrowserBridge: @unchecked Sendable {
   }
 }
 
-// Registrace Native Messaging hostu v prohlížečích založených na Chromiu.
+// Native Messaging host registration in Chromium-based browsers.
 enum NativeHostRegistration {
-  /// Každé prostředí má vlastní host; rozšíření ze Store mluví jen s produkčním.
+  /// Each environment has its own host; the Store extension talks only to the production one.
   static let name = AppEnvironment.current.identifier("bridge")
   static let enabledKey = "browserBridgeEnabled"
   static let allowedOrigins = allowedOrigins(for: AppEnvironment.current)
-  /// Každé prostředí pustí jen svůj build rozšíření (dist/, dist-staging/, dist-local/), aby šly mít v Chromu všechny tři.
-  /// ID musí sedět se `scripts/environments.mjs` v repu rozšíření.
+  /// Each environment allows only its own extension build (dist/, dist-staging/, dist-local/), so all three can be in Chrome.
+  /// The IDs must match `scripts/environments.mjs` in the extension repo.
   static func allowedOrigins(for environment: AppEnvironment) -> [String] {
     switch environment {
     case .production: return ["chrome-extension://ncpmdpnmhemklklkakeonmkhoclfngjk/"]
@@ -398,8 +398,8 @@ enum NativeHostRegistration {
       return base.appendingPathComponent("NativeMessagingHosts/\(name).json")
     }
   }
-  /// Zapíše manifest jen tam, kde se liší. Tím se po přesunutí appky opraví `path`.
-  /// Bez `replaceForeign` nechá cizí manifest (vývojový host) být.
+  /// Writes the manifest only where it differs. This fixes `path` after the app is moved.
+  /// Without `replaceForeign` it leaves a foreign manifest (development host) alone.
   @discardableResult static func install(
     home: URL = FileManager.default.homeDirectoryForCurrentUser, helper: URL = bundledHelper,
     replaceForeign: Bool = true
@@ -414,7 +414,7 @@ enum NativeHostRegistration {
     }
     return files
   }
-  /// Smaže jen naše manifesty. Vývojový host z repa rozšíření nechá být.
+  /// Deletes only our manifests. Leaves the development host from the extension repo alone.
   @discardableResult static func uninstall(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [URL] {
     manifestFiles(home: home).filter { isOurs($0) && (try? FileManager.default.removeItem(at: $0)) != nil }
   }
@@ -426,7 +426,7 @@ enum NativeHostRegistration {
     return (path as NSString).lastPathComponent == helperName
   }
 
-  /// Při startu appky: přepíše manifesty a spustí server, pokud je funkce zapnutá.
+  /// On app start: rewrites the manifests and starts the server if the feature is on.
   static func applyStoredSetting() {
     guard isEnabled else { return }
     do {
@@ -434,7 +434,7 @@ enum NativeHostRegistration {
       try BrowserBridge.shared.start()
     } catch { NSLog("Browser bridge start failed: %@", error.localizedDescription) }
   }
-  /// Vrací počet prohlížečů, do kterých se manifest zapsal.
+  /// Returns the number of browsers the manifest was written to.
   static func setEnabled(_ enabled: Bool) throws -> Int {
     if !enabled {
       UserDefaults.standard.set(false, forKey: enabledKey)
@@ -442,7 +442,7 @@ enum NativeHostRegistration {
       BrowserBridge.shared.stop()
       return 0
     }
-    // Zapnuto se uloží, až když manifesty i server opravdu běží.
+    // "On" is saved only once the manifests and the server really run.
     do {
       let files = try install()
       try BrowserBridge.shared.start()

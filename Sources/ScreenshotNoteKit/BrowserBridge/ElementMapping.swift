@@ -3,9 +3,9 @@ import ApplicationServices
 import ImageIO
 import UniformTypeIdentifiers
 
-// Přesný výřez snímku a přepočet mapy elementů z rozšíření na pixely obrázku (PROTOCOL.md, Mapování elementů).
+// Exact screenshot region and conversion of the extension's element map to image pixels (PROTOCOL.md, Element mapping).
 
-// Hodnoty z rozšíření se omezí, aby výpočet nepřetekl do nekonečna.
+// Values from the extension are bounded so the math cannot overflow to infinity.
 private func number(_ value: Any?) -> CGFloat? {
   (value as? NSNumber).map { CGFloat($0.doubleValue) }.flatMap { $0.isFinite && abs($0) <= 1e6 ? $0 : nil }
 }
@@ -31,9 +31,9 @@ private func activeDisplays() -> [CGDirectDisplayID] {
   return Array(ids.prefix(Int(count)))
 }
 
-/// Výřez snímku v globálních bodech (počátek vlevo nahoře), měřítko displeje a pixely obrázku na bod.
-/// `browserScale` je měřítko displeje, na kterém leží většina okna prohlížeče (podle něj má stránka devicePixelRatio).
-/// `window` a `webAreas` jsou okno a kandidáti na obsah stránky v okamžiku snímku; `webAreas` jen s oprávněním Accessibility.
+/// Screenshot region in global points (origin top left), display scale and image pixels per point.
+/// `browserScale` is the scale of the display holding most of the browser window (the page's devicePixelRatio follows it).
+/// `window` and `webAreas` are the window and the page content candidates at capture time; `webAreas` only with Accessibility permission.
 struct CaptureGeometry: Equatable {
   var rect: CGRect, backingScale: CGFloat, imageScale: CGFloat, browserScale: CGFloat? = nil, window: CGRect? = nil,
     webAreas: [CGRect] = []
@@ -64,7 +64,7 @@ struct CaptureGeometry: Equatable {
     if !webAreas.isEmpty { object["webAreas"] = webAreas.map(rectJSON) }
     return object
   }
-  /// Geometrie celoobrazovkového snímku; obrázek jiné velikosti než displej (jiný displej, změna rozlišení) ji nemá.
+  /// Geometry of a full-screen screenshot; an image of a different size than the display (another display, resolution change) has none.
   static func display(
     bounds: CGRect, backingScale: CGFloat, pixelSize: CGSize, browserScale: CGFloat? = nil, window: CGRect?,
     webAreas: [CGRect] = []
@@ -76,7 +76,7 @@ struct CaptureGeometry: Equatable {
       rect: bounds, backingScale: backingScale > 0 ? backingScale : scale, imageScale: scale,
       browserScale: browserScale, window: window, webAreas: webAreas)
   }
-  /// Geometrie výřezu vybraného v appce: obdélník v globálních bodech Quartz a pixely hotového obrázku.
+  /// Geometry of a region selected in the app: rectangle in global Quartz points and the pixels of the finished image.
   static func region(_ rect: CGRect, image: URL, window: CGRect?, webAreas: [CGRect] = []) -> CaptureGeometry? {
     guard let source = CGImageSourceCreateWithURL(image as CFURL, nil),
       let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
@@ -90,7 +90,7 @@ struct CaptureGeometry: Equatable {
       bounds: rect, backingScale: backing, pixelSize: CGSize(width: width, height: height),
       browserScale: window.flatMap { dominant($0, displays: displays) }, window: window, webAreas: webAreas)
   }
-  /// Displej s největším překryvem okna rozhoduje o devicePixelRatio stránky.
+  /// The display with the largest window overlap decides the page's devicePixelRatio.
   static func dominant(_ window: CGRect, displays: [(bounds: CGRect, scale: CGFloat)]) -> CGFloat? {
     displays.map { ($0.scale, $0.bounds.intersection(window)) }.filter { !$0.1.isNull }.max {
       $0.1.width * $0.1.height < $1.1.width * $1.1.height
@@ -98,10 +98,10 @@ struct CaptureGeometry: Equatable {
   }
 }
 
-/// Displej celoobrazovkového snímku: displej pod kurzorem jako `-D n` v pořadí aktivních displejů, bez displejů `-m`.
+/// Display of a full-screen screenshot: the display under the cursor as `-D n` in the order of active displays, without `-m` displays.
 struct DisplayCaptureTarget {
   let id: CGDirectDisplayID, arguments: [String]
-  /// Pořadí `-D` není zdokumentované; displej stejné velikosti jako jiný se proto nedá jistě určit.
+  /// The `-D` order is undocumented; a display of the same size as another cannot be identified for sure.
   let unambiguous: Bool
   static func current() -> DisplayCaptureTarget {
     let ids = activeDisplays()
@@ -111,11 +111,11 @@ struct DisplayCaptureTarget {
     CGGetDisplaysWithPoint(CGEvent(source: nil)?.location ?? .zero, 1, &pointer, &found)
     let index = found > 0 ? ids.firstIndex(of: pointer) ?? 0 : 0
     let size = CGDisplayBounds(ids[index]).size
-    // Hlavní displej je v obou pořadích první.
+    // The main display is first in both orders.
     let unique = index == 0 || ids.indices.allSatisfy { $0 == index || CGDisplayBounds(ids[$0]).size != size }
     return DisplayCaptureTarget(id: ids[index], arguments: ["-D", String(index + 1)], unambiguous: unique)
   }
-  /// Geometrie podle hotového snímku; nil, když obrázek neodpovídá displeji nebo displej není jednoznačný.
+  /// Geometry from the finished screenshot; nil when the image does not match the display or the display is ambiguous.
   func geometry(image: URL, window: CGRect?, webAreas: [CGRect]) -> CaptureGeometry? {
     guard unambiguous, let source = CGImageSourceCreateWithURL(image as CFURL, nil),
       let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
@@ -132,11 +132,11 @@ struct DisplayCaptureTarget {
   }
 }
 
-/// Kandidáti na obsah stránky (AXWebArea s webovou adresou) v okně s danými bounds; bez oprávnění Accessibility prázdné.
-/// Hledá se na pozadí s krátkým limitem; dotaz může v Chromu zapnout podporu Accessibility.
+/// Page content candidates (AXWebArea with a web URL) in the window with the given bounds; empty without Accessibility permission.
+/// Searched in the background with a short limit; the query may turn on Accessibility support in Chrome.
 func browserWebAreas(pid: pid_t, window bounds: CGRect, deadline: DispatchTime) -> [CGRect] {
   guard AXIsProcessTrusted() else { return [] }
-  // Limit platí pro všechny prvky vrácené aplikaci, ne jen pro samotnou appku.
+  // The limit applies to all elements returned for the application, not just the app itself.
   AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.25)
   let app = AXUIElementCreateApplication(pid)
   AXUIElementSetMessagingTimeout(app, 0.25)
@@ -161,7 +161,7 @@ func browserWebAreas(pid: pid_t, window bounds: CGRect, deadline: DispatchTime) 
   guard let windows = value(app, kAXWindowsAttribute) as? [AXUIElement],
     let window = windows.first(where: { frame($0).map { near($0, bounds) } ?? false })
   else { return [] }
-  // Do webových oblastí se nesestupuje; DevTools, postranní panely a interní stránky mají jiné schéma.
+  // Does not descend into web areas; DevTools, side panels and internal pages have another scheme.
   var queue = [window]
   var next = 0
   var found: [CGRect] = []
@@ -181,7 +181,7 @@ func browserWebAreas(pid: pid_t, window bounds: CGRect, deadline: DispatchTime) 
   }
   return found
 }
-/// Hledání obsahu stránky souběžně se snímkem; po snímku se vezme, co se stihlo najít.
+/// Searches for page content alongside the capture; after the capture, whatever was found is used.
 final class WebAreaProbe: @unchecked Sendable {
   private let lock = NSLock()
   private var areas: [CGRect] = []
@@ -201,16 +201,16 @@ final class WebAreaProbe: @unchecked Sendable {
   }
 }
 
-/// Element z mapy v pixelech obrázku. `index` je pořadí v `elements` bundlu.
+/// Element from the map in image pixels. `index` is the position in the bundle's `elements`.
 struct MappedElement: Equatable {
   let index: Int, selector: String, depth: Int, rect: CGRect
   var tag = "", name = "", text = ""
 }
 
-/// Nejvyšší lišta prohlížeče nad obsahem v bodech (karty, adresa, záložky, infobar).
+/// Tallest browser bar above the content in points (tabs, address, bookmarks, infobar).
 let maxBrowserChrome: CGFloat = 160
 
-/// Obsah stránky na obrazovce (globální body) a zoom stránky; nil, když se poloha nedá spolehlivě určit.
+/// Page content on screen (global points) and the page zoom; nil when the position cannot be determined reliably.
 func pageContentFrame(_ geometry: [String: Any], capture: CaptureGeometry) -> (frame: CGRect, zoom: CGFloat)? {
   guard let ratio = number(geometry["devicePixelRatio"]), ratio > 0, let innerWidth = number(geometry["innerWidth"]),
     let innerHeight = number(geometry["innerHeight"]), innerWidth > 0, innerHeight > 0
@@ -218,19 +218,19 @@ func pageContentFrame(_ geometry: [String: Any], capture: CaptureGeometry) -> (f
   let zoom = ratio / (capture.browserScale ?? capture.backingScale)
   guard (0.2...5).contains(zoom) else { return nil }
   let size = CGSize(width: innerWidth * zoom, height: innerHeight * zoom)
-  // Z Accessibility platí jen oblast velikosti viewportu (ne postranní panel ani jiná stránka).
+  // From Accessibility only an area of the viewport's size counts (not a side panel or another page).
   if let web = capture.webAreas.first(where: { abs($0.width - size.width) <= 2 && abs($0.height - size.height) <= 2 }) {
     return (CGRect(origin: web.origin, size: size), zoom)
   }
   if let window = capture.window {
-    // Obsah leží u spodního okraje přes celou šířku okna; DevTools po straně nebo jiný panel výpočet rozbijí.
-    // Víc než lišta karet, adresy a záložek nad obsahem znamená DevTools dole; poloha by ujela, mapa se vynechá.
+    // The content sits at the bottom edge across the full window width; DevTools at the side or another panel break the math.
+    // More than the tab, address and bookmark bars above the content means DevTools at the bottom; the position would drift, the map is skipped.
     guard abs(size.width - window.width) <= 2, size.height <= window.height + 2,
       window.height - size.height <= maxBrowserChrome
     else { return nil }
     return (CGRect(x: window.minX, y: window.maxY - size.height, width: size.width, height: size.height), zoom)
   }
-  // Bez okna podle PROTOCOL.md; screenX, screenY a outerHeight jsou v CSS pixelech jako zbytek geometrie.
+  // Without the window per PROTOCOL.md; screenX, screenY and outerHeight are in CSS pixels like the rest of the geometry.
   guard let left = number(geometry["screenX"]), let top = number(geometry["screenY"]),
     let outerHeight = number(geometry["outerHeight"])
   else { return nil }
@@ -239,7 +239,7 @@ func pageContentFrame(_ geometry: [String: Any], capture: CaptureGeometry) -> (f
   )
 }
 
-/// Elementy v pixelech obrázku. Prvky mimo viewport nebo výřez vynechá, přesah ořízne.
+/// Elements in image pixels. Skips elements outside the viewport or region, clips overflow.
 func mapElements(_ context: [String: Any], capture: CaptureGeometry) -> [MappedElement] {
   guard let geometry = (context["page"] as? [String: Any])?["geometry"] as? [String: Any],
     let content = pageContentFrame(geometry, capture: capture)
@@ -271,8 +271,8 @@ func mapElements(_ context: [String: Any], capture: CaptureGeometry) -> [MappedE
   }
   return result
 }
-/// Mapa elementů ze souboru kontextu; bez uložené geometrie výřezu je prázdná.
-/// S `imageSize` vrací prázdnou mapu, když obrázek neodpovídá výřezu (např. už oříznutý).
+/// Element map from the context file; empty without a stored region geometry.
+/// With `imageSize` it returns an empty map when the image does not match the region (e.g. already cropped).
 func mapElements(contextFile: URL, imageSize: CGSize? = nil) -> [MappedElement] {
   guard let size = (try? fm.attributesOfItem(atPath: contextFile.path))?[.size] as? NSNumber,
     size.intValue <= maxContextBytes, let data = try? Data(contentsOf: contextFile),
@@ -288,11 +288,11 @@ func mapElements(contextFile: URL, imageSize: CGSize? = nil) -> [MappedElement] 
   return mapElements(object, capture: capture)
 }
 
-/// Ladicí kopie snímku s obdélníky elementů: `defaults write cz.janprasil.screenshotnote BrowserContextDebugElements -bool true` (staging a lokální build: bundle ID s `.staging` / `.local`).
+/// Debug copy of the screenshot with element rectangles: `defaults write cz.janprasil.screenshotnote BrowserContextDebugElements -bool true` (staging and local builds: bundle ID with `.staging` / `.local`).
 enum ElementDebug {
   static var enabled: Bool { UserDefaults.standard.bool(forKey: "BrowserContextDebugElements") }
   static var folder: URL { fm.temporaryDirectory.appendingPathComponent("ScreenshotNote-elements", isDirectory: true) }
-  /// Vykreslí obdélníky do kopie obrázku ve `folder`; originál se nemění.
+  /// Draws the rectangles into a copy of the image in `folder`; the original does not change.
   @discardableResult static func render(image: URL, elements: [MappedElement], to folder: URL = folder) -> URL? {
     guard let source = CGImageSourceCreateWithURL(image as CFURL, nil),
       let picture = CGImageSourceCreateImageAtIndex(source, 0, nil),
@@ -304,7 +304,7 @@ enum ElementDebug {
     context.draw(picture, in: CGRect(x: 0, y: 0, width: picture.width, height: picture.height))
     context.setLineWidth(2)
     for element in elements {
-      // Hloubka střídá barvy, aby šlo rozlišit vnořené prvky.
+      // Depth alternates colors so nested elements can be told apart.
       let hue = CGFloat(element.depth % 6) / 6
       context.setStrokeColor(NSColor(calibratedHue: hue, saturation: 0.9, brightness: 0.9, alpha: 0.9).cgColor)
       context.stroke(
@@ -313,7 +313,7 @@ enum ElementDebug {
         ).insetBy(dx: 1, dy: 1))
     }
     guard let output = context.makeImage() else { return nil }
-    // Kopie snímku jsou jen pro vlastníka a po dni se mažou.
+    // Screenshot copies are for the owner only and are deleted after a day.
     try? fm.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
     for old in (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey]))

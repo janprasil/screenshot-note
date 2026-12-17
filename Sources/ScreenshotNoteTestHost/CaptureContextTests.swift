@@ -2,7 +2,7 @@ import AppKit
 
 @testable import ScreenshotNoteKit
 
-// Kontext z prohlížeče: cíl okna, rozdělení bundlu, export, kolize, mazání, znovuotevření a starý draft.
+// Browser context: window target, bundle split, export, collisions, deletion, reopening and an old draft.
 @MainActor func captureContextTests() async throws {
   func check(_ condition: Bool, _ message: String) throws {
     if !condition { throw BrowserBridgeError(message: message) }
@@ -17,7 +17,7 @@ import AppKit
   AppLanguage.override = "cs"
   defer { AppLanguage.override = language }
 
-  // Cíl: nejvyšší okno vrstvy 0 daného procesu, malá a jiná okna se přeskočí.
+  // Target: the topmost layer-0 window of the given process; small and other windows are skipped.
   func window(_ pid: Int, _ layer: Int, _ rect: CGRect, _ title: String? = nil) -> [String: Any] {
     var item: [String: Any] = [
       kCGWindowOwnerPID as String: pid, kCGWindowLayer as String: layer,
@@ -39,7 +39,7 @@ import AppKit
       && target?["windowTitle"] as? String == "Orders – Chrome",
     "capture target is not the topmost layer-0 browser window")
   try check(captureTarget(windows: windows, pid: 8) == nil, "capture target for an app without windows")
-  // Chrome na celé obrazovce: pruhy okna pokryjí displej, cílem je pruh s obsahem (tak hlásí okno i Chrome); běžné okno se nemění.
+  // Chrome in full screen: window strips cover the display, the target is the content strip (that is what both the window and Chrome report); a normal window does not change.
   let screen = CGRect(x: 0, y: 0, width: 1800, height: 1169)
   let full = [
     window(7, 0, CGRect(x: 0, y: 0, width: 1800, height: 39)),
@@ -51,12 +51,12 @@ import AppKit
     captureTarget(windows: full, pid: 7, screens: [screen])?["windowBounds"] as? [String: CGFloat] == [
       "x": 0, "y": 161, "width": 1800, "height": 1008,
     ], "fullscreen browser targets the content strip Chrome reports as its window")
-  // Displej s výřezem: pruhy začínají pod menu barem (y 39), Chrome hlásí stejný pruh s obsahem.
+  // Display with a notch: strips start below the menu bar (y 39), Chrome reports the same content strip.
   try check(
     captureTarget(windows: Array(full.dropFirst()), pid: 7, screens: [screen])?["windowBounds"] as? [String: CGFloat]
       == ["x": 0, "y": 161, "width": 1800, "height": 1008],
     "fullscreen browser below the menu bar targets the content strip")
-  // Běžné okno na celou šířku před maximalizovaným oknem téhož prohlížeče zůstává cílem.
+  // A normal full-width window in front of a maximized window of the same browser stays the target.
   try check(
     captureTarget(
       windows: [
@@ -73,7 +73,7 @@ import AppKit
     ["com.google.Chrome", "com.microsoft.edgemac", "company.thebrowser.Browser", "org.chromium.Chromium"].allSatisfy(
       chromiumBundleIDs.contains) && !chromiumBundleIDs.contains("com.apple.Safari"), "Chromium bundle IDs")
 
-  // Bez běžícího bridge se nečeká ani nehledá okno.
+  // Without a running bridge nothing waits and no window is looked up.
   let stopped = BrowserBridge(socketPath: root.appendingPathComponent("none.sock").path)
   let local = Topic(id: "start", name: "S", detail: "", folder: root.path, combined: false, combinedFile: "N.md")
   let started = Date()
@@ -85,7 +85,7 @@ import AppKit
   }
   try check(empty, "failed request must deliver no context")
 
-  // Politika složky: roundtrip, starý config bez politiky, poškozená pole a mapování na CapturePolicy.
+  // Folder policy: roundtrip, old config without a policy, corrupt fields and mapping to CapturePolicy.
   var custom = ContextPolicy()
   custom.includeConsole = false
   custom.includeBodies = true
@@ -146,7 +146,7 @@ import AppKit
   var disabled = local
   disabled.contextPolicy = ContextPolicy()
   disabled.contextPolicy?.enabled = false
-  // Cloudová složka: bez místního nastavení vypnuto, zapnutí platí jen pro tento Mac, snímek draftu má přednost.
+  // Cloud folder: off without a local setting, turning it on applies only to this Mac, the draft's snapshot takes precedence.
   let suite = "ScreenshotNoteTests.\(UUID().uuidString)"
   let previousDefaults = CloudContextPolicies.defaults
   CloudContextPolicies.defaults = UserDefaults(suiteName: suite)!
@@ -173,7 +173,7 @@ import AppKit
     contextPolicySummary(ContextPolicy()) == "Konzole, network, prvky s texty · cookies a tokeny vždy skryté",
     "policy summary: \(contextPolicySummary(ContextPolicy()))")
 
-  // Odpověď jiného okna se nepřijme; zoom stránky měřítko geometrie mění.
+  // A response from another window is not accepted; page zoom changes the geometry scale.
   func geometry(_ x: Double, _ y: Double, _ w: Double, _ h: Double) -> Data {
     try! JSONSerialization.data(withJSONObject: [
       "page": ["geometry": ["screenX": x, "screenY": y, "outerWidth": w, "outerHeight": h]]
@@ -187,7 +187,7 @@ import AppKit
     !bundleMatches(geometry(400, 20, 1200, 800), bounds: frame)
       && !bundleMatches(geometry(10, 20, 1200, 500), bounds: frame) && !bundleMatches(Data("{}".utf8), bounds: frame),
     "other window accepted")
-  // Bundle se rozdělí na kontext bez HAR a HAR; cizí formát se odmítne.
+  // The bundle is split into context without HAR and the HAR; an unknown format is rejected.
   let bundle: [String: Any] = [
     "format": "screenshot-note-context", "version": 1, "capturedAt": "2026-11-21T10:00:00Z",
     "extensionVersion": "0.1.0",
@@ -221,7 +221,7 @@ import AppKit
     inlineCode("a`b\nc") == "`a'b c`" && inlineCode("") == "`?`"
       && inlineCode(String(repeating: "x", count: 300)).count == 203, "inline code sanitizing")
 
-  // Export: assets/<název>.png, .context.json a .har; callout pod popiskem a {context}.
+  // Export: assets/<name>.png, .context.json and .har; callout below the caption and {context}.
   let capture = root.appendingPathComponent("capture")
   try fm.createDirectory(at: capture, withIntermediateDirectories: true)
   func shot(_ name: String, _ byte: UInt8, context: Bool) throws {
@@ -272,7 +272,7 @@ import AppKit
       && record?.files["assets/\(stem)-1.har"] == fileHash(exported[1])
       && record?.notes[stem + "-1.png"] == "Chyba při uložení", "index hashes of context files")
 
-  // {context} za textem nespolkne obrázky ani komentář; prázdný souhrn také projde.
+  // {context} after the text does not swallow images or the comment; an empty summary passes too.
   let tail = "{screenshots}\n\n# Popis\n\n{text}\n\n{context}\n"
   for names in [[stem + "-1.png", stem + "-2.png"], [stem + "-2.png"]] {
     let parts = screenshotsWithContext(names, names.map { _ in "Pozn" }, assets: assets)
@@ -284,7 +284,7 @@ import AppKit
       parsed?.2 == names && parsed?.1 == "Komentář\n\nDruhý odstavec" && names.allSatisfy { parsed?.3[$0] == "Pozn" },
       "{context} template parsing: \(String(describing:parsed))")
   }
-  // Kolize: zbylý soubor kontextu blokuje název stejně jako PNG.
+  // Collision: a leftover context file blocks the name just like a PNG.
   let other = root.appendingPathComponent("other")
   let otherAssets = other.appendingPathComponent("assets")
   try fm.createDirectory(at: otherAssets, withIntermediateDirectories: true)
@@ -305,7 +305,7 @@ import AppKit
     String(data: try Data(contentsOf: otherAssets.appendingPathComponent(stem + "-1.har")), encoding: .utf8) == "stale",
     "leftover file overwritten")
 
-  // Znovuotevření: popisek bez calloutu, kontext zpět v draftu, nový export ho zachová bez kopií.
+  // Reopening: caption without the callout, context back in the draft, a new export keeps it without copies.
   var found = try previousSessions(for: topic)
   try check(
     found.count == 1 && found[0].imageNotes[stem + "-1.png"] == "Chyba při uložení",
@@ -332,12 +332,12 @@ import AppKit
   try check(
     found.count == 1 && found[0].images.count == 3 && found[0].imageNotes[stem + "-1.png"] == "Chyba při uložení",
     "second reopen")
-  // Popisek s vlastním calloutem bez odkazu na kontext zůstane.
+  // A caption with its own callout without a context link stays.
   try check(
     stripContextCallout("Text\n\n> [!bug]- Moje\n> - bod") == "Text\n\n> [!bug]- Moje\n> - bod"
       && stripContextCallout("> [!bug]- K\n> - [konzole](<assets/x.context.json>)") == "", "callout stripping")
 
-  // Přerenderování složky novou šablonou zachová callout i souhrn.
+  // Re-rendering the folder with a new template keeps the callout and the summary.
   var retemplated = topic
   retemplated.markdownTemplate = "# {title}\n\n{context}\n\n{screenshots}\n\n{text}\n"
   _ = rerenderFolder(retemplated, previous: topic)
@@ -346,7 +346,7 @@ import AppKit
     rerendered.hasPrefix("# Bug\n\n- Screenshot 1: ") && rerendered.contains("> [!bug]- Kontext: "),
     "rerender drops context:\n\(rerendered)")
 
-  // Odebrání kontextu bez překreslení náhledů (NSButton v test hostu bez run loopu visí). U znovuotevřeného obrázku smaže po uložení i soubory v assets/.
+  // Removing context without redrawing thumbnails (NSButton hangs in the test host without a run loop). For a reopened image it also deletes the files in assets/ after saving.
   found = try previousSessions(for: topic)
   let again = root.appendingPathComponent("again")
   try fm.createDirectory(at: again, withIntermediateDirectories: true)
@@ -375,7 +375,7 @@ import AppKit
   try fm.createDirectory(at: third, withIntermediateDirectories: true)
   try check(
     try workingDraft(from: found[0], topic: topic, root: third).contexts == nil, "reopen brings removed context back")
-  // Bez explicitního odebrání kontext v assets/ zůstane; odebrání platí i pro anotovaný obrázek a je neuloženou prací.
+  // Without an explicit removal the context in assets/ stays; removal also applies to an annotated image and counts as unsaved work.
   var annotated = topic
   annotated.id = "annotated"
   annotated.folder = root.appendingPathComponent("annotated").path
@@ -409,7 +409,7 @@ import AppKit
     !assetContextFiles(annotatedAssets, annotatedName).contains { fm.fileExists(atPath: $0.path) },
     "annotated image keeps removed context")
 
-  // Složka s vypnutým kontextem nebo už neexistující složka kontext neexportuje.
+  // A folder with context turned off, or a folder that no longer exists, does not export context.
   for (index, folders) in [[Topic](), [disabled]].enumerated() {
     let gone = root.appendingPathComponent("gone-\(index)")
     try shot("m\(index).png", UInt8(20 + index), context: true)
@@ -427,7 +427,7 @@ import AppKit
     let names = try fm.contentsOfDirectory(atPath: gone.appendingPathComponent("assets").path)
     try check(names.count == 1 && names[0].hasSuffix(".png"), "context exported for a folder without context: \(names)")
   }
-  // Cloudová složka: kontext se zahodí, nic se nenahraje ani neexportuje.
+  // Cloud folder: the context is dropped, nothing is uploaded or exported.
   let cloud = root.appendingPathComponent("cloud")
   try shot("e.png", 5, context: true)
   var cloudTopic = topic
@@ -443,7 +443,7 @@ import AppKit
       && !contextSidecars(capture.appendingPathComponent("e.png")).contains { fm.fileExists(atPath: $0.path) },
     "cloud folder kept context")
 
-  // Smazání obrázku v komposeru smaže i kontext.
+  // Deleting an image in the composer also deletes its context.
   let work = root.appendingPathComponent("work")
   try fm.createDirectory(at: work, withIntermediateDirectories: true)
   try Data([6]).write(to: work.appendingPathComponent("f.png"))
@@ -458,7 +458,7 @@ import AppKit
       && !contextSidecars(work.appendingPathComponent("f.png")).contains { fm.fileExists(atPath: $0.path) },
     "removing an image keeps its context")
 
-  // Odebrání kontextu u nového obrázku: obrázek zůstane, sidecary zmizí.
+  // Removing context from a new image: the image stays, the sidecars are gone.
   try Data([8]).write(to: work.appendingPathComponent("h.png"))
   try files!.write(besides: work.appendingPathComponent("h.png"))
   let fresh = Composer(
@@ -470,7 +470,7 @@ import AppKit
       && !contextSidecars(work.appendingPathComponent("h.png")).contains { fm.fileExists(atPath: $0.path) },
     "remove context from a new image")
 
-  // Draft ze starší verze bez pole contexts; neplatné mapování se zahodí.
+  // Draft from an older version without the contexts field; an invalid mapping is dropped.
   let old = root.appendingPathComponent("old")
   try fm.createDirectory(at: old, withIntermediateDirectories: true)
   try Data([7]).write(to: old.appendingPathComponent("g.png"))

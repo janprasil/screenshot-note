@@ -7,7 +7,7 @@ import ImageIO
 func cloudUnitTests() throws {
   try cloudFolderUnitTests()
   try sessionIndexTests()
-  // Popisek: popis i každá anotace zvlášť do 100 000 bajtů, celý do 1 MB.
+  // Caption: the description and each annotation separately up to 100,000 bytes, the whole up to 1 MB.
   let part = String(repeating: "a", count: 99_000)
   let annotation = { (n: Int) in
     "- **[\(n)] Oblast** <!-- sn:area 0,0,1,1 -->: " + String(repeating: "b", count: 90_000) + "\n  "
@@ -20,7 +20,7 @@ func cloudUnitTests() throws {
   assert(
     CloudManifest.captionWithinLimits(String(repeating: "x", count: 100_000))
       && !CloudManifest.captionWithinLimits(String(repeating: "x", count: 100_001)))
-  // Spojovací znak hned za začátkem anotace nebo odsazením počítá jako na serveru (po kódových jednotkách).
+  // A combining character right after the annotation start or indentation counts as on the server (in code units).
   assert(CloudManifest.captionWithinLimits(part + "\n- **[1] \u{301}" + String(repeating: "b", count: 90_000)))
   assert(
     !CloudManifest.captionWithinLimits(
@@ -52,7 +52,7 @@ func cloudUnitTests() throws {
   try cloudFixturePNG().write(to: root.appendingPathComponent("shot.png"))
   let normalized = try cloudImage(root.appendingPathComponent("shot.png"))
   assert(normalized[24] == 8 && [2, 6].contains(normalized[25]) && normalized[28] == 0)
-  // Retina DPI přežije převod pro cloud jako pHYs; varianta bez DPI odpovídá starším uploadům.
+  // Retina DPI survives the cloud conversion as pHYs; the variant without DPI matches older uploads.
   let retina = root.appendingPathComponent("retina.png")
   if let source = CGImageSourceCreateWithData(cloudFixturePNG() as CFData, nil),
     let picture = CGImageSourceCreateImageAtIndex(source, 0, nil),
@@ -76,7 +76,7 @@ func cloudUnitTests() throws {
   assert(annotationDensity(retinaData) == 2 && annotationDensity(cloudFixturePNG()) == 1)
   let lib = CloudLibrary(
     queue: root.appendingPathComponent("queue"), vault: vault, endpoint: CloudEndpoint("https://fixture.invalid")!)
-  // Nová cloudová relace bez cloudové složky se do fronty nedostane.
+  // A new cloud session without a cloud folder does not get into the queue.
   do {
     try lib.enqueue(Draft(images: ["shot.png"], comment: "", title: "Bez složky"), root: root)
     assertionFailure("Folderless upload queued")
@@ -121,7 +121,7 @@ func cloudUnitTests() throws {
   assert(lib.pendingCount == 0 && lib.legacyPendingCount == 2)
   try originalJob.write(to: jobFile, options: .atomic)
   assert(lib.pendingCount == 1)
-  // Doplnění relace posílá původní bajty beze změny a nové snímky za ně.
+  // Adding to a session sends the original bytes unchanged and the new screenshots after them.
   let extRoot = root.appendingPathComponent("extension")
   try fm.createDirectory(at: extRoot, withIntermediateDirectories: true)
   let original = cloudFixturePNG(0.6)
@@ -347,7 +347,7 @@ func cloudFolderUnitTests() throws {
   try store.setFolder(store.topics[0], path: target.path)
   await store.refresh(live)
   assert(store.lastError == nil)
-  // Plochá struktura: „YYYY-MM-DD Název.md“ v kořeni, obrázky ve společném assets/.
+  // Flat structure: "YYYY-MM-DD Name.md" in the root, images in the shared assets/.
   func entries() -> [String] {
     ((try? fm.contentsOfDirectory(atPath: target.path)) ?? []).filter { !$0.hasPrefix(".") }.sorted()
   }
@@ -366,7 +366,7 @@ func cloudFolderUnitTests() throws {
   try edited.write(to: markdown)
   await store.refresh(live)
   assert((try? Data(contentsOf: markdown)) == edited)
-  // Chybějící obrázek upravené relace se doplní a cloudová verze jde vedle jako _cloud.md.
+  // A missing image of an edited session is restored, and the cloud version goes next to it as _cloud.md.
   try! fm.removeItem(at: image)
   await store.refresh(live)
   assert(store.lastError == nil)
@@ -408,7 +408,7 @@ func cloudFolderUnitTests() throws {
   let original = resumed.connection!
   let png = cloudFixturePNG()
   try png.write(to: root.appendingPathComponent("shot.png"))
-  // Nová cloudová relace musí mít cloudovou složku.
+  // A new cloud session must have a cloud folder.
   let folder = UUID()
   let cloudTopic = Topic(
     id: "cloud", name: "Cloud", detail: "", folder: "", combined: false, combinedFile: "N.md", cloudFolderID: folder,
@@ -424,7 +424,7 @@ func cloudFolderUnitTests() throws {
     clock = clock.addingTimeInterval(120)
   }
   guard resumed.pendingCount == 0 else { throw CloudFailure.invalid }
-  // Kopírovat odkaz: commitnutá relace, bearer token, stejná URL i při opakování.
+  // Copy link: committed session, bearer token, the same URL on repeat.
   assert(resumed.isCommitted(shared, folder: folder))
   let sharer = CloudLibrary(
     queue: root.appendingPathComponent("queue"), vault: vault, endpoint: endpoint, now: { clock })
@@ -466,7 +466,7 @@ func cloudFolderUnitTests() throws {
     sharer.shareableSessionID(
       Draft(images: [], comment: "", topic: localTopic, previous: target(shared)), index: index, serverImages: none)
       == nil)
-  // Relace v koši podle indexu se nesdílí, i když existuje účtenka o nahrání.
+  // A session in the trash per the index is not shared, even when an upload receipt exists.
   index.put(
     SessionRecord(
       id: shared.uuidString.lowercased(), file: "", start: 0, length: 0, hash: "", heading: "", title: "", comment: "",
@@ -510,8 +510,8 @@ func cloudFolderUnitTests() throws {
   assert(
     full?.status == 409 && full?.code == .shareLinkLimit
       && full?.message == L("cloud.share.youveReachedSharedLink"))
-  // Web před katalogem kódů posílá limit odkazů jako 413 resource_limit: Mac ho dál hlásí jako limit odkazů.
-  // Větev v shareCall zmizí, až produkční web posílá 409 share_link_limit a starší web už nikdo nepoužívá.
+  // The web before the code catalog sends the link limit as 413 resource_limit: the Mac still reports it as the link limit.
+  // The branch in shareCall goes away once the production web sends 409 share_link_limit and nobody uses the older web.
   let olderLimit = await shareFailure("00000000-0000-4000-8000-000000000414")
   assert(
     olderLimit?.status == 413 && olderLimit?.code == .resourceLimit
@@ -526,13 +526,13 @@ func cloudFolderUnitTests() throws {
   assert(foreign != nil && foreign?.status == 0)
   let throttled = await shareFailure("00000000-0000-4000-8000-000000000429")
   assert(throttled?.status == 429 && sharer.shareRetryAt >= clock.addingTimeInterval(60))
-  // Během Retry-After klient na server vůbec nejde.
+  // During Retry-After the client does not contact the server at all.
   let early = await shareFailure(shared.uuidString)
   assert(early?.status == 429)
   clock = clock.addingTimeInterval(61)
   let later = try await sharer.shareLink(shared)
   assert(later == link)
-  // Dialog Sdílet odkaz: stav, druhé publikum jen s replace, výměna a zrušení všech.
+  // Share link dialog: state, the second audience only with replace, rotation and revoking all.
   let shown = try await sharer.shareState(shared)
   assert(shown == ShareState(audience: .public, url: link, revocable: true))
   do {
@@ -548,14 +548,14 @@ func cloudFolderUnitTests() throws {
   try await sharer.revokeShares(shared)
   let revokedState = try await sharer.shareState(shared)
   assert(revokedState == nil)
-  // 429 bez Retry-After čeká 30 s; po odpojení účtu se zámek nepoužije.
+  // 429 without Retry-After waits 30 s; after the account is disconnected the lock is not used.
   let bare = await shareFailure("00000000-0000-4000-8000-000000000430")
   assert(bare?.status == 429 && abs(sharer.shareRetryAt.timeIntervalSince(clock) - 30) < 1)
   try sharer.forgetConnection()
   assert(sharer.shareRetryAt == .distantPast)
   try vault.save(original)
-  // Týmová složka proti fixture: /me libraries, owner pole, library_id, author, ztráta a návrat týmu.
-  // Vlastní hodiny: sdílené hodiny testu hlídají platnost párování fixture.
+  // Team folder against the fixture: /me libraries, owner field, library_id, author, losing and regaining the team.
+  // Own clock: the test's shared clock guards the fixture's pairing validity.
   var teamClock = clock
   var recycled: [URL] = []
   let teamLib = CloudLibrary(
@@ -589,7 +589,7 @@ func cloudFolderUnitTests() throws {
       && ((try? String(contentsOf: teamDir.appendingPathComponent(teamFiles[0]), encoding: .utf8)) ?? "").contains(
         "Autor: Fixture Bob")
   )
-  // Ztráta členství: složka skrytá, soubory zůstávají; upload skončí jednou 404 a odloží se (Odložené…), bez opakování.
+  // Membership lost: the folder is hidden, files stay; the upload ends with one 404 and is parked (Set Aside…), no retries.
   try await membership(false)
   await teamFolders.refresh(teamLib.connection)
   assert(
@@ -606,7 +606,7 @@ func cloudFolderUnitTests() throws {
   teamClock = teamClock.addingTimeInterval(120)
   await teamLib.sync()
   assert(teamLib.pendingCount == 0 && teamLib.parkedItems.count == 1 && teamLib.lastError == nil)
-  // Návrat do týmu: mapování se obnoví a Odložené… → Zkusit znovu úlohu odešle.
+  // Back in the team: the mapping is restored and Set Aside… → Try Again sends the job.
   try await membership(true)
   await teamFolders.refresh(teamLib.connection)
   assert(
@@ -616,13 +616,13 @@ func cloudFolderUnitTests() throws {
   teamClock = teamClock.addingTimeInterval(120)
   await teamLib.sync()
   assert(teamLib.pendingCount == 0 && teamLib.parkedItems.isEmpty && teamLib.lastError == nil)
-  // Souběh: přístup zmizí po katalogu; prázdný seznam a 404 detailu nic nesmažou, /me se ověří znovu a složka se skryje.
+  // Race: access disappears after the catalog; an empty list and a detail 404 delete nothing, /me is checked again and the folder is hidden.
   try await membership(true, leaveAfterFolders: true)
   await teamFolders.refresh(teamLib.connection)
   assert(
     teamFolders.isUnavailable(team)
       && ((try? fm.contentsOfDirectory(atPath: teamDir.path)) ?? []).filter { $0.hasSuffix(".md") } == teamFiles)
-  // Odloženou úlohu lze výslovně zahodit (Koš v macOS).
+  // A parked job can be discarded explicitly (macOS Trash).
   try await membership(false)
   try teamLib.enqueue(
     Draft(images: ["shot.png"], comment: "Zahodit", title: "Discard", topic: team), root: root, folders: [team])
@@ -769,7 +769,7 @@ func cloudFolderUnitTests() throws {
   assert(kept.count == 1)
   try folders.finishTransfer(source, to: target)
   assert(folders.records.first { $0.id == a.id }?.migratedLocalIDs == [source.id])
-  // Relace jen se štítkem (bez indexu) s prázdným popisem na konci souboru se přesune také.
+  // A session with only a tag (no index) and an empty description at the end of the file is moved too.
   let customFolder = root.appendingPathComponent("custom")
   let customAssets = customFolder.appendingPathComponent("assets")
   try fm.createDirectory(at: customAssets, withIntermediateDirectories: true)
@@ -800,7 +800,7 @@ func cloudFolderUnitTests() throws {
   )
 }
 
-/// Identita relací bez skrytých značek: index, xattr, nadpis a migrace.
+/// Session identity without hidden markers: index, xattr, heading and migration.
 func sessionIndexTests() throws {
   let root = fm.temporaryDirectory.appendingPathComponent("sn-index-tests-" + UUID().uuidString)
   try fm.createDirectory(at: root, withIntermediateDirectories: true)
@@ -819,7 +819,7 @@ func sessionIndexTests() throws {
   let capture = root.appendingPathComponent("capture")
   try fm.createDirectory(at: capture, withIntermediateDirectories: true)
   func shot(_ name: String, _ byte: UInt8) throws { try Data([byte]).write(to: capture.appendingPathComponent(name)) }
-  // Samostatná relace: bez komentáře, znovuotevření přes index.
+  // Single session: no comment, reopened via the index.
   let topic = Topic(
     id: "idx", name: "Idx", detail: "", folder: root.appendingPathComponent("local").path, combined: false,
     combinedFile: "N.md")
@@ -841,7 +841,7 @@ func sessionIndexTests() throws {
   assert(
     found.count == 1 && found[0].images.count == 2 && found[0].comment == "Doplněno"
       && found[0].target.session == readSessionTag(markdown))
-  // Po ztrátě indexu stačí xattr.
+  // After the index is lost, the xattr is enough.
   SessionIndex.shared = SessionIndex(file: root.appendingPathComponent("lost.json"))
   found = try previousSessions(for: topic)
   assert(
@@ -850,7 +850,7 @@ func sessionIndexTests() throws {
   print(
     "PASS: readable names and dedupe, Markdown without metadata comment, reopen and precise update via index, reopen via xattr after index loss"
   )
-  // Společný soubor upravený v editoru: posunutý a změněný blok se najde podle nadpisu.
+  // A combined file edited in an editor: a moved and changed block is found by its heading.
   SessionIndex.shared = SessionIndex(file: root.appendingPathComponent("combined.json"))
   var shared = topic
   shared.id = "shared"
@@ -880,7 +880,7 @@ func sessionIndexTests() throws {
   found = try previousSessions(for: shared)
   assert(found.count == 2 && found.contains { $0.comment == "Nový komentář" })
   print("PASS: heading fallback for edited and shifted blocks in shared Markdown, precise update keeps foreign text")
-  // Migrace starých souborů: netknutý blok přijde o značky, upravený je zachovaný.
+  // Migrating old files: an untouched block loses its markers, an edited one is kept.
   let legacy = root.appendingPathComponent("legacy")
   try fm.createDirectory(at: legacy.appendingPathComponent("assets"), withIntermediateDirectories: true)
   try Data([5]).write(to: legacy.appendingPathComponent("assets/l1.png"))

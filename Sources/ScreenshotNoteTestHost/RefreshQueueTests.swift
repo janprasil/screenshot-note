@@ -2,7 +2,7 @@ import AppKit
 
 @testable import ScreenshotNoteKit
 
-/// Stažení po uložení: požadavek během průchodu se zopakuje jen pro svou složku a relace se stahují od nejstarší.
+/// Download after saving: a request during a pass is repeated only for its folder, and sessions are downloaded from the oldest.
 @MainActor func refreshQueueTests() async throws {
   let root = fm.temporaryDirectory.appendingPathComponent("sn-refresh-queue-" + UUID().uuidString)
   try fm.createDirectory(at: root, withIntermediateDirectories: true)
@@ -16,7 +16,7 @@ import AppKit
   let older = UUID()
   let newer = UUID()
   let png = cloudFixturePNG()
-  // Obě relace ve stejné sekundě; pořadí rozhodují zlomky.
+  // Both sessions in the same second; fractions decide the order.
   let created = [older: "2026-03-04T10:00:00.100Z", newer: "2026-03-04T10:00:00.900Z"]
   var lists: [UUID] = []
   var details: [UUID] = []
@@ -52,12 +52,12 @@ import AppKit
         let folder = path.contains(folderA.uuidString.lowercased()) ? folderA : folderB
         if !path.contains("state=trashed") { lists.append(folder) }
         if failB, folder == folderB { throw CloudFailure("down", status: 503, retryAfter: 120) }
-        // Uložení snímku během průchodu: požadavek na složku B se nesmí ztratit.
+        // Saving a screenshot during a pass: the request for folder B must not be lost.
         if nested, folder == folderA {
           nested = false
           await holder!.refresh(c, folders: [folderB])
         }
-        // Server vrací nejnovější relaci první.
+        // The server returns the newest session first.
         let items =
           folder == folderB && !path.contains("state=trashed")
           ? [newer, older].map {
@@ -84,7 +84,7 @@ import AppKit
   details = []
   nested = true
   await store.refresh(c)
-  // První průchod prošel obě složky, opakování jen složku B; detail relací šel od nejstarší.
+  // The first pass went through both folders, the repeat only folder B; session details went from the oldest.
   assert(
     store.lastError == nil && lists.first == folderA && lists.filter { $0 == folderA }.count == 1
       && lists.filter { $0 == folderB }.count == 2)
@@ -92,7 +92,7 @@ import AppKit
   lists = []
   await store.refresh(c, folders: [folderB])
   assert(lists == [folderB])
-  // 503 s Retry-After u složky B: B čeká na svůj odstup, složka A se stahuje dál.
+  // 503 with Retry-After for folder B: B waits for its backoff, folder A keeps downloading.
   failB = true
   lists = []
   await store.refresh(c, folders: [folderB])
@@ -103,7 +103,7 @@ import AppKit
   lists = []
   await store.refresh(c, folders: [folderA])
   assert(lists == [folderA])
-  // Plný průchod během čekání složku B přeskočí, ale chybu nesmaže.
+  // A full pass during the wait skips folder B but does not clear the error.
   lists = []
   await store.refresh(c)
   assert(!lists.contains(folderB) && store.lastError != nil)

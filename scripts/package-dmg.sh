@@ -1,7 +1,7 @@
 #!/bin/zsh
-# Notarizuje podepsanou appku, zabalí ji do DMG a notarizuje i DMG.
+# Notarizes the signed app, packages it into a DMG and notarizes the DMG too.
 #   package-dmg.sh APP DMG VOLNAME
-# Přihlášení: NOTARY_PROFILE, nebo NOTARY_APPLE_ID + NOTARY_PASSWORD + NOTARY_TEAM_ID.
+# Sign-in: NOTARY_PROFILE, or NOTARY_APPLE_ID + NOTARY_PASSWORD + NOTARY_TEAM_ID.
 set -eu
 app="$1" dmg="$2" volume="$3"
 identity="${SIGNING_IDENTITY:?Set SIGNING_IDENTITY to a Developer ID Application identity}"
@@ -13,7 +13,7 @@ fi
 work=$(mktemp -d "${TMPDIR%/}/screenshot-note-dmg.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
-# Odeslání a čekání snesou krátké výpadky sítě; rozhoduje až konečný stav u Applu.
+# Submitting and waiting tolerate short network outages; only the final state at Apple decides.
 notarize() {
   local result id state attempt deadline
   for attempt in 1 2 3; do
@@ -41,7 +41,7 @@ notarize "$work/app.zip"
 xcrun stapler staple "$app"
 mkdir "$work/root"
 ditto "$app" "$work/root/${app:t}"
-# Odkaz na Applications umožní instalaci přetažením.
+# A link to Applications allows installing by drag and drop.
 ln -s /Applications "$work/root/Applications"
 hdiutil create -volname "$volume" -srcfolder "$work/root" -ov -format UDZO "$dmg"
 codesign --force --timestamp --sign "$identity" "$dmg"

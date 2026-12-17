@@ -2,7 +2,7 @@ import AppKit
 
 @testable import ScreenshotNoteKit
 
-/// Testovací server pro retenci: stavy relací, odpověď 404 s důvodem a výměna tokenu uprostřed synchronizace.
+/// Test server for retention: session states, a 404 response with a reason and a token swap in the middle of a sync.
 @MainActor final class RetentionFixture {
   let c = cloudFixtureConnection(), folderID = UUID(), png = cloudFixturePNG(0.3)
   let notes: [UUID], titles: [String], created: [String], combined: Bool
@@ -59,7 +59,7 @@ import AppKit
       let n = notes.firstIndex(of: id)!
       if states[id] == "retention" {
         retentionHits += 1
-        // Odpojení během dotazu: kontrola isCurrent po něm vyhodí chybu.
+        // Disconnecting during the request: the isCurrent check after it throws an error.
         if retentionHits == swapAt {
           current = CloudConnection(
             endpoint: c.endpoint, token: "sn_device_v1_" + String(repeating: "b", count: 43), id: UUID(),
@@ -70,7 +70,7 @@ import AppKit
       }
       if states[id] == "blocked" { throw CloudFailure("404", status: 404, code: .notFound, reason: "blocked") }
       if states[id] == "purged" { throw CloudFailure("404", status: 404, code: .notFound) }
-      // Důvod, který tato verze nezná, a 404 bez obálky API (proxy, nasazení).
+      // A reason this version does not know, and a 404 without the API envelope (proxy, deployment).
       if states[id] == "unknown" { throw CloudFailure("404", status: 404, code: .notFound, reason: "legal_hold") }
       if states[id] == "bare" { throw CloudFailure("404", status: 404) }
       data = [
@@ -86,7 +86,7 @@ import AppKit
   }
 }
 
-/// Retenční smazání (#55): soubory jdou do .trash, nic se nemaže a úklid koše je přeskočí.
+/// Retention deletion (#55): files go to .trash, nothing is deleted and the trash cleanup skips them.
 @MainActor func cloudRetentionTests() async throws {
   let language = AppLanguage.override
   AppLanguage.override = "cs"
@@ -114,7 +114,7 @@ import AppKit
   func exists(_ path: String) -> Bool { fm.fileExists(atPath: target.appendingPathComponent(path).path) }
   func retentionNotices() -> Int { store.notices.filter { $0.contains("předplatného") }.count }
   assert(names.allSatisfy { exists($0 + ".md") && exists("assets/" + $0 + "-1.png") })
-  // B, D a E na webu v koši; C místně upravená a přesunutá do podsložky.
+  // B, D and E are in the web trash; C is edited locally and moved into a subfolder.
   for n in [1, 3, 4] { f.states[notes[n]] = "trashed" }
   let sub = target.appendingPathComponent("Podsložka")
   try fm.createDirectory(at: sub, withIntermediateDirectories: true)
@@ -126,14 +126,14 @@ import AppKit
   assert(
     [1, 3, 4].allSatisfy { exists(".trash/" + names[$0] + ".md") }
       && SessionIndex.shared.cloud(notes[2], base: base)?.file.hasSuffix("/Podsložka/" + names[2] + ".md") == true)
-  // Ručně smazaná relace (404 not_found bez důvodu) se z .trash uklidí jako dřív.
+  // A manually deleted session (404 not_found without a reason) is cleaned from .trash as before.
   f.states[notes[3]] = "purged"
   await store.refresh(c)
   assert(
     !exists(".trash/" + names[3] + ".md") && !exists(".trash/assets/" + names[3] + "-1.png")
       && SessionIndex.shared.cloud(notes[3], base: base) == nil && f.retained.isEmpty && retentionNotices() == 0)
   print("PASS: retention: 404 not_found with omitted reason still purges .trash as before, no retention notice")
-  // Neznámý důvod ani 404 bez obálky API nic nesmaže ani nepřesune: aktivní relace i relace v .trash zůstanou.
+  // An unknown reason and a 404 without the API envelope delete or move nothing: active sessions and sessions in .trash stay.
   let quietNotices = store.notices.count
   f.states[notes[0]] = "unknown"
   f.states[notes[1]] = "bare"
@@ -159,7 +159,7 @@ import AppKit
   assert(store.lastError == nil)
   assert(exists(names[0] + ".md") && exists(".trash/" + names[1] + ".md"))
   print("PASS: retention: 404 with unknown reason or without API envelope keeps local files and index records")
-  // A má video a kontext; v .trash už leží cizí soubory se stejnými názvy.
+  // A has a video and context; .trash already holds unknown files with the same names.
   let a = names[0]
   for suffix in [".context.json", ".har", ".mp4"] {
     try Data(suffix.utf8).write(to: assets.appendingPathComponent(a + "-1" + suffix))
@@ -167,7 +167,7 @@ import AppKit
   try fm.createDirectory(at: assets.appendingPathComponent(a + "-1.frames"), withIntermediateDirectories: true)
   try Data("cizí".utf8).write(to: trash.appendingPathComponent(a + ".md"))
   try Data("cizí".utf8).write(to: trash.appendingPathComponent("assets/" + a + "-1.png"))
-  // Selhání přesunu: záznam zůstane, nic se neoznámí a další synchronizace to zkusí znovu.
+  // The move fails: the record stays, nothing is announced and the next sync tries again.
   f.states[notes[0]] = "retention"
   try fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: trash.appendingPathComponent("assets").path)
   await store.refresh(c)
@@ -176,7 +176,7 @@ import AppKit
     exists(a + ".md") && exists("assets/" + a + "-1.png") && SessionIndex.shared.cloud(notes[0], base: base) != nil
       && f.retained.isEmpty && retentionNotices() == 0)
   print("PASS: retention: failed move keeps the index record and files, no notice")
-  // Retence: aktivní, upravená i v podsložce jdou do .trash, relace z koše zůstává, nic se nesmaže.
+  // Retention: active, edited and subfolder sessions go to .trash, a session from the trash stays, nothing is deleted.
   f.states[notes[1]] = "retention"
   f.states[notes[2]] = "retention"
   await store.refresh(c)
@@ -206,7 +206,7 @@ import AppKit
   print(
     "PASS: retention: 404 reason retention moves active, edited and subfolder sessions with video and context to .trash, renames on name clash and rewrites links, keeps web-trashed files, notifies once"
   )
-  // Další synchronizace (i obyčejné 404) retenční soubory v .trash nikdy nesmaže.
+  // The next sync (even plain 404s) never deletes retention files in .trash.
   for n in [0, 1, 2] { f.states[notes[n]] = "purged" }
   await store.refresh(c)
   await store.refresh(c)
@@ -214,7 +214,7 @@ import AppKit
     [a + " 2", names[1], names[2]].allSatisfy { exists(".trash/" + $0 + ".md") }
       && exists(".trash/assets/" + a + "-1 2.png") && f.retained.count == 1)
   print("PASS: retention: later syncs and trash cleanup skip retained .trash files")
-  // Blokace obsahu: relace, která už je v .trash, tam zůstane; nic se nesmaže a přijde jedno oznámení.
+  // Content block: a session already in .trash stays there; nothing is deleted and one notice arrives.
   let blockedNotices = { store.notices.filter { $0.contains("není v cloudu dostupná") }.count }
   f.states[notes[5]] = "trashed"
   await store.refresh(c)
@@ -231,7 +231,7 @@ import AppKit
       "A session in"))
   AppLanguage.override = "cs"
   print("PASS: content block: 404 reason blocked keeps files already in .trash, drops the index record, notifies once")
-  // Obnova z .trash: 404 bez obálky API záznam nechá a obnova se zkusí znovu.
+  // Restore from .trash: a 404 without the API envelope keeps the record and the restore is tried again.
   try fm.moveItem(
     at: trash.appendingPathComponent(names[4] + ".md"), to: target.appendingPathComponent(names[4] + ".md"))
   f.restoreBare = true
@@ -241,7 +241,7 @@ import AppKit
     exists(names[4] + ".md") && SessionIndex.shared.cloud(notes[4], base: base) != nil
       && !store.notices.contains { $0.contains("nelze obnovit") })
   print("PASS: retention: restore answered by a 404 without API envelope keeps the index record for a retry")
-  // Obnova z .trash: důvod 404, který tato verze nezná, záznam taky nechá (jako 404 bez obálky).
+  // Restore from .trash: a 404 reason this version does not know also keeps the record (like a 404 without the envelope).
   f.restoreReason = "legal_hold"
   await store.refresh(c)
   f.restoreReason = nil
@@ -249,7 +249,7 @@ import AppKit
     exists(names[4] + ".md") && SessionIndex.shared.cloud(notes[4], base: base) != nil
       && !store.notices.contains { $0.contains("nelze obnovit") })
   print("PASS: retention: restore answered by a 404 with an unknown reason keeps the index record for a retry")
-  // Obnova z .trash po retenci: soubory zůstanou, záznam zmizí a uživatel se to dozví.
+  // Restore from .trash after retention: the files stay, the record disappears and the user is told.
   f.states[notes[4]] = "retention"
   f.restoreReason = "retention"
   await store.refresh(c)
@@ -257,7 +257,7 @@ import AppKit
     exists(names[4] + ".md") && SessionIndex.shared.cloud(notes[4], base: base) == nil
       && store.notices.contains { $0.contains("nelze obnovit") && $0.contains("předplatného") })
   print("PASS: retention: user restore from .trash after retention keeps files and explains why")
-  // Transport předá error.reason z odpovědi.
+  // The transport passes error.reason from the response.
   let restore = ReviewStub.install()
   defer { restore() }
   ReviewStub.handler = { _, _, _ in
@@ -308,7 +308,7 @@ import AppKit
   try await combinedRetentionTests(root.appendingPathComponent("combined"))
 }
 
-/// Společný soubor: bloky jdou do .trash jako poznámky s obrázky; chyba uprostřed smyčky oznámení nezastaví.
+/// Combined file: blocks go to .trash as notes with images; an error in the middle of the loop does not stop the notices.
 @MainActor func combinedRetentionTests(_ root: URL) async throws {
   try fm.createDirectory(at: root, withIntermediateDirectories: true)
   let f = RetentionFixture(root: root, titles: ["První", "Druhá"], combined: true)
@@ -324,7 +324,7 @@ import AppKit
   let names = notes.indices.map(f.name)
   func exists(_ path: String) -> Bool { fm.fileExists(atPath: target.appendingPathComponent(path).path) }
   assert(exists("All.md") && names.allSatisfy { exists("assets/" + $0 + "-1.png") })
-  // Druhá kontrola odpojí účet: první relace je přesunutá a oznámení přijde i tak.
+  // The second check disconnects the account: the first session is moved and the notice arrives anyway.
   for id in notes { f.states[id] = "retention" }
   f.swapAt = 2
   await store.refresh(c)
@@ -349,7 +349,7 @@ import AppKit
         "](<assets/" + name + "-1.png>)"))
   }
   print("PASS: retention: combined folder blocks saved to .trash as notes with their images")
-  // Neznámý důvod a 404 bez obálky: blok ve společném souboru i obrázky zůstanou.
+  // An unknown reason and a 404 without the envelope: the block in the combined file and the images stay.
   try fm.createDirectory(at: root.appendingPathComponent("keep"), withIntermediateDirectories: true)
   let g = RetentionFixture(root: root.appendingPathComponent("keep"), titles: ["Třetí", "Čtvrtá"], combined: true)
   let kept = g.store!

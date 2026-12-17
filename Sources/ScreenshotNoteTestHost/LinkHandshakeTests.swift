@@ -26,7 +26,7 @@ private final class HandshakeBox<T>: @unchecked Sendable {
   }
 }
 
-/// Párování platí až po potvrzení na obou stranách; nečinná spojení nezablokují spárovaný iPhone.
+/// Pairing is valid only after confirmation on both sides; idle connections do not block a paired iPhone.
 func linkHandshakeTests() async throws {
   func check(_ condition: Bool, _ message: String) throws {
     if !condition { throw HandshakeTestError(message: message) }
@@ -45,7 +45,7 @@ func linkHandshakeTests() async throws {
   host.onPairingRequest = { r in _ = host.confirmPairing(code: r.code) }
   host.start()
 
-  // iPhone kód odmítne: Mac klíč neuloží.
+  // The iPhone rejects the code: the Mac does not save the key.
   let declinedInvite = host.openPairing()
   try check(await until { host.listeningPort != nil }, "listener did not start")
   let port = host.listeningPort!
@@ -60,7 +60,7 @@ func linkHandshakeTests() async throws {
   )
   print("PASS: Mac keeps no key when the phone declines the verification code")
 
-  // Spárovaný iPhone se připojí i při osmi nečinných spojeních bez TLS.
+  // A paired iPhone connects even with eight idle connections without TLS.
   try? await Task.sleep(nanoseconds: 300_000_000)
   let invite = host.openPairing()
   try check(await until { host.listeningPort != nil }, "listener did not restart")
@@ -94,7 +94,7 @@ func linkHandshakeTests() async throws {
   try check(connected.get == true, "paired iPhone locked out by idle connections (\(String(describing:connected.get)))")
   print("PASS: idle connections without TLS do not lock out a paired iPhone")
 
-  // Odebrání jiného iPhonu během čekání na potvrzení neuloží klíč, který iPhone ještě nepotvrdil.
+  // Removing another iPhone while waiting for confirmation does not save the key the iPhone has not confirmed yet.
   let other = LinkDevice(id: UUID(), name: "Jiný iPhone", key: Data(repeating: 3, count: 32), pairedAt: Date())
   let pendingStore = MemoryLinkDeviceStore(macID: UUID(), devices: [other])
   let pendingHost = LinkHost(store: pendingStore, macName: "Test Mac", advertise: false)
@@ -131,7 +131,7 @@ func linkHandshakeTests() async throws {
 
 }
 
-/// Okno s QR kódem a kódem párování se nesdílí do nahrávání obrazovky.
+/// The window with the QR code and pairing code is not shared into screen recordings.
 @MainActor func linkPairingWindowTests() throws {
   let pairing = LinkPairingWindow(
     host: LinkHost(store: MemoryLinkDeviceStore(macID: UUID()), macName: "Test Mac", advertise: false))

@@ -3,8 +3,8 @@ import Foundation
 
 @testable import ScreenshotNoteKit
 
-/// Golden fixtures z rozšíření (docs/fixtures, kopie v tests/fixtures/bridge): Mac čte stejné zprávy, verzi,
-/// toleranci okna a limity seznamů jako rozšíření. Kopii obnoví scripts/sync-bridge-fixtures.sh.
+/// Golden fixtures from the extension (docs/fixtures, copied to tests/fixtures/bridge): the Mac reads the same messages, version,
+/// window tolerance and list limits as the extension. scripts/sync-bridge-fixtures.sh refreshes the copy.
 func bridgeContractTests() throws {
   func check(_ condition: Bool, _ message: String) throws {
     if !condition { throw BrowserBridgeError(message: message) }
@@ -27,7 +27,7 @@ func bridgeContractTests() throws {
     contract["maxListNames"] as? Int == ContextPolicy.maxNames
       && contract["maxNameChars"] as? Int == ContextPolicy.maxNameChars, "list limits differ")
 
-  // Zprávy z rozšíření mají pole, která Mac čte.
+  // Messages from the extension have the fields the Mac reads.
   let hello = try load("hello.json")
   let pong = try load("pong.json")
   let error = try load("capture-error.json")
@@ -47,28 +47,28 @@ func bridgeContractTests() throws {
   }
   let data = try JSONSerialization.data(withJSONObject: bundle)
   try check(CaptureContextFiles(bundle: data)?.har != nil, "capture.result bundle is not accepted")
-  // Okno 100,50 1200×800: posun o toleranci projde, o bod víc ne.
+  // Window 100,50 1200×800: a shift by the tolerance passes, one point more does not.
   let edge = 100 + bridgeWindowTolerance
   try check(
     bundleMatches(data, bounds: ["x": edge, "y": 50, "width": 1200, "height": 800])
       && !bundleMatches(data, bounds: ["x": edge + 1, "y": 50, "width": 1200, "height": 800]), "window tolerance edge")
 
-  // Seznamy politiky: stejné pravidlo jako rozšíření (oříznutí, řídicí znaky, velikost písmen, limit po filtrování).
+  // Policy lists: the same rule as the extension (trimming, control characters, letter case, limit after filtering).
   let policy = try load("policy.json")
-  // Porovnání po scalarech: Swift == bere NFC a NFD jako shodné, rozšíření ale musí vrátit tytéž znaky.
+  // Compare by scalars: Swift == treats NFC and NFD as equal, but the extension must return the same characters.
   for key in ["redactHeaders", "redactQueryParams"] {
     guard let input = (policy["input"] as? [String: Any])?[key] as? [String],
       let normalized = (policy["normalized"] as? [String: Any])?[key] as? [String]
     else { throw BrowserBridgeError(message: "policy fixture \(key)") }
-    // Rozšíření začíná svými výchozími jmény a přidaná jména s nimi deduplikuje; Mac výchozí jména nezná.
+    // The extension starts with its default names and deduplicates added names against them; the Mac does not know the default names.
     guard let defaults = (policy["defaults"] as? [String: Any])?[key] as? [String], normalized.starts(with: defaults)
     else { throw BrowserBridgeError(message: "policy defaults \(key)") }
     let extra = Array(normalized.dropFirst(defaults.count))
-    // Mac počítá limit i u jmen, která rozšíření jako výchozí přeskočí; pořadí a podoba jmen musí sedět.
+    // The Mac counts the limit also for names the extension skips as defaults; the order and form of names must match.
     let mac = ContextPolicy.names(input).filter { name in
       !defaults.contains { $0.caseInsensitiveCompare(name) == .orderedSame }
     }
-    // Bez výchozích jmen musí seznamy sedět celé; s nimi rozšíření může přidat víc (limit počítá jen přidaná).
+    // Without default names the lists must match in full; with them the extension may add more (the limit counts only added names).
     try check(
       (defaults.isEmpty ? extra.count == mac.count : extra.count >= mac.count)
         && mac.map { Array($0.unicodeScalars) } == extra.prefix(mac.count).map { Array($0.unicodeScalars) },

@@ -106,7 +106,7 @@ def render(entries, link):
     return "\n".join(out) + "\n"
 
 
-# DER hlavičky Ed25519 klíčů (RFC 8410); za nimi následuje 32 bajtů klíče.
+# DER headers of Ed25519 keys (RFC 8410); 32 key bytes follow them.
 PRIVATE_DER = bytes.fromhex("302e020100300506032b657004220420")
 PUBLIC_DER = bytes.fromhex("302a300506032b6570032100")
 SIGNATURES = "<!-- sparkle-signatures:"
@@ -117,7 +117,7 @@ def ed_key(value, name):
         raw = base64.b64decode(value.strip(), validate=True)
     except binascii.Error:
         raw = b""
-    # Sparkle exportuje 32bajtový seed; starší 96bajtový formát seed neobsahuje.
+    # Sparkle exports a 32-byte seed; the older 96-byte format does not contain the seed.
     if len(raw) != 32:
         raise ValueError(f"{name} must be a base64 32-byte Ed25519 key")
     return raw
@@ -139,7 +139,7 @@ def sign_feed(data, private_key, public_key):
     seed, public = ed_key(private_key, "SPARKLE_ED_PRIVATE_KEY"), ed_key(public_key, "SPARKLE_ED_PUBLIC_KEY")
     with tempfile.TemporaryDirectory() as tmp:
         paths = {name: os.path.join(tmp, name) for name in ("key.pem", "pub.pem", "data", "sig")}
-        # Soukromý klíč jen do souboru s právy 0600 v dočasném adresáři.
+        # The private key goes only into a 0600 file in a temporary directory.
         fd = os.open(paths["key.pem"], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "w") as f:
             f.write(pem(PRIVATE_DER + seed, "PRIVATE KEY"))
@@ -150,7 +150,7 @@ def sign_feed(data, private_key, public_key):
         signed = openssl("-sign", "-rawin", "-inkey", paths["key.pem"], "-in", paths["data"], "-out", paths["sig"])
         if signed.returncode != 0:
             raise ValueError("openssl could not sign the feed: " + signed.stderr.decode(errors="replace").strip()[:300])
-        # Cizí veřejný klíč v appce by podepsaný feed odmítl.
+        # A different public key in the app would reject the signed feed.
         verified = openssl("-verify", "-rawin", "-pubin", "-inkey", paths["pub.pem"], "-in", paths["data"], "-sigfile", paths["sig"])
         if verified.returncode != 0:
             raise ValueError("Signature does not verify with SPARKLE_ED_PUBLIC_KEY")
@@ -179,7 +179,7 @@ def feed(repo, token):
     for release in releases:
         for asset in release["assets"]:
             if asset["name"].endswith(".dmg.sparkle"):
-                # Asset API vrací obsah i u čerstvých vydání, kde CDN ještě nemusí mít soubor.
+                # The asset API returns the content even for fresh releases, where the CDN may not have the file yet.
                 metadata[asset["browser_download_url"]] = json.loads(fetch(asset["url"], token, "application/octet-stream"))
     return render(items(releases, metadata), f"https://github.com/{repo}/releases")
 

@@ -2,7 +2,7 @@ import AppKit
 
 @testable import ScreenshotNoteKit
 
-/// AI název složky: čtení a zápis přes /ai-title, uložený stav, starší server a role v týmu.
+/// Folder AI title: read and write via /ai-title, saved state, older server and team roles.
 @MainActor func aiTitleFolderTests() async throws {
   let root = fm.temporaryDirectory.appendingPathComponent("sn-ai-title-" + UUID().uuidString)
   try fm.createDirectory(at: root, withIntermediateDirectories: true)
@@ -16,7 +16,7 @@ import AppKit
   var legacy = true
   var plan = true
   var putStatus: CloudFailure? = nil
-  // Pole limitu knihovny z novějšího serveru přepisují výchozí odpověď.
+  // Library limit fields from a newer server override the default response.
   var limits: [String: Any] = [:]
   var sent: [(String, String, Data)] = []
   let file = root.appendingPathComponent("folders.json")
@@ -68,13 +68,13 @@ import AppKit
         serverEnabled = value["enabled"] as! Bool
         return setting()
       }
-      // Uložení nastavení složky vrací tvar bez ai_title.
+      // Saving folder settings returns the shape without ai_title.
       var value = folder(personal, "Přejmenovaná")
       value["revision"] = "2"
       value.removeValue(forKey: "ai_title")
       return try JSONSerialization.data(withJSONObject: ["data": value])
     }, pending: { _ in false })
-  // Starší server pole nezná: nastavení není a čtení hlásí nepodporovaný server.
+  // An older server does not know the field: no setting, and reading reports an unsupported server.
   await store.refresh(c)
   assert(store.lastError == nil)
   let old = store.topics.first { $0.cloudFolderID == personal }!
@@ -85,7 +85,7 @@ import AppKit
   } catch let failure as CloudFailure {
     assert(failure.status == 404 && failure.message == L("cloud.folders.serverNotSupportAi"))
   }
-  // Nový server: výchozí vypnuto, zapnutí pošle i verzi potvrzeného textu a uloží se.
+  // New server: off by default; turning it on also sends the confirmed text version and is saved.
   legacy = false
   await store.refresh(c)
   var topic = store.topics.first { $0.cloudFolderID == personal }!
@@ -103,12 +103,12 @@ import AppKit
   let reloaded = CloudFolders(file: file, connection: { c }, localTopics: { [] })
   reloaded.activate(c)
   assert(reloaded.topics.first { $0.cloudFolderID == personal }!.aiTitle == true)
-  // Uložení ostatních nastavení stav nepřepíše, i když ho odpověď nenese.
+  // Saving the other settings does not overwrite the state, even when the response lacks it.
   topic = store.topics.first { $0.cloudFolderID == personal }!
   topic.name = "Přejmenovaná"
   let saved = try await store.update(topic)
   assert(saved.aiTitle == true)
-  // Chyby serveru: bez tarifu srozumitelná hláška a stav se nezmění.
+  // Server errors: without a plan a clear message, and the state does not change.
   putStatus = CloudFailure("402", status: 402, code: .planRequired)
   do {
     _ = try await store.aiTitle(saved, enable: false)
@@ -126,12 +126,12 @@ import AppKit
       assertionFailure("\(code) ignored")
     } catch let failure as CloudFailure { assert(failure.code == code && failure.message != "409") }
   }
-  // Vypnutí verzi textu neposílá.
+  // Turning it off does not send the text version.
   putStatus = nil
   _ = try await store.aiTitle(saved, enable: false)
   let off = try JSONSerialization.jsonObject(with: sent.last!.2) as! [String: Any]
   assert(off.count == 1 && off["enabled"] as? Bool == false)
-  // Člen týmu nastavení čte, ale nezmění; požadavek se vůbec nepošle.
+  // A team member reads the setting but cannot change it; no request is sent at all.
   putStatus = nil
   let count = sent.count
   let member = store.topics.first { $0.cloudFolderID == teamFolder }!
@@ -141,7 +141,7 @@ import AppKit
     assertionFailure("Member changed AI title")
   } catch let failure as CloudFailure { assert(failure.code == .roleForbidden) }
   assert(sent.count == count)
-  // Knihovna bez AI v tarifu: server hlásí limit 1 a used 1, Mac odpověď přijme a ukáže hlášku o tarifu.
+  // Library without AI in its plan: the server reports limit 1 and used 1, the Mac accepts the response and shows the plan message.
   limits = [
     "plan": true, "used": 1, "limit": 1, "library_limit": 0, "remaining": 0, "scope": "team",
     "resets_at": "2027-01-01T00:00:00Z",
@@ -155,7 +155,7 @@ import AppKit
   )
 }
 
-/// Dekódování limitu AI názvů: starší server bez polí knihovny, osobní a týmový limit, nulový limit.
+/// Decoding the AI title limit: older server without library fields, personal and team limit, zero limit.
 @MainActor func aiTitleSettingDecodingTests() throws {
   func decode(_ json: String) throws -> CloudFolders.AITitleSetting {
     try JSONDecoder().decode(CloudFolders.AITitleSetting.self, from: Data(json.utf8))
@@ -182,7 +182,7 @@ import AppKit
   assert(
     TopicSettings.aiTitleQuota(team)
       == LF("folders.settings.titles.teamAiTitlesLeft", 1800, 3000))
-  // Nulový limit: server kvůli starším Macům posílá limit 1 a used 1; bez tarifu jiná hláška než s tarifem.
+  // Zero limit: the server sends limit 1 and used 1 for older Macs; without a plan a different message than with one.
   let zero = try decode(
     #"{"enabled":false,"can_change":true,"plan":false,"used":1,"limit":1,"library_limit":0,"remaining":0,"scope":"personal","resets_at":"2027-01-01T00:00:00Z"}"#
   )
@@ -192,12 +192,12 @@ import AppKit
     #"{"enabled":true,"can_change":true,"plan":true,"used":1,"limit":1,"library_limit":0,"remaining":0,"scope":"team"}"#
   )
   assert(TopicSettings.aiTitleQuota(excluded) == L("folders.settings.titles.planDoesntIncludeAi"))
-  // Globálně vypnuté AI má přednost před limitem.
+  // AI disabled globally takes precedence over the limit.
   let disabled = try decode(
     #"{"enabled":false,"can_change":true,"plan":true,"used":0,"limit":100,"library_limit":100,"remaining":100,"scope":"personal","available":false}"#
   )
   assert(TopicSettings.aiTitleQuota(disabled) == L("common.aiSessionTitlesArent"))
-  // Přepínač: nulový limit a vypnuto nejde zapnout, zapnuté jde vypnout, nenačtené nastavení se chová jako dřív.
+  // Toggle: with a zero limit an off setting cannot be turned on, an on setting can be turned off, an unloaded setting behaves as before.
   let toggle = TopicSettings.aiTitleToggleEnabled
   assert(!toggle(true, false, true, false, zero) && toggle(true, false, true, true, zero))
   assert(

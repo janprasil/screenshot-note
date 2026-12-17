@@ -2,7 +2,7 @@ import AppKit
 
 @testable import ScreenshotNoteKit
 
-/// F6: přílohy kontextu v cloudové frontě, stažení, odebrání a limity.
+/// F6: context attachments in the cloud queue, download, removal and limits.
 @MainActor func cloudAttachmentTests() throws {
   func check(_ condition: Bool, _ message: String) throws {
     if !condition { throw BrowserBridgeError(message: message) }
@@ -42,7 +42,7 @@ import AppKit
     )
   }
 
-  // Výchozí stav cloudové složky: bez příloh, popisky Element bez dat stránky.
+  // Default state of a cloud folder: no attachments, Element captions without page data.
   let off = try lib.enqueue(
     Draft(images: ["a.png", "b.png"], comment: "", title: "Off", topic: topic), root: root, folders: [topic])
   let (offDir, offJob) = try job(off)
@@ -50,7 +50,7 @@ import AppKit
     offJob["attachments"] == nil && !fm.fileExists(atPath: offDir.appendingPathComponent("2.context.json").path),
     "disabled cloud folder queues no attachments")
 
-  // Zapnutý kontext: přílohy jen u snímku s kontextem, hashe a velikosti odpovídají souborům jobu.
+  // Context turned on: attachments only for a screenshot with context; hashes and sizes match the job's files.
   CloudContextPolicies.set(ContextPolicy(), for: folder)
   let on = try lib.enqueue(
     Draft(images: ["a.png", "b.png"], comment: "", title: "On", topic: topic), root: root, folders: [topic])
@@ -66,10 +66,10 @@ import AppKit
       data.count == item.bytes && sessionFingerprint(data) == item.sha256
         && data == (item.kind == "har" ? har : bundle), "attachment hash in the job matches the staged file")
   }
-  // Starý job bez pole attachments se načte dál.
+  // An old job without the attachments field still loads.
   try check(lib.pendingCount == 2, "job without attachments still decodes")
 
-  // Doplnění relace: původní snímky přílohy znovu neposílají, odebraný kontext jde do fronty mazání.
+  // Adding to a session: the original screenshots do not send attachments again, removed context goes to the removal queue.
   let shaA = sessionFingerprint(try Data(contentsOf: root.appendingPathComponent("a.png")))
   try bundle.write(to: contextSidecars(root.appendingPathComponent("a.png"))[0])
   var extended = Draft(images: ["a.png", "b.png"], comment: "", title: "Ext", topic: topic)
@@ -81,7 +81,7 @@ import AppKit
   let extItems = try JSONDecoder().decode(
     [CloudAttachment].self, from: JSONSerialization.data(withJSONObject: try job(ext).1["attachments"] ?? []))
   try check(extItems.allSatisfy { $0.index == 2 }, "extension uploads attachments only for new screenshots")
-  // Soubor fronty mazání je po relaci a účtu: <relace>-<účet>.json.
+  // The removal queue file is per session and account: <session>-<account>.json.
   let removals = queue.appendingPathComponent(".attachment-removals")
   let removal = removals.appendingPathComponent(
     (try fm.contentsOfDirectory(atPath: removals.path)).first { $0.hasPrefix(ext.uuidString.lowercased() + "-") }
@@ -91,7 +91,7 @@ import AppKit
   try check(lib.pendingCount == 4, "queued removal keeps the sync loop running")
   try fm.removeItem(at: contextSidecars(root.appendingPathComponent("a.png"))[0])
 
-  // Limit 16 MiB: větší příloha se vynechá, relace se uloží bez ní.
+  // 16 MiB limit: a larger attachment is skipped, the session is saved without it.
   try Data(count: CloudAttachment.limit + 1).write(to: sides[1])
   let big = try lib.enqueue(
     Draft(images: ["b.png"], comment: "", title: "Big", topic: topic), root: root, folders: [topic])
@@ -99,7 +99,7 @@ import AppKit
     [CloudAttachment].self, from: JSONSerialization.data(withJSONObject: try job(big).1["attachments"] ?? []))
   try check(bigItems.map(\.kind) == ["context"], "oversized attachment is skipped, the session still queues")
   try har.write(to: sides[1])
-  // Vlastní redakce cílové složky, kterou kontext nepokrývá: přílohy se vynechají, relace se uloží.
+  // Custom redaction of the target folder that the context does not cover: attachments are skipped, the session is saved.
   var strict = ContextPolicy()
   strict.redactHeaders = ["X-Tenant"]
   CloudContextPolicies.set(strict, for: folder)
@@ -107,7 +107,7 @@ import AppKit
     Draft(images: ["b.png"], comment: "", title: "Strict", topic: topic), root: root, folders: [topic])
   try check(try job(strictJob).1["attachments"] == nil, "context without the folder's custom redaction is not uploaded")
   CloudContextPolicies.set(ContextPolicy(), for: folder)
-  // Odeslání znovu kontroluje aktuální politiku: job z doby bez redakce se po jejím přidání nepošle.
+  // Sending checks the current policy again: a job from before the redaction is not sent once it is added.
   try check(
     cloudAttachmentAllowed(onDir, index: 2, folder: folder) && cloudAttachmentAllowed(onDir, index: 2, folder: nil),
     "queued attachment passes the current policy")
@@ -121,7 +121,7 @@ import AppKit
     !cloudAttachmentAllowed(onDir, index: 2, folder: folder), "context turned off after queueing blocks the upload")
   CloudContextPolicies.set(ContextPolicy(), for: folder)
 
-  // Stažení: neplatné záznamy se zahodí, relace bez příloh má stejný otisk jako dřív.
+  // Download: invalid records are dropped; a session without attachments has the same fingerprint as before.
   let path = "/api/v1/sessions/" + on.uuidString.lowercased()
   typealias A = RemoteNote.Image.Attachment
   let sha = sessionFingerprint(bundle)
@@ -149,7 +149,7 @@ import AppKit
     try JSONEncoder.sorted.encode(CloudFolders.normalizedAttachments(plain, path: path))
       == JSONEncoder.sorted.encode(plain), "old sessions keep their fingerprint")
 
-  // MD stažené relace má pod snímkem s kontextem callout s odkazy do assets/, ostatní beze změny.
+  // The MD of a downloaded session has a callout with links into assets/ below a screenshot with context; the others are unchanged.
   let shown = RemoteNote(
     id: on, title: "T", comment: "", template: "{screenshots}", captions: [""],
     images: [RemoteNote.Image(index: 1, path: path + "/images/1")])
@@ -161,7 +161,7 @@ import AppKit
     cloudSessionBody(shown, images: ["S-1.png"])
       == cloudSessionBody(shown, images: ["S-1.png"], contexts: [2: ["context": bundle]]),
     "sessions without context keep their Markdown")
-  // Zápis do assets/: příloha vedle obrázku, odebraná na serveru zmizí jen pokud přišla z cloudu.
+  // Writing to assets/: the attachment sits next to the image; one removed on the server disappears only if it came from the cloud.
   let assets = root.appendingPathComponent("assets")
   try fm.createDirectory(at: assets, withIntermediateDirectories: true)
   let files = try CloudFolders.shared.writeContextAttachments(
@@ -184,7 +184,7 @@ import AppKit
     "removed cloud attachments are deleted, local files stay")
 }
 
-/// Politika cílové složky ořízne přílohy pořízené pro jinou složku.
+/// The target folder's policy trims attachments captured for another folder.
 func cloudAttachmentPolicyTests() throws {
   func check(_ condition: Bool, _ message: String) throws {
     if !condition { throw BrowserBridgeError(message: message) }
@@ -217,7 +217,7 @@ func cloudAttachmentPolicyTests() throws {
   try check(!h.contains("pw") && !h.contains("body") && h.contains("\"size\""), "HAR bodies are stripped")
   policy.includeNetwork = false
   try check(!restrictContextFile(har, har: true, policy: policy), "HAR is skipped without network")
-  // Vlastní hlavičky a parametry cílové složky musí být v politice pořízení (bez ohledu na velikost písmen).
+  // The target folder's custom headers and parameters must be in the capture policy (case-insensitive).
   let bundle = dir.appendingPathComponent("p.json")
   try Data(
     #"{"format":"screenshot-note-context","version":1,"policy":{"redactHeaders":["x-tenant"],"redactQueryParams":["token","email"]}}"#

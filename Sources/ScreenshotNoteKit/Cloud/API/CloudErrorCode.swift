@@ -1,5 +1,5 @@
-// Generováno z screenshot-note-web (web/lib/api-errors.ts, web/scripts/gen-error-codes.mjs). Neupravovat ručně.
-/// Chybový kód REST API podle katalogu webu; kód, který katalog nezná, je `.unknown`.
+// Generated from screenshot-note-web (web/lib/api-errors.ts, web/scripts/gen-error-codes.mjs). Do not edit by hand.
+/// REST API error code from the web catalog; a code the catalog does not know is `.unknown`.
 enum CloudErrorCode: Hashable {
   /// The request is malformed: wrong content type, unknown keys or invalid values.
   case invalidParameters
@@ -126,7 +126,7 @@ enum CloudErrorCode: Hashable {
   /// Copying folders is not available right now.
   case folderCopyUnavailable
   case unknown(String)
-  /// Otisk katalogu webu, ze kterého je enum vygenerovaný.
+  /// Digest of the web catalog this enum was generated from.
   static let catalogDigest = "0384fb0f80ca12ff"
   static let known: [CloudErrorCode] = [
     .invalidParameters, .invalidSubfolderName, .invalidLabel, .templateActive, .folderRequired, .imageMismatch,
@@ -274,7 +274,7 @@ enum CloudErrorCode: Hashable {
     case .unknown(let raw): raw
     }
   }
-  /// HTTP status kódu podle katalogu; u neznámého kódu nil.
+  /// HTTP status of the code from the catalog; nil for an unknown code.
   var status: Int? {
     switch self {
     case .invalidParameters, .invalidSubfolderName, .invalidLabel, .templateActive, .folderRequired, .imageMismatch: 400

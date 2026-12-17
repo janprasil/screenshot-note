@@ -2,7 +2,7 @@ import AppKit
 
 @testable import ScreenshotNoteKit
 
-/// Otevřít v: trezor Obsidianu podle cesty, porovnání názvů relací a název s časem.
+/// Open in: Obsidian vault by path, comparing session titles and a title with a time.
 @MainActor func openInTests() throws {
   let vaults = [
     (id: "a", path: "/Users/x/Notes"), (id: "b", path: "/Users/x/Notes/Work"), (id: "c", path: "/Users/x/Other"),
@@ -10,7 +10,7 @@ import AppKit
   assert(OpenIn.obsidianVault(containing: URL(fileURLWithPath: "/Users/x/Notes/Work/Bugs"), vaults: vaults)?.id == "b")
   assert(OpenIn.obsidianVault(containing: URL(fileURLWithPath: "/Users/x/Notes"), vaults: vaults)?.id == "a")
   assert(OpenIn.obsidianVault(containing: URL(fileURLWithPath: "/Users/x/NotesOld"), vaults: vaults) == nil)
-  // Odkaz: ID trezoru a cesta k souboru relativně k trezoru, lomítka a mezery zakódované.
+  // Link: vault ID and file path relative to the vault, slashes and spaces encoded.
   let link = OpenIn.obsidianURL(
     vault: (id: "a b", root: "/Users/x/Notes"), file: URL(fileURLWithPath: "/Users/x/Notes/Work/Chyba č.md"))?
     .absoluteString
@@ -18,7 +18,7 @@ import AppKit
   assert(
     OpenIn.obsidianURL(vault: (id: "a", root: "/Users/x/Notes"), file: nil)?.absoluteString == "obsidian://open?vault=a"
   )
-  // AI: prázdná konverzace ve složce; cesta zakódovaná i s lomítky, ve skriptu pro Terminal v jednoduchých uvozovkách.
+  // AI: an empty conversation in the folder; the path encoded including slashes, in single quotes in the Terminal script.
   let aiFolder = URL(fileURLWithPath: "/Users/x/Poznámky/It's")
   assert(
     OpenIn.aiURL(aiFolder, kind: .claudeDesktop)?.absoluteString
@@ -40,7 +40,7 @@ import AppKit
   assert(
     stamped.hasPrefix("Bug · ") && stamped.count > "Bug · ".count
       && stamped != timestampedSessionTitle("Bug", at: Date(timeIntervalSince1970: 1_700_000_060)))
-  // Nová relace z vybrané: odejdou snímky převzaté z relace (podle původu), pořízené v okně zůstanou i se stejným obsahem.
+  // New session from the selected one: screenshots taken over from the session leave (by origin), those taken in the window stay even with the same content.
   let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
   try fm.createDirectory(at: root, withIntermediateDirectories: true)
   defer { try? fm.removeItem(at: root) }
@@ -60,7 +60,7 @@ import AppKit
   assert(
     !fm.fileExists(atPath: root.appendingPathComponent("old.png").path)
       && fm.fileExists(atPath: root.appendingPathComponent("same.png").path))
-  // Starší koncept bez mapy původu: původ z převzatých snímků vybrané relace.
+  // An older draft without an origin map: the origin comes from the selected session's taken-over screenshots.
   let legacy = Draft(
     images: ["a.png", "b.png"], comment: "",
     previous: PreviousSessionTarget(

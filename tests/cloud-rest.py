@@ -21,7 +21,7 @@ connections, jobs, requests = {}, {}, []
 shares, share_calls, share_statuses = {}, [], []
 dropped = set()
 errors = []
-# Tým: /me libraries, týmová složka, library_id, author a ztráta členství.
+# Team: /me libraries, team folder, library_id, author and lost membership.
 team, team_folder, team_note, bob = (str(uuid.uuid4()) for _ in range(4))
 team_state = {'member': True}
 team_lists, team_rejects = [], []
@@ -117,14 +117,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.reply([dict(id=team_folder, name='Bugy', revision='1', description='', combined=False, combined_file='Bugy.md',
                              markdown_template=None, combined_template=None, owner_id=team, owner_kind='team',
                              owner_name='Fixture tým', role='member')] if team_state['member'] else [])
-            # Souběh: přístup zmizí hned po katalogu.
+            # Race: access disappears right after the catalog.
             if team_state.pop('leave_after_folders', False):
                 team_state['member'] = False
                 team_state['raced'] = True
         elif path == '/api/v1/sessions':
             assert self.command == 'GET' and params['folder_id'] == [team_folder] and params['library_id'] == [team]
             team_lists.append(query)
-            # Nedostupná library vrací prázdný seznam (API-V1), ne 404.
+            # An unavailable library returns an empty list (API-V1), not 404.
             items = [] if params.get('state') == ['trashed'] or not team_state['member'] else [
                 dict(id=team_note, updated_at='2026-11-20T00:00:00Z', created_at='2026-11-20T00:00:00Z', trashed_at=None,
                      author=dict(id=bob, name='Fixture Bob'))]
@@ -154,7 +154,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         assert self.command in ('GET', 'POST', 'DELETE') and connections[token]['active']
         ident = self.path.split('/')[4]
         uuid.UUID(ident)
-        # Dialog Sdílet odkaz: výpis aktivního odkazu a zrušení všech.
+        # Share link dialog: listing the active link and revoking all.
         if self.command == 'GET':
             link = shares.get(ident)
             self.reply([dict(link, revocable=True)] if link else [])
@@ -258,7 +258,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     manifest = json.loads(self.body())
                     assert set(manifest) - {'folder_id'} == {'title', 'comment', 'configuration', 'template', 'captions', 'images'}
                     assert len(manifest['images']) == len(manifest['captions']) == 1
-                    # Po ztrátě členství je týmová složka nedostupná.
+                    # After membership is lost the team folder is unavailable.
                     if (manifest.get('folder_id') or '').lower() == team_folder and not team_state['member']:
                         team_rejects.append(ident)
                         self.error(404, 'not_found')
@@ -312,14 +312,14 @@ try:
     assert dropped == {'manifest', 'image', 'commit'}
     assert sum(1 for method, path in requests if method == 'DELETE' and not path.endswith('/share')) == 1 and sum(1 for method, path in requests if method == 'DELETE' and path.endswith('/share')) == 1
     assert len(jobs) == 4 and all(job['state'] == 'committed' for job in jobs.values())
-    # Týmový upload po ztrátě členství: jeden 404, žádná smyčka, po návratu nahrán ručně.
+    # Team upload after membership is lost: one 404, no loop, uploaded manually after returning.
     assert len(team_rejects) == 2 and sum(1 for job in jobs.values() if (job['manifest'].get('folder_id') or '').lower() == team_folder) == 1
     assert team_lists and all('library_id=' + team in query for query in team_lists)
     assert team_state.get('raced') and any(path == '/api/v1/sessions/' + team_note for _, path in requests)
-    # Relace z dialogu: 3 kopírování, odmítnuté týmové, výměna na týmový a zpět; nakonec zrušené.
+    # Session from the dialog: 3 copies, a rejected team one, a switch to team and back; revoked at the end.
     assert len(shares) == 0 and max(share_calls.count(ident) for ident in set(share_calls)) == 6
     assert share_calls.count('00000000-0000-4000-8000-000000000429') == 1
-    # 18 volání (11 speciálních ID z fixture vč. cizí URL a 430, 6× sdílená relace, 1 neznámá relace s 404); druhý pokus během Retry-After se na server nedostane.
+    # 18 calls (11 special fixture IDs incl. a foreign URL and 430, 6× the shared session, 1 unknown session with 404); a second attempt during Retry-After does not reach the server.
     assert len(share_calls) == 18 and share_statuses == [201, 200, 200, 201, 201]
     assert all('/auth/' not in path and '/storage/' not in path and '/rest/' not in path for _, path in requests)
     print(result.stdout.strip())

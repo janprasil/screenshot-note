@@ -1,7 +1,7 @@
 #!/bin/zsh
 set -eu
 cd -- "${0:A:h}"
-# ./build.sh [--env local|staging|production] [--install]; bez --env platí SCREENSHOT_NOTE_ENV (CI), jinak produkce.
+# ./build.sh [--env local|staging|production] [--install]; without --env SCREENSHOT_NOTE_ENV applies (CI), otherwise production.
 install=0
 while (( $# )); do
  case "$1" in
@@ -20,13 +20,13 @@ while (( $# )); do
  shift
 done
 environment="${SCREENSHOT_NOTE_ENV:-production}"
-# Každé prostředí má vlastní název, bundle ID i data; „Screenshot Note (Staging).app“ vedle produkční appky.
+# Each environment has its own name, bundle ID and data; "Screenshot Note (Staging).app" sits next to the production app.
 app_name="$(python3 scripts/configure-build.py --app-name)"
 # Build outside synced Documents folders to avoid Finder/resource-fork metadata.
 build_root=$(mktemp -d "${TMPDIR%/}/screenshot-note-build.XXXXXX")
 app="$build_root/$app_name.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-# Staging a lokální build mají v ikoně odznak S / L, produkce původní ikonu.
+# Staging and local builds get an S / L badge on the icon, production keeps the original icon.
 case "$environment" in
  test) swift scripts/badge-icon.swift Assets/AppIcon.icns "$app/Contents/Resources/AppIcon.icns" S F08C00;;
  local) swift scripts/badge-icon.swift Assets/AppIcon.icns "$app/Contents/Resources/AppIcon.icns" L 2E9E5B;;
@@ -36,16 +36,17 @@ esac
 swift format lint --strict -r --parallel Package.swift Sources scripts Assets
 python3 tests/localization-keys.py
 python3 tests/test-inventory.py
+python3 tests/english-comments.py
 cp -R -X Localizations/en.lproj Localizations/cs.lproj "$app/Contents/Resources/"
 cp -X Info.plist "$app/Contents/Info.plist"
 python3 scripts/configure-build.py "$app/Contents/Info.plist"
-# SwiftPM kompiluje appku i Native Messaging helper; .app se skládá zde.
+# SwiftPM compiles the app and the Native Messaging helper; the .app is assembled here.
 swift build -c release
 bin="$(swift build -c release --show-bin-path)"
 cp -X "$bin/ScreenshotNote" "$app/Contents/MacOS/ScreenshotNote"
 cp -X "$bin/screenshot-note-bridge" "$app/Contents/MacOS/screenshot-note-bridge"
-# Bez Metadata.appintents systém akce Zkratek nevidí; Xcode ho generuje sám, SwiftPM ne.
-# Procesor je jen v plném Xcode; s Command Line Tools se akce lokálně vynechají, v CI build selže.
+# Without Metadata.appintents the system does not see the Shortcuts actions; Xcode generates it, SwiftPM does not.
+# The processor ships only with full Xcode; with Command Line Tools the actions are left out locally, in CI the build fails.
 if xcrun --find appintentsmetadataprocessor >/dev/null 2>&1; then
  intents_dir="$build_root/intents";mkdir -p "$intents_dir"
  print -rl -- "$PWD"/Sources/ScreenshotNote/*.swift >"$intents_dir/sources.txt"
@@ -55,7 +56,7 @@ if xcrun --find appintentsmetadataprocessor >/dev/null 2>&1; then
   --xcode-version "$(xcodebuild -version | awk '/Build version/{print $3}')" --platform-family macOS \
   --deployment-target 13.0 --target-triple "$(uname -m)-apple-macos13.0" \
   --source-file-list "$intents_dir/sources.txt" --swift-const-vals-list "$intents_dir/constvalues.txt"
- # Nedokumentovaný postup: když metadata nevzniknou nebo jsou bez akcí, build selže místo tichého rozbití.
+ # Undocumented tool: when no metadata is produced or it has no actions, the build fails instead of breaking silently.
  python3 tests/appintents-metadata.py "$intents_dir/Metadata.appintents"
  ditto "$intents_dir/Metadata.appintents" "$app/Contents/Resources/Metadata.appintents"
 elif [[ -n "${CI:-}" ]]; then
@@ -63,25 +64,25 @@ elif [[ -n "${CI:-}" ]]; then
 else
  print -u2 "Warning: full Xcode is not selected, Shortcuts actions are left out (sudo xcode-select -s /Applications/Xcode.app)."
 fi
-# Sparkle jako framework v bundlu; appka není v sandboxu, XPC služby nepotřebuje.
+# Sparkle as a framework in the bundle; the app is not sandboxed, so it needs no XPC services.
 mkdir -p "$app/Contents/Frameworks"
 ditto "$bin/Sparkle.framework" "$app/Contents/Frameworks/Sparkle.framework"
 rm -rf "$app/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices" "$app/Contents/Frameworks/Sparkle.framework/XPCServices"
-# MIT licence Sparkle i appky musí jít s každou kopií; O aplikaci soubor otevírá.
+# The MIT licenses of Sparkle and the app must ship with every copy; About opens the file.
 scripts/third-party-notices.sh "$app/Contents/Resources/THIRD-PARTY-NOTICES.txt"
 xattr -cr "$app"
-# Stabilní podpis drží přístup do Klíčenky napříč buildy; ad-hoc podpis se mění s každým buildem.
-# Hardened runtime brání vložení cizích knihoven přes DYLD_* proměnné.
-# Lokálně má přednost Apple Development, ať se nezmění podpis nainstalované appky.
+# A stable signature keeps Keychain access across builds; an ad-hoc signature changes with every build.
+# Hardened runtime prevents injecting foreign libraries via DYLD_* variables.
+# Locally Apple Development takes precedence so the installed app's signature does not change.
 identities=$(security find-identity -v -p codesigning 2>/dev/null || true)
 identity="${SIGNING_IDENTITY:-$(print -r -- "$identities" | awk '/Apple Development/ {print $2; exit}')}"
 identity="${identity:-$(print -r -- "$identities" | awk '/Developer ID Application/ {print $2; exit}')}"
-# Hardened runtime vždy; ad-hoc podpis nemá Team ID, proto appka dostane výjimku z library validation kvůli Sparkle.
+# Hardened runtime always; an ad-hoc signature has no Team ID, so the app gets a library validation exception for Sparkle.
 runtime=(--options runtime);app_entitlements=()
-# Notarizace vyžaduje u Developer ID důvěryhodné časové razítko.
+# Notarization requires a trusted timestamp with Developer ID.
 print -r -- "$identities" | grep -F -- "${identity:--}" | grep -q 'Developer ID Application' && runtime+=(--timestamp)
 [[ -z "$identity" || "$identity" == "-" ]] && app_entitlements=(--entitlements scripts/adhoc.entitlements)
-# Podpis zevnitř ven bez --deep: helpery Sparkle, framework, bridge a nakonec appka.
+# Sign inside out without --deep: Sparkle helpers, the framework, the bridge and finally the app.
 sparkle="$app/Contents/Frameworks/Sparkle.framework"
 for part in "$sparkle/Versions/B/Autoupdate" "$sparkle/Versions/B/Updater.app" "$sparkle"; do
  codesign --force "${runtime[@]}" --sign "${identity:--}" "$part"
@@ -89,22 +90,22 @@ done
 codesign --force "${runtime[@]}" --sign "${identity:--}" "$app/Contents/MacOS/screenshot-note-bridge"
 codesign --force "${runtime[@]}" "${app_entitlements[@]}" --sign "${identity:--}" "$app"
 codesign --verify --strict --deep "$app"
-# Kouřový test produkční binárky: start, lokalizace a odmítnutí starých testovacích přepínačů.
+# Smoke test of the production binary: launch, localization and rejection of the old test flags.
 "$app/Contents/MacOS/ScreenshotNote" --language-check >/dev/null
-# Hardened runtime zahodí DYLD_INSERT_LIBRARIES; bez něj by dyld chybějící knihovnu nenašel a start selhal.
+# Hardened runtime drops DYLD_INSERT_LIBRARIES; without it dyld would not find the missing library and launch would fail.
 for signed in "$app/Contents/MacOS/ScreenshotNote" "$app/Contents/MacOS/screenshot-note-bridge"; do
  codesign -dv "$signed" 2>&1 | grep -q 'flags=.*runtime' || { print -u2 "Missing hardened runtime: $signed"; exit 1 }
 done
-# Bez SIP (GitHub runnery) systém DYLD_* nefiltruje ani s runtime; tam stačí kontrola příznaku výše.
+# Without SIP (GitHub runners) the system does not filter DYLD_* even with the runtime; the flag check above is enough there.
 if csrutil status 2>/dev/null | grep -q enabled; then
  DYLD_INSERT_LIBRARIES=/nonexistent/inject.dylib "$app/Contents/MacOS/ScreenshotNote" --language-check >/dev/null || { print -u2 "App accepts DYLD_INSERT_LIBRARIES"; exit 1 }
 fi
 smoke=0;"$app/Contents/MacOS/ScreenshotNote" --self-test 2>/dev/null || smoke=$?
 [[ $smoke == 64 ]] || { print -u2 "App binary must reject test flags (exit $smoke)"; exit 1 }
-# Testy běží v kopii bundlu (stejný Info.plist, lproj, helper i podpis) s testovacím hostem místo appky.
+# Tests run in a copy of the bundle (same Info.plist, lproj, helper and signature) with the test host instead of the app.
 tests_app="$build_root/$app_name Tests.app"
 ditto "$app" "$tests_app"
-# Testovací host odkazy z webu neobsluhuje; schéma nesmí registrovat.
+# The test host does not handle links from the web; it must not register the scheme.
 /usr/libexec/PlistBuddy -c 'Delete :CFBundleURLTypes' "$tests_app/Contents/Info.plist"
 cp -X "$bin/ScreenshotNoteTestHost" "$tests_app/Contents/MacOS/ScreenshotNote"
 codesign --force "${runtime[@]}" "${app_entitlements[@]}" --sign "${identity:--}" "$tests_app"
@@ -114,15 +115,15 @@ test_log="$build_root/tests.log"
  setopt pipefail
  { "$tests" --self-test && "$tests" --folder-transfer-self-test && "$tests" --bridge-self-test && "$tests" --link-self-test && "$tests" --context-self-test && "$tests" --folder-sync-self-test && "$tests" --folder-safety-self-test } | tee "$test_log"
 )
-# Každý PASS z tests/expected-passes.txt musí v běhu zaznít znovu a každý nový PASS v něm musí být uvedený.
+# Every PASS from tests/expected-passes.txt must be reported again in the run, and every new PASS must be listed there.
 python3 tests/test-inventory.py --log "$test_log"
 print "Testy: $tests"
 print "Vytvořeno: $app"
-# --install nahradí ~/Applications kopii stejného prostředí; předchozí verzi zálohuje. Jiná prostředí nechá běžet.
+# --install replaces the ~/Applications copy of the same environment and backs up the previous version. Other environments keep running.
 if (( install )); then
  installed="$HOME/Applications/$app_name.app"
  backup="$HOME/Library/Application Support/$app_name/App Updates/$(date +%Y%m%d-%H%M%S)"
- # Jen procesy z instalované kopie tohoto prostředí; cesta se porovnává přesně (pgrep -f by závorky v názvu bral jako regex).
+ # Only processes of this environment's installed copy; the path is compared exactly (pgrep -f would treat the parentheses in the name as a regex).
  installed_pids() { for pid in $(pgrep -x ScreenshotNote); do [[ "$(ps -o comm= -p "$pid")" == "$installed/Contents/MacOS/ScreenshotNote" ]] && print -r -- "$pid"; done; true }
  osascript -e 'tell application id "'"$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Contents/Info.plist")"'" to quit' 2>/dev/null || true
  for _ in {1..20}; do [[ -n "$(installed_pids)" ]] || break; sleep 0.25; done
@@ -131,5 +132,5 @@ if (( install )); then
  [[ -d "$installed" ]] && ditto "$installed" "$backup/previous-installed.app" && rm -rf "$installed"
  ditto "$app" "$installed"
  open "$installed"
- print "Nainstalováno: $installed (záloha: $backup)"
+ print "Installed: $installed (backup: $backup)"
 fi

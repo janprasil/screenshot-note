@@ -2,7 +2,7 @@ import AppKit
 
 @testable import ScreenshotNoteKit
 
-/// Šablony: přerenderování lokální složky, výchozí šablony a jejich synchronizace.
+/// Templates: re-rendering a local folder, default templates and their sync.
 @MainActor func templateTests() async throws {
   let root = fm.temporaryDirectory.appendingPathComponent("sn-templates-" + UUID().uuidString)
   try fm.createDirectory(at: root, withIntermediateDirectories: true)
@@ -33,7 +33,7 @@ import AppKit
         result.updated == 2 && result.edited == 0 && text.hasPrefix("Hlavička Šablony\n\n## První\n\nPrvní text")
           && text.hasSuffix("Konec\n") && text.contains("## Druhá"))
       assert((try! previousSessions(for: changed)).count == 2)
-      // Ručně upravený společný soubor se nepřepíše; nová verze jde do All_template.md.
+      // A manually edited combined file is not overwritten; the new version goes to All_template.md.
       let edited = text + "\nMoje poznámka\n"
       try edited.write(to: all, atomically: true, encoding: .utf8)
       var again = changed
@@ -64,7 +64,7 @@ import AppKit
   print(
     "PASS: local template change re-renders separate files and combined blocks/header/footer, edited ones get _template.md"
   )
-  // Výchozí šablony: lokálně bez účtu, kopie do nové složky, konflikt na serveru, odhlášení.
+  // Default templates: locally without an account, copy into a new folder, conflict on the server, sign-out.
   let suite = "sn-test-" + UUID().uuidString
   let store = UserDefaults(suiteName: suite)!
   defer { store.removePersistentDomain(forName: suite) }
@@ -135,7 +135,7 @@ import AppKit
     "PASS: account default templates sync with revision conflict reload, logout keeps last values as local defaults")
 }
 
-/// Plochá složka: deduplikace názvů a zploštění starých podsložek relací.
+/// Flat folder: deduplicated names and flattening of old session subfolders.
 @MainActor func flatLayoutTests() async throws {
   let root = fm.temporaryDirectory.appendingPathComponent("sn-flat-" + UUID().uuidString)
   try fm.createDirectory(at: root, withIntermediateDirectories: true)
@@ -181,7 +181,7 @@ import AppKit
   let name = readableSessionName("Stejná", created: parseServerDate(created)!)
   try fm.createDirectory(at: target, withIntermediateDirectories: true)
   let base = try Topics.checkedDestination(target.path)
-  // Dvě relace ve staré podobě podsložek: netknutá a upravená.
+  // Two sessions in the old subfolder form: one untouched and one edited.
   let digest = { (id: UUID) -> String in
     sessionFingerprint(
       try! JSONEncoder.sorted.encode(
@@ -203,7 +203,7 @@ import AppKit
         markdown.lastPathComponent: sessionFingerprint(Data(body.utf8)), "assets/1.png": sessionFingerprint(png),
       ], seen: 0, base: SessionIndex.key(base), folder: folderID.uuidString.lowercased(),
       owner: c.ownerID!.uuidString.lowercased(), origin: c.endpoint)
-    // Netknutá podsložka má i kontext stránky: zploští se s obrázkem, podsložka nezůstane.
+    // The untouched subfolder also has page context: it is flattened with the image, and the subfolder does not stay.
     if i == 0 {
       let context = folder.appendingPathComponent("assets/1.context.json")
       try Data("{}".utf8).write(to: context)
@@ -220,10 +220,10 @@ import AppKit
   await store.refresh(c)
   assert(store.lastError == nil)
   let items = ((try? fm.contentsOfDirectory(atPath: target.path)) ?? []).filter { !$0.hasPrefix(".") }.sorted()
-  // Netknutá podsložka se zploštila, upravená zůstala; nové relace mají deduplikované názvy.
+  // The untouched subfolder was flattened, the edited one stayed; new sessions have deduplicated names.
   assert(items == ["Starší 0.md", "Starší 1", "assets", name + ".md", name + " 2.md"].sorted())
   let assets = Set((try fm.contentsOfDirectory(atPath: target.appendingPathComponent("assets").path)))
-  // Kontext odešel s obrázkem (jinak by podsložka Starší 0 zůstala); server ho nemá, takže ho další synchronizace smaže.
+  // The context left with the image (otherwise the untouched subfolder would stay); the server does not have it, so the next sync deletes it.
   assert(
     assets == ["Starší 0-1.png", name + "-1.png", name + " 2-1.png"]
       && (try! String(contentsOf: target.appendingPathComponent("Starší 0.md"), encoding: .utf8)).contains(
@@ -241,7 +241,7 @@ import AppKit
   )
 }
 
-/// Standardní Markdown odkazy: vykreslení, čtení obou formátů, migrace a doplnění převedeného souboru.
+/// Standard Markdown links: rendering, reading both formats, migration and adding to a converted file.
 @MainActor func markdownLinkTests() async throws {
   let root = fm.temporaryDirectory.appendingPathComponent("sn-links-" + UUID().uuidString)
   try fm.createDirectory(at: root, withIntermediateDirectories: true)
@@ -255,14 +255,14 @@ import AppKit
       == "![Screenshot 1](<assets/a b-1.png>)\n\n![Screenshot 2](<assets/a b-2.png>)\n\nPopis")
   assert(
     imageLinkNames("![[assets/x y.png]] ![S](<assets/a b.png>) ![S](assets/c.png)") == ["x y.png", "a b.png", "c.png"])
-  // Oba formáty se čtou při hledání relace podle šablony.
+  // Both formats are read when finding a session by the template.
   for screenshots in ["![[assets/a b.png]]\n\nPopis", "![Screenshot 1](<assets/a b.png>)\n\nPopis"] {
     let parsed = parsedSession(
       defaultMarkdownTemplate,
       renderSessionTemplate(defaultMarkdownTemplate, title: "T", screenshots: screenshots, text: "X"))
     assert(parsed?.2 == ["a b.png"] && parsed?.3["a b.png"] == "Popis")
   }
-  // Migrace: netknutý soubor ve starém formátu se převede, upravený zůstane.
+  // Migration: an untouched file in the old format is converted, an edited one stays.
   let capture = root.appendingPathComponent("capture")
   try fm.createDirectory(at: capture, withIntermediateDirectories: true)
   let topic = Topic(
@@ -275,7 +275,7 @@ import AppKit
   let clean = topic.destination.appendingPathComponent(readableSessionName("Čistá", created: Date()) + ".md")
   let edited = topic.destination.appendingPathComponent(readableSessionName("Upravená", created: Date()) + ".md")
   assert((try! String(contentsOf: clean, encoding: .utf8)).contains("![Screenshot 1](<assets/"))
-  // Simulace starších souborů: wikiodkazy, index odpovídá zapsanému obsahu.
+  // Simulating older files: wikilinks, the index matches the written content.
   for file in [clean, edited] {
     let old = (try String(contentsOf: file, encoding: .utf8)).replacingOccurrences(
       of: "![Screenshot 1](<assets/", with: "![[assets/"
@@ -295,7 +295,7 @@ import AppKit
       && (try! String(contentsOf: edited, encoding: .utf8)) == editedText)
   migrateImageLinks(in: topic.destination)
   assert((try! String(contentsOf: clean, encoding: .utf8)) == migrated)
-  // Znovu otevřít převedenou relaci a doplnit snímek.
+  // Reopen a converted session and add a screenshot.
   let found = try previousSessions(for: topic)
   assert(found.count == 2)
   let session = found.first { $0.title == "Čistá" }!

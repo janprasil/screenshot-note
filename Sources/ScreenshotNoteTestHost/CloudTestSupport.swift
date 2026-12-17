@@ -10,7 +10,7 @@ func cloudFixtureConnection(owner: UUID? = UUID()) -> CloudConnection {
     expiresAt: "2099-01-01T00:00:00Z", ownerID: owner, email: nil)
 }
 
-/// /me pro testovací transport; s `teams` vrací i pole libraries.
+/// /me for the test transport; with `teams` it also returns the libraries field.
 func cloudFixtureMe(_ owner: UUID, teams: [[String: Any]]? = nil) throws -> Data {
   var me: [String: Any] = ["id": owner.uuidString, "email": "fixture@example.test"]
   if let teams {
@@ -44,7 +44,7 @@ func legacyMarkdown(
   )
 }
 
-/// Testovací server pro místní mazání: stav relací, POST trash/restore a hodiny.
+/// Test server for local deletion: session states, POST trash/restore and a clock.
 @MainActor final class DeletionFixture {
   let c = cloudFixtureConnection(), folderID = UUID(), root: URL, png = cloudFixturePNG(0.4)
   var ids: [UUID] = [], states: [UUID: String] = [:], posts: [UUID] = [],
@@ -123,7 +123,7 @@ func legacyMarkdown(
   }
 }
 
-/// Odpovědi pro CloudTransport bez sítě: /me a nahrávání do složky v Koši.
+/// Responses for CloudTransport without a network: /me and an upload into a folder in the Trash.
 final class TrashedFolderStub: URLProtocol {
   static var owner = UUID()
   override class func canInit(with request: URLRequest) -> Bool { true }
@@ -142,7 +142,7 @@ final class TrashedFolderStub: URLProtocol {
   override func stopLoading() {}
 }
 
-/// Server bez sítě, který nahrání hned potvrdí a zapamatuje si manifest.
+/// Server without a network that confirms an upload right away and remembers the manifest.
 final class AcceptingUploadStub: URLProtocol {
   static var owner = UUID()
   static var manifests: [(UUID, [String: Any])] = []
@@ -191,7 +191,7 @@ final class AcceptingUploadStub: URLProtocol {
   override func stopLoading() {}
 }
 
-/// Server pro PATCH úprav: drží jednu relaci s revizí, při nesouhlasu revize vrací 409.
+/// Server for edit PATCHes: holds one session with a revision, returns 409 on a revision mismatch.
 final class EditStub: URLProtocol {
   static var owner = UUID(), remote: [String: Any] = [:], patches: [[String: Any]] = [], forbidden = false
   override class func canInit(with request: URLRequest) -> Bool { true }
@@ -240,7 +240,7 @@ final class EditStub: URLProtocol {
   override func stopLoading() {}
 }
 
-/// Server pro regresní testy fronty: odpověď určuje handler podle metody, cesty a těla.
+/// Server for queue regression tests: the handler sets the response by method, path and body.
 final class ReviewStub: URLProtocol {
   static var handler: ((String, String, Data) -> (Int, Any)) = { _, _, _ in (404, ["error": ["code": "not_found"]]) }
   static var log: [(String, String, Data)] = []
@@ -270,7 +270,7 @@ final class ReviewStub: URLProtocol {
     client?.urlProtocolDidFinishLoading(self)
   }
   override func stopLoading() {}
-  /// Obě session transportu míří na stub; vrací obnovení původních.
+  /// Points both transport sessions at the stub; returns a closure that restores the originals.
   static func install() -> () -> Void {
     let t = CloudTransport.shared
     let saved = (t.session, t.transferSession)

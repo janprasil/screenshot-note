@@ -2,7 +2,7 @@ import AppKit
 
 @testable import ScreenshotNoteKit
 
-// Anotace Element: hit-test, rodič, ořez, zpětná kompatibilita dokumentu a export řádků.
+// Element annotation: hit-test, parent, crop, document backward compatibility and line export.
 @MainActor func elementAnnotationTests() throws {
   func check(_ condition: Bool, _ message: String) throws {
     if !condition { throw BrowserBridgeError(message: message) }
@@ -18,7 +18,7 @@ import AppKit
       depth: depth, rect: rect)
   }
 
-  // Hit-test: nejmenší prvek, při shodném obdélníku hlubší; rodič podle obsahování a hloubky.
+  // Hit-test: the smallest element, the deeper one for an equal rectangle; parent by containment and depth.
   let body = target(0, NSRect(x: 0, y: 0, width: 1000, height: 800), depth: 0)
   let panel = target(1, NSRect(x: 100, y: 100, width: 400, height: 300), depth: 1)
   let button = target(
@@ -44,7 +44,7 @@ import AppKit
     flipped.count == 1 && near(flipped[0].rect, CGRect(x: 10, y: 550, width: 100, height: 30))
       && flipped[0].name == "Odkaz", "image rect is flipped to editor coordinates")
 
-  // Editor: klik vybere nejmenší, opakovaný klik rodiče, ⌥ rovnou rodiče, Esc zruší rozpracovaný výběr.
+  // Editor: a click selects the smallest, a repeated click the parent, ⌥ the parent directly, Esc cancels an unfinished selection.
   let canvas = DrawingView(
     image: NSImage(size: NSSize(width: 1000, height: 800)), frame: NSRect(x: 0, y: 0, width: 500, height: 400))
   canvas.elementMap = targets
@@ -71,7 +71,7 @@ import AppKit
     "escape cancels pending element")
   canvas.cancelActiveElement()
   try check(canvas.tool == .select, "escape without selection leaves the tool")
-  // Po Enteru zůstane výběr pro rodiče, Esc už potvrzenou anotaci nesmaže; klik na jiné dítě vybere nový prvek.
+  // After Enter the selection stays for the parent, Esc no longer deletes a confirmed annotation; a click on another child selects a new element.
   canvas.tool = .element
   canvas.marks = []
   canvas.elementClick(NSPoint(x: 300, y: 300), parent: false)
@@ -91,7 +91,7 @@ import AppKit
     canvas.hit(NSPoint(x: 500, y: 400)) == nil
       && canvas.hit(NSPoint(x: 999, y: 400)).map { canvas.marks[$0].tool == .element } == true,
     "element hit only on the border")
-  // Znovu otevřená relace: čísla navážou na řádky v popisku.
+  // Reopened session: numbers continue from the lines in the caption.
   try check(
     highestElementNumber(in: "Popis\n\n- **[1] Element** `a`\n- **[12] Element**: x\n text - **[99] Element**") == 12,
     "highest element number in caption")
@@ -104,7 +104,7 @@ import AppKit
   canvas.activeElement = nil
   canvas.commitElementNote()
 
-  // Ořez: prvky se oříznou nebo vynechají a výřez snímku se posune.
+  // Crop: elements are trimmed or skipped and the screenshot region shifts.
   let clipped = clippedTargets(targets, to: NSRect(x: 120, y: 0, width: 880, height: 800))
   try check(
     !clipped.contains { $0.index == 4 }
@@ -158,7 +158,7 @@ import AppKit
     ((try fm.attributesOfItem(atPath: contextFile.path))[.posixPermissions] as? NSNumber)?.intValue == 0o600,
     "rewritten context stays private")
 
-  // Codable: dokument ze starší verze bez pole element se načte, nový se vrátí beze ztráty.
+  // Codable: a document from an older version without the element field loads, a new one roundtrips without loss.
   let old =
     #"{"base":"","crop":[[0,0],[10,10]],"marks":[{"tool":4,"points":[[1,2]],"rgba":[1,0,0,1],"width":4,"text":"Ahoj","bold":false,"italic":false,"underline":false,"fontSize":28}]}"#
   let decoded = try JSONDecoder().decode(AnnotationDocument.self, from: Data(old.utf8))
@@ -172,7 +172,7 @@ import AppKit
     again.tool == .element && again.element == mark.element && again.text == "Nic" && near(again.bounds, button.rect),
     "element mark round trip")
 
-  // Export: pořadí podle čísla, ořez, escapování textu stránky a selektor podobný odkazu na obrázek.
+  // Export: ordered by number, crop, escaping of page text and a selector similar to an image link.
   func exported(
     _ number: Int, _ rect: NSRect, selector: String, tag: String = "div", name: String = "", text: String = "",
     note: String = ""
@@ -211,7 +211,7 @@ import AppKit
     captionWithElements("", image: image, pageData: false)
       == "- **[1] Element**: Klik nic\n  neudělá\n- **[2] Element**\n- **[4] Element**\n- **[5] Element**",
     "cloud caption without page data")
-  // Poloha pro web: podíly ořezu, počátek vlevo nahoře, skrytá v HTML komentáři.
+  // Position for the web: crop fractions, origin top left, hidden in an HTML comment.
   let area = Mark(
     tool: .rectangle, points: [NSPoint(x: 100, y: 300), NSPoint(x: 200, y: 400)], color: .red, width: 2, text: "",
     bold: false, italic: false, underline: false, fontSize: 14)
@@ -226,7 +226,7 @@ import AppKit
   try check(
     stripAreas("- **[1] Rámeček** <!-- sn:area 0.1000,0.2000,0.3000,0.4000 -->: text") == "- **[1] Rámeček**: text",
     "export strips hidden areas")
-  // Komentáře tvarů: společná řada čísel s elementy, prázdný komentář číslo odebere, ostatní se přečíslují.
+  // Shape comments: a shared number series with elements; an empty comment removes the number, the others are renumbered.
   let notes = DrawingView(
     image: NSImage(size: NSSize(width: 1000, height: 800)), frame: NSRect(x: 0, y: 0, width: 500, height: 400))
   func shape(_ tool: Tool, _ rect: NSRect) -> Mark {
@@ -269,13 +269,13 @@ import AppKit
   try check(imageLinks(elementMarkdownLines(notes.marks, crop: nil)).isEmpty, "comment cannot create an image link")
   let rendered = notes.png()
   try check(rendered != nil, "export with comment badges renders")
-  // Víceřádkový Markdown: další řádky odsazené pod položkou, prázdné řádky sloučené.
+  // Multi-line Markdown: further lines indented under the item, empty lines merged.
   notes.marks[0].comment = "První řádek\n\n\n- bod\n**tučně**"
   notes.marks[0].number = 2
   try check(
     elementMarkdownLines([notes.marks[0]], crop: nil) == "- **[2] Rámeček**: První řádek\n  \n  - bod\n  **tučně**",
     "multi-line comment stays inside its list item")
-  // Pole komentáře: rozbalení přenese text, potvrzení vezme rozbalený obsah.
+  // Comment field: expanding carries the text over, confirming takes the expanded content.
   notes.marks[0].comment = "Jeden řádek"
   notes.startElementNote(0)
   try check(notes.noteBox?.expanded == false, "single-line comment opens collapsed")
@@ -285,7 +285,7 @@ import AppKit
   notes.noteBox?.markdown = "Řádek 1\nŘádek 2"
   notes.confirmElementNote()
   try check(notes.marks[0].comment == "Řádek 1\nŘádek 2" && notes.noteBox == nil, "expanded comment is saved")
-  // Sbalení a znovurozbalení zachová řádky; potvrzení ve sbaleném stavu uloží původní text.
+  // Collapsing and expanding again keeps the lines; confirming in the collapsed state saves the original text.
   notes.startElementNote(0)
   try check(notes.noteBox?.expanded == true, "multi-line comment opens expanded")
   notes.noteBox?.toggleExpanded()
@@ -295,7 +295,7 @@ import AppKit
   notes.noteBox?.toggleExpanded()
   try check(notes.noteBox?.markdown == "Řádek 1\nŘádek 2", "re-expanding restores the lines")
   notes.dropElementField()
-  // Zpět při otevřeném poli zahodí rozepsaný komentář a vrátí předchozí krok.
+  // Undo with the field open discards the unfinished comment and returns the previous step.
   let before = notes.marks.count
   notes.snapshot()
   notes.marks.append(shape(.ellipse, NSRect(x: 0, y: 0, width: 50, height: 50)))
@@ -308,7 +308,7 @@ import AppKit
     notes.noteButton == nil && notes.noteButtonTitle(notes.marks[0]) == L("annotations.editComment")
       && notes.noteButtonTitle(notes.marks[1]) == L("annotations.addComment"),
     "comment button title follows the comment")
-  // Úprava popisu existujícího elementu jde vrátit.
+  // Editing the description of an existing element can be undone.
   let undoCanvas = DrawingView(
     image: NSImage(size: NSSize(width: 1000, height: 800)), frame: NSRect(x: 0, y: 0, width: 500, height: 400))
   undoCanvas.marks = [exported(1, button.rect, selector: "#b", note: "Původní")]
@@ -320,7 +320,7 @@ import AppKit
   try check(undoCanvas.marks[0].text == "Původní", "undo restores the element note")
 }
 
-// Prohnutá šipka: oblouk prochází středovým bodem, narovnání u středu a zpětná kompatibilita.
+// Curved arrow: the arc passes through the middle point, straightening near the middle, and backward compatibility.
 @MainActor func curvedArrowTests() throws {
   func check(_ condition: Bool, _ message: String) throws {
     if !condition { throw BrowserBridgeError(message: message) }
@@ -354,7 +354,7 @@ import AppKit
     canvas.hit(NSPoint(x: 50, y: 40)) == 0 && canvas.hit(NSPoint(x: 50, y: 2)) == nil, "hit test follows the curve")
 }
 
-// Text u pravého okraje se zalomí do obrázku a do mezery pod 60 px se posune.
+// Text at the right edge wraps into the image and moves when the space is under 60 px.
 @MainActor func textFitTests() throws {
   func check(_ condition: Bool, _ message: String) throws {
     if !condition { throw BrowserBridgeError(message: message) }

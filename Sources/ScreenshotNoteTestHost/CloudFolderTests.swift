@@ -103,7 +103,7 @@ import AppKit
       && store.topics[0].combinedFile == "All.md")
   let target = root.appendingPathComponent("cloud")
   let trash = target.appendingPathComponent(".trash")
-  // Cizí obsah koše (např. Obsidian) se nikdy nemění.
+  // Other apps' content in the trash (e.g. Obsidian) is never changed.
   try fm.createDirectory(at: trash.appendingPathComponent("Cizí složka"), withIntermediateDirectories: true)
   try Data("cizí".utf8).write(to: trash.appendingPathComponent("Cizí.md"))
   func visible() -> [String] {
@@ -132,11 +132,11 @@ import AppKit
     found.count == 1 && found[0].images == [nameA + "-1.png"]
       && found[0].target.session == noteA.uuidString.lowercased())
   assert(store.serverImages(for: found[0].target, topic: topic)?.1 == [sessionFingerprint(pngs[0])])
-  // Nezměněné updated_at nestahuje detail znovu.
+  // An unchanged updated_at does not download the detail again.
   let before = details
   await store.refresh(c)
   assert(details == before)
-  // Rozšířená relace s netknutou kopií se nahradí na místě a nový snímek dostane další -N.
+  // An extended session with an untouched copy is replaced in place and the new screenshot gets the next -N.
   imageCount = 2
   updated = "t2"
   await store.refresh(c)
@@ -148,7 +148,7 @@ import AppKit
   assert(
     found.count == 1 && found[0].images.count == 2
       && store.serverImages(for: found[0].target, topic: topic)?.1.count == 2)
-  // Místně upravená kopie zůstává, cloudová verze jde vedle jako _cloud.md.
+  // A locally edited copy stays; the cloud version goes next to it as _cloud.md.
   let pristineA = try Data(contentsOf: markdownA)
   let edited = pristineA + Data("\nMístní úprava".utf8)
   try edited.write(to: markdownA)
@@ -168,7 +168,7 @@ import AppKit
   print(
     "PASS: flat separate cloud sessions (YYYY-MM-DD Title.md + shared assets/Title-N.png), updated_at skip, in-place extension and edited-copy protection"
   )
-  // Koš: web → .trash, obnova z webu, obnova uživatelem, upravená kopie zůstává, trvalé smazání.
+  // Trash: web → .trash, restore from the web, restore by the user, an edited copy stays, permanent deletion.
   let base = try Topics.checkedDestination(target.path)
   states[noteA] = "trashed"
   await store.refresh(c)
@@ -212,7 +212,7 @@ import AppKit
     "PASS: separate trash flows: web trash, web restore, user restore via POST, modified copy kept with one notice, purge, unknown .trash entries untouched"
   )
   states[noteA] = "active"
-  // Úprava nastavení: konflikt načte novou verzi, další pokus projde s revizí.
+  // Editing settings: a conflict loads the new version, the next attempt passes with the revision.
   var changed = topic
   changed.name = "Nový název"
   changed.combined = true
@@ -230,7 +230,7 @@ import AppKit
   assert(
     saved.name == "Nový název" && store.records[0].revision == "3" && sent[1].2["revision"] as? String == "2"
       && store.topics[0].folder == target.path)
-  // Společný soubor se skládá ze všech relací; ruční úprava se nepřepíše.
+  // The combined file is built from all sessions; a manual edit is not overwritten.
   combined = true
   folderName = "Nový název"
   updated = "t4"
@@ -252,7 +252,7 @@ import AppKit
     combinedSessions.count == 2
       && combinedSessions.contains { $0.images.count == 2 && $0.images.allSatisfy { $0.hasPrefix(stemA) } })
   assert(store.serverImages(for: combinedSessions.first { $0.title == "Druhá" }!.target, topic: topic)?.0 == noteB)
-  // Koš ve společném režimu: blok zmizí a v koši je samostatná poznámka.
+  // Trash in combined mode: the block disappears and the trash holds a separate note.
   let imageB = target.appendingPathComponent("assets/" + stemB + "-1.png")
   let trashedB = trash.appendingPathComponent(stemB + ".md")
   states[noteB] = "trashed"
@@ -320,7 +320,7 @@ import AppKit
   try await staleDraftTests()
   try await markdownLinkTests()
   try await teamFolderTests()
-  // Nenamapované složky dostanou podsložky podle názvu bez kolizí.
+  // Unmapped folders get subfolders by name without collisions.
   let other = CloudFolders(file: root.appendingPathComponent("other.json"), connection: { c }, localTopics: { [] })
   other.activate(c)
   try other.accept([
@@ -331,7 +331,7 @@ import AppKit
   try FolderDialogs.assign(other.topics, root: parent, folders: other)
   assert(
     Set(other.topics.map { URL(fileURLWithPath: $0.folder).lastPathComponent }) == ["Práce_Klient", "Práce_Klient 2"])
-  // Existující neprázdný adresář se nepřebírá; prázdný ano.
+  // An existing non-empty directory is not taken over; an empty one is.
   let busy = CloudFolders(file: root.appendingPathComponent("busy.json"), connection: { c }, localTopics: { [] })
   busy.activate(c)
   try busy.accept([
@@ -347,7 +347,7 @@ import AppKit
   print("PASS: unmapped cloud folders map to sanitized, deduplicated subfolders")
 }
 
-/// Starší stažení s GUID názvy a značkami se převedou na čitelné názvy, upravená zůstanou.
+/// Older downloads with GUID names and markers are converted to readable names; edited ones stay.
 @MainActor func cloudLegacyMigrationTests() async throws {
   let root = fm.temporaryDirectory.appendingPathComponent("sn-legacy-" + UUID().uuidString)
   try fm.createDirectory(at: root, withIntermediateDirectories: true)
@@ -437,7 +437,7 @@ import AppKit
   assert(store.lastError == nil)
   let readable = readableSessionName("Čistá", created: parseServerDate(created)!)
   let names = ((try? fm.contentsOfDirectory(atPath: target.path)) ?? []).filter { !$0.hasPrefix(".") }.sorted()
-  // Netknutá GUID složka se přejmenuje a zploští do kořene, upravená zůstává.
+  // An untouched GUID folder is renamed and flattened into the root; an edited one stays.
   assert(names == [dirty.uuidString.lowercased(), "assets", readable + ".md"].sorted())
   let migrated = try String(contentsOf: target.appendingPathComponent(readable + ".md"), encoding: .utf8)
   assert(
@@ -456,7 +456,7 @@ import AppKit
     store.serverImages(for: found.first { $0.title == "Čistá" }!.target, topic: store.topics[0])?.1 == [
       sessionFingerprint(png)
     ])
-  // Společný režim: assets/<uuid>/N.png a starý soubor se značkami.
+  // Combined mode: assets/<uuid>/N.png and an old file with markers.
   combined = true
   let lower = joined.uuidString.lowercased()
   try fm.createDirectory(at: target.appendingPathComponent("assets/" + lower), withIntermediateDirectories: true)
@@ -494,8 +494,8 @@ import AppKit
   defer { SessionIndex.shared = previousIndex }
   let f = try DeletionFixture(root.appendingPathComponent("separate"), count: 5, combined: false)
   try await f.start()
-  // Přejmenování a přesun uvnitř složky nejsou smazání.
-  // Plochá složka: relace je její Markdown, obrázky leží ve společném assets/.
+  // Renaming and moving inside the folder are not deletions.
+  // Flat folder: a session is its Markdown file, images are in the shared assets/.
   assert(f.markdowns() == 5 && f.directory(0).deletingLastPathComponent().lastPathComponent == "cloud")
   let renamed = f.target.appendingPathComponent("Přejmenováno.md")
   let moved = f.target.appendingPathComponent("Podsložka/Hluboko.md")
@@ -507,7 +507,7 @@ import AppKit
   assert(
     f.posts.isEmpty && f.directory(0).lastPathComponent == "Přejmenováno.md"
       && f.directory(1).path.hasSuffix("Podsložka/Hluboko.md") && f.markdowns() == 4)
-  // Přesun do .trash se pošle hned a položka v .trash zůstává.
+  // A move to .trash is sent right away and the item stays in .trash.
   let trash = f.target.appendingPathComponent(".trash")
   try fm.createDirectory(at: trash, withIntermediateDirectories: true)
   let image2 = SessionIndex.shared.cloud(f.ids[2], base: try Topics.checkedDestination(f.target.path))!.images[0]
@@ -521,9 +521,9 @@ import AppKit
       && !fm.fileExists(atPath: f.target.appendingPathComponent("assets/" + image2).path))
   await f.scan(after: 20)
   assert(fm.fileExists(atPath: trashed.path) && f.posts.count == 1)
-  // Přesun do .trash se nikdy neptá.
+  // A move to .trash never asks.
   assert(f.store.deletePrompts.isEmpty)
-  // Smazání ve Finderu až po dvou průchodech alespoň 10 s od sebe; nejdřív dotaz.
+  // Deletion in Finder only after two passes at least 10 s apart; asks first.
   let deleted = f.directory(3)
   try fm.removeItem(at: deleted)
   await f.scan(after: 20)
@@ -536,7 +536,7 @@ import AppKit
       && f.store.deletePrompts.first?.1.map(\.id) == [f.ids[3].uuidString.lowercased()])
   await f.scan(after: 20)
   assert(f.posts.count == 1 && !fm.fileExists(atPath: deleted.path))
-  // Přesunout do Koše + Příště se neptat: odešle se a další smazání už jde bez dotazu.
+  // Move to Trash + Don’t ask again: it is sent and the next deletion goes through without asking.
   var quiet: [String] = []
   f.store.onTrashedQuietly = { record, _ in quiet.append(record.id) }
   f.store.resolveDeletePrompt(f.store.topics[0], trash: true, suppress: true)
@@ -544,7 +544,7 @@ import AppKit
   assert(
     f.posts == [f.ids[2], f.ids[3]] && f.store.topics[0].confirmLocalDeletes == false && f.store.deletePrompts.isEmpty
       && quiet.isEmpty)
-  // Neodeslané doplnění relace blokuje mazání.
+  // An unsent addition to a session blocks deletion.
   f.busy = [f.ids[4]]
   let busy = f.directory(4)
   try fm.removeItem(at: busy)
@@ -555,10 +555,10 @@ import AppKit
   f.busy = []
   await f.scan(after: 20)
   assert(f.posts.count == 3 && quiet == [f.ids[4].uuidString.lowercased()])
-  // Zapnutí dotazu znovu (nastavení složky).
+  // Turning the prompt back on (folder settings).
   try f.store.setConfirmLocalDeletes(f.store.topics[0], true)
   assert(f.store.topics[0].confirmLocalDeletes == nil)
-  // Jiná složka se dál ptá; Obnovit na disku relaci znovu stáhne a nic neodešle.
+  // Another folder still asks; Restore on disk downloads the session again and sends nothing.
   let o = try DeletionFixture(root.appendingPathComponent("ask"), count: 5, combined: false)
   try await o.start()
   let lost = o.directory(0)
@@ -571,7 +571,7 @@ import AppKit
   assert(
     o.posts.isEmpty && o.store.deletePrompts.isEmpty && o.markdowns() == 5
       && o.store.topics[0].confirmLocalDeletes == nil)
-  // Dvě smazané relace najednou: jeden dotaz pro celou dávku.
+  // Two sessions deleted at once: one prompt for the whole batch.
   for i in 1..<3 { try fm.removeItem(at: o.directory(i)) }
   await o.scan(after: 20)
   await o.scan(after: 20)
@@ -579,7 +579,7 @@ import AppKit
   print(
     "PASS: local rename/move inside folder keeps session, move to .trash trashes on web at once, Finder delete after two scans, pending upload blocks"
   )
-  // Chybějící kořen: nic se neposílá ani nevytváří.
+  // Missing root: nothing is sent or created.
   let g = try DeletionFixture(root.appendingPathComponent("rootless"), count: 3, combined: false)
   try await g.start()
   let away = g.root.appendingPathComponent("away")
@@ -590,14 +590,14 @@ import AppKit
   try! fm.moveItem(at: away, to: g.target)
   await g.scan(after: 20)
   assert(g.posts.isEmpty)
-  // Vyměněný prázdný kořen se nebere jako smazání všech relací.
+  // A replaced empty root is not taken as deletion of all sessions.
   try fm.moveItem(at: g.target, to: away)
   try fm.createDirectory(at: g.target, withIntermediateDirectories: true)
   await g.scan(after: 20)
   await g.scan(after: 20)
   await g.scan(after: 20)
   assert(g.posts.isEmpty && g.store.heldFolders.isEmpty && g.markdowns() == 3)
-  // Hromadné zmizení se zadrží a pošle až po potvrzení.
+  // A mass disappearance is held back and sent only after confirmation.
   let h = try DeletionFixture(root.appendingPathComponent("mass"), count: 7, combined: false)
   try await h.start()
   for i in 0..<6 { try fm.removeItem(at: h.directory(i)) }
@@ -611,7 +611,7 @@ import AppKit
   h.store.resolveHeld(h.store.topics[0], trash: true)
   await h.scan(after: 5)
   assert(Set(h.posts) == Set(h.ids.prefix(6)) && h.store.heldFolders.isEmpty)
-  // Po vyřešení dávky upozornění zmizí.
+  // Once the batch is resolved, the notice disappears.
   assert(!h.store.notices.contains { $0.contains("6") })
   let language = AppLanguage.override
   defer { AppLanguage.override = language }
@@ -627,7 +627,7 @@ import AppKit
     LF(key, "X", 1).hasPrefix("1 session disappeared from folder X.")
       && LF(key, "X", 3).hasPrefix("3 sessions disappeared"))
   AppLanguage.override = language
-  // Znovu stáhnout: dávka se zruší a soubory se vrátí.
+  // Download again: the batch is cancelled and the files come back.
   let k2 = try DeletionFixture(root.appendingPathComponent("mass-restore"), count: 3, combined: false)
   try await k2.start()
   for i in 0..<3 { try fm.removeItem(at: k2.directory(i)) }
@@ -638,7 +638,7 @@ import AppKit
   await k2.scan(after: 5)
   assert(k2.posts.isEmpty && k2.store.heldFolders.isEmpty && k2.store.notices.isEmpty && k2.markdowns() == 3)
   print("PASS: missing or swapped root does nothing, mass deletion is held with one warning until confirmed")
-  // Společný soubor: odebraný blok jde do Koše, smazaný celý soubor se jen obnoví.
+  // Combined file: a removed block goes to the Trash, a deleted whole file is only restored.
   let k = try DeletionFixture(root.appendingPathComponent("combined"), count: 3, combined: true)
   try await k.start()
   try k.store.setConfirmLocalDeletes(k.store.topics[0], false)
@@ -669,7 +669,7 @@ import AppKit
   )
 }
 
-/// Životní cyklus složek: odhlášení, znovupropojení, smazání na webu a v aplikaci.
+/// Folder lifecycle: sign-out, reconnecting, deletion on the web and in the app.
 @MainActor func folderLifecycleTests() async throws {
   let root = fm.temporaryDirectory.appendingPathComponent("sn-lifecycle-" + UUID().uuidString)
   try fm.createDirectory(at: root, withIntermediateDirectories: true)
@@ -733,7 +733,7 @@ import AppKit
     assert(store.lastError == nil)
     let checked = try Topics.checkedDestination(target.path)
     let recordB = SessionIndex.shared.cloud(b, base: checked)!
-    // Odhlášení: složka zůstane lokální se stejným nastavením a soubory.
+    // Sign-out: the folder stays local with the same settings and files.
     let before = try fm.contentsOfDirectory(atPath: target.path).sorted()
     connection = nil
     store.activate(nil)
@@ -746,7 +746,7 @@ import AppKit
       store.records.isEmpty && mapping.values.contains(local[0].id)
         && (try! fm.contentsOfDirectory(atPath: target.path)).sorted() == before
         && SessionIndex.shared.cloud(b, base: checked)?.folder == folderID.uuidString.lowercased())
-    // Mezitím: lokální úprava, nová lokální relace a nová relace v cloudu.
+    // Meanwhile: a local edit, a new local session and a new session in the cloud.
     if combined {
       let all = target.appendingPathComponent("All.md")
       try (try String(contentsOf: all, encoding: .utf8)).replacingOccurrences(
@@ -762,7 +762,7 @@ import AppKit
     try finishSession(
       Draft(images: ["n.png"], comment: "Offline", title: "Jen lokálně", topic: local[0]), root: capture)
     listed.append(extra)
-    // Znovupřihlášení: nabídka jen pro stejného vlastníka a origin.
+    // Signing in again: the offer only for the same owner and origin.
     var foreign = local[0]
     foreign.id = "foreign"
     foreign.folder = base.appendingPathComponent("foreign").path
@@ -777,7 +777,7 @@ import AppKit
       queue: base.appendingPathComponent("outbox"), vault: vault, endpoint: CloudEndpoint(c.endpoint)!)
     let done = try await store.repair(
       local[0], library: library, transfers: FolderTransfers(directory: base.appendingPathComponent("transfers")))
-    // Nahrává se jen lokální relace, vždy se složkou.
+    // Only the local session is uploaded, always with its folder.
     assert(!done && library.pendingCount == 1)
     let job = try fm.contentsOfDirectory(
       at: base.appendingPathComponent("outbox"), includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])[0]
@@ -818,7 +818,7 @@ import AppKit
       "PASS: \(combined ? "combined":"separate") logout → local conversion keeps settings/files/index, re-pair offer per owner/origin, reconciliation uploads only local sessions with folder_id, cloud-only downloaded, identical untouched, differing → _cloud.md"
     )
   }
-  // Složka smazaná na webu: zachovat, obnovit před odpovědí, smazat; mazání v aplikaci.
+  // Folder deleted on the web: keep, restore before the response, delete; deletion in the app.
   let c = cloudFixtureConnection()
   let owner = c.ownerID!
   let folderID = UUID()
@@ -865,14 +865,14 @@ import AppKit
   present = true
   await store.refresh(c)
   try store.setFolder(store.topics[0], path: dir.path)
-  // Adresář s cizím souborem a bez relací: do Koše nejde nic, cizí soubor zůstává.
+  // A directory with an unknown file and no sessions: nothing goes to the Trash, the unknown file stays.
   present = false
   await store.refresh(c)
   try store.discardDeleted(folderID)
   assert(
     recycled.isEmpty && store.records.isEmpty && local.isEmpty
       && fm.fileExists(atPath: dir.appendingPathComponent("Moje.md").path))
-  // Smazání v aplikaci: lokální jen do Koše v macOS, cloudová i na serveru; starý server nic nesmaže.
+  // Deletion in the app: a local folder only to the macOS Trash, a cloud one also on the server; an older server deletes nothing.
   recycled = []
   present = true
   await store.refresh(c)
@@ -883,7 +883,7 @@ import AppKit
     assertionFailure("Unsupported server accepted")
   } catch {}
   assert(recycled.isEmpty && store.topics.count == 1)
-  // Známá relace v adresáři s cizím souborem: do Koše jde jen její Markdown a obrázek, ne celý adresář.
+  // A known session in a directory with an unknown file: only its Markdown and image go to the Trash, not the whole directory.
   let known = dir.appendingPathComponent("Relace.md")
   let knownImage = dir.appendingPathComponent("assets/Relace-1.png")
   try fm.createDirectory(at: knownImage.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -902,7 +902,7 @@ import AppKit
     sent.last == "/api/v1/folders/" + folderID.uuidString.lowercased() + "/trash"
       && Set(recycled.map { SessionIndex.key($0) }) == Set([SessionIndex.key(known), SessionIndex.key(knownImage)])
       && store.records.isEmpty)
-  // Bez cizích souborů jde do Koše celý adresář jako dřív.
+  // Without unknown files the whole directory goes to the Trash as before.
   try fm.removeItem(at: dir.appendingPathComponent("Moje.md"))
   assert(!store.hasUnknownFiles(dir.path))
   recycled = []
@@ -925,7 +925,7 @@ import AppKit
   print(
     "PASS: folder delete moves only indexed notes/images when the directory holds foreign files, whole directory otherwise"
   )
-  // Starší podsložka relace: známé jsou jen její Markdown a assets/<obrázek>; cizí soubor uvnitř ji nedovolí smazat celou.
+  // Older session subfolder: only its Markdown and assets/<image> are known; an unknown file inside prevents deleting it whole.
   let tree = base.appendingPathComponent("tree")
   let sub = tree.appendingPathComponent("Starší")
   let subMarkdown = sub.appendingPathComponent("Starší.md")
@@ -956,7 +956,7 @@ import AppKit
   print(
     "PASS: session subfolders count as known only when they hold nothing but the session's Markdown and assets; unknown files are checked recursively"
   )
-  // Nahrávání do složky v Koši se odloží s jasnou zprávou.
+  // Uploading to a folder in the Trash is postponed with a clear message.
   let vault = CloudMemoryVault()
   var conn = cloudFixtureConnection()
   conn.expiresAt = "2099-01-01T00:00:00Z"

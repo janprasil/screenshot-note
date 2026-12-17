@@ -106,7 +106,7 @@ class Planning(unittest.TestCase):
         self.assertNotIn("unfinished", plan["notes_body"])
         subprocess.run(["git", "tag", plan["tag"]], check=True)
         self.assertEqual(release.plan_hotfix("HEAD", "main")["release"], "false")
-        # Další RC z main navazuje na hotfix verzi.
+        # The next RC from main continues from the hotfix version.
         subprocess.run(["git", "switch", "-q", "main"], check=True)
         self.assertEqual(release.plan_rc("HEAD")["tag"], "v4.6.0-rc.1")
 

@@ -2,7 +2,7 @@ import AppKit
 
 @testable import ScreenshotNoteKit
 
-// Přepočet mapy elementů na pixely obrázku s pevnými čísly, geometrie výřezu v kontextu a ladicí vykreslení.
+// Mapping the element map to image pixels with fixed numbers, region geometry in the context and debug rendering.
 @MainActor func elementMappingTests() throws {
   func check(_ condition: Bool, _ message: String) throws {
     if !condition { throw BrowserBridgeError(message: message) }
@@ -33,7 +33,7 @@ import AppKit
     ["selector": "#e\(x)", "tag": "div", "rect": rect(x, y, width, height), "depth": depth]
   }
 
-  // Ne-Retina, zoom 1: obsah 700 bodů u spodního okraje okna 800 bodů.
+  // Non-Retina, zoom 1: 700 points of content at the bottom edge of an 800-point window.
   let plain = CaptureGeometry(
     rect: CGRect(x: 0, y: 0, width: 1440, height: 900), backingScale: 1, imageScale: 1,
     window: CGRect(x: 100, y: 50, width: 1000, height: 800))
@@ -58,7 +58,7 @@ import AppKit
   try check(
     near(mapped.first?.rect, CGRect(x: 112.5, y: 175, width: 125, height: 37.5)), "zoom 1.25 non-Retina: \(mapped)")
 
-  // Posunutý výřez (druhý displej): mimo výřez a viewport se vynechá, přesah se ořízne.
+  // Shifted region (second display): elements outside the region and viewport are skipped, overflow is trimmed.
   let shifted = CaptureGeometry(
     rect: CGRect(x: 1440, y: -200, width: 1920, height: 1080), backingScale: 1, imageScale: 1,
     window: CGRect(x: 1500, y: 0, width: 800, height: 600))
@@ -73,26 +73,26 @@ import AppKit
   try check(
     near(mapped.first?.rect, CGRect(x: 60, y: 300, width: 50, height: 50))
       && near(mapped.last?.rect, CGRect(x: 840, y: 300, width: 20, height: 10)), "shifted rects: \(mapped)")
-  // Okno přesahuje levý okraj displeje: část mimo výřez se ořízne.
+  // The window extends past the display's left edge: the part outside the region is trimmed.
   let partial = CaptureGeometry(
     rect: CGRect(x: 0, y: 0, width: 1440, height: 900), backingScale: 2, imageScale: 2,
     window: CGRect(x: -100, y: -100, width: 800, height: 600))
   mapped = mapElements(context(ratio: 2, inner: (800, 500), elements: [element(50, 0, 100, 100)]), capture: partial)
   try check(near(mapped.first?.rect, CGRect(x: 0, y: 0, width: 100, height: 200)), "partial window: \(mapped)")
 
-  // Přesná pozice z Accessibility má přednost před výpočtem z okna.
-  // Postranní panel jiné velikosti se přeskočí, platí oblast velikosti viewportu.
+  // The exact position from Accessibility takes precedence over the calculation from the window.
+  // A side panel of a different size is skipped; the area of the viewport's size applies.
   var accessible = retina
   accessible.webAreas = [
     CGRect(x: 1000, y: 100, width: 300, height: 700), CGRect(x: 200, y: 300, width: 1000, height: 700),
   ]
   mapped = mapElements(context(ratio: 2, inner: (1000, 700), elements: [element(0, 0, 10, 10)]), capture: accessible)
   try check(near(mapped.first?.rect, CGRect(x: 400, y: 600, width: 20, height: 20)), "web area: \(mapped)")
-  // DevTools ukotvené po straně: bez přesné oblasti se mapa nevytvoří.
+  // DevTools docked to the side: without an exact area no map is created.
   try check(
     mapElements(context(ratio: 2, inner: (700, 700), elements: [element(0, 0, 10, 10)]), capture: retina).isEmpty,
     "side DevTools mapped")
-  // Okno na ne-Retina displeji, snímek Retina displeje: zoom podle displeje okna.
+  // Window on a non-Retina display, screenshot of a Retina display: zoom by the window's display.
   var mixed = retina
   mixed.browserScale = 1
   mapped = mapElements(context(ratio: 1, inner: (1000, 700), elements: [element(10, 20, 100, 30)]), capture: mixed)
@@ -106,11 +106,11 @@ import AppKit
   try check(
     CaptureGeometry(json: mixed.json) == mixed && CaptureGeometry(json: accessible.json) == accessible,
     "geometry JSON round trip")
-  // Extrémní čísla z rozšíření se odmítnou.
+  // Extreme numbers from the extension are rejected.
   try check(
     mapElements(context(ratio: 1, inner: (1000, 700), elements: [element(-1e300, 0, 1e300, 10)]), capture: plain)
       .isEmpty, "huge rect mapped")
-  // Bez okna se použije výpočet z geometrie stránky podle PROTOCOL.md.
+  // Without a window, the calculation from the page geometry per PROTOCOL.md is used.
   var bare = plain
   bare.window = nil
   mapped = mapElements(
@@ -120,18 +120,18 @@ import AppKit
     context(ratio: 1.25, inner: (800, 560), screen: (80, 40, 640), elements: [element(10, 20, 100, 30)]), capture: bare)
   try check(
     near(mapped.first?.rect, CGRect(x: 112.5, y: 175, width: 125, height: 37.5)), "protocol fallback zoom: \(mapped)")
-  // Pinch zoom posune a zvětší prvky podle visualViewport.
+  // Pinch zoom shifts and enlarges elements per visualViewport.
   mapped = mapElements(
     context(
       ratio: 1, inner: (1000, 700), viewport: ["scale": 2, "offsetLeft": 10, "offsetTop": 20],
       elements: [element(10, 20, 100, 30)]), capture: plain)
   try check(near(mapped.first?.rect, CGRect(x: 100, y: 150, width: 200, height: 60)), "pinch zoom: \(mapped)")
-  // Záložní geometrie bez content scriptu (devicePixelRatio 0) mapu nemá.
+  // Fallback geometry without a content script (devicePixelRatio 0) has no map.
   try check(
     mapElements(context(ratio: 0, inner: (1000, 700), elements: [element(10, 20, 100, 30)]), capture: plain).isEmpty,
     "zero ratio maps elements")
 
-  // Geometrie displeje: obrázek jiné velikosti než displej se odmítne.
+  // Display geometry: an image of a different size than the display is rejected.
   try check(
     CaptureGeometry.display(
       bounds: CGRect(x: 0, y: 0, width: 1440, height: 900), backingScale: 2,
@@ -141,7 +141,7 @@ import AppKit
       bounds: CGRect(x: 0, y: 0, width: 1440, height: 900), backingScale: 2,
       pixelSize: CGSize(width: 3840, height: 2160), window: nil) == nil, "mismatched display accepted")
 
-  // Geometrie se uloží do kontextu; podvržený klíč capture z rozšíření se zahodí.
+  // The geometry is saved into the context; a forged capture key from the extension is dropped.
   var bundle = context(ratio: 2, inner: (1000, 700), elements: [element(10, 20, 100, 30)])
   bundle["capture"] = ["rect": rect(0, 0, 1, 1), "backingScale": 1, "imageScale": 1]
   bundle["har"] = ["log": [:]]
@@ -168,7 +168,7 @@ import AppKit
   try check(near(mapped.first?.rect, CGRect(x: 220, y: 340, width: 200, height: 60)), "mapping from file: \(mapped)")
   try check(files.attaching(nil).context == files.context, "nil geometry changes context")
 
-  // Ladicí vykreslení vytvoří kopii stejné velikosti a originál nemění.
+  // Debug rendering creates a copy of the same size and does not change the original.
   let before = try Data(contentsOf: image)
   guard let debug = ElementDebug.render(image: image, elements: mapped, to: root.appendingPathComponent("debug")),
     let copy = NSImageRep(contentsOf: debug)
@@ -176,7 +176,7 @@ import AppKit
   try check(
     copy.pixelsWide == 2880 && copy.pixelsHigh == 1800 && (try Data(contentsOf: image)) == before,
     "debug render size or original changed")
-  // Výřez vybraný v appce: AppKit → Quartz, geometrie z obrázku a v kontextu jen elementy z výřezu.
+  // Region selected in the app: AppKit → Quartz, geometry from the image, and only elements from the region in the context.
   try check(
     quartzRect(CGRect(x: 100, y: 600, width: 300, height: 200), primaryHeight: 900)
       == CGRect(x: 100, y: 100, width: 300, height: 200), "quartz rect")
@@ -194,12 +194,12 @@ import AppKit
   try check(
     region?.rect == CGRect(x: 200, y: 150, width: 300, height: 200) && region?.imageScale == 2,
     "region geometry: \(String(describing:region))")
-  // Obsah stránky začíná na (100,150); prvek 0 je ve výřezu, 1 mimo, 2 přesahuje okraj.
+  // Page content starts at (100,150); element 0 is in the region, 1 outside, 2 crosses the edge.
   let page = context(
     ratio: 2, inner: (1000, 700),
     elements: [element(150, 50, 50, 20), element(700, 500, 50, 50), element(380, 190, 100, 50)])
   let areaFiles = CaptureContextFiles(bundle: try JSONSerialization.data(withJSONObject: page))!
-  // Filtrování s pevnou geometrií (měřítko displejů testovacího Macu se liší).
+  // Filtering with fixed geometry (the test Mac's display scales differ).
   let fixed = CaptureGeometry(
     rect: CGRect(x: 200, y: 150, width: 300, height: 200), backingScale: 2, imageScale: 2, browserScale: 2,
     window: window)
@@ -211,9 +211,9 @@ import AppKit
   try check(
     areaStored["elementsOutsideCapture"] as? Int == 1 && areaStored["trimmed"] == nil
       && CaptureGeometry(json: areaStored["capture"]) == fixed, "area metadata")
-  // Bez geometrie (bez okna prohlížeče) zůstane kontext beze změny.
+  // Without geometry (no browser window) the context stays unchanged.
   try check(areaFiles.restrictingElements(to: nil).context == areaFiles.context, "no geometry keeps the bundle")
-  // Neurčitelná poloha stránky (bez geometrie okna) elementy nemaže.
+  // An unknown page position (no window geometry) does not delete elements.
   var unmapped = page
   unmapped["page"] = ["url": "https://example.test/"]
   let unmappedFiles = CaptureContextFiles(bundle: try JSONSerialization.data(withJSONObject: unmapped))!

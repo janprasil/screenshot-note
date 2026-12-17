@@ -4,23 +4,23 @@ import VideoToolbox
 
 @testable import ScreenshotNoteKit
 
-// Video ze záznamu obrazovky; parita Markdownu s webem (tests/video.test.mjs, videoParity).
+// Video from screen recording; Markdown parity with the web (tests/video.test.mjs, videoParity).
 @MainActor func videoRecordingTests() throws {
-  // Rozměr: delší strana nejvýš 1920, sudé hodnoty.
+  // Size: the longer side at most 1920, even values.
   assert(recordingSize(width: 2880, height: 1800) == (1920, 1200))
   assert(recordingSize(width: 1000, height: 501) == (1000, 500))
   assert(recordingSize(width: 1, height: 1) == (2, 2))
   assert(recordingSize(width: 1800, height: 2880) == (1200, 1920))
-  // Délka m:ss jako web videoDuration.
+  // Duration m:ss like the web's videoDuration.
   assert([500, 59499, 59500, 60500, 0].map(videoDuration) == ["0:01", "0:59", "1:00", "1:01", "0:00"])
   assert(
     RecordingLimits.fps == 20 && RecordingLimits.maxSide == 1920 && RecordingLimits.bitrate == 1_750_000
       && RecordingLimits.maxDuration == 60 && RecordingLimits.maxFrames == 12)
-  // 60 s při cílovém bitrate i stropu se vejde do 16 MiB limitu cloudu.
+  // 60 s at the target bitrate and cap fits in the cloud's 16 MiB limit.
   assert(Double(RecordingLimits.bitrate) * RecordingLimits.maxDuration / 8 < Double(CloudAttachment.videoLimit) * 0.8)
   assert(
     Double(RecordingLimits.peakBytesPerSecond) * RecordingLimits.maxDuration < Double(CloudAttachment.videoLimit) * 0.9)
-  // Odpočet: výchozí 3 s, jen 3/5/10.
+  // Countdown: 3 s by default, only 3/5/10.
   let savedCountdown = UserDefaults.standard.object(forKey: "recordingCountdown")
   UserDefaults.standard.removeObject(forKey: "recordingCountdown")
   assert(recordingCountdown == 3)
@@ -33,7 +33,7 @@ import VideoToolbox
   } else {
     UserDefaults.standard.removeObject(forKey: "recordingCountdown")
   }
-  // Oblast v souřadnicích displeje (počátek vlevo nahoře).
+  // Area in display coordinates (origin top left).
   assert(
     displaySourceRect(
       CGRect(x: 100, y: 200, width: 300, height: 400), screen: CGRect(x: 0, y: 0, width: 1440, height: 900))
@@ -42,14 +42,14 @@ import VideoToolbox
     displaySourceRect(
       CGRect(x: 1540, y: 100, width: 200, height: 100), screen: CGRect(x: 1440, y: 0, width: 1920, height: 1080))
       == CGRect(x: 100, y: 880, width: 200, height: 100))
-  // Enkodér dostane strop toku; posouvaný obsah (scroll) ve 1920×1200 se vejde do stropu.
+  // The encoder gets a bitrate cap; scrolling content at 1920×1200 fits under the cap.
   let settings = recordingVideoSettings(width: 1920, height: 1200)["AVVideoCompressionPropertiesKey"] as! [String: Any]
   assert(
     (settings[kVTCompressionPropertyKey_DataRateLimits as String] as? [Int]) == [RecordingLimits.peakBytesPerSecond, 1]
       && (settings[AVVideoMaxKeyFrameIntervalKey] as? Int) == 60)
   let probe = fm.temporaryDirectory.appendingPathComponent("recorder-\(UUID().uuidString).mp4")
   defer { try? fm.removeItem(at: probe) }
-  // Délka z akce Zkratek: kratší platí, delší i nulová se srovná do 1…60 s.
+  // Duration from the Shortcuts action: a shorter one applies, a longer or zero one is clamped to 1…60 s.
   let limits = try [nil, 15, 500, 0].map { (seconds: TimeInterval?) in
     try seconds.map { try ScreenRecorder(output: probe, width: 1920, height: 1200, limit: $0) }
       ?? ScreenRecorder(output: probe, width: 1920, height: 1200)
@@ -59,7 +59,7 @@ import VideoToolbox
   assert(motion <= RecordingLimits.peakBytesPerSecond * 3)
   print("PASS: recording size, duration format, limits, countdown setting and region coordinates")
 
-  // Esc: jen během výběru, odpočtu a záznamu; zapnutí je idempotentní a vypnutí uvolní zkratku.
+  // Esc: only during selection, countdown and recording; turning it on is idempotent and turning it off releases the shortcut.
   assert(
     [RecordingController.State.idle, .preparing, .counting, .recording, .finishing].map(\.stopsOnEscape) == [
       false, true, true, true, false,
@@ -70,14 +70,14 @@ import VideoToolbox
   assert(!escape.escapeActive)
   assert(escape.setEscape(true) && escape.escapeActive && escape.setEscape(true) && escape.escapeActive)
   assert(escape.setEscape(false) && !escape.escapeActive && escape.setEscape(false))
-  // Po uvolnění jde Esc zaregistrovat znovu.
+  // After release, Esc can be registered again.
   let other = Hotkeys()
   assert(other.setEscape(true))
   other.setEscape(false)
   assert(escape.trigger(Hotkeys.escapeID, at: 20) && escaped == [Hotkeys.escapeID])
   print("PASS: temporary Esc hotkey follows the recording state and is released on stop")
 
-  // Otisk scény a rozdíl.
+  // Scene signature and difference.
   var pixels = [UInt8](repeating: 0, count: 64 * 36 * 4)
   let dark = pixels.withUnsafeBytes { sceneSignature(bgra: $0.baseAddress!, width: 64, height: 36, bytesPerRow: 256) }
   for i in stride(from: 0, to: pixels.count, by: 4) {
@@ -87,7 +87,7 @@ import VideoToolbox
   }
   let light = pixels.withUnsafeBytes { sceneSignature(bgra: $0.baseAddress!, width: 64, height: 36, bytesPerRow: 256) }
   assert(dark.count == 32 * 18 && sceneDifference(dark, dark) == 0 && sceneDifference(dark, light) > 0.99)
-  // Klíčové snímky: první vždy, malá změna ne, rozestup aspoň 500 ms, nad limit vypadne nejmenší změna.
+  // Key frames: always the first, not a small change, at least 500 ms apart; above the limit the smallest change drops out.
   func signature(_ value: UInt8) -> [UInt8] { [UInt8](repeating: value, count: 32 * 18) }
   var selector = KeyFrameSelector<Int>(limit: 3, threshold: 0.04, minGap: 500)
   assert(selector.offer(ms: 0, signature: signature(0)) { 0 })
@@ -100,7 +100,7 @@ import VideoToolbox
   assert(selector.frames.first?.ms == 0)
   print("PASS: scene signature, key frame threshold, spacing and 12-frame budget keeping the first frame")
 
-  // Markdown: stejný řetězec jako web (videoParity).
+  // Markdown: the same string as the web (videoParity).
   let videoParity =
     "[![Video 0:30](<assets/S-1.png>)](<assets/S-1.mp4>)\n\nPopis 1\n\n![Screenshot 2](<assets/S-2.png>)\n\nPopis 2"
   let blocks = [
@@ -110,13 +110,13 @@ import VideoToolbox
   assert(
     renderImageBlocks(blocks, template: "{number}: {image}")
       == "1: [![Video 0:30](<assets/S-1.png>)](<assets/S-1.mp4>)\n\n2: ![Screenshot 2](<assets/S-2.png>)")
-  // Odkaz na video je jedna položka s názvem posteru; přejmenování video zachová.
+  // A video link is one item with the poster's name; a rename keeps the video.
   let text = "# T\n\n" + videoParity
   assert(imageLinkNames(text) == ["S-1.png", "S-2.png"])
   assert(
     rewriteImageLinks(text, order: ["S-1.png", "S-2.png"], rename: ["S-1.png": "X 1.png"]).contains(
       "[![Video 0:30](<assets/X 1.png>)](<assets/X 1.mp4>)"))
-  // Cloudová relace se staženým videem se vykreslí stejně jako webový export.
+  // A cloud session with a downloaded video renders the same as the web export.
   let info = VideoInfo(durationMs: 30400, width: 1280, height: 720, frames: [.init(file: "1.png", ms: 0)])
   let note = RemoteNote(
     id: UUID(), title: "Rec", comment: "", template: "{screenshots}", captions: ["Popis 1", "Popis 2"],
@@ -129,7 +129,7 @@ import VideoToolbox
   print(
     "PASS: video Markdown links the poster to the MP4 like the web export; link parsing and renaming keep the video")
 
-  // Soubory: záznam vedle posteru, čtení metadat, assets a stažení z cloudu.
+  // Files: the recording next to the poster, reading metadata, assets and download from the cloud.
   let root = fm.temporaryDirectory.appendingPathComponent("video-tests-\(UUID().uuidString)", isDirectory: true)
   try fm.createDirectory(at: root, withIntermediateDirectories: true)
   defer { try? fm.removeItem(at: root) }
@@ -151,23 +151,23 @@ import VideoToolbox
       == VideoInfo(
         durationMs: 4200, width: 8, height: 6, frames: [.init(file: "1.png", ms: 0), .init(file: "2.png", ms: 2100)],
         startedAtMs: 1_800_000_000_250))
-  // Starší video.json bez začátku záznamu se načte.
+  // An older video.json without the recording start loads.
   let legacyInfo = try JSONDecoder().decode(
     VideoInfo.self, from: Data("{\"durationMs\":1,\"width\":1,\"height\":1,\"frames\":[]}".utf8))
   assert(legacyInfo.startedAtMs == nil)
   assert(fm.fileExists(atPath: sides[1].appendingPathComponent("2.png").path))
-  // Kopie a odebrání položky berou video s sebou.
+  // Copying and removing an item take the video with it.
   let copy = root.appendingPathComponent("B.png")
   try fm.copyItem(at: poster, to: copy)
   try copyAnnotationSidecar(from: poster, to: copy)
   assert(videoSidecars(copy).allSatisfy { fm.fileExists(atPath: $0.path) })
   removeAnnotatedImage(copy)
   assert(!videoSidecars(copy).contains { fm.fileExists(atPath: $0.path) })
-  // Neplatná metadata: položka zůstane obrázkem.
+  // Invalid metadata: the item stays an image.
   try Data("{\"durationMs\":99999,\"width\":1,\"height\":1,\"frames\":[]}".utf8).write(
     to: sides[1].appendingPathComponent("video.json"))
   assert(readVideoInfo(sides[1]) == nil)
-  // Assets/: render podle souborů vedle posteru.
+  // Assets/: render by the files next to the poster.
   let assets = root.appendingPathComponent("assets", isDirectory: true)
   try fm.createDirectory(at: assets, withIntermediateDirectories: true)
   let files = assetVideoFiles(assets, "S-1.png")
@@ -177,7 +177,7 @@ import VideoToolbox
   try infoJSON.write(to: files[1].appendingPathComponent("video.json"))
   assert(
     screenshotsWithContext(["S-1.png", "S-2.png"], ["Popis 1", "Popis 2"], assets: assets).screenshots == videoParity)
-  // Stažení z cloudu: MP4, snímky podle času, video.json a hash pro index; bez videa se smaže.
+  // Download from the cloud: MP4, frames by time, video.json and a hash for the index; without a video it is deleted.
   let mp4 = Data([0, 0, 0, 24])
   let frame = Data([137, 80, 78, 71])
   let attachments: [RemoteNote.Image.Attachment] = [
@@ -204,13 +204,13 @@ import VideoToolbox
   assert(
     readVideoInfo(synced.appendingPathComponent("1.frames")) == remote
       && fm.fileExists(atPath: synced.appendingPathComponent("1.frames/2.png").path))
-  // Místně změněné MP4 se při dalším syncu nepřepíše ani nesmaže.
+  // A locally changed MP4 is not overwritten or deleted on the next sync.
   try Data([9, 9]).write(to: synced.appendingPathComponent("1.mp4"))
   let kept = try CloudFolders.shared.writeContextAttachments([:], names: ["1.png"], assets: synced, previous: written)
   let local = try Data(contentsOf: synced.appendingPathComponent("1.mp4"))
   assert(kept == written && local == Data([9, 9]))
   try mp4.write(to: synced.appendingPathComponent("1.mp4"))
-  // Video na serveru je, jen se nestáhlo: místní kopie zůstane.
+  // The video is on the server, it just was not downloaded: the local copy stays.
   let retained = try CloudFolders.shared.writeContextAttachments(
     [1: ["video.keep": Data()]], names: ["1.png"], assets: synced, previous: written)
   assert(retained == written)
@@ -223,7 +223,7 @@ import VideoToolbox
     "PASS: recording files beside the poster, copy/remove with the item, assets rendering and cloud download of MP4 and frames"
   )
 
-  // Cloudové přílohy: typ, limit, název souboru ve frontě a hlavičky snímku.
+  // Cloud attachments: type, limit, file name in the queue and screenshot headers.
   let video = CloudAttachment(index: 2, kind: "video", bytes: 10, sha256: "a")
   assert(
     video.filename == "2.mp4" && video.contentType == "video/mp4" && video.sizeLimit == 16 * 1024 * 1024
@@ -236,7 +236,7 @@ import VideoToolbox
   assert(
     ["context", "har", "video", "frame-1", "frame-12"].allSatisfy(CloudAttachment.validKind)
       && !["frame-13", "frame-0", "poster", "mp4"].contains(where: CloudAttachment.validKind))
-  // Starší job bez nových polí se načte beze změny.
+  // An older job without the new fields loads unchanged.
   let sized = CloudAttachment(
     index: 1, kind: "video", bytes: 1, sha256: "a", durationMs: 4200, width: 640, height: 360,
     startedAtMs: 1_800_000_000_000)
@@ -248,13 +248,13 @@ import VideoToolbox
   print("PASS: video and key frame cloud attachments: kinds, MIME types, size limits, queue file names and legacy jobs")
 }
 
-// Anotace přes video: plátno bez obrazu, vrstva anotací a vypálení do MP4 s původním záznamem stranou.
+// Annotations over video: a canvas without the picture, an annotation layer and burning into the MP4 with the original recording kept aside.
 @MainActor func videoAnnotationTests() throws {
   let root = fm.temporaryDirectory.appendingPathComponent("video-annotations-\(UUID().uuidString)", isDirectory: true)
   try fm.createDirectory(at: root, withIntermediateDirectories: true)
   defer { try? fm.removeItem(at: root) }
   let (width, height) = (64, 48)
-  // Krátké černé video 64×48, 5 snímků po 100 ms.
+  // A short black 64×48 video, 5 frames of 100 ms each.
   func blackVideo(_ url: URL) throws {
     let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
     let input = AVAssetWriterInput(
@@ -285,7 +285,7 @@ import VideoToolbox
     done.wait()
     assert(writer.status == .completed, "\(String(describing:writer.error))")
   }
-  // Barva pixelu prvního snímku (x zleva, y shora).
+  // Pixel color of the first frame (x from the left, y from the top).
   func pixel(_ url: URL, x: Int, y: Int) -> (r: Int, g: Int, b: Int) {
     let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
     generator.requestedTimeToleranceBefore = .zero
@@ -299,7 +299,7 @@ import VideoToolbox
     let i = (y * width + x) * 4
     return (Int(data[i]), Int(data[i + 1]), Int(data[i + 2]))
   }
-  // Plátno: bez anotací žádná vrstva; s anotací průhledná mimo tvar a v rozměru obrazu.
+  // Canvas: no layer without annotations; with an annotation transparent outside the shape and at the picture's size.
   let poster = NSImage(size: NSSize(width: width, height: height))
   poster.lockFocus()
   NSColor.black.setFill()
@@ -307,7 +307,7 @@ import VideoToolbox
   poster.unlockFocus()
   let canvas = DrawingView(image: poster, frame: NSRect(x: 0, y: 0, width: 320, height: 240))
   assert(canvas.overlay() == nil)
-  // Vyplněný levý horní roh: tlustý rámeček přes celou levou polovinu horní poloviny.
+  // A filled top-left corner: a thick rectangle over the whole left half of the top half.
   canvas.marks = [
     Mark(
       tool: .rectangle, points: [NSPoint(x: 8, y: 30), NSPoint(x: 24, y: 42)], color: .red, width: 12, text: "",
@@ -320,11 +320,11 @@ import VideoToolbox
     data: &alpha, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
     space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!.draw(
       overlay, in: CGRect(x: 0, y: 0, width: width, height: height))
-  // Řádky bitmapy jdou shora: bod (16,36) v souřadnicích obrazu je řádek 11.
+  // Bitmap rows go from the top: point (16,36) in picture coordinates is row 11.
   assert(alpha[(11 * width + 16) * 4 + 3] > 200 && alpha[(40 * width + 56) * 4 + 3] == 0)
   print("PASS: video annotation canvas renders marks only on a transparent overlay at the poster size")
 
-  // Vypálení: anotace ve videu na správném místě, zbytek obrazu beze změny, délka zachovaná.
+  // Burning in: annotations in the video in the right place, the rest of the picture unchanged, duration kept.
   let source = root.appendingPathComponent("source.mp4")
   try blackVideo(source)
   let burned = root.appendingPathComponent("burned.mp4")
@@ -335,7 +335,7 @@ import VideoToolbox
   let sourceDuration = AVURLAsset(url: source).duration.seconds
   let burnedDuration = AVURLAsset(url: burned).duration.seconds
   assert(abs(sourceDuration - burnedDuration) < 0.15, "\(sourceDuration) \(burnedDuration)")
-  // Položka: původní záznam a snímky odložené ve složce snímků, MP4 i klíčový snímek s anotacemi; bez anotací se původní vrátí.
+  // Item: the original recording and frames are parked in the screenshots folder, the MP4 and key frame get the annotations; without annotations the original comes back.
   func apply(_ poster: URL, _ overlay: CGImage?) throws {
     try commitVideoAnnotations(poster: poster, prepared: prepareVideoAnnotations(poster: poster, overlay: overlay))
   }
@@ -365,7 +365,7 @@ import VideoToolbox
         image, in: CGRect(x: 0, y: 0, width: width, height: height))
     return bytes[(11 * width + 16) * 4]
   }
-  // Příprava položku nemění.
+  // Preparation does not change the item.
   let prepared = try prepareVideoAnnotations(poster: item, overlay: overlay)!
   assert(data(sides[0]) == raw && !fm.fileExists(atPath: originals.path))
   try commitVideoAnnotations(poster: item, prepared: prepared)
@@ -376,7 +376,7 @@ import VideoToolbox
   assert(
     pixel(sides[0], x: 16, y: 11).r > 150 && framePixel(sides[1].appendingPathComponent("1.png")) > 150
       && readVideoInfo(sides[1]) != nil)
-  // Další úprava vychází z původního záznamu, ne z už vypáleného.
+  // A further edit starts from the original recording, not the already burned one.
   try apply(item, overlay)
   assert(
     data(originals.appendingPathComponent("video.mp4")) == raw
@@ -385,10 +385,10 @@ import VideoToolbox
   assert(
     data(sides[0]) == raw && data(sides[1].appendingPathComponent("1.png")) == rawFrame
       && !fm.fileExists(atPath: originals.path))
-  // Bez původního záznamu a bez anotací se nic nemění.
+  // Without an original recording and without annotations nothing changes.
   try apply(item, nil)
   assert(data(sides[0]) == raw)
-  // Nečitelné video: chyba, položka zůstane beze změny a dočasná složka nezůstane.
+  // Unreadable video: an error, the item stays unchanged and no temporary folder is left.
   let broken = root.appendingPathComponent("broken.png")
   let brokenSides = videoSidecars(broken)
   try fm.createDirectory(at: brokenSides[1], withIntermediateDirectories: true)
@@ -397,7 +397,7 @@ import VideoToolbox
   do { try apply(broken, overlay) } catch { failed = true }
   assert(failed && data(brokenSides[0]) == Data([0, 1, 2, 3]) && !fm.fileExists(atPath: videoOriginals(broken).path))
   assert(((try? fm.contentsOfDirectory(atPath: root.path)) ?? []).allSatisfy { !$0.hasPrefix(".") })
-  // Kopie a odebrání položky berou původní záznam s sebou (je ve složce snímků).
+  // Copying and removing an item take the original recording with it (it is in the screenshots folder).
   try apply(item, overlay)
   let copy = root.appendingPathComponent("copy.png")
   try Data().write(to: copy)
@@ -410,7 +410,7 @@ import VideoToolbox
   )
 }
 
-/// Zakóduje posouvaný vzor (jako scroll stránky) s nastavením záznamu a vrátí velikost MP4.
+/// Encodes a scrolling pattern (like a page scroll) with the recording settings and returns the MP4 size.
 func encodedMotionBytes(seconds: Int, width: Int = 1920, height: Int = 1200) throws -> Int {
   let url = fm.temporaryDirectory.appendingPathComponent("noise-\(UUID().uuidString).mp4")
   defer { try? fm.removeItem(at: url) }

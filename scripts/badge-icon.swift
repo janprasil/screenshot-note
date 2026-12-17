@@ -1,5 +1,5 @@
-// Ikona staging a lokálního buildu: produkční ikona s barevným odznakem a písmenem v rohu.
-// swift scripts/badge-icon.swift <AppIcon.icns> <výstup.icns> <písmeno> <barva RRGGBB>
+// Icon of staging and local builds: the production icon with a colored badge and a letter in the corner.
+// swift scripts/badge-icon.swift <AppIcon.icns> <output.icns> <letter> <color RRGGBB>
 import AppKit
 
 let arguments = CommandLine.arguments
@@ -28,7 +28,7 @@ func render(_ pixels: Int) -> Data {
   NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
   let size = CGFloat(pixels)
   source.draw(in: NSRect(x: 0, y: 0, width: size, height: size))
-  // Odznak vpravo dole, přes okraj dlaždice, ať je vidět i v malé velikosti.
+  // Badge at the bottom right, over the tile edge, so it is visible even at small sizes.
   let diameter = size * 0.46
   let badge = NSRect(x: size - diameter - size * 0.01, y: size * 0.01, width: diameter, height: diameter)
   let circle = NSBezierPath(ovalIn: badge)
@@ -54,6 +54,6 @@ process.executableURL = URL(fileURLWithPath: "/usr/bin/iconutil")
 process.arguments = ["-c", "icns", iconset.path, "-o", output.path]
 try process.run()
 process.waitUntilExit()
-// exit() přeskočí defer výše.
+// exit() skips the defer above.
 try? FileManager.default.removeItem(at: iconset)
 exit(process.terminationStatus)

@@ -50,7 +50,7 @@ def version(short, build):
 
 
 def updates(environment, feed, key):
-    """Sparkle běží jen v produkčním buildu s HTTPS feedem a veřejným EdDSA klíčem."""
+    """Sparkle runs only in a production build with an HTTPS feed and a public EdDSA key."""
     if feed is None and key is None:
         return {}
     if feed is None or key is None:
@@ -67,20 +67,20 @@ def updates(environment, feed, key):
         raw = b""
     if len(raw) != 32:
         raise ValueError("SCREENSHOT_NOTE_ED_PUBLIC_KEY must be a base64 Ed25519 public key")
-    # Podepsaný appcast a ověření archivu před rozbalením zpřísňují kontrolu aktualizací.
+    # A signed appcast and verifying the archive before extraction tighten the update checks.
     return {"SUFeedURL": feed, "SUPublicEDKey": key, "SURequireSignedFeed": True, "SUVerifyUpdateBeforeExtraction": True}
 
 
 def link(environment, flag):
-    """Spojení s iPhonem: zapnuté ve všech prostředích, vypnout jde přes SCREENSHOT_NOTE_LINK=0.
+    """iPhone link: on in all environments, can be turned off with SCREENSHOT_NOTE_LINK=0.
 
-    Prostředí se nepoužívá; parametr zůstává kvůli souměrnosti s updates() a testům po prostředích."""
+    The environment is unused; the parameter stays for symmetry with updates() and the per-environment tests."""
     if flag not in (None, "0", "1"):
         raise ValueError("SCREENSHOT_NOTE_LINK must be 0 or 1")
     return flag != "0"
 
 
-# Musí odpovídat AppEnvironment v Sources/BridgeWire/BridgeWire.swift.
+# Must match AppEnvironment in Sources/BridgeWire/BridgeWire.swift.
 # The build calls the staging environment "test" (SCREENSHOT_NOTE_ENV); build.sh --env staging maps to it.
 IDENTITIES = {
     "production": ("cz.janprasil.screenshotnote", "Screenshot Note", "screenshotnote"),
@@ -90,19 +90,19 @@ IDENTITIES = {
 
 
 def identity(environment):
-    """Vlastní bundle ID a název pro každé prostředí, ať staging a lokální build nesdílí data, Zkratky ani běžící instanci s produkcí."""
+    """Own bundle ID and name per environment, so staging and local builds do not share data, Shortcuts or the running instance with production."""
     bundle_id, name, _ = IDENTITIES[environment]
     return {"CFBundleIdentifier": bundle_id, "CFBundleName": name, "CFBundleDisplayName": name}
 
 
 def url_types(environment):
-    """Schéma odkazů z webu podle prostředí, ať odkaz ze stagingu neotevře produkční appku."""
+    """URL scheme for web links per environment, so a staging link does not open the production app."""
     bundle_id, _, scheme = IDENTITIES[environment]
     return [{"CFBundleURLName": bundle_id + ".link", "CFBundleURLSchemes": [scheme]}]
 
 
 if __name__ == "__main__" and sys.argv[1:2] == ["--app-name"]:
-    # Název .app pro build.sh ještě před sestavením.
+    # The .app name for build.sh, before the build.
     environment = os.environ.get("SCREENSHOT_NOTE_ENV", "production")
     if environment not in IDENTITIES:
         sys.exit("SCREENSHOT_NOTE_ENV must be local, test or production")
@@ -117,10 +117,10 @@ if __name__ == "__main__":
         release = version(os.environ.get("SCREENSHOT_NOTE_VERSION"), os.environ.get("SCREENSHOT_NOTE_BUILD"))
         feed = updates(environment, os.environ.get("SCREENSHOT_NOTE_FEED_URL"), os.environ.get("SCREENSHOT_NOTE_ED_PUBLIC_KEY"))
         phone = link(environment, os.environ.get("SCREENSHOT_NOTE_LINK"))
-        # Kopie produkčního bundlu (staging) nesmí zdědit jeho update feed.
+        # A copy of the production bundle (staging) must not inherit its update feed.
         for name in UPDATE_KEYS:
             data.pop(name, None)
-        # Bez spojení s iPhonem appka nežádá o místní síť.
+        # Without the iPhone link the app does not ask for the local network.
         if not phone:
             for name in LINK_KEYS:
                 data.pop(name, None)

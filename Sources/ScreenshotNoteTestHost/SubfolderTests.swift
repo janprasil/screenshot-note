@@ -2,7 +2,7 @@ import AppKit
 
 @testable import ScreenshotNoteKit
 
-/// Testovací server s podsložkami: strom, umístění relací s revizí, přesun a založení podsložky.
+/// Test server with subfolders: tree, session placement with a revision, moving and creating a subfolder.
 @MainActor final class SubfolderFixture {
   struct Session {
     var title: String
@@ -149,7 +149,7 @@ import AppKit
     sessions[id] = Session(title: title, subfolder: subfolder, location: 1)
     return id
   }
-  /// Přesun na webu: jiná podsložka, posunutá revize umístění (obsah ani updated_at se nemění).
+  /// A move on the web: another subfolder, a bumped placement revision (neither the content nor updated_at changes).
   func webMove(_ id: UUID, to subfolder: UUID?) {
     sessions[id]!.subfolder = subfolder
     sessions[id]!.location += 1
@@ -174,7 +174,7 @@ import AppKit
   }
 }
 
-/// Podsložky na Macu (#76): strom podle identity, přesuny z webu i z Finderu, konflikty, místní složky.
+/// Subfolders on the Mac (#76): tree by identity, moves from the web and from Finder, conflicts, local folders.
 @MainActor func subfolderTests() async throws {
   let root = fm.temporaryDirectory.appendingPathComponent("sn-subfolders-" + UUID().uuidString)
   try fm.createDirectory(at: root, withIntermediateDirectories: true)
@@ -186,13 +186,13 @@ import AppKit
   AppLanguage.override = "cs"
   defer { AppLanguage.override = language }
   func read(_ url: URL) -> String { (try? String(contentsOf: url, encoding: .utf8)) ?? "" }
-  // Pravidla názvu stejná jako server.
+  // The same name rules as the server.
   for good in ["Sprint 1", "Bugy", "Ž", "a.b"] { assert(validSubfolderName(good), good) }
   for bad in [
     "", " Sprint", "Sprint ", ".skryté", "assets", "ASSETS", "a/b", "a\\b", "a:b", "a*b", "a?b", "a\"b", "a<b", "a>b",
     "a|b", "a\u{7}b", "Rodic\u{30C}", String(repeating: "x", count: 101), String(repeating: "ž", count: 128),
   ] { assert(!validSubfolderName(bad), bad) }
-  // Nový název: do 50 znaků, jen písmena, číslice, mezera, - a _; starší názvy s interpunkcí dál platí.
+  // A new name: up to 50 characters, only letters, digits, space, - and _; older names with punctuation stay valid.
   for good in ["Sprint 12", "Úpravy_v2", "a-b", String(repeating: "ž", count: 50)] {
     assert(validNewSubfolderName(good), good)
   }
@@ -201,7 +201,7 @@ import AppKit
   }
   assert(validSubfolderName("Sprint (1)"))
   assert(cleanSubfolderName(" Rodic\u{30C} ") == "Rodič" && subfolderNameKey("SPRINT") == subfolderNameKey("sprint"))
-  // Kolize při sloučení: nejnižší volné (n) od 1.
+  // A collision on merge: the lowest free (n) from 1.
   assert(
     mergedName("a") { _ in false } == "a" && mergedName("a") { ["a"].contains($0) } == "a (1)"
       && mergedName("a") { ["a", "a (1)", "a (3)"].contains($0) } == "a (2)")
@@ -220,7 +220,7 @@ import AppKit
     "PASS: subfolder names follow the server rules (NFC, forbidden characters, dot, assets, length); tree keeps two levels and unique names"
   )
 
-  // Strom ze serveru: adresáře podle ID, nová relace rovnou do podsložky s vlastním assets/.
+  // The tree from the server: directories by ID, a new session straight into the subfolder with its own assets/.
   let f = try SubfolderFixture(root.appendingPathComponent("tree"))
   let sprint = f.addFolder("Sprint")
   let bugs = f.addFolder("Bugy", parent: sprint)
@@ -249,7 +249,7 @@ import AppKit
     "PASS: server tree becomes directories, new sessions download straight into their subfolder with its own assets/, session picker shows Folder › Subfolder"
   )
 
-  // Přejmenování na webu: adresář se přejmenuje podle identity, relace v něm zůstanou bez nového stažení.
+  // Renamed on the web: the directory is renamed by identity, the sessions in it stay without a new download.
   let inode = itemIdentity(f.dir("Sprint"))
   f.tree = f.tree.map { $0.id == sprint ? ($0.id, $0.parent, "Sprint 2", $0.revision + 1) : $0 }
   f.treeRevision += 1
@@ -262,7 +262,7 @@ import AppKit
     f.file(s1).path.hasSuffix("/Sprint 2/Bugy/" + f.file(s1).lastPathComponent)
       && fm.fileExists(atPath: f.file(s1).path) && f.markdowns("Sprint 2/Bugy").count == 1
       && f.markdowns("Sprint 2").count == 1)
-  // Cizí adresář se stejným názvem se neslučuje: podsložka dostane příponu.
+  // An unknown directory with the same name is not merged: the subfolder gets a suffix.
   try fm.createDirectory(at: f.dir("Nová"), withIntermediateDirectories: true)
   try "cizí\n".write(to: f.dir("Nová").appendingPathComponent("cizi.md"), atomically: true, encoding: .utf8)
   let fresh = f.addFolder("Nová")
@@ -271,7 +271,7 @@ import AppKit
     fm.fileExists(atPath: f.dir("Nová 2").path)
       && f.store.subfolderDirectory(f.store.topics[0], fresh)?.lastPathComponent == "Nová 2"
       && f.markdowns("Nová") == ["cizi.md"])
-  // Přejmenování ve Finderu server přebije, adresář se vrátí na název z cloudu.
+  // The server overrides a rename in Finder; the directory goes back to the cloud name.
   try fm.moveItem(at: f.dir("Archiv"), to: f.dir("Archiv přejmenovaný"))
   await f.scan()
   assert(fm.fileExists(atPath: f.dir("Archiv").path) && !fm.fileExists(atPath: f.dir("Archiv přejmenovaný").path))
@@ -279,7 +279,7 @@ import AppKit
     "PASS: web rename renames the local directory by identity (sessions keep their files), a foreign directory with the same name gets a suffix, Finder rename is reverted"
   )
 
-  // Přesun na webu: soubory relace jdou za serverem; souběžná místní úprava zůstává.
+  // A move on the web: the session files follow the server; a concurrent local edit stays.
   let edited = f.file(s2)
   try (try String(contentsOf: edited, encoding: .utf8) + "\nMoje místní úprava\n").write(
     to: edited, atomically: true, encoding: .utf8)
@@ -296,13 +296,13 @@ import AppKit
     !fm.fileExists(
       atPath: f.target.appendingPathComponent(movedFile.deletingPathExtension().lastPathComponent + "_cloud.md").path)
       && f.markdowns().isEmpty)
-  // Úprava textu jde dál podle ID relace, ne podle cesty.
+  // A text edit still goes by the session ID, not by the path.
   assert(f.store.editBase(s2, topic: f.store.topics[0]) != nil)
   print(
     "PASS: web move moves the session files to the new subfolder (server wins on location), a concurrent local edit is kept, edits follow the session id"
   )
 
-  // Přesun ve Finderu do známé podsložky: move_session s poslední revizí, obrázky jdou za Markdownem.
+  // A move in Finder into a known subfolder: move_session with the last revision, the images follow the Markdown.
   let local = f.file(s1)
   let target = f.dir("Archiv").appendingPathComponent(local.lastPathComponent)
   try fm.moveItem(at: local, to: target)
@@ -320,7 +320,7 @@ import AppKit
       && !fm.fileExists(atPath: f.dir("Sprint 2/Bugy/assets").appendingPathComponent(f.record(s1).images[0]).path))
   await f.scan()
   assert(f.moves.count == 1 && f.file(s1).deletingLastPathComponent().lastPathComponent == "Archiv")
-  // Do kořene: subfolder_id null.
+  // To the root: subfolder_id null.
   try fm.moveItem(at: f.file(s1), to: f.target.appendingPathComponent(f.file(s1).lastPathComponent))
   await f.scan()
   assert(
@@ -331,7 +331,7 @@ import AppKit
     "PASS: Finder move into a known subfolder (or the root) calls move_session with the last location revision and takes the images along"
   )
 
-  // Zastaralá revize: web mezitím přesunul jinam, soubory jdou tam, kde je má cloud.
+  // A stale revision: the web moved it elsewhere meanwhile; the files go where the cloud has them.
   f.webMove(s1, to: fresh)
   try fm.moveItem(at: f.file(s1), to: f.dir("Archiv").appendingPathComponent(f.file(s1).lastPathComponent))
   await f.scan()
@@ -344,7 +344,7 @@ import AppKit
       && f.store.notices.contains { $0.contains("mezitím přesunul někdo jiný") })
   print("PASS: stale Finder move (location_conflict) moves the files to where the server has the session and says so")
 
-  // Adresář vytvořený ve Finderu se nesynchronizuje: relace se vrátí, žádná podsložka ani přesun na serveru.
+  // A directory created in Finder is not synced: the session comes back, no subfolder and no move on the server.
   let creates = f.creates.count
   let movesBefore = f.moves.count
   let treeBefore = f.tree.count
@@ -363,7 +363,7 @@ import AppKit
     "PASS: a directory created in Finder is not synced: no server call, the moved session goes back and the app explains why"
   )
 
-  // Nová podsložka z aplikace: nejdřív server, pak adresář s mapováním; opakování se stejným ID neduplikuje.
+  // A new subfolder from the app: the server first, then the directory with the mapping; a retry with the same ID does not duplicate.
   let made = try await f.store.createSubfolder(f.store.topics[0], name: " Rodic\u{30C} ", parent: archive)
   assert(
     f.creates.last?["name"] as? String == "Rodič"
@@ -386,7 +386,7 @@ import AppKit
     "PASS: New subfolder… creates it on the server first (own id, NFC name), then the directory; duplicates and invalid names are refused"
   )
 
-  // Podsložka smazaná na webu i s relacemi: relace do .trash, prázdný adresář zmizí.
+  // A subfolder deleted on the web with its sessions: the sessions go to .trash, the empty directory disappears.
   let doomed = f.addFolder("Pryč")
   let gone = f.addSession("Do koše", in: doomed)
   await f.scan()
@@ -398,7 +398,7 @@ import AppKit
   assert(
     !fm.fileExists(atPath: f.dir("Pryč").path) && f.record(gone).trashed == true
       && f.record(gone).file.contains("/.trash/"))
-  // Místně upravená relace zůstává, adresář s ní také a aplikace to oznámí.
+  // A locally edited session stays, so does its directory, and the app reports it.
   f.sessions[s2]!.state = "trashed"
   f.tree.removeAll { $0.id == archive || $0.parent == archive }
   f.treeRevision += 1
@@ -411,7 +411,7 @@ import AppKit
     "PASS: subfolder trashed on the web with its sessions: sessions go to .trash and the empty directory is removed; an edited session and its directory stay with a notice"
   )
 
-  // Upload nové relace do podsložky nese subfolder_id; doplnění ani neznámá podsložka ne.
+  // An upload of a new session into a subfolder carries subfolder_id; an addition or an unknown subfolder does not.
   var manifest = CloudManifest(
     title: "t", comment: "", configuration: "c", template: "t", captions: [""],
     images: [.init(index: 1, bytes: 1, sha256: String(repeating: "a", count: 64))], folder_id: UUID())
@@ -448,7 +448,7 @@ import AppKit
       && none["subfolder_id"] == nil)
   print("PASS: upload manifest carries subfolder_id only for a new session in a cloud folder")
 
-  // Společný soubor: jeden na podsložku, přesun na webu přesune blok i obrázky.
+  // Combined file: one per subfolder; a move on the web moves the block and the images.
   let g = try SubfolderFixture(root.appendingPathComponent("combined"), combined: true)
   let team = g.addFolder("Tým")
   let c1 = g.addSession("Kořenová")
@@ -470,7 +470,7 @@ import AppKit
       && g.record(c1).file == SessionIndex.key(teamFile))
   print("PASS: combined-file folder writes one combined file per subfolder; a web move moves the block and its images")
 
-  // Místní složka: podsložky jsou adresáře do hloubky 2, nová relace jde do zvolené, výběr relací je najde.
+  // Local folder: subfolders are directories up to depth 2, a new session goes into the chosen one, the session picker finds them.
   let localRoot = root.appendingPathComponent("local")
   try fm.createDirectory(
     at: localRoot.appendingPathComponent("Projekt/Detail/Příliš hluboko"), withIntermediateDirectories: true)

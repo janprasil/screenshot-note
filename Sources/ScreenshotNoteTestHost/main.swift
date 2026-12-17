@@ -4,12 +4,12 @@ import CoreGraphics
 
 @testable import ScreenshotNoteKit
 
-// Testovací host: stejné přepínače jako dřív v appce, binárka se do .app nebalí.
-// Výstup do roury po řádcích, aby PASS řádky přežily pád testu.
+// Test host: the same switches as before in the app; the binary is not packaged into the .app.
+// Line-buffered output to the pipe so PASS lines survive a test crash.
 setvbuf(stdout, nil, _IOLBF, 0)
-// Testovací host nikdy nekontroluje aktualizace.
+// The test host never checks for updates.
 Updates.disabled = true
-// Testy a náhledy pracují s vlastním dočasným indexem.
+// Tests and previews use their own temporary index.
 if CommandLine.arguments.contains(where: {
   ($0.hasSuffix("-test") && $0 != "--preview-test") || $0 == "--design-export"
 }) {

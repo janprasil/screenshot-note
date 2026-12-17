@@ -1414,7 +1414,11 @@ if CommandLine.arguments.contains("--self-test") {
   assert(
     combinedTemplateParts(defaultCombinedTemplate, folderName: "A", folderDescription: "").0 == "# A\n\n"
       && validCombinedTemplate(defaultCombinedTemplate) && !validCombinedTemplate("{sessions}{sessions}")
-      && !validCombinedTemplate("# x"))
+      && !validCombinedTemplate("# x")
+      && renderCombinedTemplate(
+        "{folderName}|{folderDescription}|{sessions}|{title}|{folderName}", folderName: "{sessions}",
+        folderDescription: "", sessions: "S") == "{sessions}||S|{title}|{sessions}\n"
+  )
   print("PASS: combined file template header/footer, insertion before footer, precise updates and discovery")
   let removeNote = NSButton()
   removeNote.tag = 0

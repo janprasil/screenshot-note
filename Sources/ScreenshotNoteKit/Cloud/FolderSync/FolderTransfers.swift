@@ -1,5 +1,4 @@
 import AppKit
-import CryptoKit
 
 private struct FolderTransfer: Codable {
   // local je ID relace v indexu; podle něj se pozná i relace upravená během přesunu.

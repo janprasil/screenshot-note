@@ -382,14 +382,7 @@ func renderSessionTemplate(
     "{title}": title, "{screenshots}": screenshots, "{text}": text, "{comments}": comments, "{author}": author,
     "{context}": context, "{issues}": issues, "{tags}": tagsMarkdown(tags),
   ]
-  let expression = try! NSRegularExpression(
-    pattern: "\\{(?:title|screenshots|text|comments|author|context|issues|tags)\\}")
-  let source = template as NSString
-  var output = template
-  for match in expression.matches(in: template, range: NSRange(location: 0, length: source.length)).reversed() {
-    output = (output as NSString).replacingCharacters(
-      in: match.range, with: values[source.substring(with: match.range)]!)
-  }
+  var output = fillPlaceholders(template, values)
   // Bez komentářů nezůstanou na konci prázdné řádky.
   if template.contains("{comments}") && comments.isEmpty {
     while let last = output.last, last.isWhitespace { output.removeLast() }

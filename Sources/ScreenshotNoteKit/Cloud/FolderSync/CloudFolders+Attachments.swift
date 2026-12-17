@@ -107,15 +107,7 @@ extension CloudFolders {
         let key = prefix + target.lastPathComponent
         if let data = contexts[position + 1]?[kind] {
           if fileHash(target) != sessionFingerprint(data) {
-            // Soubor vzniká rovnou jako 0600 a přejmenuje se na místo.
-            let temporary = assets.appendingPathComponent(".\(UUID().uuidString).tmp")
-            guard fm.createFile(atPath: temporary.path, contents: data, attributes: [.posixPermissions: 0o600]) else {
-              throw CloudFailure.invalid
-            }
-            guard rename(temporary.path, target.path) == 0 else {
-              try? fm.removeItem(at: temporary)
-              throw CloudFailure.invalid
-            }
+            try replaceFile(target, with: data, in: assets)
           } else {
             try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: target.path)
           }

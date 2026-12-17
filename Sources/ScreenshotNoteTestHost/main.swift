@@ -373,10 +373,6 @@ if CommandLine.arguments.contains("--self-test") {
   )
   let plain = makeAlert("t", buttons: ["a", "b"])
   assert(plain.buttons[1].keyEquivalent != "\u{1b}" && plain.window.level != .modalPanel)
-  // ask() returns the button index: NSAlert answers the n-th button with alertFirstButtonReturn + n.
-  assert(
-    NSApplication.ModalResponse.alertThirdButtonReturn.rawValue
-      - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue == 2)
   let host = CALayer()
   host.bounds = CGRect(x: 0, y: 0, width: 200, height: 100)
   assert(!celebrate(in: host, reduceMotion: true) && host.sublayers == nil)

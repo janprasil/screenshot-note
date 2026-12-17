@@ -343,7 +343,7 @@ final class CloudSettings: NSObject, NSWindowDelegate {
     }
 
     if lastPhase == .pending && phase == .connected {
-      celebrate()
+      celebrateConnected()
       beginSetup()
     }
     lastPhase = phase
@@ -653,8 +653,8 @@ final class CloudSettings: NSObject, NSWindowDelegate {
     }
   }
   /// Pop of the hero icon with confetti; Reduce Motion skips both.
-  private func celebrate() {
-    guard let layer = window?.contentView?.layer, let heroLayer = hero.layer, ScreenshotNoteKit.celebrate(in: layer)
+  private func celebrateConnected() {
+    guard let layer = window?.contentView?.layer, let heroLayer = hero.layer, celebrate(in: layer)
     else { return }
     let pop = CAKeyframeAnimation(keyPath: "transform.scale")
     pop.values = [0.4, 1.25, 0.95, 1]

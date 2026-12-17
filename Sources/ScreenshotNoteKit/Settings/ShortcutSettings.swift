@@ -8,7 +8,10 @@ final class ShortcutButton: AppButton {
   var recording = false
   /// False when the shortcut does not work now (another app or macOS has it): the button shows a dash.
   var available = true
-  func showShortcut() { title = available ? shortcut.display : "—" }
+  func showShortcut() {
+    title = available ? shortcut.display : "—"
+    setAccessibilityLabel(available ? nil : L("settings.shortcuts.notSet"))
+  }
   override var acceptsFirstResponder: Bool { true }
   override func mouseDown(with event: NSEvent) {
     recording = true

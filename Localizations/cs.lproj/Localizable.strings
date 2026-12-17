@@ -998,6 +998,7 @@
 "settings.shortcuts.clickShortcutPressNew" = "Klikněte na kombinaci a stiskněte novou.";
 "settings.shortcuts.combinationAlreadyAssignedAnother" = "Tato kombinace už patří jiné zkratce.";
 "settings.shortcuts.include" = "Použij ⌘, ⌃ nebo ⌥";
+"settings.shortcuts.notSet" = "Nenastaveno";
 "settings.shortcuts.macFnMayInvoke" = "Fn může na Macu vyvolat F-klávesu; například Fn + ⌘ + F11 se zobrazí jako ⌘F11.";
 "settings.shortcuts.pressCombinationEllipsis" = "Stiskni kombinaci…";
 "settings.shortcuts.pressEscapeCancelRecording" = "Escape zruší zadávání nové kombinace.";

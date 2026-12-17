@@ -2,6 +2,14 @@ import AppKit
 import Carbon
 import ServiceManagement
 
+extension NSMenu {
+  /// Opens the menu just below the view, left-aligned.
+  func popUp(below view: NSView) {
+    popUp(
+      positioning: nil, at: NSPoint(x: 0, y: view.isFlipped ? view.bounds.maxY + 4 : view.bounds.minY - 4), in: view)
+  }
+}
+
 // Draw semantic colors in the view's current appearance instead of freezing CGColors.
 final class AdaptiveInputBackground: NSView {
   override func draw(_ dirtyRect: NSRect) {

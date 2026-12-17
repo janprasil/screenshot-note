@@ -172,9 +172,7 @@ extension Composer {
     remove.tag = sender.tag
     remove.image = NSImage(systemSymbolName: "trash", accessibilityDescription: nil)
     menu.addItem(remove)
-    menu.popUp(
-      positioning: nil, at: NSPoint(x: 0, y: sender.isFlipped ? sender.bounds.maxY + 4 : sender.bounds.minY - 4),
-      in: sender)
+    menu.popUp(below: sender)
   }
   @objc func removeContext(_ sender: NSMenuItem) {
     guard draft.images.indices.contains(sender.tag) else { return }

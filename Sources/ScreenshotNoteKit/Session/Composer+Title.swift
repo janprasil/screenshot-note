@@ -16,14 +16,14 @@ extension Composer {
         && URL(fileURLWithPath: $0.target.path).deletingLastPathComponent().standardizedFileURL.path == destination
     }
   }
-  /// Název vybrané relace, jak je uložený.
-  var loadedSessionTitle: String? {
-    draft.previous.flatMap { target in previousChoices.first { $0.target.id == target.id }?.title }
+  /// The selected saved session as listed (its stored title).
+  var loadedSession: PreviousSession? {
+    draft.previous.flatMap { target in previousChoices.first { $0.target.id == target.id } }
   }
   /// Převzaté snímky s neuloženými úpravami (obsah, anotace nebo poznámka se liší od relace).
   func editedCopies(_ copies: Set<String>) -> [String] {
     let origins = draft.imageOrigins
-    let session = draft.previous.flatMap { target in previousChoices.first { $0.target.id == target.id } }
+    let session = loadedSession
     return draft.images.filter { name in
       guard copies.contains(name), let origin = origins[name] else { return false }
       let copy = root.appendingPathComponent(name)
@@ -133,11 +133,10 @@ extension Composer {
   @discardableResult func confirmUniqueTitle(_ chosen: PreviousSession? = nil) -> Bool {
     guard !resolvingTitle else { return true }
     var typed = titleField.stringValue
-    if let target = draft.previous {
+    if draft.previous != nil {
       // Uložená relace: kontrola jen při změně názvu; prázdný název zapíše výchozí.
       if typed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { typed = DefaultTitle.resolve(draft.topic) }
-      let loaded = previousChoices.first { $0.target.id == target.id }?.title ?? ""
-      if sessionTitleKey(typed) == sessionTitleKey(loaded) { return true }
+      if sessionTitleKey(typed) == sessionTitleKey(loadedSession?.title ?? "") { return true }
     }
     guard let match = chosen ?? existingSession(titled: typed) else { return true }
     resolvingTitle = true

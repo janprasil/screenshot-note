@@ -13,17 +13,12 @@ extension Composer {
     sessionPicker.removeAllItems()
     sessionPicker.addItem(withTitle: L("Nová relace"))
     sessionPicker.addItems(withTitles: previousChoices.map { $0.display })
-    if let target = draft.previous, let index = previousChoices.firstIndex(where: { $0.target.id == target.id }) {
-      sessionPicker.selectItem(at: index + 1)
-    } else {
-      sessionPicker.selectItem(at: 0)
-    }
+    restorePreviousSelection()
     updatePreviousAvailability()
   }
   func updatePreviousAvailability() {
     sessionLink.title =
-      draft.previous.flatMap { target in previousChoices.first { $0.target.id == target.id }?.title } ?? draft.remote?
-      .title ?? L("Nová relace")
+      loadedSession?.title ?? draft.remote?.title ?? L("Nová relace")
     sessionLink.toolTip = sessionLink.title
     // Relace z dočasné složky (odkaz z webu) zůstává svou relací; jiná na Macu k výběru není.
     sessionLink.isEnabled = draft.topic?.savesLocally != false && draft.remote == nil

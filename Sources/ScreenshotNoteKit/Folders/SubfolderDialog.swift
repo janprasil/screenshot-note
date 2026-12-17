@@ -42,10 +42,7 @@ extension Composer {
     create.isEnabled = topic.canManageCloudFolder
     if !create.isEnabled { create.toolTip = L("Podsložky týmové složky spravuje jen vlastník nebo správce týmu.") }
     menu.addItem(create)
-    menu.popUp(
-      positioning: nil,
-      at: NSPoint(x: 0, y: subfolderLink.isFlipped ? subfolderLink.bounds.maxY + 4 : subfolderLink.bounds.minY - 4),
-      in: subfolderLink)
+    menu.popUp(below: subfolderLink)
   }
   @objc func pickSubfolder(_ sender: NSMenuItem) {
     draft.subfolder = sender.representedObject as? String
@@ -146,15 +143,7 @@ extension Composer {
       }
       return
     }
-    // Místní složka: obyčejný adresář, název nesmí kolidovat (bez ohledu na velikost písmen).
-    guard
-      !subfolderChoices(topic).contains(where: {
-        $0.parent == parentKey && subfolderNameKey($0.name) == subfolderNameKey(name)
-      })
-    else {
-      showError(L("Podsložka s tímto názvem už existuje."))
-      return
-    }
+    // Local folder: a plain directory; the name clash check (case-insensitive) already ran above.
     let key = (parentKey.map { $0 + "/" } ?? "") + name
     do {
       _ = try localSubfolderDirectory(topic, key)

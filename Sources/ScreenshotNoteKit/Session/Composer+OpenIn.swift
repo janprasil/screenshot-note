@@ -52,7 +52,6 @@ extension Composer {
     if let current { item.state = app == current ? .on : .off }
     return item
   }
-  /// Seznam aplikací: editory, AI nástroje ve vlastní sekci, Finder poslední.
   /// Podnabídka aplikací (editory, Finder poslední) nebo AI nástrojů; ✓ u poslední volby.
   func appsMenu(ai: Bool, action: Selector) -> NSMenu {
     let menu = NSMenu()
@@ -138,10 +137,7 @@ extension Composer {
       if !local { item.toolTip = L("Složka se ukládá jen do cloudu, na Macu není co otevřít.") }
       menu.addItem(item)
     }
-    menu.popUp(
-      positioning: nil,
-      at: NSPoint(x: 0, y: saveMenuButton.isFlipped ? saveMenuButton.bounds.maxY + 4 : saveMenuButton.bounds.minY - 4),
-      in: saveMenuButton)
+    menu.popUp(below: saveMenuButton)
   }
   @objc func pickOpenInApp(_ sender: NSMenuItem) {
     guard let app = app(for: sender) else { return }

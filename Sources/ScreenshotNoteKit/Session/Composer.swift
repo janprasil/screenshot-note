@@ -424,10 +424,7 @@ final class Composer: NSObject, NSWindowDelegate, NSTextFieldDelegate {
   @objc func recordVideo() { onRecord?() }
   @objc func showCaptureOptions() {
     let menu = captureOptionsMenu()
-    menu.popUp(
-      positioning: nil,
-      at: NSPoint(x: 0, y: captureOptions.isFlipped ? captureOptions.bounds.maxY + 4 : captureOptions.bounds.minY - 4),
-      in: captureOptions)
+    menu.popUp(below: captureOptions)
   }
   private func captureScreenshot(full: Bool) {
     guard let onCapture else { return }
@@ -519,7 +516,7 @@ final class Composer: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     titleSuggestions.hide()
     guard !renamePending else { return }
     // Čerstvý seznam relací jen u nové relace nebo změněného názvu; běžné uložení knihovnu neprochází.
-    if draft.previous == nil || sessionTitleKey(titleField.stringValue) != sessionTitleKey(loadedSessionTitle ?? "") {
+    if draft.previous == nil || sessionTitleKey(titleField.stringValue) != sessionTitleKey(loadedSession?.title ?? "") {
       refreshPreviousSessions()
     }
     guard confirmUniqueTitle() else { return }

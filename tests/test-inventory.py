@@ -2,8 +2,9 @@
 """Fails when tests disappear from the test host or test code reaches the app sources."""
 import glob, re, sys
 
-# Stav po auditu 15. 12.: 61 testovacích funkcí, 1657 kontrol, 28 PASS printů v main.swift.
-FLOOR = {'functions': 61, 'checks': 1657, 'passes': 28}
+# Stav po auditu 15. 12.: 61 testovacích funkcí, 1657 kontrol.
+# PASS prints are counted across the whole test host since --self-test moved out of main.swift (#194): 221.
+FLOOR = {'functions': 61, 'checks': 1657, 'passes': 221}
 
 def read(pattern):
     return {p: open(p, encoding='utf-8').read() for p in sorted(glob.glob(pattern, recursive=True))}
@@ -12,7 +13,7 @@ tests = read('Sources/ScreenshotNoteTestHost/**/*.swift')
 found = {
     'functions': sum(len(re.findall(r'^(?:@MainActor )?func \w+Tests?\(\)', s, re.M)) for s in tests.values()),
     'checks': sum(len(re.findall(r'\bassert\(|\bcheck\(', s)) for s in tests.values()),
-    'passes': len(re.findall(r'print\(\s*"PASS:', tests.get('Sources/ScreenshotNoteTestHost/main.swift', ''))),
+    'passes': sum(len(re.findall(r'print\(\s*"PASS:', s)) for s in tests.values()),
 }
 errors = [f'{k}: {found[k]} < {v}' for k, v in FLOOR.items() if found[k] < v]
 for path, source in read('Sources/ScreenshotNote*/**/*.swift').items():

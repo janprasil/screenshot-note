@@ -1,0 +1,185 @@
+import AppKit
+
+@testable import ScreenshotNoteKit
+
+// --self-test: remote shot indicator, dialogs, menus, shortcuts and recording setup.
+
+func remoteIndicatorTests() {
+  // Indikátor vzdálených snímků: dotaz, povolení na 10 min, bez odpovědi odmítnutí.
+  let saved = (
+    UserDefaults.standard.object(forKey: RemoteSettings.confirmKey),
+    UserDefaults.standard.object(forKey: RemoteSettings.soundKey)
+  )
+  defer {
+    UserDefaults.standard.set(saved.0, forKey: RemoteSettings.confirmKey)
+    UserDefaults.standard.set(saved.1, forKey: RemoteSettings.soundKey)
+  }
+  RemoteSettings.shutterSound = false
+  let hud = RemoteHUD()
+  let phone = UUID()
+  hud.presents = false
+  var answers: [Bool] = []
+  RemoteSettings.confirmEach = false
+  assert(!hud.needsConfirmation(phone))
+  hud.confirm(device: phone, name: "iPhone", within: 5) { answers.append($0) }
+  assert(answers == [true] && !hud.isAsking)
+  RemoteSettings.confirmEach = true
+  assert(hud.needsConfirmation(phone))
+  hud.confirm(device: phone, name: "iPhone", within: 5) { answers.append($0) }
+  assert(hud.isAsking && hud.isVisible)
+  // Druhý dotaz naráz se odmítne.
+  hud.confirm(device: UUID(), name: "iPhone 2", within: 5) { answers.append($0) }
+  assert(answers == [true, false])
+  hud.answerForTest(true, allowFor: RemoteHUD.allowWindow)
+  assert(answers == [true, false, true] && !hud.isAsking && !hud.isVisible && !hud.needsConfirmation(phone))
+  hud.now = { RemoteCaptureService.uptime() + RemoteHUD.allowWindow + 1 }
+  assert(hud.needsConfirmation(phone))
+  hud.confirm(device: phone, name: "iPhone", within: 0.05) { answers.append($0) }
+  let until = Date().addingTimeInterval(2)
+  while hud.isAsking && Date() < until { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+  assert(answers == [true, false, true, false])
+  hud.shot(name: "iPhone", index: 3, session: "Onboarding")
+  assert(hud.isVisible)
+  hud.hideForCapture()
+  assert(!hud.isVisible)
+  print(
+    "PASS: remote shot indicator: asks on the Mac when confirming is on, allows a phone for 10 minutes, declines without an answer, hides before the next shot"
+  )
+}
+
+func modalDialogTests(interactiveUITests: Bool) {
+  // ModalDialog: the shared panel setup, and closing the window ends the modal loop but keeps the window.
+  let modal = ModalDialog()
+  modal.makeWindow(width: 200, height: 100, style: .resizable)
+  assert(
+    modal.window is ScreenshotPanel && modal.window.delegate === modal
+      && modal.window.styleMask == [.nonactivatingPanel, .resizable] && modal.window.frame.size.width == 200)
+  if interactiveUITests {
+    var timedOut = false
+    let close = Timer(timeInterval: 0.05, repeats: false) { _ in assert(!modal.windowShouldClose(modal.window)) }
+    RunLoop.main.add(close, forMode: .modalPanel)
+    let timeout = Timer(timeInterval: 3, repeats: false) { _ in
+      timedOut = true
+      NSApp.abortModal()
+    }
+    RunLoop.main.add(timeout, forMode: .modalPanel)
+    modal.window.setFrameOrigin(NSPoint(x: -12000, y: -12000))
+    assert(modal.runModal(export: "unused"))
+    timeout.invalidate()
+    assert(!timedOut && !modal.window.isVisible)
+  } else {
+    assert(!modal.windowShouldClose(modal.window))
+  }
+  print("PASS: modal dialog panel setup; closing the window stops the modal loop and keeps the window")
+}
+
+func pickerAndAlertTests() {
+  let start = fm.temporaryDirectory
+  let picker = directoryPanel(message: "m", start: start)
+  assert(
+    picker.canChooseDirectories && !picker.canChooseFiles && picker.canCreateDirectories && picker.prompt == L("Vybrat")
+      && picker.message == "m" && picker.directoryURL?.standardizedFileURL == start.standardizedFileURL)
+  let systemPrompt = NSOpenPanel().prompt
+  assert(directoryPanel(prompt: nil).prompt == systemPrompt && directoryPanel(prompt: "p").prompt == "p")
+  let alert = makeAlert("t", "i", buttons: ["a", "b", "c"], escape: true, onTop: true)
+  assert(
+    alert.messageText == "t" && alert.informativeText == "i" && alert.buttons.map(\.title) == ["a", "b", "c"]
+      && alert.buttons[2].keyEquivalent == "\u{1b}" && alert.window.level == .modalPanel && alert.alertStyle == .warning
+  )
+  let plain = makeAlert("t", buttons: ["a", "b"])
+  assert(plain.buttons[1].keyEquivalent != "\u{1b}" && plain.window.level != .modalPanel)
+  let host = CALayer()
+  host.bounds = CGRect(x: 0, y: 0, width: 200, height: 100)
+  assert(!celebrate(in: host, reduceMotion: true) && host.sublayers == nil)
+  assert(celebrate(in: host, reduceMotion: false) && host.sublayers?.first is CAEmitterLayer)
+  print("PASS: directory picker, plain alert setup and confetti that Reduce Motion skips")
+}
+
+func menuIconTests() {
+  let menuImage = menuIcon("folder")
+  assert(menuImage?.isTemplate == true && menuImage?.size == NSSize(width: 18, height: 18))
+  assert(menuIcon("no.such.symbol.screenshot-note") == nil)
+  print("PASS: status menu icons are 18 pt templates")
+}
+
+func macShortcutTests() {
+  // Přepínač zkratek macOS pozná jen úplnou sadu ⇧⌘4/3/5.
+  let savedShortcuts = (1...3).map { UserDefaults.standard.data(forKey: "shortcut\($0)") }
+  for id in 1...3 { UserDefaults.standard.removeObject(forKey: "shortcut\(id)") }
+  assert(!usesMacShortcuts())
+  assert((1...3).map { Shortcut.load($0).display } == ["⌘F11", "⌘F12", "⌘F10"])
+  for id in 1...3 {
+    UserDefaults.standard.set(try! JSONEncoder().encode(macShortcuts[id - 1]), forKey: "shortcut\(id)")
+  }
+  assert(usesMacShortcuts())
+  assert(macShortcuts.map(\.display) == ["⇧⌘4", "⇧⌘3", "⇧⌘5"])
+  UserDefaults.standard.removeObject(forKey: "shortcut3")
+  assert(!usesMacShortcuts())
+  // Záloha systémových zkratek drží nabídku vrácení i po změně jedné zkratky aplikace.
+  let savedBackup = UserDefaults.standard.object(forKey: SystemScreenshotShortcuts.backupKey)
+  UserDefaults.standard.removeObject(forKey: SystemScreenshotShortcuts.backupKey)
+  assert(!macShortcutsTakenOver())
+  UserDefaults.standard.set(["30": ["enabled": false]], forKey: SystemScreenshotShortcuts.backupKey)
+  assert(macShortcutsTakenOver() && SystemScreenshotShortcuts.backup?["30"] != nil)
+  if let savedBackup {
+    UserDefaults.standard.set(savedBackup, forKey: SystemScreenshotShortcuts.backupKey)
+  } else {
+    UserDefaults.standard.removeObject(forKey: SystemScreenshotShortcuts.backupKey)
+  }
+  for id in 1...3 {
+    if let d = savedShortcuts[id - 1] {
+      UserDefaults.standard.set(d, forKey: "shortcut\(id)")
+    } else {
+      UserDefaults.standard.removeObject(forKey: "shortcut\(id)")
+    }
+  }
+  print("PASS: macOS shortcut set detection")
+}
+
+func recordingSetupTests() {
+  // Nastavení záznamu: výchozí celá obrazovka s odpočtem 3 s, okno v popředí se mapuje na celou obrazovku, výřez bez oblasti nejde spustit.
+  let keys = ["recordingTarget", "recordingCountdownEnabled", "recordingCountdown", "recordingRegion"]
+  let savedSetup = keys.map { UserDefaults.standard.object(forKey: $0) }
+  for key in keys { UserDefaults.standard.removeObject(forKey: key) }
+  assert(
+    RecordingPreferences.target == .screen && RecordingPreferences.countdownEnabled
+      && RecordingPreferences.countdown == 3 && RecordingPreferences.region == nil)
+  UserDefaults.standard.set("window", forKey: "recordingTarget")
+  assert(RecordingPreferences.target == .screen)
+  var choices: [RecordingSetup.Choice?] = []
+  let setup = RecordingSetup { choices.append($0) }
+  assert(setup.target == .screen && setup.canStart && setup.usesCountdown && setup.countdownSeconds == 3)
+  setup.choose(.region)
+  assert(!setup.canStart)
+  setup.confirm()
+  assert(choices.isEmpty)
+  if let display = NSScreen.screens.first {
+    let area = CGRect(x: display.frame.minX + 100, y: display.frame.minY + 100, width: 320, height: 200)
+    setup.setRegion(area, on: display)
+    assert(setup.canStart)
+    setup.setCountdown(enabled: true, seconds: 10)
+    setup.setCountdown(enabled: true, seconds: 7)
+    assert(setup.countdownSeconds == 10)
+    setup.setCountdown(enabled: false)
+    setup.confirm()
+    assert(
+      choices.count == 1 && choices[0]?.target == .region && choices[0]?.region == area && choices[0]?.countdown == 0)
+    // Volby se uloží pro příští záznam.
+    assert(
+      RecordingPreferences.target == .region && !RecordingPreferences.countdownEnabled && recordingCountdown == 10
+        && RecordingPreferences.region == area)
+    setup.confirm()
+    assert(choices.count == 1)
+  }
+  let cancelled = RecordingSetup { choices.append($0) }
+  cancelled.dismiss()
+  assert(choices.last! == nil)
+  for (key, value) in zip(keys, savedSetup) {
+    if let value {
+      UserDefaults.standard.set(value, forKey: key)
+    } else {
+      UserDefaults.standard.removeObject(forKey: key)
+    }
+  }
+  print("PASS: recording setup defaults, region requirement, countdown choice and saved preferences")
+}

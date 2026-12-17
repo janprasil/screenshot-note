@@ -392,6 +392,22 @@ extension CloudFolders {
     try persist(updated)
     NotificationCenter.default.post(name: .cloudFoldersChanged, object: nil)
   }
+  /// Delete from the session window. The server allows only the author or a team owner or admin (role_forbidden);
+  /// the download that follows moves the local copy to .trash, and the web Trash can restore it.
+  @MainActor func trashSession(_ id: UUID, folder: UUID?) async throws {
+    guard let c = currentConnection(), let endpoint = CloudEndpoint(c.endpoint) else {
+      throw CloudFailure(L("session.deleteNeedsSignIn"))
+    }
+    do {
+      _ = try await send(
+        endpoint, "/api/v1/sessions/" + id.uuidString.lowercased() + "/trash", "POST", c.token, Data("{}".utf8))
+    } catch let failure as CloudFailure where failure.isConfirmedNotFound {
+      // Already gone from the cloud: the download below removes the local copy.
+    } catch let failure as CloudFailure where failure.isRoleForbidden {
+      throw failure.withMessage(L("session.deleteOnlyAuthorAdmin"))
+    }
+    await refresh(c, folders: folder.map { [$0] })
+  }
   /// Restore from a notification: POST /restore and a new download.
   @MainActor @discardableResult func restoreFromNotification(_ id: UUID) async -> Bool {
     guard let c = currentConnection(), let endpoint = CloudEndpoint(c.endpoint) else { return false }

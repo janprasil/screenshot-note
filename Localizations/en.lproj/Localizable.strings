@@ -894,6 +894,12 @@
 
 /* session: Composer+Dock.swift, Composer.swift */
 "session.addCommentEllipsis" = "Add a comment…";
+"session.deleteCloudInfo" = "It moves to the web Trash, where it can be restored for 30 days. Changes in this window are lost.";
+"session.deleteLocalInfo" = "The Markdown and screenshots move to the Trash. Changes in this window are lost.";
+"session.deleteNeedsSignIn" = "Sign in to the cloud to delete this session.";
+"session.deleteOnlyAuthorAdmin" = "Only the author or a team owner or admin can delete a session in a team folder.";
+"session.deleteSession" = "Delete session";
+"session.deleteSessionConfirm" = "Delete this session?";
 "session.addFullscreenScreenshot" = "Add fullscreen screenshot";
 "session.addRegion" = "Add region";
 "session.collapseNoteSeeWindow" = "Collapse the note to see the window underneath";

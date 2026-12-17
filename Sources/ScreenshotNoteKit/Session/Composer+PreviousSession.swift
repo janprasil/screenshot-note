@@ -65,6 +65,7 @@ extension Composer {
     snapshotFields()
     if let target = draft.previous { selectionText[target.cacheKey] = (draft.title ?? "", draft.comment) }
     draft.previous = nil
+    updateDeleteButton()
     draft.removedContexts = nil
     let text = selectionText["new"] ?? (draft.title ?? "", draft.comment)
     draft.title = text.0
@@ -134,6 +135,7 @@ extension Composer {
     var target = chosen.target
     target.imported = imported
     draft.previous = target
+    updateDeleteButton()
     draft.origins = origins
     draft.removedContexts = nil
     let addedComment = draft.comment

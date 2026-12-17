@@ -894,6 +894,12 @@
 
 /* session: Composer+Dock.swift, Composer.swift */
 "session.addCommentEllipsis" = "Přidat komentář…";
+"session.deleteCloudInfo" = "Přesune se do koše na webu, odkud ji jde 30 dní obnovit. Změny v tomto okně se ztratí.";
+"session.deleteLocalInfo" = "Markdown i snímky se přesunou do Koše. Změny v tomto okně se ztratí.";
+"session.deleteNeedsSignIn" = "Pro smazání této relace se přihlas do cloudu.";
+"session.deleteOnlyAuthorAdmin" = "Relaci v týmové složce smí smazat jen autor nebo vlastník či správce týmu.";
+"session.deleteSession" = "Smazat relaci";
+"session.deleteSessionConfirm" = "Smazat tuto relaci?";
 "session.addFullscreenScreenshot" = "Přidat snímek celé obrazovky";
 "session.addRegion" = "Přidat výřez";
 "session.collapseNoteSeeWindow" = "Sbalit poznámku a prohlédnout si okno pod ní";

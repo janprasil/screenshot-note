@@ -423,3 +423,56 @@ func combinedFileTemplateTests(root: URL, topic: Topic) throws {
   )
   print("PASS: combined file template header/footer, insertion before footer, precise updates and discovery")
 }
+
+func deleteLocalSessionTests(root: URL) throws {
+  // Three sessions in a combined file; deleting the middle one keeps the others whole and their index offsets right.
+  let dest = root.appendingPathComponent("delete-combined")
+  let work = root.appendingPathComponent("delete-work")
+  try fm.createDirectory(at: work, withIntermediateDirectories: true)
+  for title in ["Prvni", "Druha", "Treti"] {
+    try Data([1]).write(to: work.appendingPathComponent(title + ".png"))
+    try finish(
+      Draft(images: [title + ".png"], comment: title + " text", title: title), root: work, dest: dest,
+      combinedFile: "Notes.md")
+  }
+  var binned: [URL] = []
+  let recycle: (URL) throws -> Void = { binned.append($0) }
+  func sessions() throws -> [PreviousSession] {
+    try previousSessions(in: dest).sorted { $0.target.start < $1.target.start }
+  }
+  func target(_ session: PreviousSession) -> PreviousSessionTarget {
+    var target = session.target
+    for image in session.images { target.imported["w-" + image] = image }
+    return target
+  }
+  let middle = try sessions()[1]
+  assert(middle.title == "Druha")
+  try deleteLocalSession(target(middle), recycle: recycle)
+  let left = try sessions()
+  let markdown = dest.appendingPathComponent("Notes.md")
+  let text = try String(contentsOf: markdown, encoding: .utf8)
+  assert(left.map(\.title) == ["Prvni", "Treti"] && !text.contains("Druha") && !text.contains("---\n\n\n---"))
+  assert(binned.map(\.lastPathComponent) == middle.images)
+  let offsets = SessionIndex.shared.records(file: markdown).sorted { $0.start < $1.start }
+  let ns = text as NSString
+  assert(
+    offsets.count == 2
+      && offsets.allSatisfy { ns.substring(with: NSRange(location: $0.start, length: $0.length)).contains($0.title) })
+  // The first block takes the separator after it; a stale target (file changed meanwhile) is refused.
+  let stale = try sessions()[1]
+  try deleteLocalSession(target(try sessions()[0]), recycle: recycle)
+  let remaining = try sessions().map(\.title)
+  let rewritten = try String(contentsOf: markdown, encoding: .utf8)
+  assert(remaining == ["Treti"] && !rewritten.contains("---"))
+  assert((try? deleteLocalSession(target(stale), recycle: recycle)) == nil)
+  // A session in its own file: the file goes to the Trash with its images.
+  let single = root.appendingPathComponent("delete-single")
+  try Data([2]).write(to: work.appendingPathComponent("solo.png"))
+  try finish(Draft(images: ["solo.png"], comment: "", title: "Sama"), root: work, dest: single)
+  let solo = try previousSessions(in: single)[0]
+  binned = []
+  try deleteLocalSession(target(solo), recycle: { binned.append($0) })
+  assert(binned.first?.path == solo.target.path && binned.count == 1 + solo.images.count)
+  assert(SessionIndex.shared.records(file: URL(fileURLWithPath: solo.target.path)).isEmpty)
+  print("PASS: deleting a local session cuts its block out of a combined file or trashes its file, with its images")
+}

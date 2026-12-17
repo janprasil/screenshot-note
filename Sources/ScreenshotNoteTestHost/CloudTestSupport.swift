@@ -49,6 +49,8 @@ func legacyMarkdown(
   let c = cloudFixtureConnection(), folderID = UUID(), root: URL, png = cloudFixturePNG(0.4)
   var ids: [UUID] = [], states: [UUID: String] = [:], posts: [UUID] = [],
     clock = Date(timeIntervalSince1970: 1_800_000_000), busy = Set<UUID>()
+  /// Sessions the server refuses to trash (someone else's in a team folder).
+  var forbidden = Set<UUID>()
   var store: CloudFolders!
   init(_ root: URL, count: Int, combined: Bool) throws {
     self.root = root
@@ -95,6 +97,9 @@ func legacyMarkdown(
       },
       send: { [unowned self] _, path, _, _, _ in
         let id = self.ids.first { path.contains($0.uuidString.lowercased()) }!
+        if path.hasSuffix("/trash"), self.forbidden.contains(id) {
+          throw CloudFailure("Forbidden", status: 403, code: .roleForbidden)
+        }
         if path.hasSuffix("/trash") {
           self.posts.append(id)
           self.states[id] = "trashed"

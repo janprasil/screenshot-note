@@ -164,7 +164,7 @@ func exportDesignPreviews(to directory: URL) throws {
       _ = sessions.run(
         title: L("Vybrat relaci"),
         choices: [
-          SessionChoice(title: L("Nová relace"), detail: L("Vytvořit novou poznámku z aktuálních snímků.")),
+          SessionChoice(title: L("Nová relace"), detail: L("Vytvořit novou poznámku.")),
           SessionChoice(
             title: L("Průchod objednávkou"), detail: L("Zvýraznit vybranou platbu a zjednodušit potvrzení objednávky."),
             images: [

@@ -141,6 +141,33 @@ enum Topics {
       if sameDestination(target, folder) || inside(target, folder) { throw nestedError(other) }
     }
   }
+  /// A directory the user may pick for the app to manage: missing, empty, or holding only what Screenshot Note writes
+  /// (tagged or indexed session Markdown, assets/, .trash, generated files). Other files would sit next to data the app moves and deletes.
+  static func isLibraryCandidate(_ url: URL) -> Bool {
+    guard fm.fileExists(atPath: url.path) else { return true }
+    guard let walker = fm.enumerator(at: url, includingPropertiesForKeys: [.isRegularFileKey], options: []) else {
+      return false
+    }
+    let index = SessionIndex.shared
+    let known = Set((index.all.map(\.file) + index.generatedFiles).map { SessionIndex.key($0) })
+    var seen = 0
+    for case let item as URL in walker {
+      seen += 1
+      if seen > 100_000 { return false }
+      let name = item.lastPathComponent
+      if name == ".DS_Store" { continue }
+      // Images with context and video, and the folder's own trash, belong to the app.
+      if name == "assets" || (name == ".trash" && walker.level == 1) {
+        walker.skipDescendants()
+        continue
+      }
+      if isForeignHidden(item) { return false }
+      guard (try? item.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else { continue }
+      let copy = ["_cloud.md", "_cloud.png", "_template.md"].contains { name.hasSuffix($0) }
+      if !copy, readSessionTag(item) == nil, !known.contains(SessionIndex.key(item)) { return false }
+    }
+    return true
+  }
   /// Saved list: a collision only for the same directory, so older nested folders do not block saving the others.
   static func validateDestinations(_ list: [Topic]) throws {
     var checked: [(Topic, URL)] = []

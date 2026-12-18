@@ -696,7 +696,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
     }
   }
   @objc private func chooseFolder() {
-    guard let url = chooseDirectory(start: destination.deletingLastPathComponent()) else { return }
+    guard let url = chooseLibraryDirectory(start: destination.deletingLastPathComponent()) else { return }
     do {
       // Without saved folders the default folder reads its path from the destination key.
       var topic = Topics.storedLocal[0]

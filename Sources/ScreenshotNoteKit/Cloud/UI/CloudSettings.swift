@@ -586,6 +586,10 @@ final class CloudSettings: NSObject, NSWindowDelegate {
       ))
     panel.beginSheetModal(for: window) { [weak self] response in
       guard let self, response == .OK, let url = panel.url, self.setup != nil else { return }
+      guard Topics.isLibraryCandidate(url) else {
+        showError(LF("folders.library.notEmpty", url.lastPathComponent))
+        return
+      }
       self.setup?.root = url
       self.setup?.error = nil
       self.buildSetup()

@@ -290,7 +290,7 @@ func finish(_ draft: Draft, root: URL, dest: URL, combinedFile: String? = nil, p
       var head: Data
       record.combined = true
       if fm.fileExists(atPath: markdown.path) {
-        data = try Data(contentsOf: markdown)
+        data = try boundedData(markdown, max: markdownReadLimit)
         let tail = Data(footer.utf8)
         // A new session goes before the template footer if the file still ends with it.
         if !tail.isEmpty, data.count >= tail.count, data.suffix(tail.count) == tail {

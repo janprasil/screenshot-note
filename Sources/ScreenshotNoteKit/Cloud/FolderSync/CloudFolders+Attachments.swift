@@ -105,15 +105,21 @@ extension CloudFolders {
     for (position, name) in names.enumerated() {
       for (kind, target) in zip(["context", "har"], assetContextFiles(assets, name)) {
         let key = prefix + target.lastPathComponent
+        let current = fileHash(target)
+        // Like the MP4: a locally changed or foreign attachment (another hash than at the last download) is neither overwritten nor deleted.
+        let edited = fm.fileExists(atPath: target.path) && current != previous[key]
         if let data = contexts[position + 1]?[kind] {
-          if fileHash(target) != sessionFingerprint(data) {
-            try replaceFile(target, with: data, in: assets)
-          } else {
+          if current == sessionFingerprint(data) {
             try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: target.path)
+          } else if edited {
+            if let hash = previous[key] { files[key] = hash }
+            continue
+          } else {
+            try replaceFile(target, with: data, in: assets)
           }
           files[key] = sessionFingerprint(data)
-          // Delete only an attachment downloaded earlier from the cloud; a local file stays.
-        } else if previous[key] != nil, fm.fileExists(atPath: target.path) {
+          // Delete only an unchanged attachment downloaded earlier from the cloud; a local file stays.
+        } else if previous[key] != nil, fm.fileExists(atPath: target.path), !edited {
           try fm.removeItem(at: target)
         }
       }

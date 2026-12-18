@@ -3,7 +3,7 @@ import AppKit
 extension TopicSettings {
   @objc func chooseCloudRoot() {
     guard
-      let url = chooseDirectory(
+      let url = chooseLibraryDirectory(
         message: L("folders.settings.sync.subfoldersNamedAfterCloud"),
         start: FolderDialogs.cloudRoot)
     else { return }

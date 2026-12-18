@@ -78,11 +78,12 @@ extension CloudFolders {
         continue
       }
       bestEffort("flatten source removal") { try fm.removeItem(at: source) }
-      // An empty subfolder (hidden files only) is removed.
-      if ((fm.enumerator(at: directory, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles])?
-        .allObjects as? [URL]) ?? []).allSatisfy({
-          (try? $0.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile != true
-        })
+      // An empty subfolder (.DS_Store at most) is removed; other hidden items (.git) keep it.
+      if !hasForeignHiddenItems(directory),
+        ((fm.enumerator(at: directory, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles])?
+          .allObjects as? [URL]) ?? []).allSatisfy({
+            (try? $0.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile != true
+          })
       {
         try? fm.removeItem(at: directory)
       }
@@ -161,7 +162,7 @@ extension CloudFolders {
     for image in record.trashCopies ?? [] {
       let url = trashURL(base).appendingPathComponent("assets/" + image)
       if fileHash(url) == record.files["assets/" + image] {
-        bestEffort("trash copy removal") { try fm.removeItem(at: url) }
+        bestEffort("trash copy removal") { try recycle(url) }
       }
     }
   }
@@ -386,9 +387,9 @@ extension CloudFolders {
     guard let hash = record.files["assets/" + (image as NSString).deletingPathExtension + ".mp4"],
       fileHash(files[0]) == hash
     else { return }
-    for url in files { try? fm.removeItem(at: url) }
+    for url in files { try? recycle(url) }
   }
-  /// A permanently deleted session disappears from .trash only if nobody edited it.
+  /// A permanently deleted session leaves .trash only if nobody edited it, and goes to the system Trash, never straight off the disk.
   func purge(_ record: SessionRecord, base: URL) {
     let index = SessionIndex.shared
     if let moved = record.rootMoved {
@@ -397,12 +398,12 @@ extension CloudFolders {
       if SessionIndex.key(markdown).hasPrefix(SessionIndex.key(trashURL(base)) + "/"),
         fileHash(markdown) == record.files[markdown.lastPathComponent]
       {
-        try? fm.removeItem(at: markdown)
+        try? recycle(markdown)
       }
       for image in moved {
         let url = trashURL(base).appendingPathComponent("assets/" + image)
         if fileHash(url) == record.files["assets/" + image] {
-          try? fm.removeItem(at: url)
+          try? recycle(url)
           removeTrashedVideo(record, image: image, base: base)
         }
       }
@@ -413,12 +414,12 @@ extension CloudFolders {
     if record.stem != nil {
       if record.trashed == true {
         if let note = record.trashNote, fileHash(URL(fileURLWithPath: note)) == record.trashHash {
-          try? fm.removeItem(atPath: note)
+          try? recycle(URL(fileURLWithPath: note))
         }
         for name in record.images {
           let url = trashURL(base).appendingPathComponent("assets/" + name)
           if fileHash(url) == record.files["assets/" + name] {
-            try? fm.removeItem(at: url)
+            try? recycle(url)
             removeTrashedVideo(record, image: name, base: base)
           }
         }
@@ -433,7 +434,7 @@ extension CloudFolders {
         if SessionIndex.key(directory).hasPrefix(SessionIndex.key(trashURL(base)) + "/"),
           directoryUnmodified(directory, record.files)
         {
-          try? fm.removeItem(at: directory)
+          try? recycle(directory)
         }
       } else if isRoot(record, base) {
         trashRoot(record, base: base)

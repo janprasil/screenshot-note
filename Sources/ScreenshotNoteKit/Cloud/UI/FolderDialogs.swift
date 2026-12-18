@@ -365,7 +365,7 @@ enum FolderDialogs {
     switch answer.choice {
     case 0:
       guard
-        let root = chooseDirectory(
+        let root = chooseLibraryDirectory(
           message: L(
             "cloud.subfoldersNamedAfterCloud"
           ))
@@ -378,7 +378,7 @@ enum FolderDialogs {
     case 1:
       for topic in unmapped {
         guard
-          let url = chooseDirectory(message: LF("common.chooseLocalDirectoryCloud", topic.displayName))
+          let url = chooseLibraryDirectory(message: LF("common.chooseLocalDirectoryCloud", topic.displayName))
         else { continue }
         do {
           try folders.setFolder(topic, path: url.path)
@@ -471,7 +471,7 @@ enum FolderDialogs {
         }
       case .alertSecondButtonReturn:
         guard
-          let url = chooseDirectory(
+          let url = chooseLibraryDirectory(
             message: LF("cloud.folderDialogs.chooseLocalDirectoryFolder", topic.displayName),
             start: topic.destination.deletingLastPathComponent())
         else { return nil }
@@ -664,7 +664,7 @@ enum FolderDialogs {
       LF("cloud.folderDialogs.folderNoLocalDirectory", topic.displayName),
       L("cloud.folderDialogs.chooseFolderMacFirst"), buttons: [L("cloud.chooseFolderEllipsis"), L("common.cancel")])
     guard choice == 0 else { return nil }
-    guard let url = chooseDirectory(message: LF("common.chooseLocalDirectoryCloud", topic.displayName))
+    guard let url = chooseLibraryDirectory(message: LF("common.chooseLocalDirectoryCloud", topic.displayName))
     else { return nil }
     do { try folders.setFolder(topic, path: url.path) } catch {
       showError(error.localizedDescription)

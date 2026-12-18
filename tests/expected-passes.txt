@@ -224,3 +224,4 @@ PASS: a newer save during the merge read is sent on its own; the stale merge nei
 PASS: an unreadable legacy Markdown file (iCloud placeholder) keeps its folder unmigrated however many passes run, a directory named .md is skipped, and a permanently unwritable one stops retrying after a fixed number of passes
 PASS: deleting a local session cuts its block out of a combined file or trashes its file, with its images
 PASS: delete from the session window: refused delete changes nothing, own session goes to web and local Trash
+PASS: library folder: picker accepts only empty or Screenshot Note folders, hidden items of other tools are foreign

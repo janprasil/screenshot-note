@@ -59,6 +59,8 @@ class AppButton: NSButton {
   var tabInk: NSColor?
   // Room on the right for the split button's overlay arrow; the content is centered in the rest.
   var trailingInset: CGFloat = 0
+  // Hover/press fill for a button on a raised surface, where the default fill matches the background.
+  var hoverFill: NSColor?
   var hovered = false
   private var tracking: NSTrackingArea?
   override func updateTrackingAreas() {
@@ -126,7 +128,8 @@ class AppButton: NSButton {
       AppPalette.success.withAlphaComponent(isHighlighted ? 0.24 : (hovered ? 0.18 : 0.13)).setFill()
       p.fill()
     } else if role == .secondary || hovered || isHighlighted {
-      AppPalette.raised.withAlphaComponent(isHighlighted ? 0.6 : 1).setFill()
+      let fill = hovered || isHighlighted ? hoverFill ?? AppPalette.raised : AppPalette.raised
+      fill.withAlphaComponent(isHighlighted ? 0.6 : 1).setFill()
       p.fill()
     }
     let ink: NSColor =

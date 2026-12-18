@@ -127,6 +127,7 @@ final class SessionChoiceDialog: ModalDialog {
           "", symbol: "trash", role: .quiet, frame: NSRect(x: 576, y: top + height - 40, width: 28, height: 28),
           target: self, action: #selector(deleteOne(_:)))
         trash.tag = i
+        trash.hoverFill = AppPalette.stroke
         trash.toolTip = L("common.delete")
         trash.setAccessibilityLabel(L("common.delete") + ": " + choice.title)
         document.addSubview(trash)

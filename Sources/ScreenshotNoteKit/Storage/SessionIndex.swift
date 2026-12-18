@@ -459,19 +459,36 @@ func serverSortTime(_ raw: String?) -> Double? {
 }
 func firstLine(_ text: String) -> String { String(text.prefix { $0 != "\n" }) }
 func fileHash(_ url: URL) -> String? { (try? boundedData(url, max: 52_428_800)).map(sessionFingerprint) }
-/// The directory matches the written files and holds nothing else.
+/// The directory matches the written files and holds nothing else; a hidden item other than .DS_Store (.git, .obsidian) counts as foreign.
 func directoryUnmodified(_ directory: URL, _ files: [String: String]) -> Bool {
   guard !files.isEmpty,
-    let walker = fm.enumerator(
-      at: directory, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles])
+    let walker = fm.enumerator(at: directory, includingPropertiesForKeys: [.isRegularFileKey], options: [])
   else { return false }
   var found = Set<String>()
-  for case let url as URL in walker where (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true
-  {
+  for case let url as URL in walker {
+    if isForeignHidden(url) { return false }
+    guard (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else { continue }
     found.insert(url.pathComponents.suffix(walker.level).joined(separator: "/"))
     if found.count > 200 { return false }
   }
   return found == Set(files.keys) && files.allSatisfy { fileHash(directory.appendingPathComponent($0.key)) == $0.value }
+}
+
+/// A hidden item the app did not put there; Finder's .DS_Store does not count.
+func isForeignHidden(_ url: URL) -> Bool {
+  url.lastPathComponent.hasPrefix(".") && url.lastPathComponent != ".DS_Store"
+}
+/// The tree holds hidden items someone else put there; with `trash` the folder's own .trash (and what is in it) does not count.
+func hasForeignHiddenItems(_ directory: URL, trash: Bool = false) -> Bool {
+  guard let walker = fm.enumerator(at: directory, includingPropertiesForKeys: nil, options: []) else { return false }
+  for case let url as URL in walker where isForeignHidden(url) {
+    if trash, walker.level == 1, url.lastPathComponent == ".trash" {
+      walker.skipDescendants()
+      continue
+    }
+    return true
+  }
+  return false
 }
 
 /// Failed marker migration passes per folder (in memory only).

@@ -182,6 +182,18 @@ import AppKit
       && !fm.fileExists(atPath: assets.appendingPathComponent("S-2.har").path)
       && fm.fileExists(atPath: assets.appendingPathComponent("S-1.har").path),
     "removed cloud attachments are deleted, local files stay")
+  // A locally edited attachment is neither overwritten by a newer cloud version nor deleted when the cloud drops it.
+  let local = assets.appendingPathComponent("S-2.context.json")
+  try Data("edited".utf8).write(to: local)
+  let edited = try CloudFolders.shared.writeContextAttachments(
+    [2: ["context": Data("newer".utf8)]], names: ["S-1.png", "S-2.png"], assets: assets, previous: after)
+  try check(
+    (try? Data(contentsOf: local)) == Data("edited".utf8)
+      && edited["assets/S-2.context.json"] == after["assets/S-2.context.json"],
+    "a locally edited attachment is not overwritten")
+  _ = try CloudFolders.shared.writeContextAttachments(
+    [:], names: ["S-1.png", "S-2.png"], assets: assets, previous: after)
+  try check(fm.fileExists(atPath: local.path), "a locally edited attachment is not deleted")
 }
 
 /// The target folder's policy trims attachments captured for another folder.

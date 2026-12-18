@@ -559,6 +559,8 @@
 "common.webCheckCodeMatches" = "Na webu zkontroluj, že se kód shoduje.";
 
 /* folders: FolderSettingsWindow.swift, Topic.swift */
+"folders.library.chooseEmpty" = "Vyberte prázdnou složku";
+"folders.library.notEmpty" = "Ve složce „%@“ už jsou jiné soubory. Screenshot Note ve své složce soubory přesouvá, přepisuje a maže, proto používá jen prázdnou složku nebo složku, kde jsou pouze sezení Screenshot Note. Novou složku vytvoříte přímo v dialogu.";
 "folders.onlyMac" = "Jen na tomto Macu";
 
 /* folders.settings: FolderSettingsWindow+Context.swift, FolderSettingsWindow+Templates.swift, FolderSettingsWindow+Titles.swift and 2 more */

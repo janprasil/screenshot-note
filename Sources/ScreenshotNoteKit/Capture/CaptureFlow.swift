@@ -193,9 +193,15 @@ extension AppDelegate {
   /// After each screenshot the draft is backed up outside the temporary directory; after a crash it is restored on launch.
   func autosave(_ draft: Draft, root: URL) {
     do { try persist(draft, root: root, to: recoveryRoot) } catch {
-      // A damaged previous backup is replaced by a new one.
-      try? fm.removeItem(at: recoveryRoot)
-      do { try persist(draft, root: root, to: recoveryRoot) } catch {
+      // A damaged previous backup is replaced only by a complete new one (a full disk keeps the old one).
+      let fresh = recoveryRoot.deletingLastPathComponent().appendingPathComponent(
+        recoveryRoot.lastPathComponent + " " + UUID().uuidString, isDirectory: true)
+      do {
+        try persist(draft, root: root, to: fresh)
+        try? fm.removeItem(at: recoveryRoot)
+        try fm.moveItem(at: fresh, to: recoveryRoot)
+      } catch {
+        try? fm.removeItem(at: fresh)
         NSLog("Draft autosave failed: %@", error.localizedDescription)
       }
     }

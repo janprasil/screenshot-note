@@ -221,7 +221,7 @@ extension CloudFolders {
       }
       let inside = regularFiles(child)
       if child.lastPathComponent != "assets", !inside.isEmpty,
-        inside.allSatisfy({ known.contains(SessionIndex.key($0)) })
+        inside.allSatisfy({ known.contains(SessionIndex.key($0)) }), !hasForeignHiddenItems(child)
       {
         items.append(child)
       } else {
@@ -230,11 +230,12 @@ extension CloudFolders {
     }
     return items
   }
-  /// The directory (recursively, also assets/ and subfolders) contains files the app does not know.
+  /// The directory (recursively, also assets/ and subfolders) contains files the app does not know, or hidden items like .git.
   func hasUnknownFiles(_ path: String) -> Bool {
     let directory = URL(fileURLWithPath: path, isDirectory: true)
     let known = knownFiles(directory)
     return regularFiles(directory).contains { !known.contains(SessionIndex.key($0)) }
+      || hasForeignHiddenItems(directory, trash: true)
   }
   /// The whole directory goes to the Trash only without foreign files; otherwise only the app files are moved.
   func recycleFolder(_ path: String) throws {
@@ -247,7 +248,7 @@ extension CloudFolders {
     }
     for item in knownItems(directory) { try recycle(item) }
     let assets = directory.appendingPathComponent("assets")
-    if let left = try? fm.contentsOfDirectory(atPath: assets.path), left.allSatisfy({ $0.hasPrefix(".") }) {
+    if let left = try? fm.contentsOfDirectory(atPath: assets.path), left.allSatisfy({ $0 == ".DS_Store" }) {
       try recycle(assets)
     }
   }

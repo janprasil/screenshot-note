@@ -363,3 +363,46 @@ import AppKit
   }
   print("PASS: delete from the session window: refused delete changes nothing, own session goes to web and local Trash")
 }
+
+/// The app manages only a folder it may treat as its own: the picker accepts an empty folder or one with Screenshot Note
+/// files only, and hidden items of other tools (.git, .obsidian) make a directory foreign, so it is never removed whole.
+@MainActor func libraryFolderTests() throws {
+  let root = fm.temporaryDirectory.appendingPathComponent("sn-library-" + UUID().uuidString)
+  try fm.createDirectory(at: root, withIntermediateDirectories: true)
+  defer { try? fm.removeItem(at: root) }
+  let previousIndex = SessionIndex.shared
+  SessionIndex.shared = SessionIndex(file: root.appendingPathComponent("index.json"))
+  defer { SessionIndex.shared = previousIndex }
+  let folder = root.appendingPathComponent("Library")
+  assert(Topics.isLibraryCandidate(folder), "a missing folder is created empty")
+  try fm.createDirectory(at: folder.appendingPathComponent("assets"), withIntermediateDirectories: true)
+  try Data().write(to: folder.appendingPathComponent(".DS_Store"))
+  assert(Topics.isLibraryCandidate(folder), "an empty folder (Finder's .DS_Store only) is accepted")
+  let session = folder.appendingPathComponent("Session.md")
+  try Data("# Session".utf8).write(to: session)
+  writeSessionTag(session, UUID().uuidString)
+  try Data("png".utf8).write(to: folder.appendingPathComponent("assets/Session-1.png"))
+  try fm.createDirectory(at: folder.appendingPathComponent(".trash/assets"), withIntermediateDirectories: true)
+  try Data("old".utf8).write(to: folder.appendingPathComponent(".trash/Old.md"))
+  assert(Topics.isLibraryCandidate(folder), "a folder with Screenshot Note sessions only is accepted")
+  assert(!hasForeignHiddenItems(folder, trash: true), "the folder's own .trash is not foreign")
+  let foreign = folder.appendingPathComponent("taxes.pdf")
+  try Data("pdf".utf8).write(to: foreign)
+  assert(!Topics.isLibraryCandidate(folder), "a folder with other files is refused")
+  try fm.removeItem(at: foreign)
+  try fm.createDirectory(at: folder.appendingPathComponent(".git"), withIntermediateDirectories: true)
+  assert(!Topics.isLibraryCandidate(folder), "a folder with hidden items of other tools is refused")
+  assert(hasForeignHiddenItems(folder, trash: true), ".git is foreign")
+  // A session subfolder with .git is not unmodified, so sync neither flattens nor deletes it.
+  let directory = root.appendingPathComponent("Older")
+  try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+  let text = Data("# Older".utf8)
+  try text.write(to: directory.appendingPathComponent("Older.md"))
+  let files = ["Older.md": sessionFingerprint(text)]
+  assert(directoryUnmodified(directory, files), "an untouched session directory is unmodified")
+  try fm.createDirectory(at: directory.appendingPathComponent(".obsidian"), withIntermediateDirectories: true)
+  assert(!directoryUnmodified(directory, files), "a hidden item of another tool makes it modified")
+  print(
+    "PASS: library folder: picker accepts only empty or Screenshot Note folders, hidden items of other tools are foreign"
+  )
+}

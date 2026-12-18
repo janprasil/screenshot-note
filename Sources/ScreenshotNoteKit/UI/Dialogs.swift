@@ -18,6 +18,19 @@ func chooseDirectory(prompt: String? = L("ui.choose"), message: String? = nil, s
   return panel.runModal() == .OK ? panel.url : nil
 }
 
+/// Picker for a directory the app manages: only an empty one or one with Screenshot Note files only; nil = cancelled.
+func chooseLibraryDirectory(prompt: String? = L("ui.choose"), message: String? = nil, start: URL? = nil) -> URL? {
+  var start = start
+  while let url = chooseDirectory(prompt: prompt, message: message, start: start) {
+    if Topics.isLibraryCandidate(url) { return url }
+    ask(
+      L("folders.library.chooseEmpty"), LF("folders.library.notEmpty", url.lastPathComponent),
+      buttons: [L("session.title.ok")])
+    start = url
+  }
+  return nil
+}
+
 /// Plain alert with buttons in order; `escape` gives the last button Esc, `onTop` shows it above floating panels.
 func makeAlert(_ title: String, _ info: String = "", buttons: [String], escape: Bool = false, onTop: Bool = false)
   -> NSAlert

@@ -559,6 +559,8 @@
 "common.webCheckCodeMatches" = "On the web, check that the code matches.";
 
 /* folders: FolderSettingsWindow.swift, Topic.swift */
+"folders.library.chooseEmpty" = "Choose an empty folder";
+"folders.library.notEmpty" = "“%@” already contains other files. Screenshot Note moves, overwrites and deletes files in its folder, so it only uses an empty folder or one that holds only Screenshot Note sessions. You can create a new folder right in the dialog.";
 "folders.onlyMac" = "Only on this Mac";
 
 /* folders.settings: FolderSettingsWindow+Context.swift, FolderSettingsWindow+Templates.swift, FolderSettingsWindow+Titles.swift and 2 more */

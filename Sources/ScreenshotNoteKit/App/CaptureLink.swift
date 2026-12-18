@@ -226,7 +226,7 @@ extension AppDelegate {
         try FolderDialogs.assign([topic], root: root, folders: .shared)
       } else {
         guard
-          let url = chooseDirectory(message: LF("common.chooseLocalDirectoryCloud", topic.displayName))
+          let url = chooseLibraryDirectory(message: LF("common.chooseLocalDirectoryCloud", topic.displayName))
         else { return nil }
         try CloudFolders.shared.setFolder(topic, path: url.path)
       }

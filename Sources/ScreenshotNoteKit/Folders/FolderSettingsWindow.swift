@@ -620,7 +620,7 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
   private func showCombinedChoice(_ visible: Bool) { mode.superview?.isHidden = !visible }
   @objc func chooseFolder() {
     let start = folder.stringValue.isEmpty ? nil : URL(fileURLWithPath: folder.stringValue)
-    if let url = chooseDirectory(prompt: nil, start: start) { folder.stringValue = url.path }
+    if let url = chooseLibraryDirectory(prompt: nil, start: start) { folder.stringValue = url.path }
   }
   func showStatus(_ text: String, warning: Bool = false) {
     saveStatus.stringValue = text
@@ -741,6 +741,11 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
     if let i = updated.firstIndex(where: { $0.id == topic.id }) { updated[i] = topic } else { updated.append(topic) }
     // A new or changed directory must not sit inside another folder; other folders save even with an older nesting.
     if previous?.folder != path {
+      // A typed path gets the same check as the picker.
+      guard Topics.isLibraryCandidate(topic.destination) else {
+        showError(LF("folders.library.notEmpty", topic.destination.lastPathComponent))
+        return
+      }
       do {
         try Topics.validateDestination(topic, folder: topic.destination, among: updated + CloudFolders.shared.allTopics)
       } catch {

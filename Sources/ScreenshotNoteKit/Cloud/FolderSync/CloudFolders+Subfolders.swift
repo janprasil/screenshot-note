@@ -153,9 +153,11 @@ extension CloudFolders {
           (try? $0.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true
         }
       // An unchanged generated combined file counts as empty.
-      if files.allSatisfy({
-        SessionIndex.shared.generated($0) != nil && SessionIndex.shared.generated($0) == fileHash($0)
-      }) {
+      if !hasForeignHiddenItems(url),
+        files.allSatisfy({
+          SessionIndex.shared.generated($0) != nil && SessionIndex.shared.generated($0) == fileHash($0)
+        })
+      {
         try? recycle(url)
       } else {
         let text = LF("cloud.subfolders.subfolderNoLongerCloud", url.lastPathComponent)

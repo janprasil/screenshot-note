@@ -31,6 +31,7 @@ PASS: drawing/crop mouse interaction, tool cursors, transparent inline text alig
 PASS: extension manifests carry the downloaded revision, session_changed re-fetches and 3-way merges text, same-field conflicts park instead of overwriting web edits
 PASS: flat layout: YYYY-MM-DD Title.md with ' 2' dedupe, shared assets/Title-N.png, unmodified session folders flattened, modified ones untouched
 PASS: flat separate cloud sessions (YYYY-MM-DD Title.md + shared assets/Title-N.png), updated_at skip, in-place extension and edited-copy protection
+PASS: two cloud sessions with the same title and time download to separate files and images in both folder modes; a second sync changes nothing
 PASS: folder delete moves only indexed notes/images when the directory holds foreign files, whole directory otherwise
 PASS: folder PUT with revision and conflict reload, combined file with readable asset names, discovery and local-edit protection
 PASS: folder transfer stays pending without confirmed uploads, stable resumable IDs, conflict/foreign target rejection and idempotent finish

@@ -242,6 +242,15 @@ extension CloudLibrary {
   func discardParked(_ item: ParkedItem, permanently: Bool = false) throws {
     if permanently { try fm.removeItem(at: item.url) } else { try recycle(item.url) }
     let lower = item.sessionID.uuidString.lowercased()
+    // Best effort: the server releases the upload's slot and reserved space now, not after it expires.
+    if [.upload, .addition].contains(item.kind), !item.stranded, let c = connection,
+      let endpoint = CloudEndpoint(c.endpoint)
+    {
+      Task {
+        _ = try? await CloudTransport.shared.request(
+          endpoint, "/api/v1/uploads/" + lower, method: "DELETE", token: c.token)
+      }
+    }
     clearFailure("job:" + lower)
     clearFailure("edit:" + lower)
     clearRemovalFailures(lower)

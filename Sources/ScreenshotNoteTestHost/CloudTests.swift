@@ -788,6 +788,7 @@ func cloudFolderUnitTests() throws {
     custom, to: other, library: customLibrary, folders: folders)
   assert(!customPending && customLibrary.pendingCount == 1)
   try await cloudMaterializationTests()
+  try await cloudSameTitleTests()
   try await cloudRetentionTests()
   try await reviewFindingTests()
   try syncBlockTests()

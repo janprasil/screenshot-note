@@ -242,8 +242,9 @@ extension CloudLibrary {
   func discardParked(_ item: ParkedItem, permanently: Bool = false) throws {
     if permanently { try fm.removeItem(at: item.url) } else { try recycle(item.url) }
     let lower = item.sessionID.uuidString.lowercased()
-    // Best effort: the server releases the upload's slot and reserved space now, not after it expires.
-    if [.upload, .addition].contains(item.kind), !item.stranded, let c = connection,
+    // Best effort: the server releases the upload's slot and reserved space now; on failure it frees them after 30 idle minutes.
+    // Only a new session of this account and server: an addition's job is the session, another device may be extending it.
+    if item.kind == .upload, item.retryable, let c = connection,
       let endpoint = CloudEndpoint(c.endpoint)
     {
       Task {

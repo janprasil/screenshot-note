@@ -24,7 +24,7 @@ errors = []
 # Team: /me libraries, team folder, library_id, author and lost membership.
 team, team_folder, team_note, bob = (str(uuid.uuid4()) for _ in range(4))
 team_state = {'member': True}
-team_lists, team_rejects = [], []
+team_lists, team_rejects, cancels = [], [], []
 
 
 def tiny_png():
@@ -253,7 +253,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 assert parts[3] == 'uploads'
                 ident = parts[4]
                 uuid.UUID(ident)
-                if len(parts) == 5:
+                if len(parts) == 5 and self.command == 'DELETE':
+                    # A discarded parked upload is cancelled best effort; the rejected team upload has no job.
+                    cancels.append(ident)
+                    if ident not in jobs:
+                        self.error(404, 'not_found')
+                        return
+                    jobs[ident]['state'] = 'expired'
+                elif len(parts) == 5:
                     assert self.command == 'PUT'
                     manifest = json.loads(self.body())
                     assert set(manifest) - {'folder_id'} == {'title', 'comment', 'configuration', 'template', 'captions', 'images'}
@@ -310,9 +317,10 @@ try:
     assert result.returncode == 0, result.stdout + result.stderr
     assert not errors, errors
     assert dropped == {'manifest', 'image', 'commit'}
-    assert sum(1 for method, path in requests if method == 'DELETE' and not path.endswith('/share')) == 1 and sum(1 for method, path in requests if method == 'DELETE' and path.endswith('/share')) == 1
+    assert sum(1 for method, path in requests if method == 'DELETE' and not path.endswith('/share') and '/uploads/' not in path) == 1 and sum(1 for method, path in requests if method == 'DELETE' and path.endswith('/share')) == 1
     assert len(jobs) == 4 and all(job['state'] == 'committed' for job in jobs.values())
     # Team upload after membership is lost: one 404, no loop, uploaded manually after returning.
+    assert set(cancels) <= set(team_rejects), cancels
     assert len(team_rejects) == 2 and sum(1 for job in jobs.values() if (job['manifest'].get('folder_id') or '').lower() == team_folder) == 1
     assert team_lists and all('library_id=' + team in query for query in team_lists)
     assert team_state.get('raced') and any(path == '/api/v1/sessions/' + team_note for _, path in requests)

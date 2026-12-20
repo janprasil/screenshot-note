@@ -98,7 +98,9 @@ extension AppDelegate {
     let topic =
       quick
       ? try? quickTopic(request)
-      : composer?.draft.topic ?? stored?.topic ?? (composer == nil ? requestedTopic(request) : nil)
+      : recordingSessionTopic(
+        composer: composer?.draft.topic, hasComposer: composer != nil, stored: stored?.topic,
+        requested: requestedTopic(request), initial: Topics.initialTopic)
     return topic.flatMap { saved in Topics.all.first { $0.id == saved.id } }
   }
   /// Finished recording: waits for the element track (at most 2 s) when one runs, then delivers the video.
@@ -895,4 +897,11 @@ extension AppDelegate {
         root: root)
     } catch { showError(error.localizedDescription) }
   }
+}
+/// Folder of the session a recording goes to: the open window's, the stored draft's, or the Shortcuts action's.
+/// A new session without a chosen folder starts in the initial folder, like a screenshot; without it the context is lost.
+func recordingSessionTopic(composer: Topic?, hasComposer: Bool, stored: Topic?, requested: Topic?, initial: Topic)
+  -> Topic?
+{
+  composer ?? stored ?? (hasComposer ? nil : requested ?? initial)
 }

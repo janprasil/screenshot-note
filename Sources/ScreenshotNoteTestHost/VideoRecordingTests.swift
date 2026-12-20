@@ -58,6 +58,19 @@ import VideoToolbox
   let motion = try encodedMotionBytes(seconds: 3)
   assert(motion <= RecordingLimits.peakBytesPerSecond * 3)
   print("PASS: recording size, duration format, limits, countdown setting and region coordinates")
+  // A recording into a new session gets the folder a new session starts in, like a screenshot (context needs a folder).
+  let initial = Topic(id: "initial", name: "I", detail: "", folder: "/i", combined: false, combinedFile: "N.md")
+  let chosen = Topic(id: "chosen", name: "C", detail: "", folder: "/c", combined: false, combinedFile: "N.md")
+  assert(
+    recordingSessionTopic(composer: nil, hasComposer: false, stored: nil, requested: nil, initial: initial) == initial
+      && recordingSessionTopic(composer: nil, hasComposer: false, stored: nil, requested: chosen, initial: initial)
+        == chosen
+      && recordingSessionTopic(composer: nil, hasComposer: false, stored: chosen, requested: nil, initial: initial)
+        == chosen
+      && recordingSessionTopic(composer: chosen, hasComposer: true, stored: nil, requested: nil, initial: initial)
+        == chosen,
+    "recording into a new session falls back to the initial folder")
+  print("PASS: recording into a new session without a chosen folder uses the folder a new session starts in")
 
   // Esc: only during selection, countdown and recording; turning it on is idempotent and turning it off releases the shortcut.
   assert(

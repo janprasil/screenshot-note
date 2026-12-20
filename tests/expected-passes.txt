@@ -89,6 +89,7 @@ PASS: session and issue titles escape \ [ ] like the web (no links or images), a
 PASS: comment and image templates match the web export byte for byte ({date} cs/en, image comments, {elements}, {issues}, escaping)
 PASS: image template paragraphs, {elements} split, template checks and caption parsing with a custom image template
 PASS: recording size, duration format, limits, countdown setting and region coordinates
+PASS: recording into a new session without a chosen folder uses the folder a new session starts in
 PASS: temporary Esc hotkey follows the recording state and is released on stop
 PASS: video annotation canvas renders marks only on a transparent overlay at the poster size
 PASS: annotations burn into the MP4 and key frames at the right place; the original recording is kept for re-editing and restored without marks

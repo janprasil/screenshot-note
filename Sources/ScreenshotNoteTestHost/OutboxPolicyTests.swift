@@ -214,7 +214,7 @@ func writeParkedReasonTests() {
   }
   await pass()
   assert(
-    deletes.count == 2 && deletes.allSatisfy { $0.contains("/attachments/1/") } && lib.pendingCount == 0,
+    deletes.count == 3 && deletes.allSatisfy { $0.contains("/attachments/1/") } && lib.pendingCount == 0,
     "removal follows the attachment identity: \(deletes)")
   // The attachment is no longer on the server (deleted elsewhere): nothing is deleted and the removal is done.
   try lib.enqueueAttachmentRemoval(draft, sessionID: s2)
@@ -270,7 +270,7 @@ func writeParkedReasonTests() {
   deletes = []
   await pass()
   assert(
-    deletes.count == 2 && fm.fileExists(atPath: legacy.path) && lib.pendingCount == 0,
+    deletes.count == 3 && fm.fileExists(atPath: legacy.path) && lib.pendingCount == 0,
     "own removal sent, foreign one kept for its account")
   print(
     "PASS: the attachment removal queue is keyed by session and account; another account's pending removal stays queued for that account"
@@ -415,8 +415,9 @@ func writeParkedReasonTests() {
   }
   await pass()
   assert(
-    deletes.count == 2 && deletes.allSatisfy { $0.contains("/attachments/2/") } && lib.pendingCount == 0,
-    "best attachment match wins: \(deletes)")
+    deletes.count == 3 && deletes.allSatisfy { $0.contains("/attachments/2/") } && lib.pendingCount == 0
+      && deletes.contains { $0.hasSuffix("/attachments/2/elements") },
+    "best attachment match wins, the element sidecar goes with the context: \(deletes)")
   print(
     "PASS: an attachment removal picks the image matching the most attachment hashes, not the first image sharing a HAR hash"
   )
@@ -442,12 +443,12 @@ func writeParkedReasonTests() {
   }
   await pass()
   assert(
-    deletes.count == 2 && deletes.allSatisfy { $0.contains("/attachments/2/") } && lib.pendingCount == 1,
+    deletes.count == 3 && deletes.allSatisfy { $0.contains("/attachments/2/") } && lib.pendingCount == 1,
     "new identity at the same index stays queued: \(deletes)")
   deletes = []
   await pass()
   assert(
-    deletes.count == 2 && deletes.allSatisfy { $0.contains("/attachments/1/") } && lib.pendingCount == 0,
+    deletes.count == 3 && deletes.allSatisfy { $0.contains("/attachments/1/") } && lib.pendingCount == 0,
     "new identity sent next: \(deletes)")
   print(
     "PASS: a removal queued for a different attachment at the same position while another is being sent stays queued and is sent next"
@@ -483,7 +484,7 @@ func writeParkedReasonTests() {
   clock = clock.addingTimeInterval(5)
   await otherLib.sync()
   assert(
-    deletes.count == 2
+    deletes.count == 3
       && ((try? fm.contentsOfDirectory(atPath: removals.path)) ?? []).filter {
         $0.hasPrefix(s3.uuidString.lowercased())
       }.count == 1, "other account not deferred: \(deletes)")

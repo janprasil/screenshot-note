@@ -86,6 +86,8 @@ final class SessionIndex {
     var migrated: [String] = []
     var roots: [String: String]? = nil
     var subfolders: [String: SubfolderLink]? = nil
+    // Sessions the cloud deleted after the plan ended (reason retention) whose local copy was kept: they are local now.
+    var retained: [String]? = nil
   }
   let file: URL
   private var loaded: Store?
@@ -299,6 +301,16 @@ final class SessionIndex {
   func setGenerated(_ url: URL, _ fingerprint: String?) {
     var value = store
     value.generated[Self.key(url)] = fingerprint
+    store = value
+  }
+  /// A session kept on disk after a retention deletion is saved and deleted locally, never through the cloud.
+  func isRetained(_ id: String) -> Bool { store.retained?.contains(id.lowercased()) == true }
+  func markRetained(_ id: String) {
+    var value = store
+    var list = value.retained ?? []
+    guard !list.contains(id.lowercased()) else { return }
+    list.append(id.lowercased())
+    value.retained = list
     store = value
   }
   func root(_ url: URL) -> String? { store.roots?[Self.key(url)] }

@@ -185,6 +185,10 @@ import AppKit
     (try? String(contentsOf: sub.appendingPathComponent(names[2] + ".md"), encoding: .utf8)) == editedText
       && !exists(".trash/" + names[2] + ".md") && exists("assets/" + names[2] + "-1.png"))
   assert([0, 1, 2].allSatisfy { SessionIndex.shared.cloud(notes[$0], base: base) == nil })
+  // Kept sessions are local from now on (saved and deleted on disk); a plain 404 deletion is not marked.
+  assert(
+    [0, 1, 2].allSatisfy { SessionIndex.shared.isRetained(notes[$0].uuidString) }
+      && !SessionIndex.shared.isRetained(notes[3].uuidString))
   assert(f.retained == ["Cloud"] && retentionNotices() == 1)
   AppLanguage.override = "en"
   assert(
@@ -192,7 +196,7 @@ import AppKit
       "The cloud copy was deleted"))
   AppLanguage.override = "cs"
   print(
-    "PASS: retention: 404 reason retention keeps active, edited and subfolder sessions with video and context in place, keeps web-trashed files, notifies once"
+    "PASS: retention: 404 reason retention keeps active, edited and subfolder sessions with video and context in place, keeps web-trashed files, marks them local, notifies once"
   )
   // The next sync (even plain 404s) never deletes, moves or downloads the kept files again.
   for n in [0, 1, 2] { f.states[notes[n]] = "purged" }

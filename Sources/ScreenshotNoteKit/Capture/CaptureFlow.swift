@@ -692,7 +692,9 @@ extension AppDelegate {
         draft.topic = fixed
         view.draft.topic = fixed
       }
-      let upload = result == 2 && draft.topic?.savesToCloud == true
+      // A session the cloud deleted after the plan ended stays local: it is extended on disk and never uploaded.
+      let retained = draft.remote == nil && draft.previous?.session.map(SessionIndex.shared.isRetained) == true
+      let upload = result == 2 && draft.topic?.savesToCloud == true && !retained
       let cloudFolder = draft.topic?.cloudFolderID != nil
       // A cloud folder is written only through downloading, also when adding to a saved session.
       let cloudOnly = upload && (cloudFolder || (draft.topic?.savesLocally == false && draft.previous == nil))
@@ -762,7 +764,7 @@ extension AppDelegate {
     if let remote = draft.remote {
       guard remote.mayChange else { return nil }
       cloudID = previous.session.flatMap { UUID(uuidString: $0) }
-    } else if topic.cloudFolderID != nil {
+    } else if topic.cloudFolderID != nil, previous.session.map(SessionIndex.shared.isRetained) != true {
       cloudID = CloudFolders.shared.serverImages(for: previous, topic: topic).map(\.0).flatMap {
         CloudFolders.shared.mayChange($0, topic: topic) ? $0 : nil
       }

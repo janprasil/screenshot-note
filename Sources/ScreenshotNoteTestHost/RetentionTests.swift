@@ -167,35 +167,23 @@ import AppKit
   try fm.createDirectory(at: assets.appendingPathComponent(a + "-1.frames"), withIntermediateDirectories: true)
   try Data("cizí".utf8).write(to: trash.appendingPathComponent(a + ".md"))
   try Data("cizí".utf8).write(to: trash.appendingPathComponent("assets/" + a + "-1.png"))
-  // The move fails: the record stays, nothing is announced and the next sync tries again.
+  // Retention: active, edited and subfolder sessions stay where they are with video and context; nothing moves to .trash.
   f.states[notes[0]] = "retention"
-  try fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: trash.appendingPathComponent("assets").path)
-  await store.refresh(c)
-  try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: trash.appendingPathComponent("assets").path)
-  assert(
-    exists(a + ".md") && exists("assets/" + a + "-1.png") && SessionIndex.shared.cloud(notes[0], base: base) != nil
-      && f.retained.isEmpty && retentionNotices() == 0)
-  print("PASS: retention: failed move keeps the index record and files, no notice")
-  // Retention: active, edited and subfolder sessions go to .trash, a session from the trash stays, nothing is deleted.
   f.states[notes[1]] = "retention"
   f.states[notes[2]] = "retention"
   await store.refresh(c)
   assert(store.lastError == nil)
   assert(
-    !exists(a + ".md") && exists(".trash/" + a + " 2.md")
+    exists(a + ".md") && !exists(".trash/" + a + " 2.md")
       && (try? String(contentsOf: trash.appendingPathComponent(a + ".md"), encoding: .utf8)) == "cizí")
   assert(
     ["png", "context.json", "har", "mp4", "frames"].allSatisfy {
-      exists(".trash/assets/" + a + "-1 2." + $0) && !exists("assets/" + a + "-1." + $0)
+      exists("assets/" + a + "-1." + $0) && !exists(".trash/assets/" + a + "-1 2." + $0)
     } && (try? String(contentsOf: trash.appendingPathComponent("assets/" + a + "-1.png"), encoding: .utf8)) == "cizí")
-  assert(
-    (try! String(contentsOf: trash.appendingPathComponent(a + " 2.md"), encoding: .utf8)).contains(
-      "](<assets/" + a + "-1 2.png>)"))
   assert(exists(".trash/" + names[1] + ".md") && exists(".trash/assets/" + names[1] + "-1.png"))
   assert(
-    !fm.fileExists(atPath: sub.appendingPathComponent(names[2] + ".md").path)
-      && (try? String(contentsOf: trash.appendingPathComponent(names[2] + ".md"), encoding: .utf8)) == editedText
-      && exists(".trash/assets/" + names[2] + "-1.png"))
+    (try? String(contentsOf: sub.appendingPathComponent(names[2] + ".md"), encoding: .utf8)) == editedText
+      && !exists(".trash/" + names[2] + ".md") && exists("assets/" + names[2] + "-1.png"))
   assert([0, 1, 2].allSatisfy { SessionIndex.shared.cloud(notes[$0], base: base) == nil })
   assert(f.retained == ["Cloud"] && retentionNotices() == 1)
   AppLanguage.override = "en"
@@ -204,16 +192,17 @@ import AppKit
       "The cloud copy was deleted"))
   AppLanguage.override = "cs"
   print(
-    "PASS: retention: 404 reason retention moves active, edited and subfolder sessions with video and context to .trash, renames on name clash and rewrites links, keeps web-trashed files, notifies once"
+    "PASS: retention: 404 reason retention keeps active, edited and subfolder sessions with video and context in place, keeps web-trashed files, notifies once"
   )
-  // The next sync (even plain 404s) never deletes retention files in .trash.
+  // The next sync (even plain 404s) never deletes, moves or downloads the kept files again.
   for n in [0, 1, 2] { f.states[notes[n]] = "purged" }
   await store.refresh(c)
   await store.refresh(c)
   assert(
-    [a + " 2", names[1], names[2]].allSatisfy { exists(".trash/" + $0 + ".md") }
-      && exists(".trash/assets/" + a + "-1 2.png") && f.retained.count == 1)
-  print("PASS: retention: later syncs and trash cleanup skip retained .trash files")
+    exists(a + ".md") && exists("assets/" + a + "-1.png") && exists(".trash/" + names[1] + ".md")
+      && (try? String(contentsOf: sub.appendingPathComponent(names[2] + ".md"), encoding: .utf8)) == editedText
+      && f.retained.count == 1)
+  print("PASS: retention: later syncs and trash cleanup leave kept local files alone")
   // Content block: a session already in .trash stays there; nothing is deleted and one notice arrives.
   let blockedNotices = { store.notices.filter { $0.contains("není v cloudu dostupná") }.count }
   f.states[notes[5]] = "trashed"
@@ -308,7 +297,7 @@ import AppKit
   try await combinedRetentionTests(root.appendingPathComponent("combined"))
 }
 
-/// Combined file: blocks go to .trash as notes with images; an error in the middle of the loop does not stop the notices.
+/// Combined file: blocks are saved next to it as notes, images stay; an error in the middle of the loop does not stop the notices.
 @MainActor func combinedRetentionTests(_ root: URL) async throws {
   try fm.createDirectory(at: root, withIntermediateDirectories: true)
   let f = RetentionFixture(root: root, titles: ["První", "Druhá"], combined: true)
@@ -324,7 +313,7 @@ import AppKit
   let names = notes.indices.map(f.name)
   func exists(_ path: String) -> Bool { fm.fileExists(atPath: target.appendingPathComponent(path).path) }
   assert(exists("All.md") && names.allSatisfy { exists("assets/" + $0 + "-1.png") })
-  // The second check disconnects the account: the first session is moved and the notice arrives anyway.
+  // The second check disconnects the account: the first session is kept and the notice arrives anyway.
   for id in notes { f.states[id] = "retention" }
   f.swapAt = 2
   await store.refresh(c)
@@ -332,7 +321,7 @@ import AppKit
   assert(
     notes.filter { SessionIndex.shared.cloud($0, base: base) == nil }.count == 1 && f.retained == ["Cloud"]
       && store.notices.filter { $0.contains("předplatného") }.count == 1)
-  print("PASS: retention: error in the middle of the check loop still notifies about sessions already moved")
+  print("PASS: retention: error in the middle of the check loop still notifies about sessions already kept")
   f.current = c
   f.swapAt = nil
   await store.refresh(c)
@@ -340,15 +329,14 @@ import AppKit
   assert(
     notes.allSatisfy { SessionIndex.shared.cloud($0, base: base) == nil }
       && store.notices.filter { $0.contains("předplatného") }.count == 1)
+  await store.refresh(c)
   for name in names {
+    assert(exists(name + ".md") && exists("assets/" + name + "-1.png") && !exists(".trash/" + name + ".md"))
     assert(
-      exists(".trash/" + name + ".md") && exists(".trash/assets/" + name + "-1.png")
-        && !exists("assets/" + name + "-1.png"))
-    assert(
-      (try! String(contentsOf: target.appendingPathComponent(".trash/" + name + ".md"), encoding: .utf8)).contains(
+      (try! String(contentsOf: target.appendingPathComponent(name + ".md"), encoding: .utf8)).contains(
         "](<assets/" + name + "-1.png>)"))
   }
-  print("PASS: retention: combined folder blocks saved to .trash as notes with their images")
+  print("PASS: retention: combined folder blocks saved next to the combined file as notes, images stay in assets")
   // An unknown reason and a 404 without the envelope: the block in the combined file and the images stay.
   try fm.createDirectory(at: root.appendingPathComponent("keep"), withIntermediateDirectories: true)
   let g = RetentionFixture(root: root.appendingPathComponent("keep"), titles: ["Třetí", "Čtvrtá"], combined: true)

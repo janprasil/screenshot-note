@@ -452,7 +452,7 @@ extension CloudFolders {
     }
     index.remove(record)
   }
-  /// Retention deletion: files go to .trash even when edited and the record leaves the index.
+  /// Blocked content: files go to .trash even when edited and the record leaves the index.
   /// Trash cleanup (purge) works only with index records, so it will never delete these files.
   /// On a move error the record stays and the next sync tries again.
   func retain(_ record: SessionRecord, base: URL) -> Bool {
@@ -516,6 +516,31 @@ extension CloudFolders {
       }
     }
     // The move may have changed the record path; delete by ID and root.
+    index.remove(record)
+    if let id = UUID(uuidString: record.id), let current = index.cloud(id, base: base) { index.remove(current) }
+    return true
+  }
+  /// Retention deletion: the local copy stays where it is (local use without a plan keeps working) and the record leaves the index.
+  /// A block of a combined file is saved next to it as its own note, because the next rewrite of the combined file drops it.
+  /// On a write error the record stays and the next sync tries again.
+  func keepAfterRetention(_ record: SessionRecord, base: URL) -> Bool {
+    let index = SessionIndex.shared
+    if record.trashed != true, record.stem != nil {
+      guard let note = record.note, let stem = record.stem else { return false }
+      let home = imageHome(record, base: base)
+      let assets = home.appendingPathComponent("assets", isDirectory: true)
+      // Same body as the block in the combined file, so video and context links survive.
+      let body = cloudSessionBody(
+        note, images: record.images, contexts: diskContexts(record.images, assets: assets), assets: assets,
+        fallbackTitle: record.fallback.flatMap { $0.isEmpty ? nil : $0 })
+      let file = home.appendingPathComponent(
+        uniqueName(stem) { fm.fileExists(atPath: home.appendingPathComponent($0 + ".md").path) } + ".md")
+      guard
+        bestEffort(
+          "retention combined session write", { try Data(body.utf8).write(to: file, options: .withoutOverwriting) })
+      else { return false }
+      writeSessionTag(file, record.id)
+    }
     index.remove(record)
     if let id = UUID(uuidString: record.id), let current = index.cloud(id, base: base) { index.remove(current) }
     return true

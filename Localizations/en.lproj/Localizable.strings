@@ -197,7 +197,7 @@
 
 /* cloud: CloudFolders+DeletePropagation.swift, CloudFolders+Refresh.swift, CloudLibrary+Edits.swift and 8 more */
 "cloud.chooseFolderEllipsis" = "Choose folder…";
-"cloud.cloudCopyDeletedAfter" = "The cloud copy was deleted after the subscription ended; the local files are in the trash of folder %@ (.trash).";
+"cloud.cloudCopyDeletedAfter" = "The cloud copy was deleted after the subscription ended; the local files in folder %@ stay where they are. To keep working with them without a plan, choose “Use locally only”.";
 "cloud.onlyAddNewScreenshots" = "You can only add new screenshots to a cloud session. Existing screenshots can’t be edited, removed or reordered.";
 "cloud.previousAdditionSessionWaiting" = "A previous addition to this session is still waiting to upload. Try again once it finishes.";
 "cloud.sessionEditCouldntUploaded" = "The session edit couldn’t be uploaded: the session no longer exists in the cloud. The edit was set aside in the queue.";

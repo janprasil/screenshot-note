@@ -82,6 +82,7 @@ runSuite("--context-self-test", "Capture context test") { @MainActor in
   try elementMappingTests()
   try frozenScreensTests()
   try elementAnnotationTests()
+  try videoElementEditorTests()
   try curvedArrowTests()
   try textFitTests()
   try cloudAttachmentTests()

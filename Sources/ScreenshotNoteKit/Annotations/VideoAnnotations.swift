@@ -10,7 +10,8 @@ func videoOriginals(_ poster: URL) -> URL {
 
 /// Prepares the video and key frames with annotations in a temporary folder next to the item; does not change the item.
 /// Returns nil without annotations (commit then restores the original recording). Slow, called off the main thread.
-func prepareVideoAnnotations(poster: URL, overlay: CGImage?) throws -> URL? {
+/// `bound` annotations follow their page element frame by frame (ADR 0007); `overlay` is the same over the whole video.
+func prepareVideoAnnotations(poster: URL, overlay: CGImage?, bound: VideoBoundMarks? = nil) throws -> URL? {
   guard let overlay else { return nil }
   let sides = videoSidecars(poster)
   let originals = videoOriginals(poster)
@@ -22,11 +23,11 @@ func prepareVideoAnnotations(poster: URL, overlay: CGImage?) throws -> URL? {
   do {
     let source = clean ? originals.appendingPathComponent("video.mp4") : sides[0]
     let output = staging.appendingPathComponent("video.mp4")
-    try burnVideoOverlay(overlay, source: source, to: output)
+    try burnVideoOverlay(overlay, bound: bound, source: source, to: output)
     // The redrawn image can carry more data; over the cloud limit it is encoded again at a lower bitrate.
     if let size = try output.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > CloudAttachment.videoLimit {
       try burnVideoOverlay(
-        overlay, source: source, to: output,
+        overlay, bound: bound, source: source, to: output,
         bitrate: Int(Double(RecordingLimits.bitrate) * Double(CloudAttachment.videoLimit) * 0.85 / Double(size)))
     }
     for frame in readVideoInfo(sides[1])?.frames ?? [] {
@@ -44,6 +45,7 @@ func prepareVideoAnnotations(poster: URL, overlay: CGImage?) throws -> URL? {
       let rect = CGRect(x: 0, y: 0, width: image.width, height: image.height)
       context.draw(image, in: rect)
       context.draw(overlay, in: rect)
+      bound?.draw(in: context, width: image.width, height: image.height, at: Double(frame.ms))
       guard let burned = context.makeImage() else {
         throw NSError(
           domain: "ScreenshotNote", code: 46,
@@ -117,7 +119,10 @@ func commitVideoAnnotations(poster: URL, prepared: URL?) throws {
 }
 
 /// Redraws every frame with the transparent annotation image over the whole picture; same encoding as when recording.
-func burnVideoOverlay(_ overlay: CGImage, source: URL, to output: URL, bitrate: Int = RecordingLimits.bitrate) throws {
+/// `bound` annotations are drawn at their place at the frame's time (presentation time minus the first frame's).
+func burnVideoOverlay(
+  _ overlay: CGImage, bound: VideoBoundMarks? = nil, source: URL, to output: URL, bitrate: Int = RecordingLimits.bitrate
+) throws {
   func failure(_ error: Error? = nil) -> Error {
     error
       ?? NSError(
@@ -151,6 +156,7 @@ func burnVideoOverlay(_ overlay: CGImage, source: URL, to output: URL, bitrate: 
     throw failure(writer.error)
   }
   var started = false
+  var start = CMTime.zero
   do {
     while let sample = frames.copyNextSampleBuffer() {
       try autoreleasepool {
@@ -159,6 +165,7 @@ func burnVideoOverlay(_ overlay: CGImage, source: URL, to output: URL, bitrate: 
         if !started {
           writer.startSession(atSourceTime: time)
           started = true
+          start = time
         }
         CVPixelBufferLockBaseAddress(pixels, [])
         let context = CGContext(
@@ -168,6 +175,11 @@ func burnVideoOverlay(_ overlay: CGImage, source: URL, to output: URL, bitrate: 
           bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
         context?.draw(
           overlay, in: CGRect(x: 0, y: 0, width: CVPixelBufferGetWidth(pixels), height: CVPixelBufferGetHeight(pixels)))
+        if let context, let bound {
+          bound.draw(
+            in: context, width: CVPixelBufferGetWidth(pixels), height: CVPixelBufferGetHeight(pixels),
+            at: CMTimeSubtract(time, start).seconds * 1000)
+        }
         CVPixelBufferUnlockBaseAddress(pixels, [])
         guard context != nil else { throw failure() }
         // Writing is not real time: wait until the encoder takes the next frame.
@@ -204,6 +216,8 @@ final class VideoAnnotationPlayer: NSObject {
   let timeline = NSSlider(value: 0, minValue: 0, maxValue: 1, target: nil, action: nil)
   private let durationMs: Int
   private var timeObserver: Any?
+  /// Current time in ms while playing and after a seek (bound annotations follow it).
+  var onTime: ((Double) -> Void)?
   private var endObserver: NSObjectProtocol?
   init(source: URL, durationMs: Int) {
     player = AVPlayer(url: source)
@@ -226,7 +240,8 @@ final class VideoAnnotationPlayer: NSObject {
     timeline.isContinuous = true
     timeline.toolTip = L("annotations.video.videoPosition")
     timeline.setAccessibilityLabel(timeline.toolTip)
-    timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 10), queue: .main) {
+    // 30 updates a second: bound annotations move smoothly with the picture.
+    timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 30), queue: .main) {
       [weak self] time in self?.update(time)
     }
     endObserver = NotificationCenter.default.addObserver(
@@ -251,6 +266,7 @@ final class VideoAnnotationPlayer: NSObject {
   private func update(_ time: CMTime) {
     guard time.isNumeric else { return }
     timeline.doubleValue = min(1, max(0, time.seconds * 1000 / Double(durationMs)))
+    onTime?(time.seconds * 1000)
   }
   private func updateButton() {
     playButton.image = NSImage(systemSymbolName: playing ? "pause.fill" : "play.fill", accessibilityDescription: nil)

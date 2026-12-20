@@ -54,6 +54,19 @@ final class DrawingView: NSView, NSTextViewDelegate {
   var closingText = false
   var transformDrag: AnnotationTransformDrag?
   var elementMap: [ElementTarget] = []
+  /// Video with an element sidecar: the Element tool picks from it and bound annotations follow it (ADR 0007).
+  var videoElements: VideoElementTrack? {
+    didSet { updateVideoElements() }
+  }
+  /// Current video time in ms.
+  var videoTime: Double = 0 {
+    didSet { updateVideoElements() }
+  }
+  func updateVideoElements() {
+    guard let videoElements else { return }
+    elementMap = videoElements.targets(at: videoTime, imageSize: image.size)
+    needsDisplay = true
+  }
   var hoverElement: Int?
   var activeElement: ActiveElement?
   var firstElementNumber = 1
@@ -212,9 +225,10 @@ final class DrawingView: NSView, NSTextViewDelegate {
     t.translateX(by: -viewport.minX, yBy: -viewport.minY)
     t.concat()
     if drawsImage { image.draw(in: NSRect(origin: .zero, size: image.size)) }
-    for (i, mark) in marks.enumerated() { if i != editingIndex { paint(mark) } }
+    for (i, mark) in marks.enumerated() { if i != editingIndex, let mark = placed(mark) { paint(mark) } }
     if let mark = pending { paint(mark) }
-    if let i = hoverBadge, marks.indices.contains(i) { paintBadgeHalo(marks[i]) }
+    if let i = hoverBadge, marks.indices.contains(i), let mark = placed(marks[i]) { paintBadgeHalo(mark) }
+    drawVideoElementDebug()
     NSGraphicsContext.restoreGraphicsState()
     drawElementHover()
     drawSelectionHandles()
@@ -228,7 +242,7 @@ final class DrawingView: NSView, NSTextViewDelegate {
   func hit(_ p: NSPoint) -> Int? {
     let tolerance = max(6 / scale, 3)
     return marks.indices.reversed().first { index in
-      let mark = marks[index]
+      guard let mark = placed(marks[index]) else { return false }
       let r = mark.bounds
       let p = mark.unrotatedPoint(p)
       if mark.tool == .text { return r.insetBy(dx: -tolerance, dy: -tolerance).contains(p) }
@@ -546,6 +560,7 @@ final class DrawingView: NSView, NSTextViewDelegate {
     changed?()
   }
   /// Only the annotations on a transparent background at the image size; nil without annotations.
+  /// Bound video annotations are left out: the burn draws them per frame (`videoBoundMarks`).
   func overlay() -> CGImage? {
     guard !marks.isEmpty,
       let rep = NSBitmapImageRep(
@@ -555,7 +570,7 @@ final class DrawingView: NSView, NSTextViewDelegate {
     else { return nil }
     NSGraphicsContext.saveGraphicsState()
     NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-    for mark in marks { paint(mark) }
+    for mark in marks where !isBound(mark) { paint(mark) }
     NSGraphicsContext.restoreGraphicsState()
     return rep.cgImage
   }
@@ -569,7 +584,8 @@ final class DrawingView: NSView, NSTextViewDelegate {
     t.translateX(by: -viewport.minX, yBy: -viewport.minY)
     t.concat()
     image.draw(in: NSRect(origin: .zero, size: image.size))
-    for mark in marks { paint(mark) }
+    // A video poster is the first frame: bound annotations at time 0.
+    for mark in marks { if let mark = placed(mark, at: 0) { paint(mark) } }
     NSGraphicsContext.restoreGraphicsState()
     rep.size = NSSize(width: viewport.width / density, height: viewport.height / density)
     return rep.representation(using: .png, properties: [:])

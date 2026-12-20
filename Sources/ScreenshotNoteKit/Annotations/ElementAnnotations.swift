@@ -9,6 +9,8 @@ struct ElementInfo: Codable, Equatable {
   var tag: String
   var name: String
   var text: String
+  /// Video only: key of the element in the `elements.json` sidecar; the annotation follows it (ADR 0007).
+  var key: String? = nil
 }
 /// Selection in progress: the annotation, the current element, the element under the first click and whether the description is confirmed.
 struct ActiveElement {
@@ -56,6 +58,8 @@ struct ElementTarget: Equatable {
   var text: String
   var depth: Int
   var rect: NSRect
+  /// Sidecar key of a video element.
+  var key: String? = nil
 }
 
 func elementTargets(_ mapped: [MappedElement], imageHeight: CGFloat) -> [ElementTarget] {
@@ -185,10 +189,16 @@ func areaMarker(_ mark: Mark, crop: NSRect) -> String {
     format: " <!-- sn:area %.4f,%.4f,%.4f,%.4f -->", (rect.minX - crop.minX) / crop.width,
     (crop.maxY - rect.maxY) / crop.height, rect.width / crop.width, rect.height / crop.height)
 }
-/// Text without the hidden annotation positions; the export must match the web (stripAreas).
+/// Hidden element key of a bound video annotation, right after `sn:area` (ADR 0007); the web follows the element with it.
+func trackMarker(_ mark: Mark) -> String {
+  guard let key = mark.element?.key, VideoElementTrack.isKey(key) else { return "" }
+  return " <!-- sn:track \(key) -->"
+}
+/// Text without the hidden annotation positions and element keys; the export must match the web (stripAreas).
 func stripAreas(_ text: String) -> String {
-  guard text.contains("<!-- sn:area") else { return text }
+  guard text.contains("<!-- sn:") else { return text }
   return text.replacingOccurrences(of: " ?<!-- sn:area [0-9.,]{1,60} -->", with: "", options: .regularExpression)
+    .replacingOccurrences(of: " ?<!-- sn:track e[1-9][0-9]{0,5} -->", with: "", options: .regularExpression)
 }
 /// Lines `- **[1] Element** `selector` „name“: description` and `- **[2] Rectangle**: comment` sorted by number; leaves out annotations outside the crop.
 /// With `areas` every line gets the annotation's hidden position (cloud).
@@ -213,7 +223,8 @@ func elementMarkdownLines(_ marks: [Mark], crop: NSRect?, pageData: Bool = true,
     }
     let label = flattened(info.name.isEmpty ? info.text : info.name, limit: 80)
     let note = safeNote(mark.text)
-    var line = "- **[\(info.number)] Element**" + (areas && crop != nil ? areaMarker(mark, crop: crop!) : "")
+    let area = areas && crop != nil ? areaMarker(mark, crop: crop!) : ""
+    var line = "- **[\(info.number)] Element**" + area + (area.isEmpty ? "" : trackMarker(mark))
     if pageData, !selector.isEmpty { line += " " + codeSpan(selector) }
     if pageData, !label.isEmpty { line += " „" + escapedMarkdown(label) + "“" }
     if !note.isEmpty { line += ": " + note }
@@ -276,7 +287,7 @@ extension DrawingView: NSTextFieldDelegate {
       tool: .element, points: [target.rect.origin, NSPoint(x: target.rect.maxX, y: target.rect.maxY)], color: color,
       width: max(2, min(thickness, 6)), text: "", bold: false, italic: false, underline: false, fontSize: fontSize)
     mark.element = ElementInfo(
-      number: number, selector: target.selector, tag: target.tag, name: target.name, text: target.text)
+      number: number, selector: target.selector, tag: target.tag, name: target.name, text: target.text, key: target.key)
     return mark
   }
   func renumberElements() {
@@ -484,35 +495,9 @@ extension DrawingView: NSTextFieldDelegate {
     needsDisplay = true
     changed?()
   }
-  /// Dashed rectangle and number badge; both stay inside the crop.
-  func paintElement(_ mark: Mark) {
-    let rect = mark.bounds.intersection(viewport)
-    guard !rect.isNull else { return }
-    let path = NSBezierPath(rect: rect.insetBy(dx: mark.width / 2, dy: mark.width / 2))
-    path.lineWidth = mark.width
-    path.setLineDash([mark.width * 3, mark.width * 2], count: 2, phase: 0)
-    mark.color.setStroke()
-    path.stroke()
-    guard let number = mark.element?.number else { return }
-    paintBadge(number, at: NSPoint(x: rect.minX, y: rect.maxY), mark: mark)
-  }
-  /// Round badge with the annotation number, always fully inside the crop.
+  func paintElement(_ mark: Mark) { drawElementMark(mark, viewport: viewport) }
   func paintBadge(_ number: Int, at anchor: NSPoint, mark: Mark) {
-    let size = badgeSize(mark)
-    let x = max(viewport.minX + size / 2, min(viewport.maxX - size / 2, anchor.x))
-    let y = max(viewport.minY + size / 2, min(viewport.maxY - size / 2, anchor.y))
-    let badge = NSRect(x: x - size / 2, y: y - size / 2, width: size, height: size)
-    let ring = NSBezierPath(ovalIn: badge.insetBy(dx: -size * 0.08, dy: -size * 0.08))
-    NSColor.white.setFill()
-    ring.fill()
-    mark.color.setFill()
-    NSBezierPath(ovalIn: badge).fill()
-    let label = "\(number)" as NSString
-    let attributes: [NSAttributedString.Key: Any] = [
-      .font: NSFont.systemFont(ofSize: size * 0.55, weight: .bold), .foregroundColor: NSColor.white,
-    ]
-    let text = label.size(withAttributes: attributes)
-    label.draw(at: NSPoint(x: badge.midX - text.width / 2, y: badge.midY - text.height / 2), withAttributes: attributes)
+    drawBadge(number, at: anchor, mark: mark, viewport: viewport)
   }
   /// Center and size of the circled number in image coordinates (same as paintBadge, before rotation).
   func badgeCircle(_ mark: Mark) -> (center: NSPoint, size: CGFloat)? {
@@ -535,10 +520,10 @@ extension DrawingView: NSTextFieldDelegate {
   /// Annotation whose circled number is under the point (topmost first); only visible numbers inside the crop.
   func badgeHit(_ p: NSPoint) -> Int? {
     return marks.indices.reversed().first { i in
-      guard i != editingIndex, let circle = badgeCircle(marks[i]),
-        viewport.contains(marks[i].rotatedPoint(circle.center))
+      guard i != editingIndex, let mark = placed(marks[i]), let circle = badgeCircle(mark),
+        viewport.contains(mark.rotatedPoint(circle.center))
       else { return false }
-      let local = marks[i].unrotatedPoint(p)
+      let local = mark.unrotatedPoint(p)
       return hypot(local.x - circle.center.x, local.y - circle.center.y) <= circle.size / 2
     }
   }
@@ -616,4 +601,40 @@ extension DrawingView: NSTextFieldDelegate {
     NSBezierPath(roundedRect: background, xRadius: 4, yRadius: 4).fill()
     title.draw(at: NSPoint(x: origin.x + 4, y: origin.y + 2), withAttributes: attributes)
   }
+}
+
+// Drawing shared by the canvas and the video burn, which runs off the main thread.
+
+/// Dashed rectangle and number badge; both stay inside the crop.
+func drawElementMark(_ mark: Mark, viewport: NSRect) {
+  let rect = mark.bounds.intersection(viewport)
+  guard !rect.isNull else { return }
+  let path = NSBezierPath(rect: rect.insetBy(dx: mark.width / 2, dy: mark.width / 2))
+  path.lineWidth = mark.width
+  path.setLineDash([mark.width * 3, mark.width * 2], count: 2, phase: 0)
+  mark.color.setStroke()
+  path.stroke()
+  guard let number = mark.element?.number else { return }
+  drawBadge(number, at: NSPoint(x: rect.minX, y: rect.maxY), mark: mark, viewport: viewport)
+}
+func badgeDiameter(_ mark: Mark, viewport: NSRect) -> CGFloat {
+  max(24, mark.width * 6, round(min(viewport.width, viewport.height) * 0.03))
+}
+/// Round badge with the annotation number, always fully inside the crop.
+func drawBadge(_ number: Int, at anchor: NSPoint, mark: Mark, viewport: NSRect) {
+  let size = badgeDiameter(mark, viewport: viewport)
+  let x = max(viewport.minX + size / 2, min(viewport.maxX - size / 2, anchor.x))
+  let y = max(viewport.minY + size / 2, min(viewport.maxY - size / 2, anchor.y))
+  let badge = NSRect(x: x - size / 2, y: y - size / 2, width: size, height: size)
+  let ring = NSBezierPath(ovalIn: badge.insetBy(dx: -size * 0.08, dy: -size * 0.08))
+  NSColor.white.setFill()
+  ring.fill()
+  mark.color.setFill()
+  NSBezierPath(ovalIn: badge).fill()
+  let label = "\(number)" as NSString
+  let attributes: [NSAttributedString.Key: Any] = [
+    .font: NSFont.systemFont(ofSize: size * 0.55, weight: .bold), .foregroundColor: NSColor.white,
+  ]
+  let text = label.size(withAttributes: attributes)
+  label.draw(at: NSPoint(x: badge.midX - text.width / 2, y: badge.midY - text.height / 2), withAttributes: attributes)
 }

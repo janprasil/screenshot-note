@@ -1086,3 +1086,5 @@
 "Selects an area of the screen and adds the screenshot to the current session, or saves it right away as a new session. The folder applies only to a new session, the heading only to a session without one." = "Vybere oblast obrazovky a přidá snímek do rozpracované relace, nebo ho hned uloží jako novou relaci. Složka platí jen pro novou relaci, nadpis jen pro relaci bez nadpisu.";
 "Start immediately" = "Spustit hned";
 "Title" = "Nadpis";
+"session.previous.localOnly" = "Jen na tomto Macu";
+"session.previous.keptLocallyAfterPlan" = "Cloudová kopie této relace byla smazána po konci předplatného. Změny se ukládají jen na tomto Macu a nenahrávají se ani po obnovení tarifu.";

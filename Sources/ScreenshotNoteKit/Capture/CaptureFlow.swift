@@ -729,7 +729,9 @@ extension AppDelegate {
         draft.topic = fixed
         view.draft.topic = fixed
       }
-      let upload = result == 2 && draft.topic?.savesToCloud == true
+      // A session the cloud deleted after the plan ended stays local: it is extended on disk and never uploaded.
+      let retained = draft.remote == nil && SessionIndex.shared.isRetained(draft.previous)
+      let upload = result == 2 && draft.topic?.savesToCloud == true && !retained
       let cloudFolder = draft.topic?.cloudFolderID != nil
       // A cloud folder is written only through downloading, also when adding to a saved session.
       let cloudOnly = upload && (cloudFolder || (draft.topic?.savesLocally == false && draft.previous == nil))
@@ -793,13 +795,14 @@ extension AppDelegate {
   }
   /// Delete of the saved session in the window: a local folder cuts it out of its file, a cloud session goes to the web Trash.
   /// Hidden for someone else's session in a team folder; the server refuses it there anyway.
+  /// A session kept after a retention deletion is local now and is deleted on disk (also in a team folder).
   func deletion(for draft: Draft) -> (info: String, run: () async throws -> Void)? {
     guard let previous = draft.previous, let topic = draft.topic else { return nil }
     let cloudID: UUID?
     if let remote = draft.remote {
       guard remote.mayChange else { return nil }
       cloudID = previous.session.flatMap { UUID(uuidString: $0) }
-    } else if topic.cloudFolderID != nil {
+    } else if topic.cloudFolderID != nil, !SessionIndex.shared.isRetained(previous) {
       cloudID = CloudFolders.shared.serverImages(for: previous, topic: topic).map(\.0).flatMap {
         CloudFolders.shared.mayChange($0, topic: topic) ? $0 : nil
       }

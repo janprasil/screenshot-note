@@ -103,7 +103,7 @@ PASS: AI title folder setting round-trip: legacy server hidden, off by default, 
 PASS: AI title library limit decoding: old payload, personal and team quota text, reset date, zero limit unavailable, toggle rule
 PASS: retention: 404 not_found with omitted reason still purges .trash as before, no retention notice
 PASS: retention: 404 with unknown reason or without API envelope keeps local files and index records
-PASS: retention: 404 reason retention keeps active, edited and subfolder sessions with video and context in place, keeps web-trashed files, notifies once
+PASS: retention: 404 reason retention keeps active, edited and subfolder sessions with video and context in place, keeps web-trashed files, marks them local, notifies once
 PASS: retention: later syncs and trash cleanup leave kept local files alone
 PASS: retention: restore answered by a 404 without API envelope keeps the index record for a retry
 PASS: retention: restore answered by a 404 with an unknown reason keeps the index record for a retry

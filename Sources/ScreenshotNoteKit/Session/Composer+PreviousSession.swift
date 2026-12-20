@@ -20,6 +20,11 @@ extension Composer {
     sessionLink.title =
       loadedSession?.title ?? draft.remote?.title ?? L("common.newSession")
     sessionLink.toolTip = sessionLink.title
+    // The cloud deleted this session after the plan ended: say that saving stays on this Mac.
+    if SessionIndex.shared.isRetained(draft.previous) {
+      sessionLink.title += " · " + L("session.previous.localOnly")
+      sessionLink.toolTip = L("session.previous.keptLocallyAfterPlan")
+    }
     // A session from a temporary folder (link from the web) stays its own session; no other one on the Mac can be picked.
     sessionLink.isEnabled = draft.topic?.savesLocally != false && draft.remote == nil
     topicLink.isEnabled = draft.previous == nil

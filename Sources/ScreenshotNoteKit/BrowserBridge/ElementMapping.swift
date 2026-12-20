@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 // Exact screenshot region and conversion of the extension's element map to image pixels (PROTOCOL.md, Element mapping).
 
 // Values from the extension are bounded so the math cannot overflow to infinity.
-private func number(_ value: Any?) -> CGFloat? {
+func number(_ value: Any?) -> CGFloat? {
   (value as? NSNumber).map { CGFloat($0.doubleValue) }.flatMap { $0.isFinite && abs($0) <= 1e6 ? $0 : nil }
 }
 private func rectValue(_ value: Any?) -> CGRect? {
@@ -122,14 +122,17 @@ struct DisplayCaptureTarget {
       let width = number(properties[kCGImagePropertyPixelWidth]),
       let height = number(properties[kCGImagePropertyPixelHeight])
     else { return nil }
-    let browserScale = window.flatMap { window in
-      CaptureGeometry.dominant(
-        window, displays: activeDisplays().compactMap { id in screenScale(id).map { (CGDisplayBounds(id), $0) } })
-    }
+    let browserScale = window.flatMap(browserDisplayScale)
     return .display(
       bounds: CGDisplayBounds(id), backingScale: screenScale(id) ?? 0, pixelSize: CGSize(width: width, height: height),
       browserScale: browserScale, window: window, webAreas: webAreas)
   }
+}
+
+/// Scale of the display holding most of the window; the page's devicePixelRatio follows it.
+func browserDisplayScale(_ window: CGRect) -> CGFloat? {
+  CaptureGeometry.dominant(
+    window, displays: activeDisplays().compactMap { id in screenScale(id).map { (CGDisplayBounds(id), $0) } })
 }
 
 /// Page content candidates (AXWebArea with a web URL) in the window with the given bounds; empty without Accessibility permission.
@@ -239,30 +242,44 @@ func pageContentFrame(_ geometry: [String: Any], capture: CaptureGeometry) -> (f
   )
 }
 
-/// Elements in image pixels. Skips elements outside the viewport or region, clips overflow.
-func mapElements(_ context: [String: Any], capture: CaptureGeometry) -> [MappedElement] {
-  guard let geometry = (context["page"] as? [String: Any])?["geometry"] as? [String: Any],
-    let content = pageContentFrame(geometry, capture: capture)
-  else { return [] }
-  let viewport = geometry["visualViewport"] as? [String: Any]
-  let pinch = number(viewport?["scale"]).flatMap { $0 > 0 ? $0 : nil } ?? 1
-  let offsetX = number(viewport?["offsetLeft"]) ?? 0
-  let offsetY = number(viewport?["offsetTop"]) ?? 0
-  let visible = content.frame.intersection(capture.rect)
-  guard !visible.isNull else { return [] }
-  var result: [MappedElement] = []
-  for (index, element) in ((context["elements"] as? [[String: Any]]) ?? []).enumerated() {
-    guard let css = rectValue(element["rect"]), css.width > 0, css.height > 0 else { continue }
-    let scale = pinch * content.zoom
+/// Viewport CSS pixels → image pixels for one page geometry (PROTOCOL.md, Element mapping); nil when the page position is unknown.
+struct ElementProjection {
+  let content: CGRect, zoom: CGFloat, pinch: CGFloat, offset: CGPoint, visible: CGRect, capture: CaptureGeometry
+  init?(geometry: [String: Any], capture: CaptureGeometry) {
+    guard let content = pageContentFrame(geometry, capture: capture) else { return nil }
+    let viewport = geometry["visualViewport"] as? [String: Any]
+    pinch = number(viewport?["scale"]).flatMap { $0 > 0 ? $0 : nil } ?? 1
+    offset = CGPoint(x: number(viewport?["offsetLeft"]) ?? 0, y: number(viewport?["offsetTop"]) ?? 0)
+    visible = content.frame.intersection(capture.rect)
+    guard !visible.isNull else { return nil }
+    self.content = content.frame
+    zoom = content.zoom
+    self.capture = capture
+  }
+  /// Rect in viewport CSS pixels clipped to the visible page in the region, in image pixels; nil below `minimum` points.
+  func pixels(_ css: CGRect, minimum: CGFloat = 0.5) -> CGRect? {
+    let scale = pinch * zoom
     let screen = CGRect(
-      x: content.frame.minX + (css.minX - offsetX) * scale, y: content.frame.minY + (css.minY - offsetY) * scale,
+      x: content.minX + (css.minX - offset.x) * scale, y: content.minY + (css.minY - offset.y) * scale,
       width: css.width * scale, height: css.height * scale
     ).intersection(visible)
-    guard !screen.isNull, screen.width >= 0.5, screen.height >= 0.5 else { continue }
-    let pixels = CGRect(
+    guard !screen.isNull, screen.width >= minimum, screen.height >= minimum else { return nil }
+    return CGRect(
       x: (screen.minX - capture.rect.minX) * capture.imageScale,
       y: (screen.minY - capture.rect.minY) * capture.imageScale, width: screen.width * capture.imageScale,
       height: screen.height * capture.imageScale)
+  }
+}
+
+/// Elements in image pixels. Skips elements outside the viewport or region, clips overflow.
+func mapElements(_ context: [String: Any], capture: CaptureGeometry) -> [MappedElement] {
+  guard let geometry = (context["page"] as? [String: Any])?["geometry"] as? [String: Any],
+    let projection = ElementProjection(geometry: geometry, capture: capture)
+  else { return [] }
+  var result: [MappedElement] = []
+  for (index, element) in ((context["elements"] as? [[String: Any]]) ?? []).enumerated() {
+    guard let css = rectValue(element["rect"]), css.width > 0, css.height > 0, let pixels = projection.pixels(css)
+    else { continue }
     func string(_ key: String) -> String { String((element[key] as? String ?? "").prefix(2000)) }
     result.append(
       MappedElement(

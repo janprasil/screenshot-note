@@ -142,7 +142,7 @@ import VideoToolbox
   try storeRecording(
     RecordingResult(
       video: movie, durationMs: 4200, width: 8, height: 6, poster: image, frames: [(0, image), (2100, image)],
-      startedAt: Date(timeIntervalSince1970: 1_800_000_000.25)), poster: poster)
+      startedAt: Date(timeIntervalSince1970: 1_800_000_000.25), elements: Data("{}".utf8)), poster: poster)
   let sides = videoSidecars(poster)
   assert(
     fm.fileExists(atPath: poster.path) && fm.fileExists(atPath: sides[0].path) && !fm.fileExists(atPath: movie.path))
@@ -156,6 +156,10 @@ import VideoToolbox
     VideoInfo.self, from: Data("{\"durationMs\":1,\"width\":1,\"height\":1,\"frames\":[]}".utf8))
   assert(legacyInfo.startedAtMs == nil)
   assert(fm.fileExists(atPath: sides[1].appendingPathComponent("2.png").path))
+  // The element track (ADR 0007) lies next to the poster, readable only by the owner.
+  assert(
+    sides[2].lastPathComponent == "A.png.elements.json"
+      && (try? fm.attributesOfItem(atPath: sides[2].path)[.posixPermissions] as? Int) == 0o600)
   // Copying and removing an item take the video with it.
   let copy = root.appendingPathComponent("B.png")
   try fm.copyItem(at: poster, to: copy)
@@ -171,7 +175,7 @@ import VideoToolbox
   let assets = root.appendingPathComponent("assets", isDirectory: true)
   try fm.createDirectory(at: assets, withIntermediateDirectories: true)
   let files = assetVideoFiles(assets, "S-1.png")
-  assert(files.map(\.lastPathComponent) == ["S-1.mp4", "S-1.frames"])
+  assert(files.map(\.lastPathComponent) == ["S-1.mp4", "S-1.frames", "S-1.elements.json"])
   try Data([1]).write(to: files[0])
   try fm.createDirectory(at: files[1], withIntermediateDirectories: true)
   try infoJSON.write(to: files[1].appendingPathComponent("video.json"))

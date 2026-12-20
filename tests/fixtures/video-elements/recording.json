@@ -1,0 +1,11 @@
+{
+  "comment": "Mac side of the recording for the mapping test: region in global points (origin top left), video pixels, countdown offset and the browser window over video time.",
+  "video": { "width": 1500, "height": 1200, "durationMs": 4000 },
+  "region": { "x": 100, "y": 50, "width": 1000, "height": 800 },
+  "browserScale": 2,
+  "startOffsetMs": 3000,
+  "windows": [
+    { "t": 0, "rect": { "x": 100, "y": 50, "width": 1000, "height": 800 } },
+    { "t": 2000, "rect": { "x": 120, "y": 50, "width": 1000, "height": 800 } }
+  ]
+}

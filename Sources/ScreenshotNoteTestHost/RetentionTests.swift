@@ -313,7 +313,7 @@ import AppKit
   let names = notes.indices.map(f.name)
   func exists(_ path: String) -> Bool { fm.fileExists(atPath: target.appendingPathComponent(path).path) }
   assert(exists("All.md") && names.allSatisfy { exists("assets/" + $0 + "-1.png") })
-  // The second check disconnects the account: the first session is moved and the notice arrives anyway.
+  // The second check disconnects the account: the first session is kept and the notice arrives anyway.
   for id in notes { f.states[id] = "retention" }
   f.swapAt = 2
   await store.refresh(c)
@@ -321,7 +321,7 @@ import AppKit
   assert(
     notes.filter { SessionIndex.shared.cloud($0, base: base) == nil }.count == 1 && f.retained == ["Cloud"]
       && store.notices.filter { $0.contains("předplatného") }.count == 1)
-  print("PASS: retention: error in the middle of the check loop still notifies about sessions already moved")
+  print("PASS: retention: error in the middle of the check loop still notifies about sessions already kept")
   f.current = c
   f.swapAt = nil
   await store.refresh(c)

@@ -104,12 +104,6 @@ func cloudAttachmentAllowed(_ directory: URL, index: Int, folder: UUID?) -> Bool
 struct CloudAttachment: Codable, Equatable {
   static let limit = 16 * 1024 * 1024, videoLimit = 16 * 1024 * 1024, frameLimit = 4 * 1024 * 1024,
     elementsLimit = 8 * 1024 * 1024
-  /// Element positions of a video (ADR 0007): `<poster>.elements.json` next to `<poster>.mp4`.
-  static func elementsFile(poster: URL) -> URL { poster.appendingPathExtension("elements.json") }
-  /// The same file in assets/: `<name>.elements.json` next to `<name>.mp4`.
-  static func assetElementsFile(_ assets: URL, _ image: String) -> URL {
-    assets.appendingPathComponent((image as NSString).deletingPathExtension + ".elements.json")
-  }
   let index: Int
   let kind: String
   let bytes: Int
@@ -315,8 +309,7 @@ extension CloudLibrary {
         // A sidecar over the limit or unreadable is skipped; the video is saved without it.
         if let policy, policy.includeElements,
           let raw = try? boundedData(
-            CloudAttachment.elementsFile(poster: root.appendingPathComponent(filename)),
-            max: CloudAttachment.elementsLimit),
+            video[2], max: CloudAttachment.elementsLimit),
           let side = policy.includeElementText ? raw : elementsWithoutText(raw)
         {
           let item = CloudAttachment(

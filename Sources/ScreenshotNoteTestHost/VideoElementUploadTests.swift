@@ -9,9 +9,6 @@ import Foundation
   assert(
     item.filename == "2.elements.json" && item.contentType == "application/json"
       && item.sizeLimit == 8 * 1024 * 1024 && !item.isContext && CloudAttachment.validKind("elements"))
-  assert(
-    CloudAttachment.elementsFile(poster: URL(fileURLWithPath: "/x/A.png")).path == "/x/A.png.elements.json"
-      && CloudAttachment.assetElementsFile(URL(fileURLWithPath: "/a"), "A.png").path == "/a/A.elements.json")
   // Any client rejection skips the sidecar; sign-in, timeout, rate limit and server errors retry.
   let rows: [(Int, OutboxDisposition)] = [
     (400, .skip), (403, .skip), (404, .skip), (409, .skip), (413, .skip), (422, .skip), (401, .retry), (408, .retry),
@@ -95,7 +92,7 @@ import Foundation
     try fm.createDirectory(at: sides[1], withIntermediateDirectories: true)
     try JSONEncoder().encode(VideoInfo(durationMs: 1000, width: 8, height: 6, frames: [])).write(
       to: sides[1].appendingPathComponent("video.json"))
-    if let elements { try elements.write(to: CloudAttachment.elementsFile(poster: poster)) }
+    if let elements { try elements.write(to: videoSidecars(poster)[2]) }
   }
   func upload(_ name: String) async throws -> CloudLibrary {
     puts = [:]
@@ -174,4 +171,29 @@ import Foundation
   _ = try CloudFolders.shared.writeContextAttachments([:], names: ["A.png"], assets: assets, previous: written)
   assert(!fm.fileExists(atPath: local.path))
   print("PASS: elements sidecar downloads to assets/<name>.elements.json and goes away with the cloud copy")
+
+  // Local export: the sidecar goes to assets/ only with the page context, by the same element policy as the upload.
+  func exported(_ name: String, policy: ContextPolicy, context: Bool) throws -> Data? {
+    try video(name, elements: sidecar)
+    try Data("{}".utf8).write(to: contextSidecars(shots.appendingPathComponent(name))[0])
+    let dest = root.appendingPathComponent("local-" + name)
+    var local = Topic(id: "local", name: "L", detail: "", folder: dest.path, combined: false, combinedFile: "N.md")
+    local.contextPolicy = policy
+    try finish(
+      Draft(
+        images: [name], comment: "", title: "Local", topic: local,
+        contexts: context ? [name: name + ".context.json"] : nil), root: shots, dest: dest)
+    let out = dest.appendingPathComponent("assets")
+    let files = try fm.contentsOfDirectory(atPath: out.path).filter { $0.hasSuffix(".elements.json") }
+    assert(files.count <= 1 && files.allSatisfy { $0.hasSuffix("-1.elements.json") }, "\(files)")
+    return files.first.flatMap { try? Data(contentsOf: out.appendingPathComponent($0)) }
+  }
+  let full = try exported("L1.png", policy: ContextPolicy(), context: true)
+  assert(full == sidecar, "\(String(describing: full))")
+  let plain = try exported("L2.png", policy: noText, context: true).map(json)
+  assert((plain?["elements"] as? [String: [String: String]]) == ["e1": ["tag": "a"]], "\(String(describing: plain))")
+  let withoutElements = try exported("L3.png", policy: noElements, context: true)
+  let withoutContext = try exported("L4.png", policy: ContextPolicy(), context: false)
+  assert(withoutElements == nil && withoutContext == nil)
+  print("PASS: elements sidecar exports to assets/ with the page context, without texts or elements by folder policy")
 }

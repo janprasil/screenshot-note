@@ -220,10 +220,10 @@ extension CloudFolders {
           } + "." + ext
         let sources =
           [sourceAssets.appendingPathComponent(image)] + assetContextFiles(sourceAssets, image)
-          + cloudAssetVideoFiles(sourceAssets, image)
+          + assetVideoFiles(sourceAssets, image)
         let targets =
           [targetAssets.appendingPathComponent(name)] + assetContextFiles(targetAssets, name)
-          + cloudAssetVideoFiles(targetAssets, name)
+          + assetVideoFiles(targetAssets, name)
         // An image that did not move keeps its name; only one that really reached the target gets a new name.
         bestEffort("relocate assets directory") {
           try fm.createDirectory(at: targetAssets, withIntermediateDirectories: true)

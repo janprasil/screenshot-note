@@ -124,9 +124,9 @@ import AppKit
   defer { try? fm.removeItem(at: root) }
   let poster = root.appendingPathComponent("item.png")
   try check(VideoElementTrack.load(poster: poster) == nil, "missing sidecar")
-  try Data("{".utf8).write(to: poster.appendingPathExtension("elements.json"))
+  try Data("{".utf8).write(to: videoSidecars(poster)[2])
   try check(VideoElementTrack.load(poster: poster) == nil, "broken sidecar")
-  try sidecar.write(to: poster.appendingPathExtension("elements.json"))
+  try sidecar.write(to: videoSidecars(poster)[2])
   try check(VideoElementTrack.load(poster: poster) != nil, "valid sidecar loads")
   print(
     "PASS: video element sidecar validation rejects limits, unknown keys, decreasing time and rects outside the video")

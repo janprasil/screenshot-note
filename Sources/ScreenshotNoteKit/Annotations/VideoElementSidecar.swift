@@ -53,7 +53,7 @@ struct VideoElementTrack {
 
   /// Sidecar next to the video; missing or invalid = nil (the video editor then works as without it).
   static func load(poster: URL) -> VideoElementTrack? {
-    guard let data = try? boundedData(poster.appendingPathExtension("elements.json"), max: maxBytes) else { return nil }
+    guard let data = try? boundedData(videoSidecars(poster)[2], max: maxBytes) else { return nil }
     return try? VideoElementTrack(data: data)
   }
 

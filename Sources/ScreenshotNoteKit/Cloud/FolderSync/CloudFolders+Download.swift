@@ -319,7 +319,7 @@ extension CloudFolders {
       }
       // Video and context only for newly written images; local files of an edited session are neither changed nor deleted.
       let videoFree = { (position: Int) -> Bool in
-        !cloudAssetVideoFiles(folderAssets, links[position - 1]).contains { fm.fileExists(atPath: $0.path) }
+        !assetVideoFiles(folderAssets, links[position - 1]).contains { fm.fileExists(atPath: $0.path) }
           && !assetContextFiles(folderAssets, links[position - 1]).contains { fm.fileExists(atPath: $0.path) }
       }
       fresh = fresh.filter { videoFree($0.key) }

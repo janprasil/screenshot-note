@@ -236,7 +236,7 @@ extension CloudLibrary {
           fm.fileExists(atPath: item.url.appendingPathComponent(elements.filename).path)
         {
           try fm.copyItem(
-            at: item.url.appendingPathComponent(elements.filename), to: CloudAttachment.elementsFile(poster: poster))
+            at: item.url.appendingPathComponent(elements.filename), to: sides[2])
         }
       }
     }

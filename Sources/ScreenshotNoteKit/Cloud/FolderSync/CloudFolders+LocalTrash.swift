@@ -67,8 +67,8 @@ extension CloudFolders {
       let local = directory.appendingPathComponent("assets")
       let pairs = names.flatMap { old, new in
         zip(
-          [local.appendingPathComponent(old)] + assetContextFiles(local, old) + cloudAssetVideoFiles(local, old),
-          [assets.appendingPathComponent(new)] + assetContextFiles(assets, new) + cloudAssetVideoFiles(assets, new))
+          [local.appendingPathComponent(old)] + assetContextFiles(local, old) + assetVideoFiles(local, old),
+          [assets.appendingPathComponent(new)] + assetContextFiles(assets, new) + assetVideoFiles(assets, new))
       }
       guard !fm.fileExists(atPath: target.path), moveAll(pairs, "flatten image move") else { continue }
       guard
@@ -146,7 +146,7 @@ extension CloudFolders {
         if (try? fm.moveItem(at: assets.appendingPathComponent(image), to: target)) != nil {
           moved.append(image)
           // The video goes with the poster so it can be renamed along with it after a restore.
-          for (source, side) in zip(cloudAssetVideoFiles(assets, image), cloudAssetVideoFiles(trash, image))
+          for (source, side) in zip(assetVideoFiles(assets, image), assetVideoFiles(trash, image))
           where fm.fileExists(atPath: source.path) && !fm.fileExists(atPath: side.path) {
             bestEffort("trashed video move") { try fm.moveItem(at: source, to: side) }
           }
@@ -249,7 +249,7 @@ extension CloudFolders {
         })
       {
         for (source, side) in zip(
-          cloudAssetVideoFiles(trash.appendingPathComponent("assets"), image), cloudAssetVideoFiles(assets, name))
+          assetVideoFiles(trash.appendingPathComponent("assets"), image), assetVideoFiles(assets, name))
         where fm.fileExists(atPath: source.path) && !fm.fileExists(atPath: side.path) {
           bestEffort("restored video move") { try fm.moveItem(at: source, to: side) }
         }
@@ -376,8 +376,8 @@ extension CloudFolders {
           })
       else { continue }
       for (source, side) in zip(
-        cloudAssetVideoFiles(trashURL(base).appendingPathComponent("assets"), name),
-        cloudAssetVideoFiles(home.appendingPathComponent("assets"), name))
+        assetVideoFiles(trashURL(base).appendingPathComponent("assets"), name),
+        assetVideoFiles(home.appendingPathComponent("assets"), name))
       where fm.fileExists(atPath: source.path) && !fm.fileExists(atPath: side.path) {
         bestEffort("restored video move") { try fm.moveItem(at: source, to: side) }
       }
@@ -385,7 +385,7 @@ extension CloudFolders {
   }
   /// Poster video in .trash: the MP4 only if untouched (hash from the index), the frames folder with it.
   private func removeTrashedVideo(_ record: SessionRecord, image: String, base: URL) {
-    let files = cloudAssetVideoFiles(trashURL(base).appendingPathComponent("assets"), image)
+    let files = assetVideoFiles(trashURL(base).appendingPathComponent("assets"), image)
     guard let hash = record.files["assets/" + (image as NSString).deletingPathExtension + ".mp4"],
       fileHash(files[0]) == hash
     else { return }
@@ -565,9 +565,9 @@ extension CloudFolders {
           }
         } + "." + ext
       let sources =
-        [assets.appendingPathComponent(image)] + assetContextFiles(assets, image) + cloudAssetVideoFiles(assets, image)
+        [assets.appendingPathComponent(image)] + assetContextFiles(assets, image) + assetVideoFiles(assets, image)
       let targets =
-        [trash.appendingPathComponent(name)] + assetContextFiles(trash, name) + cloudAssetVideoFiles(trash, name)
+        [trash.appendingPathComponent(name)] + assetContextFiles(trash, name) + assetVideoFiles(trash, name)
       guard
         bestEffort(
           "retained image move",

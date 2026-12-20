@@ -255,21 +255,27 @@ func browserBridgeTests() async throws {
     "record.start: \(String(describing:reply))")
   reply = await blocking { output.next(0.5) }
   try check(reply == nil, "record.start reached an extension without the feature: \(String(describing:reply))")
+  // record.result and record.error are the extension's golden messages (tests/fixtures/bridge) with this test's id.
+  func golden(_ name: String, id: String) throws -> [String: Any] {
+    let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+      .deletingLastPathComponent().appendingPathComponent("tests/fixtures/bridge/" + name)
+    guard var object = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any] else {
+      throw BrowserBridgeError(message: "\(name) is not an object")
+    }
+    object["id"] = id
+    return object
+  }
   let stopped = Task { await server.stopRecord(recordID ?? "", timeout: 4) }
   reply = await blocking { fakeOutput.next() }
   try check(reply?["type"] as? String == "record.stop" && reply?["id"] as? String == recordID, "record.stop not sent")
-  _ = BridgeWire.writeAll(
-    fake,
-    BridgeWire.frame(
-      json(["type": "record.result", "id": recordID ?? "", "track": ["format": "screenshot-note-track", "version": 1]]))
-  )
-  let track = await stopped.value.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
-  try check(track?["format"] as? String == "screenshot-note-track", "record.result track not returned")
+  let recorded = try golden("record-result.json", id: recordID ?? "")
+  _ = BridgeWire.writeAll(fake, BridgeWire.frame(json(recorded)))
+  let track = await stopped.value.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? NSDictionary }
+  try check(track != nil && track == recorded["track"] as? NSDictionary, "record.result track not returned")
   // record.error right after record.start: record.stop is not sent and there is nothing to wait for.
   let refusedID = server.startRecord(target: [:], policy: [:]) ?? ""
   reply = await blocking { fakeOutput.next() }
-  _ = BridgeWire.writeAll(
-    fake, BridgeWire.frame(json(["type": "record.error", "id": refusedID, "code": "disabled", "message": "off"])))
+  _ = BridgeWire.writeAll(fake, BridgeWire.frame(json(try golden("record-error.json", id: refusedID))))
   try await Task.sleep(nanoseconds: 200_000_000)
   let started = Date()
   try check(

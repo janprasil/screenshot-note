@@ -186,7 +186,7 @@ extension CloudFolders {
         // Video: the MP4 and files in the frames folder belong to the session.
         let video = assetVideoFiles(directory, image)
         add(video[0])
-        add(CloudAttachment.assetElementsFile(directory, image))
+        add(video[2])
         for file in regularFiles(video[1]) { add(file) }
       }
       if !flat { for name in record.files.keys { add(parent.appendingPathComponent(name)) } }

@@ -199,6 +199,19 @@ func finish(_ draft: Draft, root: URL, dest: URL, combinedFile: String? = nil, p
         try fm.copyItem(at: sources[1].appendingPathComponent(name), to: targets[1].appendingPathComponent(name))
       }
     }
+    // Element positions carry selectors and page texts: they go only with the context, trimmed by the element policy like the upload.
+    func copyElements(_ image: String, as filename: String) throws {
+      let target = assetVideoFiles(assets, filename)[2]
+      guard let policy = draft.topic?.effectiveContextPolicy, policy.includeElements, draft.contexts?[image] != nil,
+        !fm.fileExists(atPath: target.path),
+        let raw = try? boundedData(
+          videoSidecars(root.appendingPathComponent(image))[2], max: CloudAttachment.elementsLimit),
+        let side = policy.includeElementText ? raw : elementsWithoutText(raw)
+      else { return }
+      try side.write(to: target, options: .withoutOverwriting)
+      copied.append(target)
+      try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: target.path)
+    }
     for (index, image) in draft.images.enumerated() {
       if let originalName = previous?.imported[image], !originalName.contains("/"),
         let old = try? Data(contentsOf: assets.appendingPathComponent(originalName)),
@@ -206,12 +219,13 @@ func finish(_ draft: Draft, root: URL, dest: URL, combinedFile: String? = nil, p
       {
         try copyContext(image, as: originalName)
         try copyVideo(image, as: originalName)
+        try copyElements(image, as: originalName)
         imageNames.append(originalName)
         continue
       }
       // The name must be free for the image and for both context files.
       let base = uniqueName(name + "-\(index+1)") { candidate in
-        ["png", "context.json", "har", "mp4", "frames"].contains {
+        ["png", "context.json", "har", "mp4", "frames", "elements.json"].contains {
           fm.fileExists(atPath: assets.appendingPathComponent(candidate + "." + $0).path)
         }
       }
@@ -221,6 +235,7 @@ func finish(_ draft: Draft, root: URL, dest: URL, combinedFile: String? = nil, p
       copied.append(target)
       try copyContext(image, as: filename)
       try copyVideo(image, as: filename)
+      try copyElements(image, as: filename)
       imageNames.append(filename)
     }
     // Element annotations are written under the image caption and stay in it for re-rendering.

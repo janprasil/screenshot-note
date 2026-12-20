@@ -317,8 +317,8 @@ extension CloudFolders {
       let pairs = Array(
         zip(
           [source.appendingPathComponent(image)] + assetContextFiles(source, image)
-            + cloudAssetVideoFiles(source, image),
-          [assets.appendingPathComponent(name)] + assetContextFiles(assets, name) + cloudAssetVideoFiles(assets, name)))
+            + assetVideoFiles(source, image),
+          [assets.appendingPathComponent(name)] + assetContextFiles(assets, name) + assetVideoFiles(assets, name)))
       guard moveAll(pairs, "combined image move") else {
         moveBack(moved)
         return nil

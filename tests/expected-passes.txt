@@ -209,7 +209,7 @@ PASS: pairing window is excluded from screen capture
 PASS: recording setup defaults, region requirement, countdown choice and saved preferences
 PASS: renamed cloud folders rename their app-named directory with content
 PASS: web link to an unsynced bucket finds the folder and opens a temporary copy with the server base
-PASS: bridge golden fixtures from the extension: protocol, window tolerance edge, list limits and dedup, hello/pong/capture.result/capture.error shapes
+PASS: bridge golden fixtures from the extension: protocol, window tolerance edge, list limits and dedup, hello/pong/capture.result/capture.error/record.result/record.error shapes
 PASS: one outbox disposition table for uploads, additions, edits, tags, attachment removals and uploaded attachments
 PASS: parked reason is written next to the parked item; a missing directory leaves no file
 PASS: a text edit saved again while its PATCH is in flight stays queued with the server revision and is sent next; nothing is deleted
@@ -234,3 +234,4 @@ PASS: burn draws bound annotations per frame at the interpolated rect, hides the
 PASS: elements attachment kind, limit, rejection table and stripping element texts
 PASS: elements sidecar uploads with the video, skipped without it, over the limit, by folder policy and on an old server
 PASS: elements sidecar downloads to assets/<name>.elements.json and goes away with the cloud copy
+PASS: elements sidecar exports to assets/ with the page context, without texts or elements by folder policy

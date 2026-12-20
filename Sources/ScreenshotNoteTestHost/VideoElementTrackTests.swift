@@ -183,8 +183,9 @@ import AppKit
     pid: 0,
     target: ["windowBounds": ["x": 0, "y": 0, "width": 1000, "height": 800] as [String: CGFloat]])
   try check(
-    VideoElementRecording.start(folder: folder, browser: browser, bridge: BrowserBridge(socketPath: "/nonexistent"))
-      == nil && VideoElementRecording.start(folder: nil, browser: browser) == nil,
+    VideoElementRecording.start(
+      folder: folder, browser: browser, target: .region, bridge: BrowserBridge(socketPath: "/nonexistent"))
+      == nil && VideoElementRecording.start(folder: nil, browser: browser, target: .region) == nil,
     "elements off or no folder must not start a track")
   // Long descriptions are cut to the sidecar limits.
   result = sidecar(

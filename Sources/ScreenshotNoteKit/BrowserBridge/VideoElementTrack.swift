@@ -181,10 +181,12 @@ final class VideoElementRecording: @unchecked Sendable {
   private var windows: [(at: Double, rect: CGRect)]
   private var timer: DispatchSourceTimer?
 
-  static func start(folder: Topic?, browser: BrowserWindow?, bridge: BrowserBridge = .shared)
+  static func start(folder: Topic?, browser: BrowserWindow?, target: RecordingTarget, bridge: BrowserBridge = .shared)
     -> VideoElementRecording?
   {
-    guard let folder, let policy = folder.effectiveContextPolicy, policy.includeElements, let browser,
+    // A window recording has no fixed area, so v1 maps no sidecar for it; the extension is not asked and nothing is awaited.
+    guard target != .window, let folder, let policy = folder.effectiveContextPolicy, policy.includeElements,
+      let browser,
       let bounds = browser.bounds, let scale = browserDisplayScale(bounds), bridge.isRunning
     else { return nil }
     let sentAt = hostSeconds()
@@ -253,14 +255,21 @@ final class VideoElementRecording: @unchecked Sendable {
       windows: windows.map { (ms($0.at - first), $0.rect) })
   }
   /// Stops the track and passes the sidecar JSON on the main thread, or nil; waits at most 2 s for record.result.
-  func finish(_ result: RecordingResult, completion: @escaping (Data?) -> Void) {
+  /// `folder` is where the recording goes, asked after the wait: the folder may have changed meanwhile, and the sidecar
+  /// is kept only for the folder whose policy started the track and still includes elements.
+  func finish(_ result: RecordingResult, folder: @escaping () -> Topic?, completion: @escaping (Data?) -> Void) {
     let info = recordingInfo(result, windows: stopFollowing())
     let bridge = bridge
     let id = id
+    let started = folderID
     Task.detached {
       let track = await bridge.stopRecord(id, timeout: 2)
       let data = track.flatMap { track in info.flatMap { videoElementSidecarData(track: track, recording: $0) } }
-      DispatchQueue.main.async { completion(data) }
+      DispatchQueue.main.async {
+        let target = folder()
+        completion(
+          target?.id == started && target?.effectiveContextPolicy?.includeElements == true ? data : nil)
+      }
     }
   }
   /// Cancelled or failed recording: the extension drops the track.

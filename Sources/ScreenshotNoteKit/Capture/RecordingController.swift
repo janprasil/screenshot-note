@@ -308,8 +308,10 @@ final class RecordingController {
   var onChange: (() -> Void)?
   /// Whether the Esc shortcut is registered; otherwise hints do not mention Esc.
   var escapeAvailable: () -> Bool = { false }
-  /// Browser element track of this recording (ADR 0007); started and collected by CaptureFlow.
+  /// Browser element track of this recording (ADR 0007); collected by CaptureFlow.
   var elementTrack: VideoElementRecording?
+  /// Starts the element track once the target is chosen, before the countdown (set by CaptureFlow).
+  var startElementTrack: ((RecordingTarget) -> VideoElementRecording?)?
   /// Finished video: the result, or an error (cancelled = nil).
   var onFinish: ((Result<RecordingResult, Error>?) -> Void)?
   private var durationLimit = RecordingLimits.maxDuration
@@ -360,6 +362,7 @@ final class RecordingController {
         self.onFinish?(nil)
         return
       }
+      self.elementTrack = self.startElementTrack?(choice.target)
       self.countdownSeconds = choice.countdown
       self.state = .counting
       self.onChange?()

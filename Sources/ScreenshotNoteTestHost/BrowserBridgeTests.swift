@@ -292,13 +292,14 @@ func browserBridgeTests() async throws {
     ])
   folder.contextPolicy?.includeElements = false
   try check(
-    VideoElementRecording.start(folder: folder, browser: browser, bridge: server) == nil, "elements off started a track"
+    VideoElementRecording.start(folder: folder, browser: browser, target: .region, bridge: server) == nil,
+    "elements off started a track"
   )
   reply = await blocking { fakeOutput.next(0.3) }
   try check(reply == nil, "elements off sent: \(String(describing:reply))")
   folder.contextPolicy?.includeElements = true
   folder.contextPolicy?.includeElementText = true
-  let elementTrack = VideoElementRecording.start(folder: folder, browser: browser, bridge: server)
+  let elementTrack = VideoElementRecording.start(folder: folder, browser: browser, target: .region, bridge: server)
   reply = await blocking { fakeOutput.next() }
   try check(
     elementTrack?.folderID == folder.id && reply?["type"] as? String == "record.start"
@@ -307,6 +308,47 @@ func browserBridgeTests() async throws {
   elementTrack?.cancel()
   reply = await blocking { fakeOutput.next() }
   try check(reply?["type"] as? String == "record.stop", "cancelled track not stopped: \(String(describing:reply))")
+  // A window recording gets no sidecar in v1: no record.start, so nothing to wait for after it.
+  try check(
+    VideoElementRecording.start(folder: folder, browser: browser, target: .window, bridge: server) == nil,
+    "window recording started a track")
+  reply = await blocking { fakeOutput.next(0.3) }
+  try check(reply == nil, "window recording sent: \(String(describing:reply))")
+  // The folder may change while the app waits for record.result: the sidecar is kept only when the folder the recording
+  // goes to is still the one whose policy started the track.
+  var other = folder
+  other.id = "other"
+  let poster = CGContext(
+    data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!.makeImage()!
+  // A browser window whose page (record-result.json: 1000 × 700 CSS px, devicePixelRatio 2) fits the window at its zoom.
+  let pageZoom = 2 / (browserDisplayScale(CGRect(x: screen.minX, y: screen.minY, width: 10, height: 10)) ?? 2)
+  let page = BrowserWindow(
+    pid: 0,
+    target: [
+      "windowBounds": [
+        "x": screen.minX, "y": screen.minY, "width": 1000 * pageZoom, "height": 700 * pageZoom + 80,
+      ] as [String: CGFloat]
+    ])
+  for (destination, keeps) in [(folder, true), (other, false)] {
+    guard let track = VideoElementRecording.start(folder: folder, browser: page, target: .region, bridge: server)
+    else { throw BrowserBridgeError(message: "track not started") }
+    reply = await blocking { fakeOutput.next() }
+    let id = reply?["id"] as? String ?? ""
+    let recorded = RecordingResult(
+      video: URL(fileURLWithPath: "/nonexistent.mp4"), durationMs: 4000, width: Int(screen.width),
+      height: Int(screen.height), poster: poster, frames: [], region: screen, firstFrame: hostSeconds())
+    let delivered = Task {
+      await withCheckedContinuation { (c: CheckedContinuation<Data?, Never>) in
+        DispatchQueue.main.async { track.finish(recorded, folder: { destination }) { c.resume(returning: $0) } }
+      }
+    }
+    reply = await blocking { fakeOutput.next() }
+    try check(reply?["type"] as? String == "record.stop", "record.stop: \(String(describing:reply))")
+    _ = BridgeWire.writeAll(fake, BridgeWire.frame(json(try golden("record-result.json", id: id))))
+    let sidecar = await delivered.value
+    try check((sidecar != nil) == keeps, "folder \(destination.id): sidecar \(sidecar?.count ?? -1)")
+  }
 
   // Chrome closes stdin, the bridge exits.
   try stdin.fileHandleForWriting.close()

@@ -24,8 +24,11 @@ extension AppDelegate {
     recordingRequest = request
     // An extension in "only during a session" mode starts recording when the recording starts; the end is handled by updateRecordingState and recordingFinished.
     browserSessionStarting = true
-    // Element track (ADR 0007) from before the countdown, under the policy of the folder the video is expected to land in.
-    recording.elementTrack = VideoElementRecording.start(folder: recordingFolder(request), browser: browser)
+    // Element track (ADR 0007) once the target is chosen, before the countdown, under the policy of the folder the video
+    // is expected to land in.
+    recording.startElementTrack = { [weak self] target in
+      VideoElementRecording.start(folder: self?.recordingFolder(request), browser: browser, target: target)
+    }
     recording.start(
       output: fm.temporaryDirectory.appendingPathComponent("ScreenshotNote-\(UUID().uuidString).mp4"),
       maxDuration: maxDuration, immediate: immediate, started: started)
@@ -118,7 +121,7 @@ extension AppDelegate {
     }
     // Delivery in progress: keeps the extension's session open and blocks another capture meanwhile.
     deliveringRecording = true
-    track.finish(recorded) { elements in
+    track.finish(recorded, folder: { self.recordingFolder(self.recordingRequest) }) { elements in
       self.deliveringRecording = false
       recorded.elements = elements
       self.deliverRecording(.success(recorded))
@@ -190,14 +193,16 @@ extension AppDelegate {
         // The context was collected under the rules of `folder`; another target (discarded draft, changed folder) does not get it.
         let attached =
           draft.topic?.id == folder?.id ? files.map { (try? $0.write(besides: poster)) != nil } ?? false : false
-        if draft.topic?.id != folder?.id { try? fm.removeItem(at: videoSidecars(poster)[2]) }
+        // The element sidecar too: it was made under the policy of `folder`; another target does not take it along.
+        let foreign = draft.topic?.id != folder?.id ? videoSidecars(poster)[2] : nil
+        if let foreign { try? fm.removeItem(at: foreign) }
         let target = root.appendingPathComponent(poster.lastPathComponent)
         if target != poster {
           do {
             for (source, side) in zip(
               [poster] + contextSidecars(poster) + videoSidecars(poster),
-              [target] + contextSidecars(target) + videoSidecars(target)) where fm.fileExists(atPath: source.path)
-            { try fm.moveItem(at: source, to: side) }
+              [target] + contextSidecars(target) + videoSidecars(target))
+            where source != foreign && fm.fileExists(atPath: source.path) { try fm.moveItem(at: source, to: side) }
           } catch {
             removeAnnotatedImage(target)
             if active == nil { try? fm.removeItem(at: root) }

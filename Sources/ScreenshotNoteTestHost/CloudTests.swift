@@ -448,6 +448,10 @@ func cloudFolderUnitTests() throws {
     sharer.shareableSessionID(
       Draft(images: [], comment: "", topic: cloudTopic, previous: target(UUID())), index: index, serverImages: none)
       == nil)
+  // A session the cloud deleted after the plan ended is not shared, even with its old upload receipt.
+  let keptIndex = SessionIndex(file: root.appendingPathComponent("kept-index.json"))
+  keptIndex.markRetained(shared.uuidString)
+  assert(sharer.shareableSessionID(sharedDraft, index: keptIndex, serverImages: none) == nil)
   var foreignOwner = cloudTopic
   foreignOwner.cloudOwnerID = UUID()
   assert(

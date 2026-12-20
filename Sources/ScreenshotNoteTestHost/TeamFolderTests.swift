@@ -295,6 +295,10 @@ import AppKit
   await store.refresh(cB)
   let teamB = store.topics.first { $0.cloudTeam == true }
   assert(teamB.map { store.mayChange(UUID(), topic: $0) } ?? true)
+  // A kept session (cloud deleted it after the plan ended) is local: a member may add to it.
+  let kept = UUID()
+  SessionIndex.shared.markRetained(kept.uuidString)
+  assert(store.mayChange(kept, topic: teamA))
   // Sign-out: a team folder does not turn local (no reconnect), the mapping stays and resumes after signing in.
   var local: [Topic] = []
   let signout = CloudFolders(

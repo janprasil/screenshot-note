@@ -1086,3 +1086,5 @@
 "Selects an area of the screen and adds the screenshot to the current session, or saves it right away as a new session. The folder applies only to a new session, the heading only to a session without one." = "Selects an area of the screen and adds the screenshot to the current session, or saves it right away as a new session. The folder applies only to a new session, the heading only to a session without one.";
 "Start immediately" = "Start immediately";
 "Title" = "Title";
+"session.previous.localOnly" = "On this Mac only";
+"session.previous.keptLocallyAfterPlan" = "The cloud copy of this session was deleted after the subscription ended. Changes are saved on this Mac only and are not uploaded, even after you renew.";

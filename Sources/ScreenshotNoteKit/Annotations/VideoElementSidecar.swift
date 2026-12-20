@@ -50,6 +50,8 @@ struct VideoElementTrack {
   private let segments: [Int]
   /// Per key the frames where its state changes: a rect, or nil when it leaves (gone, new segment).
   private let history: [String: [(frame: Int, rect: CGRect?)]]
+  /// Keys in number order, sorted once for the element map.
+  private let keys: [String]
 
   /// Sidecar next to the video; missing or invalid = nil (the video editor then works as without it).
   static func load(poster: URL) -> VideoElementTrack? {
@@ -110,15 +112,34 @@ struct VideoElementTrack {
     times = file.frames.map(\.t)
     segments = file.frames.map(\.segment)
     self.history = history
+    keys = history.keys.sorted { $0.count != $1.count ? $0.count < $1.count : $0 < $1 }
   }
 
+  /// Number of elements of `list` before the first one that fails `below` (binary search over a sorted list).
+  private func count<T>(_ list: [T], while below: (T) -> Bool) -> Int {
+    var low = 0
+    var high = list.count
+    while low < high {
+      let mid = (low + high) / 2
+      if below(list[mid]) { low = mid + 1 } else { high = mid }
+    }
+    return low
+  }
+  /// Last frame at or before `ms`.
+  private func frame(at ms: Double) -> Int? {
+    let n = count(times) { Double($0) <= ms }
+    return n == 0 ? nil : n - 1
+  }
   /// State of the key after frame `index`.
   private func state(_ key: String, after index: Int) -> CGRect? {
-    history[key]?.last(where: { $0.frame <= index })?.rect
+    guard let changes = history[key] else { return nil }
+    let n = count(changes) { $0.frame <= index }
+    return n == 0 ? nil : changes[n - 1].rect
   }
   /// Rect of the key at video time `ms` (video pixels, origin top left), nil while hidden. ADR 0007, point 5.
-  func rect(_ key: String, at ms: Double) -> CGRect? {
-    guard let i = times.lastIndex(where: { Double($0) <= ms }), let from = state(key, after: i) else { return nil }
+  func rect(_ key: String, at ms: Double) -> CGRect? { frame(at: ms).flatMap { rect(key, at: ms, frame: $0) } }
+  private func rect(_ key: String, at ms: Double, frame i: Int) -> CGRect? {
+    guard let from = state(key, after: i) else { return nil }
     let j = i + 1
     guard j < times.count, segments[j] == segments[i], let to = state(key, after: j),
       times[j] - times[i] <= 2 * intervalMs
@@ -134,15 +155,19 @@ struct VideoElementTrack {
   }
   /// The rect in editor coordinates (image pixels, origin bottom left) for an image of `size`.
   func editorRect(_ key: String, at ms: Double, imageSize size: NSSize) -> NSRect? {
-    guard let r = rect(key, at: ms) else { return nil }
+    rect(key, at: ms).map { editorRect($0, imageSize: size) }
+  }
+  private func editorRect(_ r: CGRect, imageSize size: NSSize) -> NSRect {
     let sx = size.width / CGFloat(width)
     let sy = size.height / CGFloat(height)
     return NSRect(x: r.minX * sx, y: size.height - r.maxY * sy, width: r.width * sx, height: r.height * sy)
   }
   /// Elements visible at `ms` for hover and click; the index is the key number.
   func targets(at ms: Double, imageSize size: NSSize) -> [ElementTarget] {
-    history.keys.sorted { $0.count != $1.count ? $0.count < $1.count : $0 < $1 }.compactMap { key in
-      guard let rect = editorRect(key, at: ms, imageSize: size), let element = elements[key],
+    guard let i = frame(at: ms) else { return [] }
+    return keys.compactMap { key in
+      guard let rect = rect(key, at: ms, frame: i).map({ editorRect($0, imageSize: size) }),
+        let element = elements[key],
         let index = Int(key.dropFirst())
       else { return nil }
       // The sidecar has no depth; the parent is the next larger element around it.

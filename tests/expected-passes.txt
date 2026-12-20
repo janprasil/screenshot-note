@@ -229,6 +229,7 @@ PASS: delete from the session window: refused delete changes nothing, own sessio
 PASS: library folder: picker accepts only empty or Screenshot Note folders, hidden items of other tools are foreign
 PASS: video element sidecar interpolation matches the ADR 0007 fixtures (samples, firstVisible, editor coordinates)
 PASS: video element sidecar validation rejects limits, unknown keys, decreasing time and rects outside the video
+PASS: video element map of a sidecar at the limits is cheap enough for every playback tick
 PASS: Element annotation key: legacy marks decode, sn:track follows sn:area in the caption and stripAreas removes both
 PASS: video Element tool picks elements at the current time, bound annotations follow, hide and stay out of the static overlay
 PASS: burn draws bound annotations per frame at the interpolated rect, hides them when gone, key frames at their time

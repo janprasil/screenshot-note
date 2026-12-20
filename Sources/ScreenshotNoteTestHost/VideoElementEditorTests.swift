@@ -131,6 +131,27 @@ import AppKit
   print(
     "PASS: video element sidecar validation rejects limits, unknown keys, decreasing time and rects outside the video")
 
+  // A sidecar at the limits (5,000 elements, 4,000 frames): one second of playback (30 ticks) of the editor's element map
+  // stays well under the frame budget.
+  var big: [[String: Any]] = [
+    ["t": 0, "segment": 0, "set": Dictionary(uniqueKeysWithValues: (1...1001).map { ("e\($0)", [0, 0, 10, 10]) })]
+  ]
+  big += (1..<4000).map { ["t": $0, "segment": 0, "set": ["e\(1001 + $0)": [0, 0, 10, 10]]] }
+  let atLimits = try VideoElementTrack(
+    data: JSONSerialization.data(withJSONObject: [
+      "format": "screenshot-note-elements", "version": 1,
+      "video": ["width": 100, "height": 100, "durationMs": 4000], "intervalMs": 150,
+      "elements": Dictionary(uniqueKeysWithValues: (1...5000).map { ("e\($0)", ["selector": "a", "tag": "a"]) }),
+      "frames": big,
+    ]))
+  let tick = Date()
+  var visible = 0
+  for n in 0..<30 { visible += atLimits.targets(at: Double(n * 33), imageSize: NSSize(width: 100, height: 100)).count }
+  let elapsed = Date().timeIntervalSince(tick)
+  try check(visible == (0..<30).map { 1001 + $0 * 33 }.reduce(0, +), "targets at the limits: \(visible)")
+  try check(elapsed < 0.3, "30 element map ticks took \(elapsed) s")
+  print("PASS: video element map of a sidecar at the limits is cheap enough for every playback tick")
+
   // Annotation model: an old mark without key decodes, the key round-trips; caption gets sn:track after sn:area.
   var mark = Mark(
     tool: .element, points: [NSPoint(x: 100, y: 200), NSPoint(x: 400, y: 300)], color: .red, width: 4, text: "Note",

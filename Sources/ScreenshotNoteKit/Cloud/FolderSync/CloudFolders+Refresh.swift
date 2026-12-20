@@ -352,10 +352,10 @@ extension CloudFolders {
           continue
         } catch let failure as CloudFailure where failure.status == 404 {
           switch failure.notFoundReason {
-          // Deleted after the subscription ended: files go to .trash and nothing is deleted.
+          // Deleted after the subscription ended: local files stay where they are, nothing is moved or deleted.
           case .retention?:
             guard isCurrent(topic, token: token) else { throw CloudFailure.invalid }
-            if retain(record, base: base) { retained += 1 }
+            if keepAfterRetention(record, base: base) { retained += 1 }
           // Content blocked: files only go to .trash, nothing is deleted (not even what is already in the trash).
           case .blocked?:
             guard isCurrent(topic, token: token) else { throw CloudFailure.invalid }

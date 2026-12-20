@@ -30,7 +30,7 @@ extension Composer {
       // A click on the card opens the annotation and note editor; hover only outlines the card.
       button.setAccessibilityLabel(LF("session.thumbnails.screenshotAnnotationsNote", i + 1))
       let remove = styledButton(
-        "", symbol: "xmark", role: .quiet, frame: NSRect(x: CGFloat(i) * 238 + 196, y: 198, width: 24, height: 24),
+        "", symbol: "xmark", role: .quiet, frame: NSRect(x: CGFloat(i) * 238 + 192, y: 194, width: 24, height: 24),
         target: self, action: #selector(removeImage(_:)))
       remove.tag = i
       remove.toolTip = L("session.thumbnails.removeScreenshotSession")
@@ -39,12 +39,12 @@ extension Composer {
       let info = fm.fileExists(atPath: video[0].path) ? readVideoInfo(video[1]) : nil
       // With a video the context badge gets less room; playback always has 84 points.
       let context =
-        draft.contexts?[image] != nil ? contextBadge(image, index: i, maxWidth: info == nil ? 188 : 96) : nil
+        draft.contexts?[image] != nil ? contextBadge(image, index: i, maxWidth: info == nil ? 180 : 92) : nil
       if let context { thumbnails.addSubview(context) }
       if let info {
-        let x = CGFloat(i) * 238 + 4 + (context.map { $0.frame.width + 6 } ?? 0)
+        let x = CGFloat(i) * 238 + 8 + (context.map { $0.frame.width + 6 } ?? 0)
         let badge = styledButton(
-          videoDuration(info.durationMs), symbol: "play.rectangle", frame: NSRect(x: x, y: 198, width: 84, height: 24),
+          videoDuration(info.durationMs), symbol: "play.rectangle", frame: NSRect(x: x, y: 194, width: 84, height: 24),
           target: self, action: #selector(playVideo(_:)))
         badge.tag = i
         badge.toolTip = LF("session.thumbnails.videoPlay", videoDuration(info.durationMs))
@@ -148,7 +148,7 @@ extension Composer {
       maxWidth,
       (title as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 13, weight: .medium)]).width + 39)
     let badge = styledButton(
-      title, symbol: "ladybug", frame: NSRect(x: CGFloat(index) * 238 + 4, y: 198, width: width, height: 24),
+      title, symbol: "ladybug", frame: NSRect(x: CGFloat(index) * 238 + 8, y: 194, width: width, height: 24),
       target: self, action: #selector(showContextMenu(_:)))
     badge.tag = index
     badge.toolTip = L("common.browserContext") + (summary.map { ": " + $0.counts } ?? "")

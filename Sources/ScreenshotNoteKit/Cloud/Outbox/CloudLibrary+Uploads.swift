@@ -78,6 +78,20 @@ func contextRedactionCovers(_ bundle: URL, policy: ContextPolicy) -> Bool {
   let params = wanted(used["redactQueryParams"] as? [String] ?? [])
   return wanted(policy.redactHeaders).isSubset(of: headers) && wanted(policy.redactQueryParams).isSubset(of: params)
 }
+/// Element positions without element texts (folder policy `includeElementText` off); unreadable JSON = nil.
+func elementsWithoutText(_ data: Data) -> Data? {
+  guard var object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+    let elements = object["elements"] as? [String: [String: Any]]
+  else { return nil }
+  object["elements"] = elements.mapValues { $0.filter { $0.key != "text" } }
+  return try? JSONSerialization.data(withJSONObject: object)
+}
+/// Element positions are sent only while the target folder still allows page elements.
+func cloudElementsAllowed(folder: UUID?) -> Bool {
+  guard let folder else { return true }
+  let policy = CloudContextPolicies.policy(folder)
+  return policy.enabled && policy.includeElements
+}
 /// Checked again by the current folder policy before sending; the user may have turned context off or added redaction meanwhile.
 func cloudAttachmentAllowed(_ directory: URL, index: Int, folder: UUID?) -> Bool {
   guard let folder else { return true }
@@ -85,9 +99,17 @@ func cloudAttachmentAllowed(_ directory: URL, index: Int, folder: UUID?) -> Bool
   return policy.enabled
     && contextRedactionCovers(directory.appendingPathComponent("\(index).context.json"), policy: policy)
 }
-/// Cloud attachment of an item: context (`.context.json`, `.har`), video (`.mp4`) or key frame (`.frame-N.png`), file `<index>.<extension>` in the job folder.
+/// Cloud attachment of an item: context (`.context.json`, `.har`), video (`.mp4`), its element positions (`.elements.json`)
+/// or key frame (`.frame-N.png`), file `<index>.<extension>` in the job folder.
 struct CloudAttachment: Codable, Equatable {
-  static let limit = 16 * 1024 * 1024, videoLimit = 16 * 1024 * 1024, frameLimit = 4 * 1024 * 1024
+  static let limit = 16 * 1024 * 1024, videoLimit = 16 * 1024 * 1024, frameLimit = 4 * 1024 * 1024,
+    elementsLimit = 8 * 1024 * 1024
+  /// Element positions of a video (ADR 0007): `<poster>.elements.json` next to `<poster>.mp4`.
+  static func elementsFile(poster: URL) -> URL { poster.appendingPathExtension("elements.json") }
+  /// The same file in assets/: `<name>.elements.json` next to `<name>.mp4`.
+  static func assetElementsFile(_ assets: URL, _ image: String) -> URL {
+    assets.appendingPathComponent((image as NSString).deletingPathExtension + ".elements.json")
+  }
   let index: Int
   let kind: String
   let bytes: Int
@@ -101,15 +123,24 @@ struct CloudAttachment: Codable, Equatable {
   var height: Int? = nil
   var startedAtMs: Int64? = nil
   var filename: String {
-    "\(index)." + (kind == "har" ? "har" : kind == "context" ? "context.json" : kind == "video" ? "mp4" : kind + ".png")
+    "\(index)."
+      + (kind == "har"
+        ? "har"
+        : kind == "context"
+          ? "context.json" : kind == "video" ? "mp4" : kind == "elements" ? "elements.json" : kind + ".png")
   }
   var isContext: Bool { kind == "context" || kind == "har" }
   static func validKind(_ kind: String) -> Bool {
-    ["context", "har", "video"].contains(kind)
+    ["context", "har", "video", "elements"].contains(kind)
       || kind.range(of: "^frame-([1-9]|1[0-2])$", options: .regularExpression) != nil
   }
-  var sizeLimit: Int { kind == "video" ? Self.videoLimit : isContext ? Self.limit : Self.frameLimit }
-  var contentType: String { kind == "video" ? "video/mp4" : isContext ? "application/json" : "image/png" }
+  var sizeLimit: Int {
+    kind == "video"
+      ? Self.videoLimit : kind == "elements" ? Self.elementsLimit : isContext ? Self.limit : Self.frameLimit
+  }
+  var contentType: String {
+    kind == "video" ? "video/mp4" : isContext || kind == "elements" ? "application/json" : "image/png"
+  }
 }
 private struct CommittedUpload: Codable {
   let owner: UUID
@@ -280,6 +311,19 @@ extension CloudLibrary {
           try png.write(to: staging.appendingPathComponent(item.filename), options: .atomic)
           attachments.append(item)
         }
+        // Element positions carry selectors and texts, so like the context they need the target folder's page elements.
+        // A sidecar over the limit or unreadable is skipped; the video is saved without it.
+        if let policy, policy.includeElements,
+          let raw = try? boundedData(
+            CloudAttachment.elementsFile(poster: root.appendingPathComponent(filename)),
+            max: CloudAttachment.elementsLimit),
+          let side = policy.includeElementText ? raw : elementsWithoutText(raw)
+        {
+          let item = CloudAttachment(
+            index: index + 1, kind: "elements", bytes: side.count, sha256: sessionFingerprint(side))
+          try side.write(to: staging.appendingPathComponent(item.filename), options: .atomic)
+          attachments.append(item)
+        }
       }
     }
     if let folder = draft.topic?.cloudFolderID {
@@ -402,10 +446,11 @@ extension CloudLibrary {
     for item in job.attachments ?? [] {
       let file = directory.appendingPathComponent(item.filename)
       guard CloudAttachment.validKind(item.kind),
-        !item.isContext || cloudAttachmentAllowed(directory, index: item.index, folder: job.manifest.folder_id)
+        !item.isContext || cloudAttachmentAllowed(directory, index: item.index, folder: job.manifest.folder_id),
+        item.kind != "elements" || cloudElementsAllowed(folder: job.manifest.folder_id)
       else { continue }
       // The server does not accept frames of a rejected video (409); the job is parked right away.
-      if item.kind.hasPrefix("frame-"), rejectedVideos.contains(item.index) { continue }
+      if item.kind.hasPrefix("frame-") || item.kind == "elements", rejectedVideos.contains(item.index) { continue }
       guard let data = try? Data(contentsOf: file, options: .mappedIfSafe), data.count == item.bytes,
         data.count <= item.sizeLimit, sessionFingerprint(data) == item.sha256
       else { continue }
@@ -420,8 +465,12 @@ extension CloudLibrary {
           endpoint, "/api/v1/sessions/\(job.sessionID.uuidString.lowercased())/attachments/\(item.index)/\(item.kind)",
           method: "PUT", token: c.token, file: file,
           headers: headers)
-      } catch let failure as CloudFailure where OutboxPolicy.disposition(for: failure, operation: .attachment) == .skip
+      } catch let failure as CloudFailure
+        where OutboxPolicy.disposition(for: failure, operation: item.kind == "elements" ? .elements : .attachment)
+        == .skip
       {
+        // Element positions are optional to the video; a server before ADR 0007 rejects the kind, so no message.
+        if item.kind == "elements" { continue }
         // A rejected attachment does not block the session; the screenshots are already in the cloud, the user gets a message.
         lastError =
           item.isContext

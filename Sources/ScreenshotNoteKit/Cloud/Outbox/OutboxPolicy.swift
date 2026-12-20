@@ -12,6 +12,8 @@ enum OutboxOperation: Equatable {
   case removal
   /// Attachment of an uploaded session (PUT /sessions/{id}/attachments/{index}/{kind}) after the commit.
   case attachment
+  /// Element positions of a video (PUT /sessions/{id}/attachments/{index}/elements, ADR 0007); optional to the video.
+  case elements
 }
 
 /// Why an item goes to Parked; each queue has its own message for it.
@@ -45,6 +47,11 @@ enum OutboxPolicy {
   static func disposition(for error: Error, operation: OutboxOperation) -> OutboxDisposition {
     guard let failure = error as? CloudFailure, failure.status != 0 else { return .retry }
     let status = failure.status
+    // Any client rejection skips the element positions: a server before ADR 0007 answers 404 not_found for the kind,
+    // a newer one 400 invalid_parameters for a sidecar it does not accept. Sign-in, timeout and rate limit retry.
+    if case .elements = operation {
+      return (400..<500).contains(status) && ![401, 408, 429].contains(status) ? .skip : .retry
+    }
     if case .attachment = operation {
       // A rejected attachment (also a 403 for a device without permission, as before) does not block the session: the attachment is skipped.
       return [400, 402, 403, 404, 413, 415].contains(status) || failure.has(.sessionTrashed) ? .skip : .retry
@@ -92,7 +99,7 @@ enum OutboxPolicy {
       default: return .retry
       }
     // Attachments are decided at the start of the function.
-    case .attachment: return .retry
+    case .attachment, .elements: return .retry
     }
   }
 }

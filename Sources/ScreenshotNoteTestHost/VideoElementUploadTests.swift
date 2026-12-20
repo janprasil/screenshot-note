@@ -1,0 +1,177 @@
+import Foundation
+
+@testable import ScreenshotNoteKit
+
+/// Element positions of a video (ADR 0007): the `elements` attachment next to the video, an old server, download back to assets/.
+@MainActor func videoElementUploadTests() async throws {
+  // Kind, file name, MIME type and limit.
+  let item = CloudAttachment(index: 2, kind: "elements", bytes: 1, sha256: "a")
+  assert(
+    item.filename == "2.elements.json" && item.contentType == "application/json"
+      && item.sizeLimit == 8 * 1024 * 1024 && !item.isContext && CloudAttachment.validKind("elements"))
+  assert(
+    CloudAttachment.elementsFile(poster: URL(fileURLWithPath: "/x/A.png")).path == "/x/A.png.elements.json"
+      && CloudAttachment.assetElementsFile(URL(fileURLWithPath: "/a"), "A.png").path == "/a/A.elements.json")
+  // Any client rejection skips the sidecar; sign-in, timeout, rate limit and server errors retry.
+  let rows: [(Int, OutboxDisposition)] = [
+    (400, .skip), (403, .skip), (404, .skip), (409, .skip), (413, .skip), (422, .skip), (401, .retry), (408, .retry),
+    (429, .retry), (500, .retry), (503, .retry),
+  ]
+  for (status, expected) in rows {
+    let got = OutboxPolicy.disposition(for: CloudFailure("x", status: status), operation: .elements)
+    assert(got == expected, "elements \(status): \(got)")
+  }
+  assert(OutboxPolicy.disposition(for: CloudFailure("x", status: 409), operation: .attachment) == .retry)
+  // A folder without element texts gets the sidecar without them.
+  let stripped = json(
+    elementsWithoutText(Data(#"{"version":1,"elements":{"e1":{"tag":"a","text":"secret","name":"n"}}}"#.utf8))!)
+  assert((stripped["elements"] as? [String: [String: String]]) == ["e1": ["tag": "a", "name": "n"]])
+  assert(elementsWithoutText(Data("[]".utf8)) == nil)
+  print("PASS: elements attachment kind, limit, rejection table and stripping element texts")
+
+  let root = fm.temporaryDirectory.appendingPathComponent("sn-elements-" + UUID().uuidString)
+  try fm.createDirectory(at: root, withIntermediateDirectories: true)
+  defer { try? fm.removeItem(at: root) }
+  let previousIndex = SessionIndex.shared
+  SessionIndex.shared = SessionIndex(file: root.appendingPathComponent("index.json"))
+  defer { SessionIndex.shared = previousIndex }
+  let suite = "ScreenshotNoteTests.\(UUID().uuidString)"
+  let previousDefaults = CloudContextPolicies.defaults
+  CloudContextPolicies.defaults = UserDefaults(suiteName: suite)!
+  defer {
+    CloudContextPolicies.defaults.removePersistentDomain(forName: suite)
+    CloudContextPolicies.defaults = previousDefaults
+  }
+  let restore = ReviewStub.install()
+  defer { restore() }
+  let vault = CloudMemoryVault()
+  vault.value = cloudFixtureConnection()
+  let c = vault.value!
+  let topic = Topic(
+    id: "cloud", name: "Cloud", detail: "", folder: "", combined: false, combinedFile: "N.md", cloudFolderID: UUID(),
+    cloudOwnerID: c.ownerID!, cloudOrigin: c.endpoint)
+  CloudContextPolicies.set(ContextPolicy(), for: topic.cloudFolderID!)
+
+  // Server: accepts uploads and attachments; `oldServer` answers like the web before ADR 0007 (unknown kind = 404).
+  var oldServer = false
+  var manifests: [String: [String: Any]] = [:]
+  var puts: [String: Data] = [:]
+  ReviewStub.handler = { method, path, body in
+    let parts = path.split(separator: "/").map(String.init)
+    if path == "/api/v1/me" { return (200, ["data": ["id": c.ownerID!.uuidString]]) }
+    if parts.count == 7, parts[2] == "sessions", parts[4] == "attachments", method == "PUT" {
+      if oldServer && parts[6] == "elements" { return (404, ["error": ["code": "not_found"]]) }
+      puts[parts[5] + "/" + parts[6]] = body
+      return (200, ["data": ["confirmed": true]])
+    }
+    guard parts.count >= 4, parts[2] == "uploads" else { return (404, ["error": ["code": "not_found"]]) }
+    let id = parts[3]
+    if parts.count == 4 && method == "PUT" { manifests[id] = json(body) }
+    if parts.count == 6 { return (200, ["data": [:]]) }
+    let done = parts.last == "commit"
+    let count = (manifests[id]?["images"] as? [Any])?.count ?? 1
+    return (
+      200,
+      [
+        "data": [
+          "session_id": id, "state": done ? "committed" : "uploading",
+          "manifest_digest": sessionFingerprint(
+            (try? JSONSerialization.data(withJSONObject: manifests[id] ?? [:], options: .sortedKeys)) ?? Data()),
+          "confirmed_indices": done ? Array(1...count) : [],
+        ]
+      ]
+    )
+  }
+  let shots = root.appendingPathComponent("shots")
+  try fm.createDirectory(at: shots, withIntermediateDirectories: true)
+  let sidecar = Data(
+    #"{"format":"screenshot-note-elements","version":1,"elements":{"e1":{"tag":"a","text":"Buy"}},"frames":[]}"#.utf8)
+  /// A video item: poster, MP4, video.json and optionally the sidecar.
+  func video(_ name: String, elements: Data?) throws {
+    let poster = shots.appendingPathComponent(name)
+    try cloudFixturePNG(0.5).write(to: poster)
+    let sides = videoSidecars(poster)
+    try Data([0, 0, 0, 8]).write(to: sides[0])
+    try fm.createDirectory(at: sides[1], withIntermediateDirectories: true)
+    try JSONEncoder().encode(VideoInfo(durationMs: 1000, width: 8, height: 6, frames: [])).write(
+      to: sides[1].appendingPathComponent("video.json"))
+    if let elements { try elements.write(to: CloudAttachment.elementsFile(poster: poster)) }
+  }
+  func upload(_ name: String) async throws -> CloudLibrary {
+    puts = [:]
+    let lib = CloudLibrary(
+      queue: root.appendingPathComponent("queue-" + name), vault: vault, endpoint: CloudEndpoint(c.endpoint)!,
+      recycle: { try fm.removeItem(at: $0) })
+    _ = try lib.enqueue(
+      Draft(images: [name], comment: "", title: "Rec " + name, topic: topic), root: shots, folders: [topic])
+    await lib.sync()
+    return lib
+  }
+
+  try video("with.png", elements: sidecar)
+  var lib = try await upload("with.png")
+  assert(puts["1/video"] != nil && puts["1/elements"] == sidecar, "\(puts.keys)")
+  assert(lib.pendingCount == 0 && lib.parkedItems.isEmpty && lib.lastError == nil, "\(lib.lastError ?? "")")
+  try video("without.png", elements: nil)
+  lib = try await upload("without.png")
+  assert(puts["1/video"] != nil && puts["1/elements"] == nil && lib.pendingCount == 0)
+  // Over 8 MiB the sidecar is skipped and the video goes alone.
+  try video("big.png", elements: Data(count: CloudAttachment.elementsLimit + 1))
+  lib = try await upload("big.png")
+  assert(puts["1/video"] != nil && puts["1/elements"] == nil && lib.pendingCount == 0 && lib.parkedItems.isEmpty)
+  // Without element texts in the target folder the texts stay on the Mac.
+  var noText = ContextPolicy()
+  noText.includeElementText = false
+  CloudContextPolicies.set(noText, for: topic.cloudFolderID!)
+  try video("notext.png", elements: sidecar)
+  lib = try await upload("notext.png")
+  let sent = puts["1/elements"].map(json)
+  assert((sent?["elements"] as? [String: [String: String]]) == ["e1": ["tag": "a"]])
+  // Page elements off in the folder: nothing is sent.
+  var noElements = ContextPolicy()
+  noElements.includeElements = false
+  CloudContextPolicies.set(noElements, for: topic.cloudFolderID!)
+  try video("noelements.png", elements: sidecar)
+  lib = try await upload("noelements.png")
+  assert(puts["1/video"] != nil && puts["1/elements"] == nil)
+  CloudContextPolicies.set(ContextPolicy(), for: topic.cloudFolderID!)
+  // An old server rejects the kind: the session, video and frames are uploaded, the job is done without a message.
+  oldServer = true
+  try video("old.png", elements: sidecar)
+  lib = try await upload("old.png")
+  assert(
+    puts["1/video"] != nil && puts["1/elements"] == nil && lib.pendingCount == 0 && lib.parkedItems.isEmpty
+      && lib.lastError == nil, "\(lib.lastError ?? "")")
+  oldServer = false
+  print(
+    "PASS: elements sidecar uploads with the video, skipped without it, over the limit, by folder policy and on an old server"
+  )
+
+  // Download: the session lists the sidecar, it is written as assets/<name>.elements.json and removed when it is gone.
+  let path = "/api/v1/sessions/" + UUID().uuidString.lowercased()
+  let note = RemoteNote(
+    id: UUID(), title: "", comment: "", template: "", captions: [""],
+    images: [
+      .init(
+        index: 1, path: path + "/images/1",
+        attachments: [
+          .init(
+            kind: "elements", bytes: sidecar.count, sha256: sessionFingerprint(sidecar),
+            path: path + "/attachments/1/elements"),
+          .init(
+            kind: "elements", bytes: CloudAttachment.elementsLimit + 1, sha256: sessionFingerprint(sidecar),
+            path: path + "/attachments/1/elements"),
+        ])
+    ])
+  assert(CloudFolders.normalizedAttachments(note, path: path).images[0].attachments?.map(\.bytes) == [sidecar.count])
+  let assets = root.appendingPathComponent("assets")
+  try fm.createDirectory(at: assets, withIntermediateDirectories: true)
+  let written = try CloudFolders.shared.writeContextAttachments(
+    [1: ["elements": sidecar]], names: ["A.png"], assets: assets)
+  let local = assets.appendingPathComponent("A.elements.json")
+  assert(
+    written == ["assets/A.elements.json": sessionFingerprint(sidecar)] && (try? Data(contentsOf: local)) == sidecar)
+  _ = try CloudFolders.shared.writeContextAttachments([:], names: ["A.png"], assets: assets, previous: written)
+  assert(!fm.fileExists(atPath: local.path))
+  print("PASS: elements sidecar downloads to assets/<name>.elements.json and goes away with the cloud copy")
+}

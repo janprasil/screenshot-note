@@ -135,6 +135,7 @@ extension CloudFolders {
       let sides = try writeContextAttachments(contexts, names: names, assets: assets, previous: record?.files ?? [:])
       files = files.filter {
         !$0.key.hasSuffix(".context.json") && !$0.key.hasSuffix(".har") && !$0.key.hasSuffix(".mp4")
+          && !$0.key.hasSuffix(".elements.json")
       }.merging(sides) { a, _ in a }
       var next = cloudRecord(item.id, topic: topic, base: base, body: "", images: names, note: note)
       next.combined = true
@@ -315,8 +316,9 @@ extension CloudFolders {
       // An image with context and video moves as a whole; a failure undoes all the session's moves and the session stays where it was (M11).
       let pairs = Array(
         zip(
-          [source.appendingPathComponent(image)] + assetContextFiles(source, image) + assetVideoFiles(source, image),
-          [assets.appendingPathComponent(name)] + assetContextFiles(assets, name) + assetVideoFiles(assets, name)))
+          [source.appendingPathComponent(image)] + assetContextFiles(source, image)
+            + cloudAssetVideoFiles(source, image),
+          [assets.appendingPathComponent(name)] + assetContextFiles(assets, name) + cloudAssetVideoFiles(assets, name)))
       guard moveAll(pairs, "combined image move") else {
         moveBack(moved)
         return nil
@@ -334,6 +336,7 @@ extension CloudFolders {
       let n = (new as NSString).deletingPathExtension
       for (from, to) in [
         (old, new), (o + ".context.json", n + ".context.json"), (o + ".har", n + ".har"), (o + ".mp4", n + ".mp4"),
+        (o + ".elements.json", n + ".elements.json"),
       ] { if let hash = next.files.removeValue(forKey: "assets/" + from) { next.files["assets/" + to] = hash } }
     }
     // The block is not in the new file yet; it is written while assembling.

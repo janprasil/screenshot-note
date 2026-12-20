@@ -214,16 +214,16 @@ extension CloudFolders {
         let ext = (image as NSString).pathExtension
         let name =
           mergedName(stem) { candidate in
-            [ext, "context.json", "har", "mp4", "frames"].contains {
+            [ext, "context.json", "har", "mp4", "frames", "elements.json"].contains {
               fm.fileExists(atPath: targetAssets.appendingPathComponent(candidate + "." + $0).path)
             }
           } + "." + ext
         let sources =
           [sourceAssets.appendingPathComponent(image)] + assetContextFiles(sourceAssets, image)
-          + assetVideoFiles(sourceAssets, image)
+          + cloudAssetVideoFiles(sourceAssets, image)
         let targets =
           [targetAssets.appendingPathComponent(name)] + assetContextFiles(targetAssets, name)
-          + assetVideoFiles(targetAssets, name)
+          + cloudAssetVideoFiles(targetAssets, name)
         // An image that did not move keeps its name; only one that really reached the target gets a new name.
         bestEffort("relocate assets directory") {
           try fm.createDirectory(at: targetAssets, withIntermediateDirectories: true)
@@ -261,6 +261,7 @@ extension CloudFolders {
         let n = (new as NSString).deletingPathExtension
         for (from, to) in [
           (old, new), (o + ".context.json", n + ".context.json"), (o + ".har", n + ".har"), (o + ".mp4", n + ".mp4"),
+          (o + ".elements.json", n + ".elements.json"),
         ] { if let hash = next.files.removeValue(forKey: "assets/" + from) { next.files["assets/" + to] = hash } }
       }
       if let text = (try? boundedData(markdown, max: markdownReadLimit)).flatMap({ String(data: $0, encoding: .utf8) })

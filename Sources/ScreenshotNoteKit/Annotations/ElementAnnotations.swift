@@ -191,14 +191,14 @@ func areaMarker(_ mark: Mark, crop: NSRect) -> String {
 }
 /// Hidden element key of a bound video annotation, right after `sn:area` (ADR 0007); the web follows the element with it.
 func trackMarker(_ mark: Mark) -> String {
-  guard let key = mark.element?.key, VideoElementTrack.isKey(key) else { return "" }
+  guard let key = mark.element?.key, VideoElementLimits.isKey(key) else { return "" }
   return " <!-- sn:track \(key) -->"
 }
 /// Text without the hidden annotation positions and element keys; the export must match the web (stripAreas).
 func stripAreas(_ text: String) -> String {
   guard text.contains("<!-- sn:") else { return text }
   return text.replacingOccurrences(of: " ?<!-- sn:area [0-9.,]{1,60} -->", with: "", options: .regularExpression)
-    .replacingOccurrences(of: " ?<!-- sn:track e[1-9][0-9]{0,5} -->", with: "", options: .regularExpression)
+    .replacingOccurrences(of: " ?<!-- sn:track \(VideoElementLimits.key) -->", with: "", options: .regularExpression)
 }
 /// Lines `- **[1] Element** `selector` „name“: description` and `- **[2] Rectangle**: comment` sorted by number; leaves out annotations outside the crop.
 /// With `areas` every line gets the annotation's hidden position (cloud).

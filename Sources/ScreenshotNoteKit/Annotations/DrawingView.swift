@@ -55,7 +55,7 @@ final class DrawingView: NSView, NSTextViewDelegate {
   var transformDrag: AnnotationTransformDrag?
   var elementMap: [ElementTarget] = []
   /// Video with an element sidecar: the Element tool picks from it and bound annotations follow it (ADR 0007).
-  var videoElements: VideoElementTrack? {
+  var videoElements: VideoElementSidecar? {
     didSet { updateVideoElements() }
   }
   /// Current video time in ms.

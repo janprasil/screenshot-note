@@ -276,17 +276,20 @@ struct VideoInfo: Codable, Equatable {
 /// An item's video lies next to its poster: `<poster>.mp4`, the folder `<poster>.frames/` with PNG frames and video.json
 /// and the optional element track `<poster>.elements.json` (ADR 0007).
 func videoSidecars(_ image: URL) -> [URL] {
-  [
-    image.appendingPathExtension("mp4"), image.appendingPathExtension("frames"),
-    image.appendingPathExtension("elements.json"),
-  ]
+  [image.appendingPathExtension("mp4"), image.appendingPathExtension("frames"), videoElementsSidecar(image)]
+}
+/// Extension of the element sidecar (ADR 0007): `<poster>.elements.json`, `assets/<name>.elements.json`.
+let videoElementsExtension = "elements.json"
+func videoElementsSidecar(_ image: URL) -> URL { image.appendingPathExtension(videoElementsExtension) }
+func assetElementsFile(_ assets: URL, _ image: String) -> URL {
+  assets.appendingPathComponent((image as NSString).deletingPathExtension + "." + videoElementsExtension)
 }
 /// The same files in assets/: `<name>.mp4`, `<name>.frames/` and `<name>.elements.json` next to `<name>.png`.
 func assetVideoFiles(_ assets: URL, _ image: String) -> [URL] {
   let base = (image as NSString).deletingPathExtension
   return [
     assets.appendingPathComponent(base + ".mp4"), assets.appendingPathComponent(base + ".frames", isDirectory: true),
-    assets.appendingPathComponent(base + ".elements.json"),
+    assetElementsFile(assets, image),
   ]
 }
 /// Video metadata from the frames directory; invalid data = nil (the item then stays an image).
@@ -327,10 +330,11 @@ func storeRecording(_ result: RecordingResult, poster: URL) throws {
       durationMs: result.durationMs, width: result.width, height: result.height, frames: frames,
       startedAtMs: result.startedAt.map { Int64(($0.timeIntervalSince1970 * 1000).rounded()) })
   ).write(to: sides[1].appendingPathComponent("video.json"), options: .atomic)
-  try? fm.removeItem(at: sides[2])
+  let elementsFile = videoElementsSidecar(poster)
+  try? fm.removeItem(at: elementsFile)
   // Page selectors and texts: readable only by the owner, like the browser context. Without it the video stays as it is.
   if let elements = result.elements,
-    !fm.createFile(atPath: sides[2].path, contents: elements, attributes: [.posixPermissions: 0o600])
+    !fm.createFile(atPath: elementsFile.path, contents: elements, attributes: [.posixPermissions: 0o600])
   {
     NSLog("Element track not saved next to the recording")
   }
@@ -362,7 +366,7 @@ func remoteVideoInfo(_ attachments: [RemoteNote.Image.Attachment], downloaded: S
 }
 /// A name in assets/ is also taken by another item's video (`.mp4`, `.frames`, `.elements.json`), not only by an image.
 func assetStemTaken(_ assets: URL, _ stem: String) -> Bool {
-  ["png", "mp4", "frames", "elements.json"].contains {
+  ["png", "mp4", "frames", videoElementsExtension].contains {
     fm.fileExists(atPath: assets.appendingPathComponent(stem + "." + $0).path)
   }
 }

@@ -171,7 +171,7 @@ extension CloudFolders {
     let contexts = try await contextAttachments(note, topic: topic, endpoint: endpoint, token: token)
     func sidecar(_ key: String) -> Bool {
       key.hasSuffix(".context.json") || key.hasSuffix(".har") || key.hasSuffix(".mp4")
-        || key.hasSuffix(".elements.json")
+        || key.hasSuffix("." + videoElementsExtension)
     }
     guard try Topics.checkedDestination(topic.folder) == base, isCurrent(topic, token: token) else {
       throw CloudFailure.invalid

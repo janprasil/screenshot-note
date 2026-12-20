@@ -97,7 +97,7 @@ import Foundation
     try fm.createDirectory(at: sides[1], withIntermediateDirectories: true)
     try JSONEncoder().encode(VideoInfo(durationMs: 1000, width: 8, height: 6, frames: [])).write(
       to: sides[1].appendingPathComponent("video.json"))
-    if let elements { try elements.write(to: videoSidecars(poster)[2]) }
+    if let elements { try elements.write(to: videoElementsSidecar(poster)) }
   }
   func upload(_ name: String) async throws -> CloudLibrary {
     puts = [:]
@@ -235,7 +235,7 @@ import Foundation
   try fm.createDirectory(at: work, withIntermediateDirectories: true)
   let reopened = try workingDraft(from: previousSessions(for: reopenTopic)[0], topic: reopenTopic, root: work)
   let reopenedImage = reopened.images[0]
-  assert(fm.fileExists(atPath: videoSidecars(work.appendingPathComponent(reopenedImage))[2].path))
+  assert(fm.fileExists(atPath: videoElementsSidecar(work.appendingPathComponent(reopenedImage)).path))
   let editor = Composer(draft: reopened, root: work)
   editor.dropImageContext(reopenedImage)
   try finishSession(editor.draft, root: work, folders: [reopenTopic])

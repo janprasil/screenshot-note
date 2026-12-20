@@ -194,7 +194,7 @@ extension Composer {
     contextSummaries[image] = nil
     // The element sidecar of a video carries page selectors and texts; it goes with the context.
     for url in contextSidecars(root.appendingPathComponent(image)) + [
-      videoSidecars(root.appendingPathComponent(image))[2]
+      videoElementsSidecar(root.appendingPathComponent(image))
     ] {
       try? fm.removeItem(at: url)
     }

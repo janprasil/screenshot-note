@@ -4,10 +4,13 @@ import BridgeWire
 // Element track of a screen recording (ADR 0007): record.start/stop around the recording, the browser window over time,
 // and the mapping of the extension's track to the sidecar `<poster>.elements.json` in video pixels.
 
-/// Sidecar limits that the web validates (ADR 0007, point 3).
+/// Sidecar limits that the web validates (ADR 0007, point 3); the reader, writer, export and upload use these.
 enum VideoElementLimits {
   static let bytes = 8 << 20, elements = 5_000, frames = 4_000
   static let selector = 1_000, tag = 40, text = 200
+  /// Element key (`e1`…), also in the `sn:track` marker.
+  static let key = "e[1-9][0-9]{0,5}"
+  static func isKey(_ value: String) -> Bool { value.range(of: "^\(key)$", options: .regularExpression) != nil }
   /// The extension caps the track at 4 MiB; re-serialization in the bridge may grow it a little.
   static let trackBytes = 8 << 20
 }
@@ -51,7 +54,7 @@ func videoElementSidecar(track: [String: Any], recording: VideoElementRecordingI
   // Descriptions cut to the sidecar limits; an element without a selector or tag is left out with its rects.
   var elements: [String: [String: String]] = [:]
   for (key, value) in catalog {
-    guard key.range(of: "^e[1-9][0-9]{0,5}$", options: .regularExpression) != nil,
+    guard VideoElementLimits.isKey(key),
       let element = value as? [String: Any], let selector = element["selector"] as? String, !selector.isEmpty,
       let tag = element["tag"] as? String, !tag.isEmpty
     else { continue }

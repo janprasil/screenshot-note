@@ -135,7 +135,7 @@ extension CloudFolders {
       let sides = try writeContextAttachments(contexts, names: names, assets: assets, previous: record?.files ?? [:])
       files = files.filter {
         !$0.key.hasSuffix(".context.json") && !$0.key.hasSuffix(".har") && !$0.key.hasSuffix(".mp4")
-          && !$0.key.hasSuffix(".elements.json")
+          && !$0.key.hasSuffix("." + videoElementsExtension)
       }.merging(sides) { a, _ in a }
       var next = cloudRecord(item.id, topic: topic, base: base, body: "", images: names, note: note)
       next.combined = true
@@ -336,7 +336,7 @@ extension CloudFolders {
       let n = (new as NSString).deletingPathExtension
       for (from, to) in [
         (old, new), (o + ".context.json", n + ".context.json"), (o + ".har", n + ".har"), (o + ".mp4", n + ".mp4"),
-        (o + ".elements.json", n + ".elements.json"),
+        (o + "." + videoElementsExtension, n + "." + videoElementsExtension),
       ] { if let hash = next.files.removeValue(forKey: "assets/" + from) { next.files["assets/" + to] = hash } }
     }
     // The block is not in the new file yet; it is written while assembling.

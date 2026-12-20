@@ -106,7 +106,7 @@ extension CloudFolders {
     for (position, name) in names.enumerated() {
       for (kind, target) in zip(
         ["context", "har", "elements"],
-        assetContextFiles(assets, name) + [assetVideoFiles(assets, name)[2]])
+        assetContextFiles(assets, name) + [assetElementsFile(assets, name)])
       {
         let key = prefix + target.lastPathComponent
         let current = fileHash(target)

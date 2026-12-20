@@ -7,7 +7,7 @@ struct InvalidVideoElements: Error, CustomStringConvertible {
   let description: String
 }
 
-struct VideoElementTrack {
+struct VideoElementSidecar {
   struct Element: Decodable, Equatable {
     var selector: String
     var tag: String
@@ -34,12 +34,6 @@ struct VideoElementTrack {
     var elements: [String: Element]
     var frames: [File.Frame]
   }
-  // Limits of ADR 0007, point 3 (the web validates the same).
-  static let maxBytes = 8 * 1024 * 1024
-  static let maxElements = 5000
-  static let maxFrames = 4000
-  static let keyPattern = "^e[1-9][0-9]{0,5}$"
-  static func isKey(_ value: String) -> Bool { value.range(of: keyPattern, options: .regularExpression) != nil }
 
   let width: Int
   let height: Int
@@ -54,28 +48,32 @@ struct VideoElementTrack {
   private let keys: [String]
 
   /// Sidecar next to the video; missing or invalid = nil (the video editor then works as without it).
-  static func load(poster: URL) -> VideoElementTrack? {
-    guard let data = try? boundedData(videoSidecars(poster)[2], max: maxBytes) else { return nil }
-    return try? VideoElementTrack(data: data)
+  static func load(poster: URL) -> VideoElementSidecar? {
+    guard let data = try? boundedData(videoElementsSidecar(poster), max: VideoElementLimits.bytes) else { return nil }
+    return try? VideoElementSidecar(data: data)
   }
 
   init(data: Data) throws {
     func require(_ condition: Bool, _ message: String) throws {
       if !condition { throw InvalidVideoElements(description: message) }
     }
-    try require(data.count <= Self.maxBytes, "too large")
+    try require(data.count <= VideoElementLimits.bytes, "too large")
     let file = try JSONDecoder().decode(File.self, from: data)
     try require(file.format == "screenshot-note-elements" && file.version == 1, "format")
     let video = file.video
     try require((1...8192).contains(video.width) && (1...8192).contains(video.height), "video size")
     try require((1...600_000).contains(video.durationMs), "duration")
     try require((16...1000).contains(file.intervalMs), "interval")
-    try require(file.elements.count <= Self.maxElements && file.frames.count <= Self.maxFrames, "count")
+    try require(
+      file.elements.count <= VideoElementLimits.elements && file.frames.count <= VideoElementLimits.frames, "count")
     for (key, element) in file.elements {
-      try require(Self.isKey(key), "key \(key)")
+      try require(VideoElementLimits.isKey(key), "key \(key)")
       try require(
-        element.selector.utf16.count <= 1000 && element.tag.utf16.count <= 40
-          && [element.role, element.name, element.text].allSatisfy { ($0?.utf16.count ?? 0) <= 200 }, "element \(key)")
+        element.selector.utf16.count <= VideoElementLimits.selector
+          && element.tag.utf16.count <= VideoElementLimits.tag
+          && [element.role, element.name, element.text].allSatisfy {
+            ($0?.utf16.count ?? 0) <= VideoElementLimits.text
+          }, "element \(key)")
     }
     var history: [String: [(frame: Int, rect: CGRect?)]] = [:]
     var present = Set<String>()
@@ -188,7 +186,7 @@ struct VideoElementTrack {
 
 /// Bound Element annotations burned into each video frame at their place at that time (ADR 0007).
 struct VideoBoundMarks {
-  var track: VideoElementTrack
+  var track: VideoElementSidecar
   var marks: [Mark]
   /// Size of the editor image the marks belong to.
   var size: NSSize

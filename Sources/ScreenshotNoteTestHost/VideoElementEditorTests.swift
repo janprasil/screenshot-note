@@ -12,7 +12,7 @@ import AppKit
   let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
     .deletingLastPathComponent().appendingPathComponent("tests/fixtures/video-elements")
   let sidecar = try Data(contentsOf: dir.appendingPathComponent("sidecar.json"))
-  let track = try VideoElementTrack(data: sidecar)
+  let track = try VideoElementSidecar(data: sidecar)
   guard
     let expected = try JSONSerialization.jsonObject(with: Data(contentsOf: dir.appendingPathComponent("samples.json")))
       as? [String: Any], let samples = expected["samples"] as? [[String: Any]],
@@ -52,7 +52,7 @@ import AppKit
     var object = base
     change(&object)
     let data = try JSONSerialization.data(withJSONObject: object)
-    try check((try? VideoElementTrack(data: data)) == nil, "accepted: \(name)")
+    try check((try? VideoElementSidecar(data: data)) == nil, "accepted: \(name)")
   }
   func frames(_ object: [String: Any]) -> [[String: Any]] { object["frames"] as! [[String: Any]] }
   try rejects("format") { $0["format"] = "screenshot-note-track" }
@@ -117,17 +117,17 @@ import AppKit
     $0["frames"] = (0...4000).map { ["t": $0, "segment": 0, "set": [String: Any]()] }
   }
   try check(
-    (try? VideoElementTrack(data: Data(count: VideoElementTrack.maxBytes + 1))) == nil, "over 8 MiB is rejected")
+    (try? VideoElementSidecar(data: Data(count: VideoElementLimits.bytes + 1))) == nil, "over 8 MiB is rejected")
   // Missing or broken sidecar: no element track, the editor works as before.
   let root = fm.temporaryDirectory.appendingPathComponent("video-elements-\(UUID().uuidString)", isDirectory: true)
   try fm.createDirectory(at: root, withIntermediateDirectories: true)
   defer { try? fm.removeItem(at: root) }
   let poster = root.appendingPathComponent("item.png")
-  try check(VideoElementTrack.load(poster: poster) == nil, "missing sidecar")
-  try Data("{".utf8).write(to: videoSidecars(poster)[2])
-  try check(VideoElementTrack.load(poster: poster) == nil, "broken sidecar")
-  try sidecar.write(to: videoSidecars(poster)[2])
-  try check(VideoElementTrack.load(poster: poster) != nil, "valid sidecar loads")
+  try check(VideoElementSidecar.load(poster: poster) == nil, "missing sidecar")
+  try Data("{".utf8).write(to: videoElementsSidecar(poster))
+  try check(VideoElementSidecar.load(poster: poster) == nil, "broken sidecar")
+  try sidecar.write(to: videoElementsSidecar(poster))
+  try check(VideoElementSidecar.load(poster: poster) != nil, "valid sidecar loads")
   print(
     "PASS: video element sidecar validation rejects limits, unknown keys, decreasing time and rects outside the video")
 
@@ -137,7 +137,7 @@ import AppKit
     ["t": 0, "segment": 0, "set": Dictionary(uniqueKeysWithValues: (1...1001).map { ("e\($0)", [0, 0, 10, 10]) })]
   ]
   big += (1..<4000).map { ["t": $0, "segment": 0, "set": ["e\(1001 + $0)": [0, 0, 10, 10]]] }
-  let atLimits = try VideoElementTrack(
+  let atLimits = try VideoElementSidecar(
     data: JSONSerialization.data(withJSONObject: [
       "format": "screenshot-note-elements", "version": 1,
       "video": ["width": 100, "height": 100, "durationMs": 4000], "intervalMs": 150,
@@ -181,7 +181,7 @@ import AppKit
 
   // Editor: hover targets at the current time, a click binds the annotation to the key, it follows and hides.
   let (width, height) = (320, 240)
-  let small = try VideoElementTrack(
+  let small = try VideoElementSidecar(
     data: JSONSerialization.data(withJSONObject: [
       "format": "screenshot-note-elements", "version": 1,
       "video": ["width": width, "height": height, "durationMs": 1000], "intervalMs": 500,

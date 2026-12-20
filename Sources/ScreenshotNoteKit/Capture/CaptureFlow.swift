@@ -194,7 +194,7 @@ extension AppDelegate {
         let attached =
           draft.topic?.id == folder?.id ? files.map { (try? $0.write(besides: poster)) != nil } ?? false : false
         // The element sidecar too: it was made under the policy of `folder`; another target does not take it along.
-        let foreign = draft.topic?.id != folder?.id ? videoSidecars(poster)[2] : nil
+        let foreign = draft.topic?.id != folder?.id ? videoElementsSidecar(poster) : nil
         if let foreign { try? fm.removeItem(at: foreign) }
         let target = root.appendingPathComponent(poster.lastPathComponent)
         if target != poster {

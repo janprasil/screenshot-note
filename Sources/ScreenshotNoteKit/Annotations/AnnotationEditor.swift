@@ -190,7 +190,7 @@ final class AnnotationEditor: ModalDialog {
     let elements = elementTargets(
       mapElements(contextFile: contextSidecars(url)[0], imageSize: image.size), imageHeight: image.size.height)
     // Video: elements over time from the sidecar (ADR 0007); without it the video works as before.
-    let videoElements = isVideo ? VideoElementTrack.load(poster: url) : nil
+    let videoElements = isVideo ? VideoElementSidecar.load(poster: url) : nil
     if !elements.isEmpty || videoElements != nil {
       tools.append(.element)
       symbols.append("cursorarrow.and.square.on.square.dashed")

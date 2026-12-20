@@ -111,7 +111,7 @@ func cloudAttachmentAllowed(_ directory: URL, index: Int, folder: UUID?) -> Bool
 /// or key frame (`.frame-N.png`), file `<index>.<extension>` in the job folder.
 struct CloudAttachment: Codable, Equatable {
   static let limit = 16 * 1024 * 1024, videoLimit = 16 * 1024 * 1024, frameLimit = 4 * 1024 * 1024,
-    elementsLimit = 8 * 1024 * 1024
+    elementsLimit = VideoElementLimits.bytes
   let index: Int
   let kind: String
   let bytes: Int
@@ -129,7 +129,7 @@ struct CloudAttachment: Codable, Equatable {
       + (kind == "har"
         ? "har"
         : kind == "context"
-          ? "context.json" : kind == "video" ? "mp4" : kind == "elements" ? "elements.json" : kind + ".png")
+          ? "context.json" : kind == "video" ? "mp4" : kind == "elements" ? videoElementsExtension : kind + ".png")
   }
   var isContext: Bool { kind == "context" || kind == "har" }
   static func validKind(_ kind: String) -> Bool {
@@ -314,7 +314,7 @@ extension CloudLibrary {
           attachments.append(item)
         }
         // A sidecar over the limit or unreadable is skipped; the video is saved without it.
-        if let side = outgoingElements(video[2], policy: policy) {
+        if let side = outgoingElements(videoElementsSidecar(root.appendingPathComponent(filename)), policy: policy) {
           // Bound to this video like the key frames: the server refuses it (409) once the item has another video.
           let item = CloudAttachment(
             index: index + 1, kind: "elements", bytes: side.count, sha256: sessionFingerprint(side), video: videoHash)

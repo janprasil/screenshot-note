@@ -214,7 +214,7 @@ extension CloudFolders {
         let ext = (image as NSString).pathExtension
         let name =
           mergedName(stem) { candidate in
-            [ext, "context.json", "har", "mp4", "frames", "elements.json"].contains {
+            [ext, "context.json", "har", "mp4", "frames", videoElementsExtension].contains {
               fm.fileExists(atPath: targetAssets.appendingPathComponent(candidate + "." + $0).path)
             }
           } + "." + ext
@@ -261,7 +261,7 @@ extension CloudFolders {
         let n = (new as NSString).deletingPathExtension
         for (from, to) in [
           (old, new), (o + ".context.json", n + ".context.json"), (o + ".har", n + ".har"), (o + ".mp4", n + ".mp4"),
-          (o + ".elements.json", n + ".elements.json"),
+          (o + "." + videoElementsExtension, n + "." + videoElementsExtension),
         ] { if let hash = next.files.removeValue(forKey: "assets/" + from) { next.files["assets/" + to] = hash } }
       }
       if let text = (try? boundedData(markdown, max: markdownReadLimit)).flatMap({ String(data: $0, encoding: .utf8) })

@@ -93,7 +93,7 @@ extension CloudFolders {
       for (old, new) in names {
         let o = (old as NSString).deletingPathExtension
         let n = (new as NSString).deletingPathExtension
-        for suffix in [".context.json", ".har", ".mp4", ".elements.json"] {
+        for suffix in [".context.json", ".har", ".mp4", "." + videoElementsExtension] {
           if let hash = record.files["assets/" + o + suffix] { files["assets/" + n + suffix] = hash }
         }
       }
@@ -265,7 +265,7 @@ extension CloudFolders {
       }
       for (old, new) in renamed {
         if let hash = next.files.removeValue(forKey: "assets/" + old) { next.files["assets/" + new] = hash }
-        for suffix in [".mp4", ".elements.json"] {
+        for suffix in [".mp4", "." + videoElementsExtension] {
           let video = { (name: String) -> String in "assets/" + (name as NSString).deletingPathExtension + suffix }
           if let hash = next.files.removeValue(forKey: video(old)) { next.files[video(new)] = hash }
         }
@@ -560,7 +560,7 @@ extension CloudFolders {
       let ext = (image as NSString).pathExtension
       let name =
         uniqueName(stem) { candidate in
-          [ext, "context.json", "har", "mp4", "frames", "elements.json"].contains {
+          [ext, "context.json", "har", "mp4", "frames", videoElementsExtension].contains {
             fm.fileExists(atPath: trash.appendingPathComponent(candidate + "." + $0).path)
           }
         } + "." + ext

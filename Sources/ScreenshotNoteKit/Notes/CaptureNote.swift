@@ -167,7 +167,7 @@ func finish(_ draft: Draft, root: URL, dest: URL, combinedFile: String? = nil, p
   let importedOriginals = Set(previous?.imported.values.map { $0 } ?? [])
   for original in draft.removedContexts ?? [] where importedOriginals.contains(original) && !original.contains("/") {
     // The element sidecar goes with the context it was removed with.
-    let stale = (assetContextFiles(assets, original) + [assetVideoFiles(assets, original)[2]]).filter {
+    let stale = (assetContextFiles(assets, original) + [assetElementsFile(assets, original)]).filter {
       fm.fileExists(atPath: $0.path)
     }
     if !stale.isEmpty { removedContext[original] = stale }
@@ -204,10 +204,10 @@ func finish(_ draft: Draft, root: URL, dest: URL, combinedFile: String? = nil, p
     }
     // Element positions carry selectors and page texts: the same rule as the upload (`outgoingElements`).
     func copyElements(_ image: String, as filename: String) throws {
-      let target = assetVideoFiles(assets, filename)[2]
+      let target = assetElementsFile(assets, filename)
       guard !fm.fileExists(atPath: target.path),
         let side = outgoingElements(
-          videoSidecars(root.appendingPathComponent(image))[2], policy: draft.topic?.effectiveContextPolicy)
+          videoElementsSidecar(root.appendingPathComponent(image)), policy: draft.topic?.effectiveContextPolicy)
       else { return }
       // Readable only by the owner from the start, like the sidecar next to the recording.
       guard fm.createFile(atPath: target.path, contents: side, attributes: [.posixPermissions: 0o600]) else {
@@ -228,7 +228,7 @@ func finish(_ draft: Draft, root: URL, dest: URL, combinedFile: String? = nil, p
       }
       // The name must be free for the image and for both context files.
       let base = uniqueName(name + "-\(index+1)") { candidate in
-        ["png", "context.json", "har", "mp4", "frames", "elements.json"].contains {
+        ["png", "context.json", "har", "mp4", "frames", videoElementsExtension].contains {
           fm.fileExists(atPath: assets.appendingPathComponent(candidate + "." + $0).path)
         }
       }

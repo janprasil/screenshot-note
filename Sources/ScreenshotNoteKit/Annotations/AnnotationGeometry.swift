@@ -186,8 +186,7 @@ extension DrawingView {
     return NSPoint(x: max(9, min(bounds.maxX - 9, p.x)), y: max(9, min(bounds.maxY - 9, p.y)))
   }
   func drawSelectionHandles() {
-    guard let i = selected, marks.indices.contains(i) else { return }
-    let mark = marks[i]
+    guard let i = selected, marks.indices.contains(i), let mark = placed(marks[i]) else { return }
     let corners = selectionCorners(mark)
     let path = NSBezierPath()
     path.move(to: corners[0])

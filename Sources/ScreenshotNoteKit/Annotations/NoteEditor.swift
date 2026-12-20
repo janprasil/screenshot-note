@@ -208,7 +208,7 @@ final class NoteEditorBox: NSView {
 extension DrawingView {
   /// Badge size: grows with the image so the number stays readable on large screenshots.
   func badgeSize(_ mark: Mark) -> CGFloat {
-    max(24, mark.width * 6, round(min(viewport.width, viewport.height) * 0.03))
+    badgeDiameter(mark, viewport: viewport)
   }
   /// The "Comment" button on the shape selected with the Select tool.
   func updateNoteButton() {
@@ -245,7 +245,7 @@ extension DrawingView {
   }
   /// Annotation outline on screen including rotation; neither the button nor the field covers it.
   func noteAnchorRect(_ mark: Mark) -> NSRect {
-    let corners = selectionCorners(mark)
+    let corners = selectionCorners(placed(mark) ?? mark)
     let xs = corners.map(\.x)
     let ys = corners.map(\.y)
     return NSRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!).intersection(

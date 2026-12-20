@@ -189,7 +189,9 @@ final class AnnotationEditor: ModalDialog {
     // The Element tool only for an image with an element map from the browser.
     let elements = elementTargets(
       mapElements(contextFile: contextSidecars(url)[0], imageSize: image.size), imageHeight: image.size.height)
-    if !elements.isEmpty {
+    // Video: elements over time from the sidecar (ADR 0007); without it the video works as before.
+    let videoElements = isVideo ? VideoElementTrack.load(poster: url) : nil
+    if !elements.isEmpty || videoElements != nil {
       tools.append(.element)
       symbols.append("cursorarrow.and.square.on.square.dashed")
       helps.append(L("annotations.pageElementClickSelect"))
@@ -248,6 +250,7 @@ final class AnnotationEditor: ModalDialog {
     canvas.density = annotationDensity(baseData)
     canvas.autoresizingMask = [.width, .height]
     canvas.elementMap = elements
+    canvas.videoElements = videoElements
     canvas.firstElementNumber = highestElementNumber(in: caption) + 1
     if let doc = document {
       canvas.marks = doc.marks
@@ -263,6 +266,7 @@ final class AnnotationEditor: ModalDialog {
       let original = videoOriginals(url).appendingPathComponent("video.mp4")
       let source = fm.fileExists(atPath: original.path) ? original : video[0]
       let player = VideoAnnotationPlayer(source: source, durationMs: info.durationMs)
+      player.onTime = { [weak self] ms in self?.canvas.videoTime = ms }
       videoPlayer = player
       canvas.drawsImage = false
       window.contentView!.addSubview(player.view, positioned: .below, relativeTo: canvas)
@@ -359,11 +363,14 @@ final class AnnotationEditor: ModalDialog {
     }
     // The video is prepared first; the item changes only after the poster and annotations are written.
     let overlay = canvas.overlay()
+    let bound = canvas.videoBoundMarks()
     let side = try JSONEncoder().encode(AnnotationDocument(base: baseData, marks: canvas.marks, crop: canvas.viewport))
     let old = try Data(contentsOf: url)
     let oldSide = try? Data(contentsOf: annotationSidecar(url))
     var prepared: URL?
-    if isVideo { prepared = try whileBurning { try prepareVideoAnnotations(poster: url, overlay: overlay) } }
+    if isVideo {
+      prepared = try whileBurning { try prepareVideoAnnotations(poster: url, overlay: overlay, bound: bound) }
+    }
     var wroteSide = false
     // Restores the poster; the annotations only if new ones were written.
     func rollback() {

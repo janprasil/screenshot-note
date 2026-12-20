@@ -1,0 +1,210 @@
+import AppKit
+
+// Page elements over time for a video (ADR 0007): the `<poster>.elements.json` sidecar, read only here.
+// Rects are video pixels with the origin top left; the editor gets them flipped to its image coordinates.
+
+struct InvalidVideoElements: Error, CustomStringConvertible {
+  let description: String
+}
+
+struct VideoElementTrack {
+  struct Element: Decodable, Equatable {
+    var selector: String
+    var tag: String
+    var role: String?
+    var name: String?
+    var text: String?
+  }
+  private struct File: Decodable {
+    struct Video: Decodable {
+      var width: Int
+      var height: Int
+      var durationMs: Int
+    }
+    struct Frame: Decodable {
+      var t: Int
+      var segment: Int
+      var set: [String: [Int]]
+      var gone: [String]?
+    }
+    var format: String
+    var version: Int
+    var video: Video
+    var intervalMs: Int
+    var elements: [String: Element]
+    var frames: [File.Frame]
+  }
+  // Limits of ADR 0007, point 3 (the web validates the same).
+  static let maxBytes = 8 * 1024 * 1024
+  static let maxElements = 5000
+  static let maxFrames = 4000
+  static let keyPattern = "^e[1-9][0-9]{0,5}$"
+  static func isKey(_ value: String) -> Bool { value.range(of: keyPattern, options: .regularExpression) != nil }
+
+  let width: Int
+  let height: Int
+  let durationMs: Int
+  let intervalMs: Int
+  let elements: [String: Element]
+  private let times: [Int]
+  private let segments: [Int]
+  /// Per key the frames where its state changes: a rect, or nil when it leaves (gone, new segment).
+  private let history: [String: [(frame: Int, rect: CGRect?)]]
+
+  /// Sidecar next to the video; missing or invalid = nil (the video editor then works as without it).
+  static func load(poster: URL) -> VideoElementTrack? {
+    guard let data = try? boundedData(poster.appendingPathExtension("elements.json"), max: maxBytes) else { return nil }
+    return try? VideoElementTrack(data: data)
+  }
+
+  init(data: Data) throws {
+    func require(_ condition: Bool, _ message: String) throws {
+      if !condition { throw InvalidVideoElements(description: message) }
+    }
+    try require(data.count <= Self.maxBytes, "too large")
+    let file = try JSONDecoder().decode(File.self, from: data)
+    try require(file.format == "screenshot-note-elements" && file.version == 1, "format")
+    let video = file.video
+    try require((1...8192).contains(video.width) && (1...8192).contains(video.height), "video size")
+    try require((1...600_000).contains(video.durationMs), "duration")
+    try require((16...1000).contains(file.intervalMs), "interval")
+    try require(file.elements.count <= Self.maxElements && file.frames.count <= Self.maxFrames, "count")
+    for (key, element) in file.elements {
+      try require(Self.isKey(key), "key \(key)")
+      try require(
+        element.selector.utf16.count <= 1000 && element.tag.utf16.count <= 40
+          && [element.role, element.name, element.text].allSatisfy { ($0?.utf16.count ?? 0) <= 200 }, "element \(key)")
+    }
+    var history: [String: [(frame: Int, rect: CGRect?)]] = [:]
+    var present = Set<String>()
+    for (n, frame) in file.frames.enumerated() {
+      try require((0...video.durationMs).contains(frame.t), "time \(frame.t)")
+      try require(frame.segment >= 0, "segment")
+      if n > 0 {
+        try require(frame.t > file.frames[n - 1].t, "time not increasing")
+        try require(frame.segment >= file.frames[n - 1].segment, "segment decreasing")
+      }
+      // A new segment starts from an empty state.
+      if n == 0 || frame.segment != file.frames[n - 1].segment {
+        for key in present { history[key, default: []].append((n, nil)) }
+        present = []
+      }
+      for key in frame.gone ?? [] {
+        try require(file.elements[key] != nil, "unknown key \(key)")
+        if present.remove(key) != nil { history[key, default: []].append((n, nil)) }
+      }
+      for (key, value) in frame.set {
+        try require(file.elements[key] != nil, "unknown key \(key)")
+        try require(
+          value.count == 4 && value[0] >= 0 && value[1] >= 0 && value[2] > 0 && value[3] > 0
+            && value[0] + value[2] <= video.width && value[1] + value[3] <= video.height, "rect \(key)")
+        history[key, default: []].append((n, CGRect(x: value[0], y: value[1], width: value[2], height: value[3])))
+        present.insert(key)
+      }
+    }
+    width = video.width
+    height = video.height
+    durationMs = video.durationMs
+    intervalMs = file.intervalMs
+    elements = file.elements
+    times = file.frames.map(\.t)
+    segments = file.frames.map(\.segment)
+    self.history = history
+  }
+
+  /// State of the key after frame `index`.
+  private func state(_ key: String, after index: Int) -> CGRect? {
+    history[key]?.last(where: { $0.frame <= index })?.rect
+  }
+  /// Rect of the key at video time `ms` (video pixels, origin top left), nil while hidden. ADR 0007, point 5.
+  func rect(_ key: String, at ms: Double) -> CGRect? {
+    guard let i = times.lastIndex(where: { Double($0) <= ms }), let from = state(key, after: i) else { return nil }
+    let j = i + 1
+    guard j < times.count, segments[j] == segments[i], let to = state(key, after: j),
+      times[j] - times[i] <= 2 * intervalMs
+    else { return from }
+    let a = CGFloat((ms - Double(times[i])) / Double(times[j] - times[i]))
+    return CGRect(
+      x: from.minX + a * (to.minX - from.minX), y: from.minY + a * (to.minY - from.minY),
+      width: from.width + a * (to.width - from.width), height: from.height + a * (to.height - from.height))
+  }
+  /// Time of the first frame after which the key is visible (seek target on the web).
+  func firstVisible(_ key: String) -> Int? {
+    history[key]?.first(where: { $0.rect != nil }).map { times[$0.frame] }
+  }
+  /// The rect in editor coordinates (image pixels, origin bottom left) for an image of `size`.
+  func editorRect(_ key: String, at ms: Double, imageSize size: NSSize) -> NSRect? {
+    guard let r = rect(key, at: ms) else { return nil }
+    let sx = size.width / CGFloat(width)
+    let sy = size.height / CGFloat(height)
+    return NSRect(x: r.minX * sx, y: size.height - r.maxY * sy, width: r.width * sx, height: r.height * sy)
+  }
+  /// Elements visible at `ms` for hover and click; the index is the key number.
+  func targets(at ms: Double, imageSize size: NSSize) -> [ElementTarget] {
+    history.keys.sorted { $0.count != $1.count ? $0.count < $1.count : $0 < $1 }.compactMap { key in
+      guard let rect = editorRect(key, at: ms, imageSize: size), let element = elements[key],
+        let index = Int(key.dropFirst())
+      else { return nil }
+      // The sidecar has no depth; the parent is the next larger element around it.
+      return ElementTarget(
+        index: index, selector: element.selector, tag: element.tag, name: element.name ?? "",
+        text: element.text ?? "", depth: 0, rect: rect, key: key)
+    }
+  }
+  /// An Element annotation bound to a key at its place at `ms`; nil while the element is hidden. Other marks unchanged.
+  func placed(_ mark: Mark, at ms: Double, imageSize size: NSSize) -> Mark? {
+    guard mark.tool == .element, let key = mark.element?.key else { return mark }
+    guard let rect = editorRect(key, at: ms, imageSize: size) else { return nil }
+    var result = mark
+    result.points = [rect.origin, NSPoint(x: rect.maxX, y: rect.maxY)]
+    return result
+  }
+}
+
+/// Bound Element annotations burned into each video frame at their place at that time (ADR 0007).
+struct VideoBoundMarks {
+  var track: VideoElementTrack
+  var marks: [Mark]
+  /// Size of the editor image the marks belong to.
+  var size: NSSize
+  /// Draws the marks visible at `ms` over a frame of `width` × `height` pixels; safe off the main thread.
+  func draw(in context: CGContext, width: Int, height: Int, at ms: Double) {
+    let viewport = NSRect(origin: .zero, size: size)
+    context.saveGState()
+    defer { context.restoreGState() }
+    context.scaleBy(x: CGFloat(width) / size.width, y: CGFloat(height) / size.height)
+    NSGraphicsContext.saveGraphicsState()
+    defer { NSGraphicsContext.restoreGraphicsState() }
+    NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+    for mark in marks {
+      if let mark = track.placed(mark, at: ms, imageSize: size) { drawElementMark(mark, viewport: viewport) }
+    }
+  }
+}
+
+// MARK: Editor
+
+extension DrawingView {
+  /// The mark where the canvas shows it: a bound Element annotation at its place at the video time, nil while hidden.
+  func placed(_ mark: Mark, at ms: Double? = nil) -> Mark? {
+    guard let videoElements else { return mark }
+    return videoElements.placed(mark, at: ms ?? videoTime, imageSize: image.size)
+  }
+  func isBound(_ mark: Mark) -> Bool { videoElements != nil && mark.tool == .element && mark.element?.key != nil }
+  /// Bound annotations for the burn; nil without a sidecar or without them.
+  func videoBoundMarks() -> VideoBoundMarks? {
+    guard let videoElements else { return nil }
+    let bound = marks.filter(isBound)
+    return bound.isEmpty ? nil : VideoBoundMarks(track: videoElements, marks: bound, size: image.size)
+  }
+  /// Debug overlay (`ElementDebug.enabled`): every sidecar rect at the current time, in image coordinates.
+  func drawVideoElementDebug() {
+    guard videoElements != nil, ElementDebug.enabled else { return }
+    for target in elementMap {
+      let path = NSBezierPath(rect: target.rect.insetBy(dx: 1, dy: 1))
+      path.lineWidth = 2 / scale
+      NSColor(calibratedHue: CGFloat(target.index % 6) / 6, saturation: 0.9, brightness: 0.9, alpha: 0.9).setStroke()
+      path.stroke()
+    }
+  }
+}

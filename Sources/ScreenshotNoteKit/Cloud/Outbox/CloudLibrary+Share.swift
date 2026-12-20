@@ -32,6 +32,8 @@ extension CloudLibrary {
     else { return nil }
     let lower = id.uuidString.lowercased()
     let folderKey = folder.uuidString.lowercased()
+    // The cloud deleted it after the plan ended; an old upload receipt must not offer a dead link.
+    guard !index.isRetained(lower) else { return nil }
     guard
       !index.all.contains(where: {
         $0.id == lower && $0.folder == folderKey

@@ -676,7 +676,8 @@ func resolveDraftTarget(_ draft: Draft, folders: CloudFolders = .shared) -> Draf
       let base = try? Topics.checkedDestination(live.folder)
     else { return .stale(title) }
     current = live
-    if let session = previous.session {
+    // A session kept after a retention deletion has no cloud record; it is a local session now.
+    if let session = previous.session, !SessionIndex.shared.isRetained(session) {
       guard let id = UUID(uuidString: session), let record = SessionIndex.shared.cloud(id, base: base),
         record.trashed != true, record.askDelete != true, record.missingSince == nil, record.held != true,
         fm.fileExists(atPath: record.file)

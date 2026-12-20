@@ -305,6 +305,7 @@ final class SessionIndex {
   }
   /// A session kept on disk after a retention deletion is saved and deleted locally, never through the cloud.
   func isRetained(_ id: String) -> Bool { store.retained?.contains(id.lowercased()) == true }
+  func isRetained(_ previous: PreviousSessionTarget?) -> Bool { previous?.session.map(isRetained) == true }
   func markRetained(_ id: String) {
     var value = store
     var list = value.retained ?? []

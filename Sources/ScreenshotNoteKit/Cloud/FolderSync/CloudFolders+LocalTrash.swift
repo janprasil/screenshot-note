@@ -541,9 +541,12 @@ extension CloudFolders {
       else { return false }
       writeSessionTag(file, record.id)
     }
-    index.remove(record)
-    if let id = UUID(uuidString: record.id), let current = index.cloud(id, base: base) { index.remove(current) }
-    index.markRetained(record.id)
+    // One write: a record removed without the mark would stay a broken cloud session for good.
+    index.batch {
+      index.remove(record)
+      if let id = UUID(uuidString: record.id), let current = index.cloud(id, base: base) { index.remove(current) }
+      index.markRetained(record.id)
+    }
     return true
   }
   /// Session images with video and context go to .trash/assets; a taken name gets a suffix.

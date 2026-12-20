@@ -171,6 +171,7 @@ extension CloudFolders {
     let contexts = try await contextAttachments(note, topic: topic, endpoint: endpoint, token: token)
     func sidecar(_ key: String) -> Bool {
       key.hasSuffix(".context.json") || key.hasSuffix(".har") || key.hasSuffix(".mp4")
+        || key.hasSuffix(".elements.json")
     }
     guard try Topics.checkedDestination(topic.folder) == base, isCurrent(topic, token: token) else {
       throw CloudFailure.invalid
@@ -318,7 +319,7 @@ extension CloudFolders {
       }
       // Video and context only for newly written images; local files of an edited session are neither changed nor deleted.
       let videoFree = { (position: Int) -> Bool in
-        !assetVideoFiles(folderAssets, links[position - 1]).contains { fm.fileExists(atPath: $0.path) }
+        !cloudAssetVideoFiles(folderAssets, links[position - 1]).contains { fm.fileExists(atPath: $0.path) }
           && !assetContextFiles(folderAssets, links[position - 1]).contains { fm.fileExists(atPath: $0.path) }
       }
       fresh = fresh.filter { videoFree($0.key) }

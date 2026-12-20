@@ -67,8 +67,8 @@ extension CloudFolders {
       let local = directory.appendingPathComponent("assets")
       let pairs = names.flatMap { old, new in
         zip(
-          [local.appendingPathComponent(old)] + assetContextFiles(local, old) + assetVideoFiles(local, old),
-          [assets.appendingPathComponent(new)] + assetContextFiles(assets, new) + assetVideoFiles(assets, new))
+          [local.appendingPathComponent(old)] + assetContextFiles(local, old) + cloudAssetVideoFiles(local, old),
+          [assets.appendingPathComponent(new)] + assetContextFiles(assets, new) + cloudAssetVideoFiles(assets, new))
       }
       guard !fm.fileExists(atPath: target.path), moveAll(pairs, "flatten image move") else { continue }
       guard
@@ -93,7 +93,7 @@ extension CloudFolders {
       for (old, new) in names {
         let o = (old as NSString).deletingPathExtension
         let n = (new as NSString).deletingPathExtension
-        for suffix in [".context.json", ".har", ".mp4"] {
+        for suffix in [".context.json", ".har", ".mp4", ".elements.json"] {
           if let hash = record.files["assets/" + o + suffix] { files["assets/" + n + suffix] = hash }
         }
       }
@@ -146,7 +146,7 @@ extension CloudFolders {
         if (try? fm.moveItem(at: assets.appendingPathComponent(image), to: target)) != nil {
           moved.append(image)
           // The video goes with the poster so it can be renamed along with it after a restore.
-          for (source, side) in zip(assetVideoFiles(assets, image), assetVideoFiles(trash, image))
+          for (source, side) in zip(cloudAssetVideoFiles(assets, image), cloudAssetVideoFiles(trash, image))
           where fm.fileExists(atPath: source.path) && !fm.fileExists(atPath: side.path) {
             bestEffort("trashed video move") { try fm.moveItem(at: source, to: side) }
           }
@@ -249,7 +249,7 @@ extension CloudFolders {
         })
       {
         for (source, side) in zip(
-          assetVideoFiles(trash.appendingPathComponent("assets"), image), assetVideoFiles(assets, name))
+          cloudAssetVideoFiles(trash.appendingPathComponent("assets"), image), cloudAssetVideoFiles(assets, name))
         where fm.fileExists(atPath: source.path) && !fm.fileExists(atPath: side.path) {
           bestEffort("restored video move") { try fm.moveItem(at: source, to: side) }
         }
@@ -265,8 +265,10 @@ extension CloudFolders {
       }
       for (old, new) in renamed {
         if let hash = next.files.removeValue(forKey: "assets/" + old) { next.files["assets/" + new] = hash }
-        let video = { (name: String) -> String in "assets/" + (name as NSString).deletingPathExtension + ".mp4" }
-        if let hash = next.files.removeValue(forKey: video(old)) { next.files[video(new)] = hash }
+        for suffix in [".mp4", ".elements.json"] {
+          let video = { (name: String) -> String in "assets/" + (name as NSString).deletingPathExtension + suffix }
+          if let hash = next.files.removeValue(forKey: video(old)) { next.files[video(new)] = hash }
+        }
       }
       let markdown = URL(fileURLWithPath: next.file)
       let key = markdown.lastPathComponent
@@ -374,8 +376,8 @@ extension CloudFolders {
           })
       else { continue }
       for (source, side) in zip(
-        assetVideoFiles(trashURL(base).appendingPathComponent("assets"), name),
-        assetVideoFiles(home.appendingPathComponent("assets"), name))
+        cloudAssetVideoFiles(trashURL(base).appendingPathComponent("assets"), name),
+        cloudAssetVideoFiles(home.appendingPathComponent("assets"), name))
       where fm.fileExists(atPath: source.path) && !fm.fileExists(atPath: side.path) {
         bestEffort("restored video move") { try fm.moveItem(at: source, to: side) }
       }
@@ -383,7 +385,7 @@ extension CloudFolders {
   }
   /// Poster video in .trash: the MP4 only if untouched (hash from the index), the frames folder with it.
   private func removeTrashedVideo(_ record: SessionRecord, image: String, base: URL) {
-    let files = assetVideoFiles(trashURL(base).appendingPathComponent("assets"), image)
+    let files = cloudAssetVideoFiles(trashURL(base).appendingPathComponent("assets"), image)
     guard let hash = record.files["assets/" + (image as NSString).deletingPathExtension + ".mp4"],
       fileHash(files[0]) == hash
     else { return }
@@ -558,13 +560,14 @@ extension CloudFolders {
       let ext = (image as NSString).pathExtension
       let name =
         uniqueName(stem) { candidate in
-          [ext, "context.json", "har", "mp4", "frames"].contains {
+          [ext, "context.json", "har", "mp4", "frames", "elements.json"].contains {
             fm.fileExists(atPath: trash.appendingPathComponent(candidate + "." + $0).path)
           }
         } + "." + ext
       let sources =
-        [assets.appendingPathComponent(image)] + assetContextFiles(assets, image) + assetVideoFiles(assets, image)
-      let targets = [trash.appendingPathComponent(name)] + assetContextFiles(trash, name) + assetVideoFiles(trash, name)
+        [assets.appendingPathComponent(image)] + assetContextFiles(assets, image) + cloudAssetVideoFiles(assets, image)
+      let targets =
+        [trash.appendingPathComponent(name)] + assetContextFiles(trash, name) + cloudAssetVideoFiles(trash, name)
       guard
         bestEffort(
           "retained image move",

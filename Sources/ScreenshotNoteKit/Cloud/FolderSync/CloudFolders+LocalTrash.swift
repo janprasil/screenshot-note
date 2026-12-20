@@ -528,8 +528,11 @@ extension CloudFolders {
     if record.trashed != true, record.stem != nil {
       guard let note = record.note, let stem = record.stem else { return false }
       let home = imageHome(record, base: base)
+      let assets = home.appendingPathComponent("assets", isDirectory: true)
+      // Same body as the block in the combined file, so video and context links survive.
       let body = cloudSessionBody(
-        note, images: record.images, fallbackTitle: record.fallback.flatMap { $0.isEmpty ? nil : $0 })
+        note, images: record.images, contexts: diskContexts(record.images, assets: assets), assets: assets,
+        fallbackTitle: record.fallback.flatMap { $0.isEmpty ? nil : $0 })
       let file = home.appendingPathComponent(
         uniqueName(stem) { fm.fileExists(atPath: home.appendingPathComponent($0 + ".md").path) } + ".md")
       guard

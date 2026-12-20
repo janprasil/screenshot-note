@@ -197,7 +197,7 @@
 
 /* cloud: CloudFolders+DeletePropagation.swift, CloudFolders+Refresh.swift, CloudLibrary+Edits.swift and 8 more */
 "cloud.chooseFolderEllipsis" = "Vybrat složku…";
-"cloud.cloudCopyDeletedAfter" = "Cloudová kopie byla smazána po konci předplatného, místní soubory ve složce %@ zůstávají na místě.";
+"cloud.cloudCopyDeletedAfter" = "Cloudová kopie byla smazána po konci předplatného, místní soubory ve složce %@ zůstávají na místě. Chcete-li s nimi dál pracovat bez tarifu, zvolte „Používat jen lokálně“.";
 "cloud.onlyAddNewScreenshots" = "U cloudové relace lze jen přidávat nové snímky. Původní snímky nelze upravit, odebrat ani přeřadit.";
 "cloud.previousAdditionSessionWaiting" = "Předchozí doplnění této relace ještě čeká na nahrání. Zkus to znovu po jeho dokončení.";
 "cloud.sessionEditCouldntUploaded" = "Úpravu relace se nepodařilo nahrát: relace v cloudu už neexistuje. Úprava zůstala odložená ve frontě.";

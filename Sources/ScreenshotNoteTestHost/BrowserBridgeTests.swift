@@ -1,4 +1,5 @@
 import BridgeWire
+import CoreGraphics
 import Foundation
 
 @testable import ScreenshotNoteKit
@@ -232,6 +233,74 @@ func browserBridgeTests() async throws {
   try check(
     reply?["type"] as? String == "hello" && server.clients.count == 2,
     "server did not survive invalid and oversized messages")
+  // Element recording (ADR 0007): nothing goes to extensions without the `record` feature.
+  try check(
+    server.startRecord(target: ["windowTitle": "Test"], policy: ["includeElements": true]) == nil,
+    "record.start sent to extensions without the record feature")
+  _ = BridgeWire.writeAll(
+    fake,
+    BridgeWire.frame(
+      json(["type": "hello", "protocol": 1, "extensionVersion": "2.0.0", "features": ["session", "record"]])))
+  reply = await blocking { fakeOutput.next() }
+  try check(
+    reply?["type"] as? String == "hello" && server.clients.contains { $0.features == ["session", "record"] },
+    "record feature not recorded: \(String(describing:reply))")
+  let recordID = server.startRecord(target: ["windowTitle": "Test"], policy: ["includeElements": true])
+  reply = await blocking { fakeOutput.next() }
+  try check(
+    recordID != nil && reply?["type"] as? String == "record.start" && reply?["id"] as? String == recordID
+      && reply?["intervalMs"] as? Int == 150
+      && (reply?["target"] as? [String: Any])?["windowTitle"] as? String == "Test"
+      && (reply?["policy"] as? [String: Any])?["includeElements"] as? Bool == true,
+    "record.start: \(String(describing:reply))")
+  reply = await blocking { output.next(0.5) }
+  try check(reply == nil, "record.start reached an extension without the feature: \(String(describing:reply))")
+  let stopped = Task { await server.stopRecord(recordID ?? "", timeout: 4) }
+  reply = await blocking { fakeOutput.next() }
+  try check(reply?["type"] as? String == "record.stop" && reply?["id"] as? String == recordID, "record.stop not sent")
+  _ = BridgeWire.writeAll(
+    fake,
+    BridgeWire.frame(
+      json(["type": "record.result", "id": recordID ?? "", "track": ["format": "screenshot-note-track", "version": 1]]))
+  )
+  let track = await stopped.value.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
+  try check(track?["format"] as? String == "screenshot-note-track", "record.result track not returned")
+  // record.error right after record.start: record.stop is not sent and there is nothing to wait for.
+  let refusedID = server.startRecord(target: [:], policy: [:]) ?? ""
+  reply = await blocking { fakeOutput.next() }
+  _ = BridgeWire.writeAll(
+    fake, BridgeWire.frame(json(["type": "record.error", "id": refusedID, "code": "disabled", "message": "off"])))
+  try await Task.sleep(nanoseconds: 200_000_000)
+  let started = Date()
+  try check(
+    await server.stopRecord(refusedID, timeout: 4) == nil && Date().timeIntervalSince(started) < 1,
+    "record.error did not end the track")
+  reply = await blocking { fakeOutput.next(0.3) }
+  try check(reply == nil, "record.stop sent after record.error: \(String(describing:reply))")
+  // The folder policy decides: elements off sends nothing, elements on sends record.start with the policy.
+  let screen = CGDisplayBounds(CGMainDisplayID())
+  let browser = BrowserWindow(
+    pid: 0,
+    target: [
+      "windowBounds": ["x": screen.minX, "y": screen.minY, "width": 800, "height": 600] as [String: CGFloat]
+    ])
+  folder.contextPolicy?.includeElements = false
+  try check(
+    VideoElementRecording.start(folder: folder, browser: browser, bridge: server) == nil, "elements off started a track"
+  )
+  reply = await blocking { fakeOutput.next(0.3) }
+  try check(reply == nil, "elements off sent: \(String(describing:reply))")
+  folder.contextPolicy?.includeElements = true
+  folder.contextPolicy?.includeElementText = true
+  let elementTrack = VideoElementRecording.start(folder: folder, browser: browser, bridge: server)
+  reply = await blocking { fakeOutput.next() }
+  try check(
+    elementTrack?.folderID == folder.id && reply?["type"] as? String == "record.start"
+      && (reply?["policy"] as? [String: Any])?["includeElementText"] as? Bool == true
+      && (reply?["target"] as? [String: Any])?["windowBounds"] != nil, "folder track: \(String(describing:reply))")
+  elementTrack?.cancel()
+  reply = await blocking { fakeOutput.next() }
+  try check(reply?["type"] as? String == "record.stop", "cancelled track not stopped: \(String(describing:reply))")
 
   // Chrome closes stdin, the bridge exits.
   try stdin.fileHandleForWriting.close()

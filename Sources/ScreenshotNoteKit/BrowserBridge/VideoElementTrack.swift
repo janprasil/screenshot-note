@@ -1,0 +1,265 @@
+import AppKit
+import BridgeWire
+
+// Element track of a screen recording (ADR 0007): record.start/stop around the recording, the browser window over time,
+// and the mapping of the extension's track to the sidecar `<poster>.elements.json` in video pixels.
+
+/// Sidecar limits that the web validates (ADR 0007, point 3).
+enum VideoElementLimits {
+  static let bytes = 8 << 20, elements = 5_000, frames = 4_000
+  static let selector = 1_000, tag = 40, text = 200
+  /// The extension caps the track at 4 MiB; re-serialization in the bridge may grow it a little.
+  static let trackBytes = 8 << 20
+}
+
+/// Mac side of a recording: recorded area in global points, video, offset of the first frame and the browser window.
+struct VideoElementRecordingInfo {
+  var region: CGRect
+  /// Scale of the display holding the browser window; zoom = devicePixelRatio / browserScale.
+  var browserScale: CGFloat
+  var width: Int, height: Int, durationMs: Int
+  /// First video frame minus the time record.start was sent, in ms (the countdown is in it).
+  var startOffsetMs: Int
+  /// Browser window in global points from video time `t` in ms (negative = before the first frame), sorted by `t`.
+  var windows: [(t: Int, rect: CGRect)]
+}
+
+/// Whole number from the extension, bounded like the other values (`number` in ElementMapping.swift).
+private func integer(_ value: Any?) -> Int? {
+  guard let value = (value as? NSNumber)?.doubleValue, value.isFinite, abs(value) <= 1e9, value == value.rounded()
+  else { return nil }
+  return Int(value)
+}
+/// Cut to `limit` UTF-16 units (the web counts JavaScript string length) without splitting a character.
+private func clip(_ text: String, _ limit: Int) -> String {
+  var result = String(text.prefix(limit))
+  while result.utf16.count > limit { result.removeLast() }
+  return result
+}
+private func keyNumber(_ key: String) -> Int { Int(key.dropFirst()) ?? 0 }
+
+/// Track (`record.result.track`) → sidecar object; nil for an invalid track, over the limits, or without any visible element.
+func videoElementSidecar(track: [String: Any], recording: VideoElementRecordingInfo) -> [String: Any]? {
+  guard track["format"] as? String == "screenshot-note-track", integer(track["version"]) == 1,
+    let interval = integer(track["intervalMs"]), (16...1000).contains(interval),
+    let catalog = track["elements"] as? [String: Any], catalog.count <= VideoElementLimits.elements,
+    let rawFrames = track["frames"] as? [[String: Any]], (1...8192).contains(recording.width),
+    (1...8192).contains(recording.height), (1...600_000).contains(recording.durationMs), recording.region.width > 0,
+    recording.region.height > 0, recording.browserScale > 0
+  else { return nil }
+  // Descriptions cut to the sidecar limits; an element without a selector or tag is left out with its rects.
+  var elements: [String: [String: String]] = [:]
+  for (key, value) in catalog {
+    guard key.range(of: "^e[1-9][0-9]{0,5}$", options: .regularExpression) != nil,
+      let element = value as? [String: Any], let selector = element["selector"] as? String, !selector.isEmpty,
+      let tag = element["tag"] as? String, !tag.isEmpty
+    else { continue }
+    var item = ["selector": clip(selector, VideoElementLimits.selector), "tag": clip(tag, VideoElementLimits.tag)]
+    for field in ["role", "name", "text"] {
+      if let text = element[field] as? String { item[field] = clip(text, VideoElementLimits.text) }
+    }
+    elements[key] = item
+  }
+
+  // State after each track frame in video time; rects stay in document CSS pixels.
+  struct State {
+    var t = Int.min, segment = -1, scroll = CGPoint.zero
+    var geometry: [String: Any]?
+    var rects: [String: CGRect] = [:]
+  }
+  var states: [State] = []
+  var state = State()
+  for frame in rawFrames {
+    guard let t = integer(frame["t"]), let segment = integer(frame["segment"]), segment >= 0, segment >= state.segment,
+      states.isEmpty || t - recording.startOffsetMs >= state.t
+    else { return nil }
+    // A new document starts without elements; scroll and geometry come with its first frame.
+    if segment != state.segment { state.rects = [:] }
+    state.segment = segment
+    state.t = t - recording.startOffsetMs
+    if frame["hidden"] as? Bool == true {
+      state.rects = [:]
+    } else {
+      if let scroll = frame["scroll"] as? [Any], scroll.count == 2, let x = number(scroll[0]), let y = number(scroll[1])
+      {
+        state.scroll = CGPoint(x: x, y: y)
+      }
+      if let geometry = frame["geometry"] as? [String: Any] { state.geometry = geometry }
+      for key in frame["gone"] as? [String] ?? [] { state.rects[key] = nil }
+      for (key, value) in frame["rects"] as? [String: Any] ?? [:] where elements[key] != nil {
+        let values = (value as? [Any])?.compactMap(number) ?? []
+        state.rects[key] =
+          values.count == 4 && values[2] >= 0 && values[3] >= 0
+          ? CGRect(x: values[0], y: values[1], width: values[2], height: values[3]) : nil
+      }
+    }
+    states.append(state)
+  }
+
+  // Sidecar frames at each track frame and window change inside the video; earlier track frames collapse into t = 0.
+  let duration = recording.durationMs
+  let times = Set(states.map(\.t).filter { $0 <= duration }.map { max(0, $0) })
+    .union(recording.windows.map(\.t).filter { $0 > 0 && $0 <= duration }).sorted()
+  var capture = CaptureGeometry(
+    rect: recording.region, backingScale: recording.browserScale,
+    imageScale: CGFloat(recording.width) / recording.region.width, browserScale: recording.browserScale)
+  func corner(_ value: CGFloat, _ limit: Int) -> Int { min(max(Int((value + 0.5).rounded(.down)), 0), limit) }
+  var frames: [[String: Any]] = []
+  var segments: [[String: Int]] = []
+  var previous: [String: [Int]] = [:]
+  var previousSegment: Int?
+  var used = Set<String>()
+  var next = 0
+  for t in times {
+    while next < states.count && states[next].t <= t { next += 1 }
+    guard next > 0 else { continue }
+    let current = states[next - 1]
+    capture.window = (recording.windows.last { $0.t <= t } ?? recording.windows.first)?.rect
+    var mapped: [String: [Int]] = [:]
+    if let geometry = current.geometry, let projection = ElementProjection(geometry: geometry, capture: capture) {
+      for (key, document) in current.rects {
+        guard
+          let pixels = projection.pixels(
+            document.offsetBy(dx: -current.scroll.x, dy: -current.scroll.y), minimum: 0)
+        else { continue }
+        // Corners rounded half up, so neighbouring rects keep a shared edge.
+        let x0 = corner(pixels.minX, recording.width), x1 = corner(pixels.maxX, recording.width)
+        let y0 = corner(pixels.minY, recording.height), y1 = corner(pixels.maxY, recording.height)
+        if x1 > x0 && y1 > y0 { mapped[key] = [x0, y0, x1 - x0, y1 - y0] }
+      }
+    }
+    let newSegment = current.segment != previousSegment
+    if newSegment { previous = [:] }
+    let set = mapped.filter { previous[$0.key] != $0.value }
+    let gone = previous.keys.filter { mapped[$0] == nil }.sorted { keyNumber($0) < keyNumber($1) }
+    if !set.isEmpty || !gone.isEmpty || newSegment {
+      var frame: [String: Any] = ["t": t, "segment": current.segment, "set": set]
+      if !gone.isEmpty { frame["gone"] = gone }
+      frames.append(frame)
+      used.formUnion(set.keys)
+      if newSegment { segments.append(["index": current.segment, "t": t]) }
+    }
+    previous = mapped
+    previousSegment = current.segment
+  }
+  guard !used.isEmpty, frames.count <= VideoElementLimits.frames else { return nil }
+  return [
+    "format": "screenshot-note-elements", "version": 1,
+    "video": ["width": recording.width, "height": recording.height, "durationMs": duration], "intervalMs": interval,
+    "segments": segments, "elements": elements.filter { used.contains($0.key) }, "frames": frames,
+  ]
+}
+/// Track JSON → sidecar JSON within the size limit, or nil.
+func videoElementSidecarData(track: Data, recording: VideoElementRecordingInfo) -> Data? {
+  guard track.count <= VideoElementLimits.trackBytes,
+    let object = (try? JSONSerialization.jsonObject(with: track)) as? [String: Any],
+    let sidecar = videoElementSidecar(track: object, recording: recording),
+    let data = try? JSONSerialization.data(withJSONObject: sidecar, options: [.sortedKeys, .withoutEscapingSlashes]),
+    data.count <= VideoElementLimits.bytes
+  else { return nil }
+  return data
+}
+
+/// Element track of one recording: `record.start` before the countdown, the browser window followed during it,
+/// `record.stop` after it. Exists only when an extension announced `record` and the folder's policy includes elements.
+final class VideoElementRecording: @unchecked Sendable {
+  /// Folder whose policy went into record.start; a recording delivered elsewhere gets no sidecar.
+  let folderID: String
+  private let bridge: BrowserBridge
+  private let id: String
+  private let sentAt: Double
+  private let browserScale: CGFloat
+  private let queue = DispatchQueue(label: AppEnvironment.current.identifier("element-track"))
+  private var windows: [(at: Double, rect: CGRect)]
+  private var timer: DispatchSourceTimer?
+
+  static func start(folder: Topic?, browser: BrowserWindow?, bridge: BrowserBridge = .shared)
+    -> VideoElementRecording?
+  {
+    guard let folder, let policy = folder.effectiveContextPolicy, policy.includeElements, let browser,
+      let bounds = browser.bounds, let scale = browserDisplayScale(bounds), bridge.isRunning
+    else { return nil }
+    let sentAt = hostSeconds()
+    guard let id = bridge.startRecord(target: browser.target, policy: policy.protocolJSON) else { return nil }
+    return VideoElementRecording(
+      folderID: folder.id, bridge: bridge, id: id, sentAt: sentAt, browserScale: scale, pid: browser.pid,
+      bounds: bounds)
+  }
+  init(
+    folderID: String, bridge: BrowserBridge, id: String, sentAt: Double, browserScale: CGFloat, pid: pid_t?,
+    bounds: CGRect
+  ) {
+    self.folderID = folderID
+    self.bridge = bridge
+    self.id = id
+    self.sentAt = sentAt
+    self.browserScale = browserScale
+    windows = [(sentAt, bounds)]
+    // The window from WindowServer by its number, so another window of the same browser in front does not count.
+    func rect(_ info: [String: Any]) -> CGRect? {
+      (info[kCGWindowBounds as String] as? NSDictionary).flatMap {
+        CGRect(dictionaryRepresentation: $0 as CFDictionary)
+      }
+    }
+    let list =
+      (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]])
+      ?? []
+    guard let pid,
+      let number = list.first(where: {
+        ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid
+          && ($0[kCGWindowLayer as String] as? NSNumber)?.intValue == 0
+          && rect($0).map {
+            abs($0.minX - bounds.minX) <= 1 && abs($0.minY - bounds.minY) <= 1 && abs($0.width - bounds.width) <= 1
+              && abs($0.height - bounds.height) <= 1
+          } == true
+      })?[kCGWindowNumber as String] as? NSNumber
+    else { return }
+    let window = CGWindowID(number.uint32Value)
+    let timer = DispatchSource.makeTimerSource(queue: queue)
+    timer.schedule(deadline: .now() + 0.1, repeating: 0.1)
+    timer.setEventHandler { [weak self] in
+      guard let self,
+        let info = (CGWindowListCopyWindowInfo([.optionIncludingWindow], window) as? [[String: Any]])?.first,
+        let bounds = rect(info), bounds != self.windows.last?.rect
+      else { return }
+      self.windows.append((hostSeconds(), bounds))
+    }
+    timer.resume()
+    self.timer = timer
+  }
+
+  private func stopFollowing() -> [(at: Double, rect: CGRect)] {
+    queue.sync {
+      timer?.cancel()
+      timer = nil
+      return windows
+    }
+  }
+  /// The recording's geometry for the mapping; nil without the area (window recording) or the first frame time.
+  func recordingInfo(_ result: RecordingResult, windows: [(at: Double, rect: CGRect)]) -> VideoElementRecordingInfo? {
+    guard let region = result.region, let first = result.firstFrame else { return nil }
+    func ms(_ seconds: Double) -> Int { Int((seconds * 1000).rounded()) }
+    return VideoElementRecordingInfo(
+      region: region, browserScale: browserScale, width: result.width, height: result.height,
+      durationMs: result.durationMs, startOffsetMs: ms(first - sentAt),
+      windows: windows.map { (ms($0.at - first), $0.rect) })
+  }
+  /// Stops the track and passes the sidecar JSON on the main thread, or nil; waits at most 2 s for record.result.
+  func finish(_ result: RecordingResult, completion: @escaping (Data?) -> Void) {
+    let info = recordingInfo(result, windows: stopFollowing())
+    let bridge = bridge
+    let id = id
+    Task.detached {
+      let track = await bridge.stopRecord(id, timeout: 2)
+      let data = track.flatMap { track in info.flatMap { videoElementSidecarData(track: track, recording: $0) } }
+      DispatchQueue.main.async { completion(data) }
+    }
+  }
+  /// Cancelled or failed recording: the extension drops the track.
+  func cancel() {
+    _ = stopFollowing()
+    let bridge = bridge
+    let id = id
+    Task.detached { _ = await bridge.stopRecord(id, timeout: 2) }
+  }
+}

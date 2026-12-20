@@ -35,6 +35,8 @@ func bridgeContractTests() throws {
   try check(
     hello["type"] as? String == "hello" && hello["protocol"] as? Int == BridgeWire.protocolVersion
       && hello["extensionVersion"] is String && hello["browser"] is String, "hello shape")
+  // ADR 0007: the extension announces element recording; the Mac sends record.* only then.
+  try check((hello["features"] as? [String])?.contains("record") == true, "hello does not announce record")
   try check(
     pong["type"] as? String == "pong" && pong["id"] is String && pong["protocol"] as? Int == BridgeWire.protocolVersion,
     "pong shape")

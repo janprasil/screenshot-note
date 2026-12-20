@@ -10,6 +10,8 @@ struct BrowserClientInfo {
   var protocolVersion: Int?
   var helloAt: Date?
   var lastSeen: Date
+  /// Optional capabilities from the extension's hello (`session`, `record`); older extensions send none.
+  var features: [String] = []
 }
 
 struct BrowserBridgeError: LocalizedError {
@@ -30,6 +32,8 @@ final class BrowserBridge: @unchecked Sendable {
   private var socketInode: ino_t?
   // Open sessions for the extension's "only during a session" mode; a new connection gets them after hello.
   private var openSessions: Set<String> = []
+  // Element recordings (record.start id) and the clients still recording them; record.error removes a client.
+  private var recordings: [String: Set<Int>] = [:]
   init(socketPath: String) { self.socketPath = socketPath }
 
   private final class Connection: @unchecked Sendable {
@@ -204,6 +208,7 @@ final class BrowserBridge: @unchecked Sendable {
     lock.lock()
     connections[connection.info.id] = nil
     let waiting = pending.filter { $0.value.waiting.contains(connection.info.id) }.map(\.key)
+    for id in recordings.keys { recordings[id]?.remove(connection.info.id) }
     lock.unlock()
     for id in waiting { fail(id, client: connection.info.id) }
     connection.close()
@@ -227,6 +232,7 @@ final class BrowserBridge: @unchecked Sendable {
       connection.info.browser = message["browser"] as? String
       connection.info.protocolVersion = message["protocol"] as? Int
       connection.info.helloAt = Date()
+      connection.info.features = (message["features"] as? [String]) ?? []
       let info = connection.info
       lock.unlock()
       NSLog(
@@ -236,7 +242,7 @@ final class BrowserBridge: @unchecked Sendable {
       if let reply = try? JSONSerialization.data(
         withJSONObject: [
           "type": "hello", "protocol": BridgeWire.protocolVersion, "app": ["version": version, "running": true],
-          "features": ["session"],
+          "features": ["session", "record"],
         ] as [String: Any])
       {
         connection.send(reply)
@@ -249,22 +255,27 @@ final class BrowserBridge: @unchecked Sendable {
       }
       lock.unlock()
     case "pong": if let id { resolve(id, Data()) }
-    case "capture.result":
+    case "capture.result", "record.result":
       guard let id else { return }
       // A reply the caller does not accept (another window) counts as this client's refusal.
       lock.lock()
       let accept = pending[id]?.accept
       lock.unlock()
-      if let bundle = message["bundle"] as? [String: Any],
+      if let bundle = message[type == "capture.result" ? "bundle" : "track"] as? [String: Any],
         let data = try? JSONSerialization.data(withJSONObject: bundle), accept?(data) ?? true
       {
         resolve(id, data)
       } else {
         fail(id, client: connection.info.id)
       }
-    case "capture.error":
-      NSLog("Browser bridge: capture error %@", message["code"] as? String ?? "?")
-      if let id { fail(id, client: connection.info.id) }
+    case "capture.error", "record.error":
+      NSLog("Browser bridge: %@ %@", type, message["code"] as? String ?? "?")
+      guard let id else { return }
+      // record.error may come right after record.start; that client is then not asked at record.stop.
+      lock.lock()
+      recordings[id]?.remove(connection.info.id)
+      lock.unlock()
+      fail(id, client: connection.info.id)
     default: NSLog("Browser bridge: unknown message %@", type)
     }
   }
@@ -292,8 +303,10 @@ final class BrowserBridge: @unchecked Sendable {
     item.finish(nil)
   }
 
-  private func ask(_ message: [String: Any], timeout: TimeInterval, accept: ((Data) -> Bool)? = nil) async -> Data? {
-    let id = UUID().uuidString
+  private func ask(
+    _ message: [String: Any], timeout: TimeInterval, id: String = UUID().uuidString, only clients: Set<Int>? = nil,
+    accept: ((Data) -> Bool)? = nil
+  ) async -> Data? {
     var message = message
     message["id"] = id
     guard let payload = try? JSONSerialization.data(withJSONObject: message) else { return nil }
@@ -301,6 +314,7 @@ final class BrowserBridge: @unchecked Sendable {
       lock.lock()
       let targets = connections.values.filter {
         $0.info.helloAt != nil && $0.info.protocolVersion == BridgeWire.protocolVersion
+          && clients?.contains($0.info.id) != false
       }
       guard !targets.isEmpty else {
         lock.unlock()
@@ -344,6 +358,39 @@ final class BrowserBridge: @unchecked Sendable {
     if let policy { message["policy"] = policy }
     if let target { message["target"] = target }
     return await ask(message, timeout: timeout, accept: accept)
+  }
+
+  /// Starts the element track (ADR 0007) in every browser whose extension announced `record`; nil when none did,
+  /// so older extensions get nothing. The id is used again for `stopRecord`.
+  func startRecord(target: [String: Any], policy: [String: Any], intervalMs: Int = 150) -> String? {
+    let id = UUID().uuidString
+    guard
+      let message = try? JSONSerialization.data(withJSONObject: [
+        "type": "record.start", "id": id, "target": target, "policy": policy, "intervalMs": intervalMs,
+      ])
+    else { return nil }
+    lock.lock()
+    defer { lock.unlock() }
+    let targets = connections.values.filter {
+      $0.info.helloAt != nil && $0.info.protocolVersion == BridgeWire.protocolVersion
+        && $0.info.features.contains("record")
+    }
+    guard !targets.isEmpty else { return nil }
+    recordings[id] = Set(targets.map(\.info.id))
+    // Small message, written under the lock like session.start, so record.stop cannot overtake it.
+    for target in targets { target.send(message) }
+    return id
+  }
+  private func takeRecording(_ id: String) -> Set<Int> {
+    lock.lock()
+    defer { lock.unlock() }
+    return recordings.removeValue(forKey: id) ?? []
+  }
+  /// Stops the element track and returns the track JSON of the first `record.result`, or nil (error, timeout, disconnect).
+  func stopRecord(_ id: String, timeout: TimeInterval = 2) async -> Data? {
+    let clients = takeRecording(id)
+    guard !clients.isEmpty else { return nil }
+    return await ask(["type": "record.stop"], timeout: timeout, id: id, only: clients)
   }
 
   // Self-test only.

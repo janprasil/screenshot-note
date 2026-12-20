@@ -4,6 +4,7 @@
   "extensionVersion": "0.0.0-fixture",
   "browser": "Fixture/1.0",
   "features": [
-    "session"
+    "session",
+    "record"
   ]
 }

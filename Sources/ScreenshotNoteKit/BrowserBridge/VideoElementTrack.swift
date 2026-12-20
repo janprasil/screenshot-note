@@ -38,11 +38,12 @@ private func clip(_ text: String, _ limit: Int) -> String {
 }
 private func keyNumber(_ key: String) -> Int { Int(key.dropFirst()) ?? 0 }
 
-/// Track (`record.result.track`) → sidecar object; nil for an invalid track, over the limits, or without any visible element.
+/// Track (`record.result.track`) → sidecar object; nil for an invalid track or without any visible element.
+/// Over the frame or element limit it is trimmed: later frames and new elements are left out.
 func videoElementSidecar(track: [String: Any], recording: VideoElementRecordingInfo) -> [String: Any]? {
   guard track["format"] as? String == "screenshot-note-track", integer(track["version"]) == 1,
     let interval = integer(track["intervalMs"]), (16...1000).contains(interval),
-    let catalog = track["elements"] as? [String: Any], catalog.count <= VideoElementLimits.elements,
+    let catalog = track["elements"] as? [String: Any],
     let rawFrames = track["frames"] as? [[String: Any]], (1...8192).contains(recording.width),
     (1...8192).contains(recording.height), (1...600_000).contains(recording.durationMs), recording.region.width > 0,
     recording.region.height > 0, recording.browserScale > 0
@@ -128,21 +129,28 @@ func videoElementSidecar(track: [String: Any], recording: VideoElementRecordingI
         if x1 > x0 && y1 > y0 { mapped[key] = [x0, y0, x1 - x0, y1 - y0] }
       }
     }
+    // Elements beyond the limit are left out as if they were not on the page.
+    var admitted = used
+    for key in mapped.keys.sorted(by: { keyNumber($0) < keyNumber($1) }) where !admitted.contains(key) {
+      if admitted.count < VideoElementLimits.elements { admitted.insert(key) } else { mapped[key] = nil }
+    }
     let newSegment = current.segment != previousSegment
     if newSegment { previous = [:] }
     let set = mapped.filter { previous[$0.key] != $0.value }
     let gone = previous.keys.filter { mapped[$0] == nil }.sorted { keyNumber($0) < keyNumber($1) }
     if !set.isEmpty || !gone.isEmpty || newSegment {
+      // Frames beyond the limit are left out; the last state then holds until the end of the video.
+      guard frames.count < VideoElementLimits.frames else { break }
       var frame: [String: Any] = ["t": t, "segment": current.segment, "set": set]
       if !gone.isEmpty { frame["gone"] = gone }
       frames.append(frame)
-      used.formUnion(set.keys)
+      used = admitted
       if newSegment { segments.append(["index": current.segment, "t": t]) }
     }
     previous = mapped
     previousSegment = current.segment
   }
-  guard !used.isEmpty, frames.count <= VideoElementLimits.frames else { return nil }
+  guard !used.isEmpty else { return nil }
   return [
     "format": "screenshot-note-elements", "version": 1,
     "video": ["width": recording.width, "height": recording.height, "durationMs": duration], "intervalMs": interval,

@@ -150,13 +150,32 @@ import AppKit
         ["t": 100, "segment": 0, "scroll": [0, 0], "geometry": geometry, "rects": ["e1": [10, 10, 100, 20]]],
         ["t": 50, "segment": 0, "rects": ["e1": [10, 20, 100, 20]]],
       ]), base) == nil, "decreasing t must be refused")
-  var many: [String: Any] = [:]
-  for number in 1...5001 { many["e\(number)"] = ["selector": "#x", "tag": "i"] }
+  // Over the limits the sidecar is trimmed, not dropped: frames after the 4,000th and elements after the 5,000th are left out.
+  var long = base
+  long.durationMs = 10_000
+  result = sidecar(
+    track(
+      [["t": 0, "segment": 0, "scroll": [0, 0], "geometry": geometry, "rects": ["e1": [10, 10, 100, 20]]]]
+        + (1...4100).map { ["t": $0, "segment": 0, "rects": ["e1": [10, 10 + $0 % 2, 100, 20]]] }), long)
   try check(
-    sidecar(
-      track(
-        [["t": 0, "segment": 0, "scroll": [0, 0], "geometry": geometry, "rects": ["e1": [10, 10, 100, 20]]]],
-        elements: many), base) == nil, "more than 5000 elements")
+    frames(result).count == VideoElementLimits.frames && frames(result).last?["t"] as? Int == 3999,
+    "frames over the limit: \(frames(result).count)")
+  var many: [String: Any] = [:]
+  var rects: [String: Any] = [:]
+  for number in 1...5001 {
+    many["e\(number)"] = ["selector": "#x", "tag": "i"]
+    if number <= 5000 { rects["e\(number)"] = [10, 10, 100, 20] }
+  }
+  result = sidecar(
+    track(
+      [
+        ["t": 0, "segment": 0, "scroll": [0, 0], "geometry": geometry, "rects": rects],
+        ["t": 100, "segment": 0, "rects": ["e5001": [10, 50, 100, 20], "e1": [10, 30, 100, 20]]],
+      ], elements: many), base)
+  try check(
+    (result?["elements"] as? [String: Any])?.count == VideoElementLimits.elements
+      && set(frames(result).last, "e5001") == nil && set(frames(result).last) == [10, 130, 100, 20],
+    "elements over the limit: \(frames(result).count)")
   var folder = Topic(id: "video", name: "V", detail: "", folder: "/tmp", combined: false, combinedFile: "N.md")
   folder.contextPolicy = ContextPolicy()
   folder.contextPolicy?.includeElements = false
@@ -182,6 +201,6 @@ import AppKit
     described?["selector"]?.count == 1000 && described?["text"]?.count == 200,
     "limits: \(String(describing: described))")
   print(
-    "PASS: video element track maps to the ADR 0007 sidecar fixture; scroll, zoom, crop, window moves, start offset and no sidecar without visible elements, valid track or element policy"
+    "PASS: video element track maps to the ADR 0007 sidecar fixture; scroll, zoom, crop, window moves, start offset, trimming over the limits and no sidecar without visible elements, valid track or element policy"
   )
 }

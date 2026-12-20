@@ -98,7 +98,7 @@ PASS: video Markdown links the poster to the MP4 like the web export; link parsi
 PASS: recording files beside the poster, copy/remove with the item, assets rendering and cloud download of MP4 and frames
 PASS: video and key frame cloud attachments: kinds, MIME types, size limits, queue file names and legacy jobs
 PASS: area capture maps elements of the selected region only and stores its geometry
-PASS: video element track maps to the ADR 0007 sidecar fixture; scroll, zoom, crop, window moves, start offset and no sidecar without visible elements, valid track or element policy
+PASS: video element track maps to the ADR 0007 sidecar fixture; scroll, zoom, crop, window moves, start offset, trimming over the limits and no sidecar without visible elements, valid track or element policy
 PASS: AI title folder setting round-trip: legacy server hidden, off by default, PUT {enabled,notice} persisted, kept on folder save, plan error, member cannot change
 PASS: AI title library limit decoding: old payload, personal and team quota text, reset date, zero limit unavailable, toggle rule
 PASS: retention: 404 not_found with omitted reason still purges .trash as before, no retention notice

@@ -116,7 +116,7 @@ struct CloudAttachment: Codable, Equatable {
   let kind: String
   let bytes: Int
   let sha256: String
-  /// Frame: time in the video and the sha256 of the video it belongs to.
+  /// Frame: time in the video and the sha256 of the video it belongs to; element positions: that sha256 too.
   var timestampMs: Int? = nil
   var video: String? = nil
   /// Video: duration and dimensions, so a parked job can be saved locally with its video.
@@ -315,8 +315,9 @@ extension CloudLibrary {
         }
         // A sidecar over the limit or unreadable is skipped; the video is saved without it.
         if let side = outgoingElements(video[2], policy: policy) {
+          // Bound to this video like the key frames: the server refuses it (409) once the item has another video.
           let item = CloudAttachment(
-            index: index + 1, kind: "elements", bytes: side.count, sha256: sessionFingerprint(side))
+            index: index + 1, kind: "elements", bytes: side.count, sha256: sessionFingerprint(side), video: videoHash)
           try side.write(to: staging.appendingPathComponent(item.filename), options: .atomic)
           attachments.append(item)
         }
@@ -451,10 +452,9 @@ extension CloudLibrary {
         data.count <= item.sizeLimit, sessionFingerprint(data) == item.sha256
       else { continue }
       var headers = ["Content-Type": item.contentType, "x-bytes": String(item.bytes), "x-sha256": item.sha256]
-      if let ms = item.timestampMs, let video = item.video {
-        headers["x-timestamp-ms"] = String(ms)
-        headers["x-video-sha256"] = video
-      }
+      // Key frames and element positions belong to the active video; only frames have a time.
+      if let video = item.video { headers["x-video-sha256"] = video }
+      if let ms = item.timestampMs { headers["x-timestamp-ms"] = String(ms) }
       if item.kind == "video", let started = item.startedAtMs { headers["x-started-at-ms"] = String(started) }
       do {
         _ = try await CloudTransport.shared.request(
@@ -465,7 +465,8 @@ extension CloudLibrary {
         where OutboxPolicy.disposition(for: failure, operation: item.kind == "elements" ? .elements : .attachment)
         == .skip
       {
-        // Element positions are optional to the video; a server before ADR 0007 rejects the kind, so no message.
+        // Element positions are optional to the video: a server before ADR 0007 rejects the kind, 409 job_conflict means
+        // the item no longer has this video. Dropped without a message or retry.
         if item.kind == "elements" { continue }
         // A rejected attachment does not block the session; the screenshots are already in the cloud, the user gets a message.
         lastError =

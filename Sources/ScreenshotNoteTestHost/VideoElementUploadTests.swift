@@ -51,6 +51,9 @@ import Foundation
 
   // Server: accepts uploads and attachments; `oldServer` answers like the web before ADR 0007 (unknown kind = 404).
   var oldServer = false
+  // `conflict`: the item has no active video with the sent hash (409 job_conflict).
+  var conflict = false
+  var elementPuts = 0
   var manifests: [String: [String: Any]] = [:]
   var puts: [String: Data] = [:]
   ReviewStub.handler = { method, path, body in
@@ -58,6 +61,8 @@ import Foundation
     if path == "/api/v1/me" { return (200, ["data": ["id": c.ownerID!.uuidString]]) }
     if parts.count == 7, parts[2] == "sessions", parts[4] == "attachments", method == "PUT" {
       if oldServer && parts[6] == "elements" { return (404, ["error": ["code": "not_found"]]) }
+      if parts[6] == "elements" { elementPuts += 1 }
+      if conflict && parts[6] == "elements" { return (409, ["error": ["code": "job_conflict"]]) }
       puts[parts[5] + "/" + parts[6]] = body
       return (200, ["data": ["confirmed": true]])
     }
@@ -109,6 +114,22 @@ import Foundation
   var lib = try await upload("with.png")
   assert(puts["1/video"] != nil && puts["1/elements"] == sidecar, "\(puts.keys)")
   assert(lib.pendingCount == 0 && lib.parkedItems.isEmpty && lib.lastError == nil, "\(lib.lastError ?? "")")
+  // The sidecar is bound to the item's active video like key frames: x-video-sha256 is the sha256 of the MP4, no time.
+  let elementHeaders = ReviewStub.headers.first { $0.key.hasSuffix("/attachments/1/elements") }?.value ?? [:]
+  assert(
+    elementHeaders["x-video-sha256"] == sessionFingerprint(Data([0, 0, 0, 8]))
+      && elementHeaders["x-timestamp-ms"] == nil && elementHeaders["x-sha256"] == sessionFingerprint(sidecar),
+    "\(elementHeaders)")
+  // 409 job_conflict (the video was replaced, deleted or not confirmed): the sidecar is dropped, not retried.
+  conflict = true
+  elementPuts = 0
+  try video("conflict.png", elements: sidecar)
+  lib = try await upload("conflict.png")
+  await lib.sync()
+  assert(
+    puts["1/video"] != nil && elementPuts == 1 && lib.pendingCount == 0 && lib.parkedItems.isEmpty
+      && lib.lastError == nil, "\(elementPuts) \(lib.lastError ?? "")")
+  conflict = false
   try video("without.png", elements: nil)
   lib = try await upload("without.png")
   assert(puts["1/video"] != nil && puts["1/elements"] == nil && lib.pendingCount == 0)
@@ -151,7 +172,7 @@ import Foundation
       && lib.lastError == nil, "\(lib.lastError ?? "")")
   oldServer = false
   print(
-    "PASS: elements sidecar uploads with the video, skipped without it, over the limit, by folder policy, after removed context and on an old server"
+    "PASS: elements sidecar uploads with the video, skipped without it, over the limit, bound to the video hash, dropped on 409, by folder policy, after removed context and on an old server"
   )
 
   // Download: the session lists the sidecar, it is written as assets/<name>.elements.json and removed when it is gone.

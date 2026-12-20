@@ -78,13 +78,21 @@ func contextRedactionCovers(_ bundle: URL, policy: ContextPolicy) -> Bool {
   let params = wanted(used["redactQueryParams"] as? [String] ?? [])
   return wanted(policy.redactHeaders).isSubset(of: headers) && wanted(policy.redactQueryParams).isSubset(of: params)
 }
-/// Element positions without element texts (folder policy `includeElementText` off); unreadable JSON = nil.
+/// Element positions without element texts (folder policy `includeElementText` off): no `name` and no `text`, like
+/// `restrictContextFile`; unreadable JSON = nil.
 func elementsWithoutText(_ data: Data) -> Data? {
   guard var object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
     let elements = object["elements"] as? [String: [String: Any]]
   else { return nil }
-  object["elements"] = elements.mapValues { $0.filter { $0.key != "text" } }
+  object["elements"] = elements.mapValues { $0.filter { $0.key != "name" && $0.key != "text" } }
   return try? JSONSerialization.data(withJSONObject: object)
+}
+/// The element sidecar as it leaves the draft (export and upload alike): only while the folder policy includes page
+/// elements, without element texts when they are off. It does not depend on the page context; removing the context deletes it.
+func outgoingElements(_ sidecar: URL, policy: ContextPolicy?) -> Data? {
+  guard let policy, policy.includeElements, let raw = try? boundedData(sidecar, max: CloudAttachment.elementsLimit)
+  else { return nil }
+  return policy.includeElementText ? raw : elementsWithoutText(raw)
 }
 /// Element positions are sent only while the target folder still allows page elements.
 func cloudElementsAllowed(folder: UUID?) -> Bool {
@@ -305,13 +313,8 @@ extension CloudLibrary {
           try png.write(to: staging.appendingPathComponent(item.filename), options: .atomic)
           attachments.append(item)
         }
-        // Element positions carry selectors and texts, so like the context they need the target folder's page elements.
         // A sidecar over the limit or unreadable is skipped; the video is saved without it.
-        if let policy, policy.includeElements,
-          let raw = try? boundedData(
-            video[2], max: CloudAttachment.elementsLimit),
-          let side = policy.includeElementText ? raw : elementsWithoutText(raw)
-        {
+        if let side = outgoingElements(video[2], policy: policy) {
           let item = CloudAttachment(
             index: index + 1, kind: "elements", bytes: side.count, sha256: sessionFingerprint(side))
           try side.write(to: staging.appendingPathComponent(item.filename), options: .atomic)

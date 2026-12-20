@@ -19,10 +19,10 @@ import Foundation
     assert(got == expected, "elements \(status): \(got)")
   }
   assert(OutboxPolicy.disposition(for: CloudFailure("x", status: 409), operation: .attachment) == .retry)
-  // A folder without element texts gets the sidecar without them.
+  // A folder without element texts gets the sidecar without them: neither `text` nor the accessible `name`.
   let stripped = json(
     elementsWithoutText(Data(#"{"version":1,"elements":{"e1":{"tag":"a","text":"secret","name":"n"}}}"#.utf8))!)
-  assert((stripped["elements"] as? [String: [String: String]]) == ["e1": ["tag": "a", "name": "n"]])
+  assert((stripped["elements"] as? [String: [String: String]]) == ["e1": ["tag": "a"]], "\(stripped)")
   assert(elementsWithoutText(Data("[]".utf8)) == nil)
   print("PASS: elements attachment kind, limit, rejection table and stripping element texts")
 
@@ -132,6 +132,16 @@ import Foundation
   lib = try await upload("noelements.png")
   assert(puts["1/video"] != nil && puts["1/elements"] == nil)
   CloudContextPolicies.set(ContextPolicy(), for: topic.cloudFolderID!)
+  // Context removed in the composer: the element sidecar goes with it and is not uploaded.
+  try video("dropped.png", elements: sidecar)
+  try Data("{}".utf8).write(to: contextSidecars(shots.appendingPathComponent("dropped.png"))[0])
+  Composer(
+    draft: Draft(
+      images: ["dropped.png"], comment: "", title: "Dropped", topic: topic,
+      contexts: ["dropped.png": "dropped.png.context.json"]), root: shots
+  ).dropImageContext("dropped.png")
+  lib = try await upload("dropped.png")
+  assert(puts["1/video"] != nil && puts["1/elements"] == nil, "\(puts.keys)")
   // An old server rejects the kind: the session, video and frames are uploaded, the job is done without a message.
   oldServer = true
   try video("old.png", elements: sidecar)
@@ -141,7 +151,7 @@ import Foundation
       && lib.lastError == nil, "\(lib.lastError ?? "")")
   oldServer = false
   print(
-    "PASS: elements sidecar uploads with the video, skipped without it, over the limit, by folder policy and on an old server"
+    "PASS: elements sidecar uploads with the video, skipped without it, over the limit, by folder policy, after removed context and on an old server"
   )
 
   // Download: the session lists the sidecar, it is written as assets/<name>.elements.json and removed when it is gone.
@@ -172,7 +182,7 @@ import Foundation
   assert(!fm.fileExists(atPath: local.path))
   print("PASS: elements sidecar downloads to assets/<name>.elements.json and goes away with the cloud copy")
 
-  // Local export: the sidecar goes to assets/ only with the page context, by the same element policy as the upload.
+  // Local export: the sidecar goes to assets/ by the same element policy as the upload, with or without page context.
   func exported(_ name: String, policy: ContextPolicy, context: Bool) throws -> Data? {
     try video(name, elements: sidecar)
     try Data("{}".utf8).write(to: contextSidecars(shots.appendingPathComponent(name))[0])
@@ -194,6 +204,24 @@ import Foundation
   assert((plain?["elements"] as? [String: [String: String]]) == ["e1": ["tag": "a"]], "\(String(describing: plain))")
   let withoutElements = try exported("L3.png", policy: noElements, context: true)
   let withoutContext = try exported("L4.png", policy: ContextPolicy(), context: false)
-  assert(withoutElements == nil && withoutContext == nil)
-  print("PASS: elements sidecar exports to assets/ with the page context, without texts or elements by folder policy")
+  assert(withoutElements == nil && withoutContext == sidecar, "\(String(describing: withoutContext))")
+  // A reopened session: removing the context deletes the sidecar from assets/ after saving.
+  var reopenTopic = Topic(
+    id: "local", name: "L", detail: "", folder: root.appendingPathComponent("local-L1.png").path, combined: false,
+    combinedFile: "N.md")
+  reopenTopic.contextPolicy = ContextPolicy()
+  let work = root.appendingPathComponent("reopen")
+  try fm.createDirectory(at: work, withIntermediateDirectories: true)
+  let reopened = try workingDraft(from: previousSessions(for: reopenTopic)[0], topic: reopenTopic, root: work)
+  let reopenedImage = reopened.images[0]
+  assert(fm.fileExists(atPath: videoSidecars(work.appendingPathComponent(reopenedImage))[2].path))
+  let editor = Composer(draft: reopened, root: work)
+  editor.dropImageContext(reopenedImage)
+  try finishSession(editor.draft, root: work, folders: [reopenTopic])
+  let reopenAssets = root.appendingPathComponent("local-L1.png/assets")
+  let left = try fm.contentsOfDirectory(atPath: reopenAssets.path)
+  assert(left.allSatisfy { !$0.hasSuffix(".elements.json") }, "\(left)")
+  print(
+    "PASS: elements sidecar exports to assets/ by folder policy with or without page context, without texts, and goes with removed context"
+  )
 }

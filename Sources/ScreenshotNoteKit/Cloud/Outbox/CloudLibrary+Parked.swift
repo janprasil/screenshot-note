@@ -232,12 +232,6 @@ extension CloudLibrary {
             durationMs: duration, width: width, height: height, frames: frames.sorted { $0.ms < $1.ms },
             startedAtMs: video.startedAtMs)
         ).write(to: sides[1].appendingPathComponent("video.json"))
-        if let elements = items.first(where: { $0.kind == "elements" }),
-          fm.fileExists(atPath: item.url.appendingPathComponent(elements.filename).path)
-        {
-          try fm.copyItem(
-            at: item.url.appendingPathComponent(elements.filename), to: sides[2])
-        }
       }
     }
     try finish(draft, root: work, dest: folder)

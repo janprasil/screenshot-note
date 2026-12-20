@@ -166,7 +166,10 @@ func finish(_ draft: Draft, root: URL, dest: URL, combinedFile: String? = nil, p
   var removedContext: [String: [URL]] = [:]
   let importedOriginals = Set(previous?.imported.values.map { $0 } ?? [])
   for original in draft.removedContexts ?? [] where importedOriginals.contains(original) && !original.contains("/") {
-    let stale = assetContextFiles(assets, original).filter { fm.fileExists(atPath: $0.path) }
+    // The element sidecar goes with the context it was removed with.
+    let stale = (assetContextFiles(assets, original) + [assetVideoFiles(assets, original)[2]]).filter {
+      fm.fileExists(atPath: $0.path)
+    }
     if !stale.isEmpty { removedContext[original] = stale }
   }
   do {
@@ -199,18 +202,18 @@ func finish(_ draft: Draft, root: URL, dest: URL, combinedFile: String? = nil, p
         try fm.copyItem(at: sources[1].appendingPathComponent(name), to: targets[1].appendingPathComponent(name))
       }
     }
-    // Element positions carry selectors and page texts: they go only with the context, trimmed by the element policy like the upload.
+    // Element positions carry selectors and page texts: the same rule as the upload (`outgoingElements`).
     func copyElements(_ image: String, as filename: String) throws {
       let target = assetVideoFiles(assets, filename)[2]
-      guard let policy = draft.topic?.effectiveContextPolicy, policy.includeElements, draft.contexts?[image] != nil,
-        !fm.fileExists(atPath: target.path),
-        let raw = try? boundedData(
-          videoSidecars(root.appendingPathComponent(image))[2], max: CloudAttachment.elementsLimit),
-        let side = policy.includeElementText ? raw : elementsWithoutText(raw)
+      guard !fm.fileExists(atPath: target.path),
+        let side = outgoingElements(
+          videoSidecars(root.appendingPathComponent(image))[2], policy: draft.topic?.effectiveContextPolicy)
       else { return }
-      try side.write(to: target, options: .withoutOverwriting)
+      // Readable only by the owner from the start, like the sidecar next to the recording.
+      guard fm.createFile(atPath: target.path, contents: side, attributes: [.posixPermissions: 0o600]) else {
+        throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: target.path])
+      }
       copied.append(target)
-      try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: target.path)
     }
     for (index, image) in draft.images.enumerated() {
       if let originalName = previous?.imported[image], !originalName.contains("/"),

@@ -192,7 +192,12 @@ extension Composer {
     draft.contexts?.removeValue(forKey: image)
     if draft.contexts?.isEmpty == true { draft.contexts = nil }
     contextSummaries[image] = nil
-    for url in contextSidecars(root.appendingPathComponent(image)) { try? fm.removeItem(at: url) }
+    // The element sidecar of a video carries page selectors and texts; it goes with the context.
+    for url in contextSidecars(root.appendingPathComponent(image)) + [
+      videoSidecars(root.appendingPathComponent(image))[2]
+    ] {
+      try? fm.removeItem(at: url)
+    }
   }
   @objc func edit(_ sender: NSButton) {
     guard draft.images.indices.contains(sender.tag) else { return }

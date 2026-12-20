@@ -60,8 +60,9 @@ extension CloudFolders {
     }
   }
   /// The author or the owner/admin may edit or add to a team folder session; an unknown author = someone else.
+  /// A session kept on disk after a retention deletion is local: anyone with the files may change it.
   func mayChange(_ id: UUID, topic: Topic) -> Bool {
-    guard !topic.canManageCloudFolder else { return true }
+    guard !topic.canManageCloudFolder, !SessionIndex.shared.isRetained(id.uuidString) else { return true }
     guard let account, !topic.folder.isEmpty, let base = try? Topics.checkedDestination(topic.folder),
       let record = SessionIndex.shared.cloud(id, base: base)
     else { return false }

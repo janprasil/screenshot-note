@@ -3,10 +3,11 @@
 export type Environment = "production" | "staging" | "local";
 export type Kind = "area" | "fullscreen" | "record";
 
-export const bundleIDs: Record<Environment, string> = {
-  production: "cz.janprasil.screenshotnote",
-  staging: "cz.janprasil.screenshotnote.staging",
-  local: "cz.janprasil.screenshotnote.local",
+// Bundle ID and app name of each build (AppEnvironment in the app); the preference titles in package.json match the names.
+export const environments: Record<Environment, { bundleID: string; name: string }> = {
+  production: { bundleID: "cz.janprasil.screenshotnote", name: "Screenshot Note" },
+  staging: { bundleID: "cz.janprasil.screenshotnote.staging", name: "Screenshot Note (Staging)" },
+  local: { bundleID: "cz.janprasil.screenshotnote.local", name: "Screenshot Note (Local)" },
 };
 
 export const downloadURL = "https://screenshotnote.com/download";

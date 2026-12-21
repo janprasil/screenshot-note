@@ -6,6 +6,7 @@ import {
   Form,
   Icon,
   popToRoot,
+  PopToRootType,
   showHUD,
   showToast,
   Toast,
@@ -59,10 +60,19 @@ export function CaptureForm(props: { kind: Kind }) {
   const { kind } = props;
   const app = usePromise(findApp);
   const binary = app.data?.status === "ready" ? app.data.binary : undefined;
-  const folders = usePromise(listFolders, [binary ?? ""], { execute: binary !== undefined });
+  const folders = usePromise(listFolders, [binary ?? ""], {
+    execute: binary !== undefined,
+    onError: () =>
+      void showToast({ style: Toast.Style.Failure, title: "Folders unavailable, using the default folder" }),
+  });
+  // Render the folder dropdown only once its items exist; storeValue restores a choice only if the item is there.
+  const foldersReady = folders.data !== undefined || folders.error !== undefined;
 
   async function submit(values: Values): Promise<boolean | void> {
-    if (!binary) return;
+    if (!binary) {
+      await showToast({ style: Toast.Style.Failure, title: "Screenshot Note is not ready yet" });
+      return false;
+    }
     const tooLong =
       values.title.trim().length > titleLimit
         ? `The title has more than ${titleLimit} characters`
@@ -74,13 +84,26 @@ export function CaptureForm(props: { kind: Kind }) {
       return false;
     }
     // Close Raycast first, so the window is not in the screenshot and the area selection gets the focus.
-    await closeMainWindow({ clearRootSearch: true });
+    // Suspended, so Raycast does not unload the command (and cancel the capture) while the selection is open.
+    await closeMainWindow({ clearRootSearch: true, popToRootType: PopToRootType.Suspended });
     const { code, stderr } = await perform(binary, buildArgs(kind, values));
     const message = outcomeMessage(code, kind, values.saveNow, stderr);
     if (message) await showHUD(message);
-    else await popToRoot({ clearSearchBar: true });
+    await popToRoot({ clearSearchBar: true });
   }
 
+  if (app.error) {
+    return (
+      <Detail
+        markdown={`# Screenshot Note not found\n\nThe installed apps could not be read: ${app.error.message}`}
+        actions={
+          <ActionPanel>
+            <Action title="Try Again" icon={Icon.ArrowClockwise} onAction={app.revalidate} />
+          </ActionPanel>
+        }
+      />
+    );
+  }
   if (app.data && app.data.status !== "ready") return <Unavailable {...app.data} />;
 
   return (
@@ -96,17 +119,19 @@ export function CaptureForm(props: { kind: Kind }) {
         </ActionPanel>
       }
     >
-      <Form.Dropdown id="folder" title="Folder" storeValue info="Applies when a new note starts.">
-        <Form.Dropdown.Item value="" title="Default Folder" icon={Icon.Folder} />
-        {(folders.data ?? []).map((folder) => (
-          <Form.Dropdown.Item key={folder.id} value={folder.id} title={folder.name} icon={Icon.Folder} />
-        ))}
-      </Form.Dropdown>
+      {foldersReady && (
+        <Form.Dropdown id="folder" title="Folder" storeValue info="Applies when a new note starts.">
+          <Form.Dropdown.Item value="" title="Default Folder" icon={Icon.Folder} />
+          {(folders.data ?? []).map((folder) => (
+            <Form.Dropdown.Item key={folder.id} value={folder.id} title={folder.name} icon={Icon.Folder} />
+          ))}
+        </Form.Dropdown>
+      )}
       {kind === "record" && (
         <Form.Dropdown id="seconds" title="Length" storeValue>
           <Form.Dropdown.Item value="" title="Stop Manually" />
           {recordingLengths.map((s) => (
-            <Form.Dropdown.Item key={s} value={String(s)} title={`${s} seconds`} />
+            <Form.Dropdown.Item key={s} value={String(s)} title={`${s} Seconds`} />
           ))}
         </Form.Dropdown>
       )}

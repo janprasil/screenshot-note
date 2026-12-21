@@ -93,8 +93,8 @@ extension CloudFolders {
       for (old, new) in names {
         let o = (old as NSString).deletingPathExtension
         let n = (new as NSString).deletingPathExtension
-        for suffix in [".context.json", ".har", ".mp4", "." + videoElementsExtension] {
-          if let hash = record.files["assets/" + o + suffix] { files["assets/" + n + suffix] = hash }
+        for ext in assetSidecarExtensions {
+          if let hash = record.files["assets/" + o + "." + ext] { files["assets/" + n + "." + ext] = hash }
         }
       }
       var notes: [String: String] = [:]
@@ -235,12 +235,7 @@ extension CloudFolders {
     where fm.fileExists(atPath: trash.appendingPathComponent("assets/" + image).path) {
       let stem = (image as NSString).deletingPathExtension
       let ext = (image as NSString).pathExtension
-      let name =
-        uniqueName(stem) { candidate in
-          [ext, "mp4", "frames"].contains {
-            fm.fileExists(atPath: assets.appendingPathComponent(candidate + "." + $0).path)
-          }
-        } + "." + ext
+      let name = uniqueName(stem) { assetStemTaken(assets, $0, ext: ext) } + "." + ext
       if bestEffort(
         "restored image move",
         {
@@ -562,12 +557,7 @@ extension CloudFolders {
     for image in record.images where fm.fileExists(atPath: assets.appendingPathComponent(image).path) {
       let stem = (image as NSString).deletingPathExtension
       let ext = (image as NSString).pathExtension
-      let name =
-        uniqueName(stem) { candidate in
-          [ext, "context.json", "har", "mp4", "frames", videoElementsExtension].contains {
-            fm.fileExists(atPath: trash.appendingPathComponent(candidate + "." + $0).path)
-          }
-        } + "." + ext
+      let name = uniqueName(stem) { assetStemTaken(trash, $0, ext: ext) } + "." + ext
       let sources =
         [assets.appendingPathComponent(image)] + assetContextFiles(assets, image) + assetVideoFiles(assets, image)
       let targets =

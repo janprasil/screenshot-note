@@ -226,12 +226,8 @@ func finish(_ draft: Draft, root: URL, dest: URL, combinedFile: String? = nil, p
         imageNames.append(originalName)
         continue
       }
-      // The name must be free for the image and for both context files.
-      let base = uniqueName(name + "-\(index+1)") { candidate in
-        ["png", "context.json", "har", "mp4", "frames", videoElementsExtension].contains {
-          fm.fileExists(atPath: assets.appendingPathComponent(candidate + "." + $0).path)
-        }
-      }
+      // The name must be free for the image and every file that travels with it.
+      let base = uniqueName(name + "-\(index+1)") { assetStemTaken(assets, $0) }
       let target = assets.appendingPathComponent(base + ".png")
       let filename = target.lastPathComponent
       try fm.copyItem(at: root.appendingPathComponent(image), to: target)

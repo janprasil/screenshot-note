@@ -198,7 +198,8 @@ extension CloudLibrary {
       captionWithElements(
         draft.imageNotes?[$0] ?? "", image: root.appendingPathComponent($0),
         pageData: pageData && fm.fileExists(atPath: contextSidecars(root.appendingPathComponent($0))[0].path),
-        areas: true)
+        areas: true,
+        track: outgoingElements(videoElementsSidecar(root.appendingPathComponent($0)), policy: policy) != nil)
     }
     func valid(_ s: String, _ points: Int, _ bytes: Int) -> Bool {
       !s.contains("\0") && s.unicodeScalars.count <= points && s.utf8.count <= bytes

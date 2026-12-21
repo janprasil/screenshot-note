@@ -164,7 +164,7 @@ import AppKit
   try check(
     try JSONDecoder().decode(Mark.self, from: JSONEncoder().encode(mark)).element?.key == "e12", "key round-trips")
   let crop = NSRect(x: 0, y: 0, width: 1000, height: 1000)
-  let line = elementMarkdownLines([mark], crop: crop, areas: true)
+  let line = elementMarkdownLines([mark], crop: crop, areas: true, track: true)
   try check(
     line
       == "- **[3] Element** <!-- sn:area 0.1000,0.7000,0.3000,0.1000 --> <!-- sn:track e12 --> `#list > li` „Save“: Note",
@@ -174,7 +174,9 @@ import AppKit
   try check(!elementMarkdownLines([mark], crop: crop).contains("sn:"), "no markers without areas")
   var forged = mark
   forged.element?.key = "e1 --> <b>"
-  try check(!elementMarkdownLines([forged], crop: crop, areas: true).contains("sn:track"), "invalid key not written")
+  try check(
+    !elementMarkdownLines([forged], crop: crop, areas: true, track: true).contains("sn:track"),
+    "invalid key not written")
   print(
     "PASS: Element annotation key: legacy marks decode, sn:track follows sn:area in the caption and stripAreas removes both"
   )

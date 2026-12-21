@@ -201,8 +201,11 @@ func stripAreas(_ text: String) -> String {
     .replacingOccurrences(of: " ?<!-- sn:track \(VideoElementLimits.key) -->", with: "", options: .regularExpression)
 }
 /// Lines `- **[1] Element** `selector` „name“: description` and `- **[2] Rectangle**: comment` sorted by number; leaves out annotations outside the crop.
-/// With `areas` every line gets the annotation's hidden position (cloud).
-func elementMarkdownLines(_ marks: [Mark], crop: NSRect?, pageData: Bool = true, areas: Bool = false) -> String {
+/// With `areas` every line gets the annotation's hidden position (cloud); with `track` also the element key of a bound
+/// video annotation, only when its element sidecar goes out too.
+func elementMarkdownLines(
+  _ marks: [Mark], crop: NSRect?, pageData: Bool = true, areas: Bool = false, track: Bool = false
+) -> String {
   marks.compactMap { mark -> (Int, String)? in
     if let crop, mark.bounds.intersection(crop).isNull { return nil }
     if mark.tool != .element, let number = mark.number {
@@ -224,7 +227,7 @@ func elementMarkdownLines(_ marks: [Mark], crop: NSRect?, pageData: Bool = true,
     let label = flattened(info.name.isEmpty ? info.text : info.name, limit: 80)
     let note = safeNote(mark.text)
     let area = areas && crop != nil ? areaMarker(mark, crop: crop!) : ""
-    var line = "- **[\(info.number)] Element**" + area + (area.isEmpty ? "" : trackMarker(mark))
+    var line = "- **[\(info.number)] Element**" + area + (area.isEmpty || !track ? "" : trackMarker(mark))
     if pageData, !selector.isEmpty { line += " " + codeSpan(selector) }
     if pageData, !label.isEmpty { line += " „" + escapedMarkdown(label) + "“" }
     if !note.isEmpty { line += ": " + note }
@@ -240,11 +243,15 @@ func annotationNotes(_ image: URL) -> String {
 }
 /// Image caption with the Element annotation lines from the working copy of the annotations.
 /// Without `pageData` it leaves out the selector and the page text.
-func captionWithElements(_ note: String, image: URL, pageData: Bool = true, areas: Bool = false) -> String {
+func captionWithElements(
+  _ note: String, image: URL, pageData: Bool = true, areas: Bool = false, track: Bool = false
+) -> String {
   guard let data = try? Data(contentsOf: annotationSidecar(image)),
     let document = try? JSONDecoder().decode(ElementSidecar.self, from: data)
   else { return note }
-  return [note, elementMarkdownLines(document.marks, crop: document.crop, pageData: pageData, areas: areas)].filter {
+  return [
+    note, elementMarkdownLines(document.marks, crop: document.crop, pageData: pageData, areas: areas, track: track),
+  ].filter {
     !$0.isEmpty
   }.joined(separator: "\n\n")
 }

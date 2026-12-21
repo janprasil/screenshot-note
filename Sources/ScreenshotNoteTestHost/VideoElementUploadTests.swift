@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 @testable import ScreenshotNoteKit
 
@@ -163,6 +163,71 @@ import Foundation
   ).dropImageContext("dropped.png")
   lib = try await upload("dropped.png")
   assert(puts["1/video"] != nil && puts["1/elements"] == nil, "\(puts.keys)")
+  // A sidecar that cannot be deleted keeps the context (and its badge), so the user sees the removal did not happen.
+  let locked = root.appendingPathComponent("locked")
+  try fm.createDirectory(at: locked, withIntermediateDirectories: true)
+  try cloudFixturePNG(0.5).write(to: locked.appendingPathComponent("l.png"))
+  try sidecar.write(to: videoElementsSidecar(locked.appendingPathComponent("l.png")))
+  try Data("{}".utf8).write(to: contextSidecars(locked.appendingPathComponent("l.png"))[0])
+  let lockedEditor = Composer(
+    draft: Draft(
+      images: ["l.png"], comment: "", title: "Locked", topic: topic, contexts: ["l.png": "l.png.context.json"]),
+    root: locked)
+  try fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: locked.path)
+  lockedEditor.dropImageContext("l.png")
+  try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.path)
+  assert(
+    lockedEditor.draft.contexts?["l.png"] != nil
+      && fm.fileExists(atPath: videoElementsSidecar(locked.appendingPathComponent("l.png")).path),
+    "context dropped although the sidecar stayed")
+  // sn:track only when the sidecar goes out: not after a removed context, not in a folder without page elements.
+  struct Annotated: Encodable {
+    var marks: [Mark]
+    var crop: NSRect
+  }
+  func bound(_ name: String) throws {
+    try video(name, elements: sidecar)
+    var mark = Mark(
+      tool: .element, points: [NSPoint(x: 1, y: 1), NSPoint(x: 4, y: 4)], color: .red, width: 4, text: "Note",
+      bold: false, italic: false, underline: false, fontSize: 28)
+    mark.element = ElementInfo(number: 1, selector: "a", tag: "a", name: "", text: "", key: "e1")
+    try JSONEncoder().encode(Annotated(marks: [mark], crop: NSRect(x: 0, y: 0, width: 8, height: 6))).write(
+      to: annotationSidecar(shots.appendingPathComponent(name)))
+  }
+  func tracked(_ name: String) async throws -> Bool {
+    manifests = [:]
+    _ = try await upload(name)
+    let sent = manifests.values.compactMap { try? JSONSerialization.data(withJSONObject: $0) }
+    assert(!sent.isEmpty && sent.allSatisfy { String(decoding: $0, as: UTF8.self).contains("sn:area") })
+    return sent.contains { String(decoding: $0, as: UTF8.self).contains("sn:track e1") }
+  }
+  try bound("tracked.png")
+  let withTrack = try await tracked("tracked.png")
+  assert(withTrack, "sn:track missing with the sidecar")
+  try bound("untracked.png")
+  Composer(draft: Draft(images: ["untracked.png"], comment: "", title: "U", topic: topic), root: shots)
+    .dropImageContext("untracked.png")
+  let afterRemoval = try await tracked("untracked.png")
+  assert(!afterRemoval, "sn:track after the sidecar was removed")
+  CloudContextPolicies.set(noElements, for: topic.cloudFolderID!)
+  try bound("off.png")
+  let policyOff = try await tracked("off.png")
+  assert(!policyOff, "sn:track in a folder without page elements")
+  CloudContextPolicies.set(ContextPolicy(), for: topic.cloudFolderID!)
+  // Every file that travels with an image takes its name in assets/, a stale element sidecar too.
+  let names = root.appendingPathComponent("names")
+  try fm.createDirectory(at: names, withIntermediateDirectories: true)
+  for ext in ["context.json", "har", "mp4", "frames", "elements.json"] {
+    let file = names.appendingPathComponent("n." + ext)
+    try Data().write(to: file)
+    assert(assetStemTaken(names, "n"), "n.\(ext) does not take the name")
+    try fm.removeItem(at: file)
+  }
+  try Data().write(to: names.appendingPathComponent("n.jpg"))
+  assert(assetStemTaken(names, "n", ext: "jpg") && !assetStemTaken(names, "n"))
+  print(
+    "PASS: a failed element sidecar removal keeps the context, sn:track only when the sidecar goes out, every file next to an image takes its asset name"
+  )
   // An old server rejects the kind: the session, video and frames are uploaded, the job is done without a message.
   oldServer = true
   try video("old.png", elements: sidecar)

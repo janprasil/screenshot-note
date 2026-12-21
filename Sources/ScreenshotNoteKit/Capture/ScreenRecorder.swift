@@ -364,9 +364,11 @@ func remoteVideoInfo(_ attachments: [RemoteNote.Image.Attachment], downloaded: S
   }.sorted { $0.ms < $1.ms }
   return VideoInfo(durationMs: duration, width: width, height: height, frames: frames, startedAtMs: video.started_at_ms)
 }
-/// A name in assets/ is also taken by another item's video (`.mp4`, `.frames`, `.elements.json`), not only by an image.
-func assetStemTaken(_ assets: URL, _ stem: String) -> Bool {
-  ["png", "mp4", "frames", videoElementsExtension].contains {
+/// Files that travel with an image in assets/ as `<name>.<ext>`: page context, HAR, video, key frames, element positions.
+let assetSidecarExtensions = ["context.json", "har", "mp4", "frames", videoElementsExtension]
+/// A name in assets/ is taken by an image (`ext`) or by any file that travels with one (`assetSidecarExtensions`).
+func assetStemTaken(_ assets: URL, _ stem: String, ext: String = "png") -> Bool {
+  ([ext] + assetSidecarExtensions).contains {
     fm.fileExists(atPath: assets.appendingPathComponent(stem + "." + $0).path)
   }
 }

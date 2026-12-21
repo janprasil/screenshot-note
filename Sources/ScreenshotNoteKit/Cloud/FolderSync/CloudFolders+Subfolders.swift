@@ -212,12 +212,7 @@ extension CloudFolders {
       for image in record.images where fm.fileExists(atPath: sourceAssets.appendingPathComponent(image).path) {
         let stem = (image as NSString).deletingPathExtension
         let ext = (image as NSString).pathExtension
-        let name =
-          mergedName(stem) { candidate in
-            [ext, "context.json", "har", "mp4", "frames", videoElementsExtension].contains {
-              fm.fileExists(atPath: targetAssets.appendingPathComponent(candidate + "." + $0).path)
-            }
-          } + "." + ext
+        let name = mergedName(stem) { assetStemTaken(targetAssets, $0, ext: ext) } + "." + ext
         let sources =
           [sourceAssets.appendingPathComponent(image)] + assetContextFiles(sourceAssets, image)
           + assetVideoFiles(sourceAssets, image)
@@ -259,10 +254,9 @@ extension CloudFolders {
       for (old, new) in renamed {
         let o = (old as NSString).deletingPathExtension
         let n = (new as NSString).deletingPathExtension
-        for (from, to) in [
-          (old, new), (o + ".context.json", n + ".context.json"), (o + ".har", n + ".har"), (o + ".mp4", n + ".mp4"),
-          (o + "." + videoElementsExtension, n + "." + videoElementsExtension),
-        ] { if let hash = next.files.removeValue(forKey: "assets/" + from) { next.files["assets/" + to] = hash } }
+        for (from, to) in [(old, new)] + assetSidecarExtensions.map({ (o + "." + $0, n + "." + $0) }) {
+          if let hash = next.files.removeValue(forKey: "assets/" + from) { next.files["assets/" + to] = hash }
+        }
       }
       if let text = (try? boundedData(markdown, max: markdownReadLimit)).flatMap({ String(data: $0, encoding: .utf8) })
       {

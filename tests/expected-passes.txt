@@ -237,3 +237,5 @@ PASS: elements attachment kind, limit, rejection table and stripping element tex
 PASS: elements sidecar uploads with the video, skipped without it, over the limit, bound to the video hash, dropped on 409, by folder policy, after removed context and on an old server
 PASS: elements sidecar downloads to assets/<name>.elements.json and goes away with the cloud copy
 PASS: elements sidecar exports to assets/ by folder policy with or without page context, without texts, and goes with removed context
+PASS: an element sidecar without page context has the context badge that removes it
+PASS: a failed element sidecar removal keeps the context, sn:track only when the sidecar goes out, every file next to an image takes its asset name

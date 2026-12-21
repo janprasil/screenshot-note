@@ -244,12 +244,14 @@
 "cloud.folderDialogs.folderStaysMacOnly" = "Složka zůstává jen na tomto Macu. Tarif nebo zkušební období aktivuješ na webu.";
 "cloud.folderDialogs.itemMovedMacosTrash" = "Položka se přesune do Koše v macOS a do cloudu se nenahraje.";
 "cloud.folderDialogs.keepLocal" = "Zachovat jako lokální";
+"cloud.folderDialogs.leftOutItemsStay" = "Zůstanou beze změny ve složce na tomto Macu. V cloudu nebudou a aplikace je v synchronizované složce neukáže.";
 "cloud.folderDialogs.localFilesStayFolder" = "Místní soubory zůstanou a složka bude jen na tomto Macu. Cloudová kopie zůstane na webu i na dalších zařízeních a dál se počítá do úložiště.";
 "cloud.folderDialogs.localFoldersUsedBelong" = "Tyto lokální složky dřív patřily do cloudu tohoto účtu. Místní relace se nahrají, cloudové se stáhnou a rozdílné verze se uloží vedle jako _cloud.md.";
 "cloud.folderDialogs.macOfflineOnlyFolder" = "Mac je offline. Změní se jen tato složka na Macu, v cloudu se nic nezmění.";
 "cloud.folderDialogs.merge" = "Sloučit";
 "cloud.folderDialogs.mergingAddsNotesFolder" = "Sloučení přidá poznámky do této složky. Existující poznámky ani místní soubory nepřepíše.";
 "cloud.folderDialogs.moveLocalFoldersCloud" = "Přesun lokálních složek do cloudu";
+"cloud.folderDialogs.moveRest" = "Přesunout zbytek";
 "cloud.folderDialogs.moveThemWebTrash" = "Přesunout je do Koše na webu? Lze je obnovit 30 dní.";
 "cloud.folderDialogs.moveTrash" = "Přesunout do Koše";
 "cloud.folderDialogs.moveWaitingAllNotes" = "Přesun čeká na potvrzené nahrání všech poznámek. Místní složka zůstává dostupná a přesun se zkusí znovu.";
@@ -271,6 +273,7 @@
 "cloud.folderDialogs.sessionWaitingQueueAnother" = "Relace „%@“ čeká ve frontě jiného účtu nebo odpojeného Macu.";
 "cloud.folderDialogs.sessionsCloudNothingDeleted" = "Relace zůstávají v cloudu, nic se nesmazalo. Stáhni je znovu, vyber jiný adresář, nebo složku na tomto Macu odpoj.";
 "cloud.folderDialogs.sessionsNotCloudUploaded" = "Relace, které v cloudu ještě nejsou, se nahrají a cloudové se stáhnou. Rozdílné verze se uloží vedle jako _cloud.md.";
+"cloud.folderDialogs.someItemsCannotMove" = "Některé položky ze složky „%@“ nejde přesunout do cloudu";
 "cloud.folderDialogs.stopSyncing" = "Přestat synchronizovat";
 "cloud.folderDialogs.stopSyncingFolderMac" = "Přestat synchronizovat složku %@ na tomto Macu?";
 "cloud.folderDialogs.stopSyncingTeamFolder" = "Přestat synchronizovat týmovou složku %@ na tomto Macu?";
@@ -381,7 +384,6 @@
 
 /* cloud.subfolders: CloudFolders+Subfolders.swift */
 "cloud.subfolders.directoryNotCloudSubfolder" = "Adresář %@ není podsložka v cloudu. Vytvoř ji v aplikaci nebo na webu.";
-"cloud.subfolders.folderMost500Subfolders" = "Složka může mít nejvýš 500 podsložek.";
 "cloud.subfolders.notMovedCloudMoved" = "Relaci „%@“ nešlo v cloudu přesunout. Vrátil jsem ji na místo.";
 "cloud.subfolders.onlyAuthorTeamAdmin" = "Relaci „%@“ v týmové složce smí přesunout jen autor nebo správce. Vrátil jsem ji na místo.";
 "cloud.subfolders.serverDoesntSupportSubfolders" = "Server zatím podsložky nepodporuje.";
@@ -389,7 +391,6 @@
 "cloud.subfolders.subfolderName1100Characters" = "Název podsložky může mít 1–100 znaků bez / \\ : * ? \" < > |, nesmí začínat tečkou a „assets“ je vyhrazený pro složku obrázků.";
 "cloud.subfolders.subfolderNoLongerCloud" = "Podsložka %@ už v cloudu není. Místní soubory v ní zůstaly.";
 "cloud.subfolders.subfoldersChangedMeantimeCurrent" = "Podsložky se mezitím změnily. Načetl jsem aktuální stav, zkus to znovu.";
-"cloud.subfolders.subfoldersMostTwoLevels" = "Podsložky mohou mít nejvýš dvě úrovně.";
 
 /* cloud.syncBlock: SyncBlock.swift */
 "cloud.syncBlock.choosePlan" = "Vybrat plán";
@@ -423,8 +424,14 @@
 
 /* cloud.transfers: FolderTransfers.swift */
 "cloud.transfers.anotherMoveAlreadyProgress" = "Pro tuto složku už je rozpracovaný jiný přesun. Nejprve jej dokonči.";
+"cloud.transfers.cannotBeRead" = "Nejde přečíst.";
+"cloud.transfers.editedDuringMove" = "Přesun je hotový, ale tyto poznámky se mezitím změnily: %@. Tvoje úprava zůstala jen na tomto Macu, verze z cloudu je vedle ní v souboru s koncovkou _cloud.md.";
 "cloud.transfers.folderMoveRunning" = "Přesun složky do cloudu už probíhá. Dokončí se sám, místní složka zůstává dostupná.";
 "cloud.transfers.localFolderChangedDuring" = "Obsah místní složky se během přesunu změnil. Spusť kontrolu přesunu znovu.";
+"cloud.transfers.partNotRecognized" = "Část souboru se nepodařilo rozpoznat jako poznámku.";
+"cloud.transfers.screenshotMissing" = "Chybí snímek.";
+"cloud.transfers.subfolderNameNotAllowed" = "Cloud tento název podsložky nepovoluje.";
+"cloud.transfers.waitingForDecision" = "Přesun složky „%@“ čeká na tebe: některé položky nejde přesunout. Spusť přesun znovu.";
 
 /* cloud.transport: CloudTransport.swift, ReviewFindingTests.swift */
 "cloud.transport.cloudReturnedHttp" = "Cloud vrátil chybu HTTP %ld.";
@@ -500,6 +507,7 @@
 "common.entireMainScreen" = "Celá hlavní obrazovka";
 "common.fileTemplate" = "Šablona souboru";
 "common.folderContainsOtherFiles" = "Adresář obsahuje i jiné soubory. Ty zůstanou na místě; do Koše v macOS se přesunou jen poznámky Screenshot Note.";
+"common.folderMost500Subfolders" = "Složka může mít nejvýš 500 podsložek.";
 "common.folderNoLongerExists" = "Složka už neexistuje nebo nemá místní adresář.";
 "common.folders" = "Složky";
 "common.giveBackMacosShortcuts" = "Vrátit zkratky macOS";
@@ -540,6 +548,7 @@
 "common.skip" = "Přeskočit";
 "common.stopRecording" = "Zastavit záznam";
 "common.subfolderNameAlreadyExists" = "Podsložka s tímto názvem už existuje.";
+"common.subfoldersMostTwoLevels" = "Podsložky mohou mít nejvýš dvě úrovně.";
 "common.sync" = "Synchronizovat";
 "common.syncLocalFoldersCloud" = "Synchronizovat lokální složky s cloudem?";
 "common.systemShortcutsTakenOver" = "⇧⌘4, ⇧⌘3 a ⇧⌘5 teď patří Screenshot Note. Vrácením se zapnou systémové zkratky a aplikace použije výchozí.";

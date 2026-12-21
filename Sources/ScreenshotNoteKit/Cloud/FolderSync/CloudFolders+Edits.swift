@@ -2,7 +2,12 @@ import Foundation
 
 extension CloudFolders {
   /// A confirmed uploaded local session is recorded as the materialized cloud session in place.
-  func adoptUpload(_ session: PreviousSession, id: UUID, source: Topic, target: Topic, changed: Bool) {
+  /// `subfolder`: where it was uploaded. `ownDirectory`: the directory belongs to this session only (older sync);
+  /// otherwise a directory below the root is a subfolder and stays unmarked.
+  func adoptUpload(
+    _ session: PreviousSession, id: UUID, source: Topic, target: Topic, changed: Bool, subfolder: UUID? = nil,
+    ownDirectory: Bool = false
+  ) {
     guard let base = try? Topics.checkedDestination(source.folder) else { return }
     let file = URL(fileURLWithPath: session.target.path)
     let directory = file.deletingLastPathComponent()
@@ -35,27 +40,32 @@ extension CloudFolders {
     }
     record.render = cloudRenderVersion
     record.imageTemplate = source.imageTemplate
+    record.subfolder = subfolder?.uuidString.lowercased()
+    // A session with its own directory is a separate file also in a combined folder; sync adds it to the combined one.
+    let combined = source.combined && !ownDirectory
+    record.combined = combined
+    if !source.combined && !ownDirectory { record.flat = true }
     var hashes: [String: String] = [:]
     for image in session.images { hashes["assets/" + image] = fileHash(assets.appendingPathComponent(image)) }
-    if source.combined {
+    if combined {
       record.note = note
       record.stem = uniqueStem(
-        readableSessionName(heading, created: Date(), fallback: DefaultTitle.resolve(source)), base: base)
+        readableSessionName(heading, created: Date(), fallback: DefaultTitle.resolve(source)), base: base,
+        home: directory)
       record.files = hashes
     } else {
-      hashes[file.lastPathComponent] = fileHash(file)
+      // Changed during the move: with its current fingerprint sync would take the file for untouched and overwrite the edit.
+      hashes[file.lastPathComponent] = changed ? "" : fileHash(file)
       record.files = hashes
     }
     index.batch {
       if let local { index.remove(local) }
       index.put(record)
     }
-    if source.combined {
+    if combined {
       tagCombinedFile(file)
-    } else if SessionIndex.key(directory) == SessionIndex.key(base) {
-      writeSessionTag(file, lower)
     } else {
-      writeSessionTag(directory, lower)
+      if ownDirectory { writeSessionTag(directory, lower) }
       writeSessionTag(file, lower)
     }
   }

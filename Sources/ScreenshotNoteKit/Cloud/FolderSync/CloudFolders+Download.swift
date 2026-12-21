@@ -177,8 +177,6 @@ extension CloudFolders {
       throw CloudFailure.invalid
     }
     try Topics.validateDestination(topic, folder: base, among: otherTopics, nested: true)
-    let assets = base.appendingPathComponent("assets")
-    try fm.createDirectory(at: assets, withIntermediateDirectories: true)
     func finished(_ file: URL, _ body: String, _ names: [String], _ files: [String: String]) -> SessionRecord {
       var next = cloudRecord(id, topic: topic, base: base, body: body, images: names, note: note)
       next.updated = stamp?.updated_at ?? item.updated_at

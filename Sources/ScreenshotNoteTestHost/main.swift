@@ -63,7 +63,10 @@ runSuite("--folder-safety-self-test", "Folder safety test") { @MainActor in
   try await linkedRemoteTests()
   print("Folder safety self-test passed")
 }
-runSuite("--folder-transfer-self-test", "Folder transfer test") { @MainActor in try await folderTransferTests() }
+runSuite("--folder-transfer-self-test", "Folder transfer test") { @MainActor in
+  try await folderTransferTests()
+  try await folderTransferScopeTests()
+}
 runSuite("--bridge-self-test", "Browser bridge test") { try await browserBridgeTests() }
 runSuite("--link-self-test", "iPhone link test", timeout: 60) {
   try await linkHostTests()

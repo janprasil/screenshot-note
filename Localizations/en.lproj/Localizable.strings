@@ -244,12 +244,14 @@
 "cloud.folderDialogs.folderStaysMacOnly" = "The folder stays on this Mac only. Activate a plan or trial on the web.";
 "cloud.folderDialogs.itemMovedMacosTrash" = "The item will be moved to the macOS Trash and will not be uploaded to the cloud.";
 "cloud.folderDialogs.keepLocal" = "Keep as local";
+"cloud.folderDialogs.leftOutItemsStay" = "They stay unchanged in the folder on this Mac. They won’t be in the cloud, and the app won’t show them in the synced folder.";
 "cloud.folderDialogs.localFilesStayFolder" = "Local files stay and the folder becomes local to this Mac. The cloud copy stays on the web and on your other devices and still counts toward your storage.";
 "cloud.folderDialogs.localFoldersUsedBelong" = "These local folders used to belong to this account’s cloud. Local sessions will be uploaded, cloud sessions downloaded, and differing versions saved alongside as _cloud.md.";
 "cloud.folderDialogs.macOfflineOnlyFolder" = "This Mac is offline. Only the folder on this Mac changes; nothing changes in the cloud.";
 "cloud.folderDialogs.merge" = "Merge";
 "cloud.folderDialogs.mergingAddsNotesFolder" = "Merging adds notes to this folder. Existing notes and local files are not overwritten.";
 "cloud.folderDialogs.moveLocalFoldersCloud" = "Move local folders to the cloud";
+"cloud.folderDialogs.moveRest" = "Move the Rest";
 "cloud.folderDialogs.moveThemWebTrash" = "Move them to the web Trash? They can be restored for 30 days.";
 "cloud.folderDialogs.moveTrash" = "Move to Trash";
 "cloud.folderDialogs.moveWaitingAllNotes" = "The move is waiting for all notes to be confirmed as uploaded. The local folder stays available and the move will be retried.";
@@ -271,6 +273,7 @@
 "cloud.folderDialogs.sessionWaitingQueueAnother" = "The session “%@” is waiting in the queue of another account or a disconnected Mac.";
 "cloud.folderDialogs.sessionsCloudNothingDeleted" = "The sessions are still in the cloud and nothing was deleted. Download them again, choose another directory, or disconnect the folder on this Mac.";
 "cloud.folderDialogs.sessionsNotCloudUploaded" = "Sessions that are not in the cloud yet are uploaded and cloud sessions are downloaded. Differing versions are saved alongside as _cloud.md.";
+"cloud.folderDialogs.someItemsCannotMove" = "Some items in “%@” can’t be moved to the cloud";
 "cloud.folderDialogs.stopSyncing" = "Stop Syncing";
 "cloud.folderDialogs.stopSyncingFolderMac" = "Stop syncing the folder %@ on this Mac?";
 "cloud.folderDialogs.stopSyncingTeamFolder" = "Stop syncing the team folder %@ on this Mac?";
@@ -381,7 +384,6 @@
 
 /* cloud.subfolders: CloudFolders+Subfolders.swift */
 "cloud.subfolders.directoryNotCloudSubfolder" = "Directory %@ is not a cloud subfolder. Create it in the app or on the web.";
-"cloud.subfolders.folderMost500Subfolders" = "A folder can have at most 500 subfolders.";
 "cloud.subfolders.notMovedCloudMoved" = "“%@” could not be moved in the cloud. It was moved back.";
 "cloud.subfolders.onlyAuthorTeamAdmin" = "Only the author or a team admin can move “%@” in a team folder. It was moved back.";
 "cloud.subfolders.serverDoesntSupportSubfolders" = "The server doesn’t support subfolders yet.";
@@ -389,7 +391,6 @@
 "cloud.subfolders.subfolderName1100Characters" = "A subfolder name can have 1–100 characters without / \\ : * ? \" < > |, can’t start with a dot, and “assets” is reserved for the images folder.";
 "cloud.subfolders.subfolderNoLongerCloud" = "Subfolder %@ is no longer in the cloud. The local files in it were kept.";
 "cloud.subfolders.subfoldersChangedMeantimeCurrent" = "The subfolders changed in the meantime. The current state was loaded, please try again.";
-"cloud.subfolders.subfoldersMostTwoLevels" = "Subfolders can be at most two levels deep.";
 
 /* cloud.syncBlock: SyncBlock.swift */
 "cloud.syncBlock.choosePlan" = "Choose a plan";
@@ -423,8 +424,14 @@
 
 /* cloud.transfers: FolderTransfers.swift */
 "cloud.transfers.anotherMoveAlreadyProgress" = "Another move is already in progress for this folder. Finish it first.";
+"cloud.transfers.cannotBeRead" = "Can’t be read.";
+"cloud.transfers.editedDuringMove" = "The move finished, but these notes changed meanwhile: %@. Your edit stays on this Mac only, the version from the cloud is next to it in a file ending with _cloud.md.";
 "cloud.transfers.folderMoveRunning" = "A folder move to the cloud is already running. It will finish on its own; the local folder stays available.";
 "cloud.transfers.localFolderChangedDuring" = "The local folder changed during the move. Run the move check again.";
+"cloud.transfers.partNotRecognized" = "Part of the file wasn’t recognized as a note.";
+"cloud.transfers.screenshotMissing" = "A screenshot is missing.";
+"cloud.transfers.subfolderNameNotAllowed" = "The cloud doesn’t allow this subfolder name.";
+"cloud.transfers.waitingForDecision" = "The move of “%@” is waiting for you: some items can’t be moved. Start the move again.";
 
 /* cloud.transport: CloudTransport.swift, ReviewFindingTests.swift */
 "cloud.transport.cloudReturnedHttp" = "Cloud returned HTTP %ld.";
@@ -500,6 +507,7 @@
 "common.entireMainScreen" = "Entire main screen";
 "common.fileTemplate" = "File template";
 "common.folderContainsOtherFiles" = "The folder also contains other files. They stay in place; only Screenshot Note notes are moved to the macOS Trash.";
+"common.folderMost500Subfolders" = "A folder can have at most 500 subfolders.";
 "common.folderNoLongerExists" = "The folder no longer exists or has no local directory.";
 "common.folders" = "Folders";
 "common.giveBackMacosShortcuts" = "Give back macOS shortcuts";
@@ -540,6 +548,7 @@
 "common.skip" = "Skip";
 "common.stopRecording" = "Stop recording";
 "common.subfolderNameAlreadyExists" = "A subfolder with this name already exists.";
+"common.subfoldersMostTwoLevels" = "Subfolders can be at most two levels deep.";
 "common.sync" = "Sync";
 "common.syncLocalFoldersCloud" = "Sync local folders with the cloud?";
 "common.systemShortcutsTakenOver" = "⇧⌘4, ⇧⌘3 and ⇧⌘5 now belong to Screenshot Note. Giving them back turns the system shortcuts on and the app uses its defaults.";

@@ -87,11 +87,12 @@ private func unreadParts(_ file: URL, _ ns: NSString, among all: [PreviousSessio
   let ranges = recognized.map { NSRange(location: $0.target.start, length: $0.target.length) }
   let linked = Set(all.flatMap(\.images))
   let segments = sessionSegments(ns)
-  /// The section reads as a whole note of its own, so it is a copy and not own text with a link.
+  /// The text between recognized notes reads as a whole note, so it is a copy and not own text with a link.
   func isNote(_ location: Int) -> Bool {
-    guard let segment = segments.first(where: { NSLocationInRange(location, $0) }),
-      !ranges.contains(where: { NSIntersectionRange($0, segment).length > 0 })
-    else { return false }
+    guard let whole = segments.first(where: { NSLocationInRange(location, $0) }) else { return false }
+    let start = ranges.map(NSMaxRange).filter { $0 <= location }.reduce(whole.location, max)
+    let end = ranges.map(\.location).filter { $0 > location }.reduce(NSMaxRange(whole), min)
+    let segment = NSRange(location: start, length: end - start)
     return [template, defaultMarkdownTemplate].compactMap { $0 }.contains {
       fuzzyBlock($0, ns, segment: segment, anchor: nil) != nil
     }

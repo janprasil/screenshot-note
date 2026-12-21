@@ -386,8 +386,10 @@ import AppKit
   try member.folders.persist([record])
   assert(!member.target.canManageCloudFolder)
   try await member.stops(["role:Fresh"])
+  let memberFiles = member.snapshot()
   _ = try await member.transfer(true)
   assert(member.uploaded() == ["Bugs/Known"] && member.creates.isEmpty)
+  await member.syncKeeps(memberFiles)
   // The limit counts what the cloud folder already has.
   let full = try await fixture("full")
   try full.save("One", in: "Bugs")
@@ -415,6 +417,8 @@ import AppKit
   let sorted = try await kinds.transfer()
   assert(sorted && kinds.uploaded() == ["Own", "Real/Linked"] && kinds.tree.map(\.name) == ["Real"])
   assert(readSessionTag(kinds.notes.appendingPathComponent("Real")) == nil)
+  await kinds.folders.refresh(kinds.c)
+  assert(fm.fileExists(atPath: kinds.notes.path + "/Other") && kinds.uploaded() == ["Own", "Real/Linked"])
   print(
     "PASS: folder transfer asks before the first request about a third level, refused names, missing role, the limit and an unreadable subfolder; the rest moves only with consent"
   )
@@ -474,8 +478,10 @@ import AppKit
   try clean.write(copyText, "All_cloud.md")
   SessionIndex.shared.setGenerated(
     clean.notes.appendingPathComponent("All_cloud.md"), sessionFingerprint(Data(copyText.utf8)))
+  let cleanFiles = clean.snapshot()
   let quiet = try await clean.transfer()
   assert(quiet && clean.uploaded() == ["A"], "\(clean.uploaded())")
+  await clean.syncKeeps(cleanFiles)
   // A file copied in Finder carries the same identity; both notes are uploaded.
   let twin = try await fixture("twin")
   try twin.save("A")
@@ -647,8 +653,70 @@ import AppKit
   await expectDone(own, "own directory in a combined folder")
   let ownChanges = await changes(own, own.snapshot())
   let ownAfter = own.snapshot()
+  expect(
+    ownChanges.allSatisfy { ["All.md", "All_cloud.md"].contains($0) || $0.hasPrefix("assets/") },
+    "own directory: \(ownChanges)")
   expect(ownFiles.allSatisfy { ownAfter[$0.key] == $0.value }, "own directory: \(ownChanges)")
   expect(own.uploaded() == ["Own", "Root"], "own directory: \(own.uploaded())")
+
+  // The folder's disk is not connected: an empty listing is not an empty folder.
+  let away = try await fixture("away")
+  try away.save("One")
+  AcceptingUploadStub.limit = 0
+  _ = try await away.transfer()
+  let parked = away.base.appendingPathComponent("elsewhere")
+  try fm.moveItem(at: away.notes, to: parked)
+  await FolderTransfers(directory: away.plans).resume(library: away.library, folders: away.folders, local: away.local)
+  expect(away.folders.migratedLocalIDs.isEmpty, "missing folder finished in the background")
+  let first = FolderTransfers(directory: away.base.appendingPathComponent("transfers-first"))
+  let firstDone = (try? await first.move(away.local[0], to: away.target, library: away.library, folders: away.folders))
+  expect(firstDone != true, "missing folder finished at once")
+  try fm.moveItem(at: parked, to: away.notes)
+  AcceptingUploadStub.limit = nil
+  await away.start()
+  // The same as after a start of the app: continues alone, or leaves a message when it needs the user.
+  try away.directory("a:b")
+  let resumed = FolderTransfers(directory: away.plans)
+  await resumed.resume(library: away.library, folders: away.folders, local: away.local)
+  expect(
+    away.folders.migratedLocalIDs.isEmpty
+      && away.folders.messages == [LF("cloud.transfers.waitingForDecision", "Notes")],
+    "resume without the user: \(away.folders.messages)")
+  try fm.removeItem(at: away.notes.appendingPathComponent("a:b"))
+  await resumed.resume(library: away.library, folders: away.folders, local: away.local)
+  await resumed.resume(library: away.library, folders: away.folders, local: away.local)
+  expect(!away.folders.migratedLocalIDs.isEmpty && away.uploaded() == ["One"], "resume: \(away.uploaded())")
+
+  // Back in the former folder: an unreadable copy of a cloud note and an empty subfolder next to cloud notes.
+  let extra = try await fixture("extra")
+  try extra.save("One", in: "Bugs")
+  _ = try await extra.transfer()
+  try signOut(extra)
+  let source = URL(fileURLWithPath: extra.record("One").file)
+  try fm.copyItem(at: source, to: try extra.directory("Copies").appendingPathComponent("One.md"))
+  try extra.directory("Bugs/New")
+  _ = try? await comeBack(extra, true)
+  expect(extra.asked.map(\.key) == ["missingImage:Copies/One.md › One"], "extra: \(extra.asked.map(\.key))")
+  expect(extra.tree.map(\.name).sorted().contains("New"), "extra: \(extra.tree.map(\.name))")
+
+  // The same block pasted right below, without a separator.
+  let below = try await fixture("below", combined: true)
+  try below.save("A")
+  let single = try below.text("All.md")
+  try below.write(single + "\n\n" + single.replacingOccurrences(of: "A text", with: "Other text"), "All.md")
+  _ = try? await below.transfer(false)
+  expect(!below.asked.isEmpty || below.uploaded().count == 2, "below: \(below.uploaded())")
+
+  // The user learns that the edit made during the move is not in the cloud.
+  let told = try await fixture("told")
+  try told.save("One")
+  AcceptingUploadStub.limit = 0
+  _ = try await told.transfer()
+  AcceptingUploadStub.limit = nil
+  await told.start()
+  try edit(told, "One")
+  await expectDone(told, "edited while queued")
+  expect(told.folders.messages.contains { $0.contains("One") }, "edit not reported: \(told.folders.messages)")
 
   assert(broken.isEmpty, "\n" + broken.joined(separator: "\n"))
   print(

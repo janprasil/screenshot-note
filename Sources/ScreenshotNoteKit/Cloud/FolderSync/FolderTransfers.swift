@@ -102,6 +102,10 @@ final class FolderTransfers {
       let named = siblings.first { subfolderNameKey($0.name) == subfolderNameKey(directory.name) }
       let taken = named.map { item in inodes.contains { linked(item, $0) } } ?? false
       let found = siblings.first { linked($0, inode) } ?? (taken ? nil : named)
+      // A directory with uploaded notes only is needed again for a new one inside when its subfolder is gone.
+      if found == nil, scope.directories.contains(where: { $0.wanted && $0.path.hasPrefix(directory.path + "/") }) {
+        directory.wanted = true
+      }
       if let found {
         known[directory.path] = found.id
         used.insert(found.id)
@@ -206,6 +210,10 @@ final class FolderTransfers {
       guard ask(new) else { throw CancellationError() }
       plan.accepted = (plan.accepted ?? []) + new.map(\.key)
     }
+    // Notes from the plan were there; without the directory nothing can be said about them.
+    guard plan.entries.isEmpty || fm.fileExists(atPath: source.destination.path) else {
+      throw CloudFailure(L("common.folderNoLongerExists"))
+    }
     let (scope, known) = try scope(source, target: target, plan: plan, folders: folders)
     try agree(scope.problems)
     var keys: [String] = []
@@ -305,6 +313,8 @@ final class FolderTransfers {
     plan.accepted = nil
     try save(plan, to: file)
     try folders.finishTransfer(source, to: target)
+    let edited = matched.filter(\.2).map(\.0.session.title)
+    if !edited.isEmpty { folders.notify(LF("cloud.transfers.editedDuringMove", edited.joined(separator: ", "))) }
     return true
   }
   /// Drops pending moves to a cloud folder; local source folders stay local.
@@ -317,14 +327,16 @@ final class FolderTransfers {
       try? fm.removeItem(at: file)
     }
   }
-  @MainActor func resume(library: CloudLibrary = .shared, folders: CloudFolders = .shared) async {
+  @MainActor func resume(
+    library: CloudLibrary = .shared, folders: CloudFolders = .shared, local: [Topic] = Topics.local
+  ) async {
     guard !busy, let c = library.connection, let owner = c.ownerID else { return }
     let files = (try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
     for file in files where file.pathExtension == "json" {
       guard let data = try? Data(contentsOf: file), data.count <= 10_000_000,
         let plan = try? JSONDecoder().decode(FolderTransfer.self, from: data), plan.owner == owner,
         plan.origin == c.endpoint,
-        Topics.local.contains(where: { $0 == plan.source })
+        local.contains(where: { $0 == plan.source })
       else { continue }
       do {
         if try await move(plan.source, to: plan.target, library: library, folders: folders) {

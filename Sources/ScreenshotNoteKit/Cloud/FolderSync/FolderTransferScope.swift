@@ -38,6 +38,8 @@ struct TransferScope {
     var empty = false
     /// The directory of one session from an older sync; its note belongs to the parent directory.
     var holdsSession = false
+    /// Holds notes that are already in the cloud folder the source returns to.
+    var uploaded = false
     /// Needed together with everything above it: the cloud should have this subfolder.
     var wanted = false
     init(url: URL, path: String, name: String, depth: Int) {
@@ -66,13 +68,13 @@ struct TransferScope {
   init(_ source: Topic, former: Set<String>, nested: Set<String>) throws {
     let index = SessionIndex.shared
     var problems: [TransferProblem] = []
+    var unread: [(UnreadPart, TransferProblem)] = []
     func read(_ url: URL, _ path: String) throws -> [PreviousSession] {
       // The folder's custom template helps recognize sessions without an index.
       try previousSessions(in: url, template: source.markdownTemplate) { part in
-        if let id = part.session, former.contains(id.lowercased()) { return }
         let place = (path.isEmpty ? "" : path + "/") + part.file.lastPathComponent
-        problems.append(
-          TransferProblem(path: place + (part.heading.map { " › " + $0 } ?? ""), reason: part.reason))
+        unread.append(
+          (part, TransferProblem(path: place + (part.heading.map { " › " + $0 } ?? ""), reason: part.reason)))
       }
     }
     func visit(_ url: URL, _ path: String, _ name: String, _ depth: Int) -> Directory {
@@ -96,6 +98,14 @@ struct TransferScope {
       return node
     }
     let base = source.destination
+    // A disconnected disk or a moved directory is not an empty folder; one that never held a note need not exist yet.
+    if !fm.fileExists(atPath: base.path) {
+      try Topics.ensureVolume(source.folder)
+      let inside = SessionIndex.key(base) + "/"
+      guard !index.all.contains(where: { $0.file.hasPrefix(inside) }) else {
+        throw CloudFailure(L("common.folderNoLongerExists"))
+      }
+    }
     let root = Directory(url: base, path: "", name: "", depth: 0)
     root.sessions = try read(base, "")
     if fm.fileExists(atPath: base.path) {
@@ -121,10 +131,18 @@ struct TransferScope {
       return isCloudCopy(URL(fileURLWithPath: session.target.path))
     }
     func strip(_ node: Directory) {
+      let count = node.sessions.count
       node.sessions.removeAll(where: inCloud)
       node.children.forEach(strip)
+      node.uploaded = node.sessions.count < count || node.children.contains(where: \.uploaded)
     }
     strip(root)
+    // Damaged text of a session that is in the cloud loses nothing, but a copy next to its file is a note of its own.
+    problems += unread.filter { part, _ in
+      guard let id = part.session?.lowercased(), former.contains(id) else { return true }
+      guard let file = known[id] else { return false }
+      return file != SessionIndex.key(part.file) && fm.fileExists(atPath: file)
+    }.map(\.1)
     var notes = root.sessions.map { Note(session: $0, directory: nil) }
     var directories: [Directory] = []
     func collect(_ node: Directory, parent: Directory?) {
@@ -135,7 +153,7 @@ struct TransferScope {
           notes += child.sessions.map { Note(session: $0, directory: parent, ownDirectory: true) }
           continue
         }
-        child.wanted = child.needed && parent?.wanted != false
+        child.wanted = child.needed && (parent.map { $0.wanted || $0.uploaded } ?? true)
         let reason: TransferProblem.Reason? =
           child.depth > 2
           ? .depth

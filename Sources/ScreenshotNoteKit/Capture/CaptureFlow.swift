@@ -961,6 +961,10 @@ extension AppDelegate {
         throw CloudFailure(
           L("capture.onlyAuthorAdminAdd"))
       }
+      // Annotations of its videos stay local too.
+      try saveVideoLayers(
+        stored.images.indices.filter { videoLayerChanged(stored, stored.images[$0], root: root) }, of: stored,
+        root: root, sessionID: id)
       CloudFolders.shared.keepLocalEdit(id, CloudLibrary.editFields(stored))
       CloudFolders.shared.notify(L("common.editAnotherMembersTeam"))
     } else if stored.images.count == shas.count {

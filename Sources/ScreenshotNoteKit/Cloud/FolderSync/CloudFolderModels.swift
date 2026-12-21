@@ -198,11 +198,12 @@ func cloudSessionBody(
     let side = contexts[offset + 1]
     let har = side?["har"] != nil
     let summary = side?["context"].flatMap { ContextSummary($0) }
-    // The layer of a recording from this Mac; the web does not have it yet.
+    // Annotations from the web are written after the Markdown; those of a recording from this Mac are already there.
     block.context =
       imageCallout(
         summary, base: base, har: har,
-        annotations: block.videoMs != nil && assets.map { hasVideoAnnotations($0, pair.0) } == true) ?? block.context
+        annotations: block.videoMs != nil
+          && (side?["annotations"] != nil || assets.map { hasVideoAnnotations($0, pair.0) } == true)) ?? block.context
     if let summary { items.append((offset + 1, summary, base, har)) }
     return block
   }

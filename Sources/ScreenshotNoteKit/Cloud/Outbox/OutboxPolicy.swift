@@ -14,6 +14,9 @@ enum OutboxOperation: Equatable {
   case attachment
   /// Element positions of a video (PUT /sessions/{id}/attachments/{index}/elements, ADR 0007); optional to the video.
   case elements
+  /// Annotation layer of a video (ADR 0009). The video itself does not show the annotations, so the layer is given up only
+  /// when the web refuses its content.
+  case layer
 }
 
 /// Why an item goes to Parked; each queue has its own message for it.
@@ -51,6 +54,9 @@ enum OutboxPolicy {
     // a newer one 400 invalid_parameters for a sidecar it does not accept. Sign-in, timeout and rate limit retry.
     if case .elements = operation {
       return (400..<500).contains(status) && ![401, 408, 429].contains(status) ? .skip : .retry
+    }
+    if case .layer = operation {
+      return [400, 403, 404, 413, 415].contains(status) && !failure.isQuota ? .skip : .retry
     }
     if case .attachment = operation {
       // A rejected attachment (also a 403 for a device without permission, as before) does not block the session: the attachment is skipped.
@@ -99,7 +105,7 @@ enum OutboxPolicy {
       default: return .retry
       }
     // Attachments are decided at the start of the function.
-    case .attachment, .elements: return .retry
+    case .attachment, .elements, .layer: return .retry
     }
   }
 }

@@ -470,6 +470,7 @@
 "cloud.transport.tooManyRequestsNext" = "Too many requests. The next attempt will wait for the allowed interval.";
 "cloud.transport.transferCannotFinishTry" = "The transfer cannot finish yet. Try again later; local data is preserved.";
 "cloud.transport.uploadingCloudRequiresActive" = "Uploading to the cloud requires an active plan or trial. The note stays saved locally.";
+"cloud.transport.videoNotAccepted" = "The cloud checked the video and did not accept it. It stays on this Mac.";
 
 /* cloud.trash: TrashNotifier.swift */
 "cloud.trash.restore" = "Restore";
@@ -486,6 +487,7 @@
 "cloud.uploads.sessionNotUploaded" = "The session “%@” was not uploaded: %@";
 "cloud.uploads.videoItemNotPrepared" = "The video of item %ld could not be prepared for upload. Save it to a local folder.";
 "cloud.uploads.videoItemNotUploaded" = "The video of item %ld was not uploaded to the cloud: %@";
+"cloud.uploads.videoOverLimits" = "The video of item %1$ld is over the limit of the cloud (%2$@, %3$@) and stays only on this Mac.";
 "cloud.uploads.videoStaysLocal" = "The video of item %1$ld in “%2$@” stays only on this Mac; the cloud does not take videos over a minute or 16 MB yet. The note is uploaded with its first frame.";
 "cloud.uploads.videoTooLarge" = "The video of item %ld is longer than a minute or larger than 16 MB and cannot be uploaded to the cloud. Save it to a local folder or record a shorter clip.";
 

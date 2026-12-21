@@ -186,6 +186,7 @@ extension CloudFolders {
     guard currentConnection()?.token == token, me.id == owner else { throw CloudFailure.invalid }
     access = (owner, me.cloud, me.libraries?.filter { $0.isTeam && LibraryRole.manages($0.role) } ?? [])
     onAccess?(me.cloud, requestedAt)
+    outbox?.readWeb(me)
     guard let list = me.libraries else { return nil }
     guard list.count <= 100, Set(list.map(\.id)).count == list.count,
       list.allSatisfy({

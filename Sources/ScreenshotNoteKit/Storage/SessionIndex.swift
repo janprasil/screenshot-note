@@ -471,7 +471,26 @@ func serverSortTime(_ raw: String?) -> Double? {
   return date.timeIntervalSince1970 + (digits.flatMap { Double("0." + $0) } ?? 0)
 }
 func firstLine(_ text: String) -> String { String(text.prefix { $0 != "\n" }) }
-func fileHash(_ url: URL) -> String? { (try? boundedData(url, max: 52_428_800)).map(sessionFingerprint) }
+/// A longer file than the web may have is always a local one: nil.
+func fileHash(_ url: URL) -> String? { try? fileDigest(url, max: CloudVideoLimits.standard.maxBytes).sha256 }
+/// Read by pieces: `boundedData` maps a file only when it can (not on every volume), otherwise it loads all of it.
+func fileDigest(_ url: URL, max: Int) throws -> (bytes: Int, sha256: String) {
+  let values = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+  guard values.isRegularFile == true, let size = values.fileSize, size <= max else {
+    throw CloudFailure(L("notes.previous.fileTooLargeOrNotRegular"))
+  }
+  let handle = try FileHandle(forReadingFrom: url)
+  defer { try? handle.close() }
+  var hash = SHA256()
+  var bytes = 0
+  while try autoreleasepool(invoking: {
+    guard let piece = try handle.read(upToCount: 1 << 20), !piece.isEmpty else { return false }
+    hash.update(data: piece)
+    bytes += piece.count
+    return true
+  }) {}
+  return (bytes, hash.finalize().map { String(format: "%02x", $0) }.joined())
+}
 /// The directory matches the written files and holds nothing else; a hidden item other than .DS_Store (.git, .obsidian) counts as foreign.
 func directoryUnmodified(_ directory: URL, _ files: [String: String]) -> Bool {
   guard !files.isEmpty,

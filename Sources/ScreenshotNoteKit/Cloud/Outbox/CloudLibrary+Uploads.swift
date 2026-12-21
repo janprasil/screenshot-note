@@ -107,18 +107,15 @@ func cloudAttachmentAllowed(_ directory: URL, index: Int, folder: UUID?) -> Bool
   return policy.enabled
     && contextRedactionCovers(directory.appendingPathComponent("\(index).context.json"), policy: policy)
 }
-/// Cloud attachment of an item: context (`.context.json`, `.har`), video (`.mp4`), its element positions (`.elements.json`)
-/// or key frame (`.frame-N.png`), file `<index>.<extension>` in the job folder.
+/// Cloud attachment of an item: context (`.context.json`, `.har`), video (`.mp4`), its element positions (`.elements.json`),
+/// annotation layer (`.overlay.png`, `.video-annotations.json`) or key frame (`.frame-N.png`), file `<index>.<extension>` in the job folder.
 struct CloudAttachment: Codable, Equatable {
-  static let limit = 16 * 1024 * 1024, videoLimit = 16 * 1024 * 1024, frameLimit = 4 * 1024 * 1024,
-    elementsLimit = VideoElementLimits.bytes
-  /// What the web's single PUT takes besides `videoLimit`: length with the last frame and number of key frames.
-  static let videoDurationMs = 60_500, videoFrames = 12
+  static let limit = 16 * 1024 * 1024, frameLimit = 4 * 1024 * 1024
   let index: Int
   let kind: String
   let bytes: Int
   let sha256: String
-  /// Frame: time in the video and the sha256 of the video it belongs to; element positions: that sha256 too.
+  /// Frame: time in the video and the sha256 of the video it belongs to; element positions and the layer: that sha256 too.
   var timestampMs: Int? = nil
   var video: String? = nil
   /// Video: duration and dimensions, so a parked job can be saved locally with its video.
@@ -131,19 +128,29 @@ struct CloudAttachment: Codable, Equatable {
       + (kind == "har"
         ? "har"
         : kind == "context"
-          ? "context.json" : kind == "video" ? "mp4" : kind == "elements" ? videoElementsExtension : kind + ".png")
+          ? "context.json"
+          : kind == "video"
+            ? "mp4"
+            : kind == "elements"
+              ? videoElementsExtension : kind == "annotations" ? videoLayerExtensions[1] : kind + ".png")
   }
   var isContext: Bool { kind == "context" || kind == "har" }
   static func validKind(_ kind: String) -> Bool {
-    ["context", "har", "video", "elements"].contains(kind)
+    ["context", "har", "video", "elements", "overlay", "annotations"].contains(kind)
       || kind.range(of: "^frame-\(RecordingLimits.frameNumber)$", options: .regularExpression) != nil
   }
-  var sizeLimit: Int {
-    kind == "video"
-      ? Self.videoLimit : kind == "elements" ? Self.elementsLimit : isContext ? Self.limit : Self.frameLimit
+  static func sizeLimit(_ kind: String, _ web: CloudVideoLimits) -> Int {
+    switch kind {
+    case "video": return web.maxBytes
+    case "elements": return web.elementsMaxBytes
+    case "annotations": return VideoAnnotations.bytes
+    case "context", "har": return limit
+    default: return frameLimit
+    }
   }
   var contentType: String {
-    kind == "video" ? "video/mp4" : isContext || kind == "elements" ? "application/json" : "image/png"
+    kind == "video"
+      ? "video/mp4" : isContext || ["elements", "annotations"].contains(kind) ? "application/json" : "image/png"
   }
 }
 private struct CommittedUpload: Codable {
@@ -227,26 +234,31 @@ extension CloudLibrary {
     let originals: CloudJob.Original =
       filesStay ? .onDisk : draft.topic?.folder.isEmpty == false ? .keep : .nowhere
     var pendingVideos: [Int] = []
-    var localVideos: [Int] = []
+    let changedLayers = try changedVideoLayers(draft, root: root, count: base?.count ?? 0)
     for (index, filename) in draft.images.enumerated() {
       guard URL(fileURLWithPath: filename).lastPathComponent == filename, !filename.contains("/") else {
         throw CloudFailure.invalid
       }
       let data: Data
       if let base, index < base.count {
-        // Original screenshots are sent byte-identical to the server, without re-encoding.
-        var raw = try boundedData(root.appendingPathComponent(filename), max: 52_428_800)
+        // Original screenshots are sent byte-identical to the server, without re-encoding. The poster of a video whose
+        // annotations changed is redrawn in the draft; the one of the session stays.
+        let file =
+          changedLayers.contains(index)
+          ? draft.imageOrigins[filename].map { URL(fileURLWithPath: $0) } ?? root.appendingPathComponent(filename)
+          : root.appendingPathComponent(filename)
+        var raw = try boundedData(file, max: 52_428_800)
         // A taken-over local copy may have an original; the server bytes come from converting it.
         // Sessions uploaded before DPI was kept have bytes without pHYs on the server.
         if sessionFingerprint(raw) != base[index],
           let normalized = [true, false].lazy.compactMap({
-            try? cloudImage(root.appendingPathComponent(filename), density: $0)
+            try? cloudImage(file, density: $0)
           }).first(where: { sessionFingerprint($0) == base[index] })
         {
           raw = normalized
         }
         data = raw
-        guard sessionFingerprint(data) == base[index], try !hasNewVideoAnnotations(draft, filename, root: root) else {
+        guard sessionFingerprint(data) == base[index] else {
           throw CloudFailure(
             L("cloud.onlyAddNewScreenshots"))
         }
@@ -294,34 +306,16 @@ extension CloudLibrary {
       guard let info = readVideoInfo(video[1]), (try? boundedData(video[0], max: .max)) != nil else {
         throw CloudFailure(LF("cloud.uploads.videoItemNotPrepared", index + 1))
       }
+      // An old web does not take it: without a directory on this Mac saving fails and the draft stays.
+      if originals == .nowhere, let web = webVideo, !web.chunked,
+        videoRefusal(poster, info, burn: false, web: web, index: index + 1) != nil
+      {
+        throw CloudFailure(LF("cloud.uploads.videoTooLarge", index + 1))
+      }
       let elements = outgoingElements(videoElementsSidecar(poster), policy: policy)
       let layer = try VideoLayerFiles.read(poster: poster)?.outgoing(poster, policy: policy, track: elements != nil)
-      let cloud = videoCloudVersion(poster)
-      let burn = try layerToBurn(poster) != nil
-      let made = !burn && fm.fileExists(atPath: cloud.path)
-      let source = made ? cloud : burn || needsCloudVersion(video[0]) ? nil : video[0]
-      let short = info.durationMs <= CloudAttachment.videoDurationMs
-      if short, let source, let mp4 = try? boundedData(source, max: CloudAttachment.videoLimit) {
-        attachments += try videoAttachments(
-          mp4, cloud: made, poster: poster, info: info, elements: elements, index: index + 1, in: staging)
-        // The download brings the same file back; only an original that differs is kept.
-        if made, originals == .keep { try copyVideo(poster, elements: elements, to: jobVideo(staging, index + 1)) }
-        continue
-      }
-      if short, source == nil {
-        pendingVideos.append(index + 1)
-      } else {
-        // The cloud does not take it: without a directory on this Mac saving fails and the draft stays.
-        guard originals != .nowhere else { throw CloudFailure(LF("cloud.uploads.videoTooLarge", index + 1)) }
-        localVideos.append(index + 1)
-        if originals == .onDisk { continue }
-      }
-      try copyVideo(poster, elements: elements, layer: layer, to: jobVideo(staging, index + 1))
-      // Colors of the annotations for the burned cloud version; goes away with it.
-      let document = annotationSidecar(poster)
-      if burn, fm.fileExists(atPath: document.path) {
-        try fm.copyItem(at: document, to: annotationSidecar(jobVideo(staging, index + 1)))
-      }
+      try copyVideo(poster, elements: elements, layer: layer, to: jobVideo(staging, index + 1), upload: true)
+      pendingVideos.append(index + 1)
     }
     if let folder = draft.topic?.cloudFolderID {
       // Personal or team folder of the active account; the server derives the session owner from folder_id.
@@ -347,15 +341,12 @@ extension CloudLibrary {
     guard manifest.fitsRequest else {
       throw CloudFailure(L("cloud.sessionTextExceedsCloud"))
     }
-    let sends = attachments.contains { $0.kind == "video" }
-    let held = fm.fileExists(atPath: staging.appendingPathComponent("local").path)
     let job = CloudJob(
-      schemaVersion: held || !localVideos.isEmpty ? 2 : 1, endpoint: c.endpoint, ownerID: owner, sessionID: id,
+      schemaVersion: pendingVideos.isEmpty ? 1 : 2, endpoint: c.endpoint, ownerID: owner, sessionID: id,
       manifest: manifest,
       base: base != nil && original?.captions.count == base?.count ? original : nil,
       attachments: attachments.isEmpty ? nil : attachments, pendingVideos: pendingVideos.isEmpty ? nil : pendingVideos,
-      originals: held || sends || !localVideos.isEmpty ? originals : nil,
-      heldVideos: localVideos.isEmpty ? nil : localVideos)
+      originals: pendingVideos.isEmpty ? nil : originals)
     let final = queue.appendingPathComponent(id.uuidString.lowercased(), isDirectory: true)
     if fm.fileExists(atPath: final.path) {
       guard let existing = readJob(final), existing.ownerID == owner, existing.endpoint == c.endpoint,
@@ -368,10 +359,13 @@ extension CloudLibrary {
       return id
     }
     try JSONEncoder().encode(job).write(to: staging.appendingPathComponent("job.json"), options: .atomic)
+    let known = cloudRecord(id)
+    if let base {
+      try enqueueVideoLayers(changedLayers, of: draft, root: root, sessionID: id, base: base, title: heading)
+    }
     try fm.moveItem(at: staging, to: final)
     // Deleting attachments only after the addition is queued successfully.
-    if base != nil { try enqueueAttachmentRemoval(draft, sessionID: id) }
-    for index in localVideos { onVideoStaysLocal(index, heading) }
+    if base != nil { try enqueueAttachmentRemoval(draft, sessionID: id, known: known, layers: changedLayers) }
     didChange?()
     return id
   }
@@ -445,7 +439,8 @@ extension CloudLibrary {
     ).write(to: receipt, options: .atomic)
     // Attachments only after the commit and receipt; a temporary error leaves the job in the queue, a retry sends again, the server only confirms the same hash.
     let rejected = try await uploadAttachments(directory, job, endpoint: endpoint, token: c.token)
-    // A rejected video stays on this Mac next to its note; without a place there the job holds the only copy and is parked.
+    // Only a job of an older app has a video among its attachments. A rejected one stays on this Mac next to its note;
+    // without a place there the job holds the only copy and is parked.
     for (index, reason) in rejected.sorted(by: { $0.key < $1.key }) {
       guard try job.originals == .onDisk || (job.originals == .keep && keepRejected(index, of: job, in: directory))
       else {
@@ -454,7 +449,7 @@ extension CloudLibrary {
       }
       job.heldVideos = (job.heldVideos ?? []) + [index]
     }
-    for index in rejected.keys.sorted() { onVideoStaysLocal(index, job.manifest.title) }
+    for index in rejected.keys.sorted() { onVideoStaysLocal(index, job.manifest.title, nil) }
     // New session without a title (AI folder): the AI title is awaited before download, alongside other jobs.
     if job.heldVideos != nil || fm.fileExists(atPath: jobVideo(directory, 1).deletingLastPathComponent().path) {
       try setVideosAside(directory, job)
@@ -471,10 +466,12 @@ extension CloudLibrary {
     return try fm.fileExists(atPath: videoSidecars(poster)[0].path)
       || exportVideo(index, of: job, in: directory, to: poster)
   }
-  /// Sends the job's attachments; returns the messages of rejected videos by item index.
-  @MainActor func uploadAttachments(_ directory: URL, _ job: CloudJob, endpoint: CloudEndpoint, token: String)
-    async throws -> [Int: String]
-  {
+  /// Sends the job's attachments; returns the messages of rejected videos by item index. `position`: where the item is on
+  /// the web now; `known`: what the web already has there.
+  @MainActor func uploadAttachments(
+    _ directory: URL, _ job: CloudJob, endpoint: CloudEndpoint, token: String, web: CloudVideoLimits = .old,
+    position: Int? = nil, known: [RemoteNote.Image.Attachment] = []
+  ) async throws -> [Int: String] {
     var rejected: [Int: String] = [:]
     for item in job.attachments ?? [] {
       let file = directory.appendingPathComponent(item.filename)
@@ -482,10 +479,11 @@ extension CloudLibrary {
         !item.isContext || cloudAttachmentAllowed(directory, index: item.index, folder: job.manifest.folder_id),
         item.kind != "elements" || cloudElementsAllowed(folder: job.manifest.folder_id)
       else { continue }
+      if known.contains(where: { $0.kind == item.kind && $0.sha256 == item.sha256 }) { continue }
       // The server does not accept frames of a rejected video (409); the job is parked right away.
       if item.kind.hasPrefix("frame-") || item.kind == "elements", rejected[item.index] != nil { continue }
       guard let data = try? Data(contentsOf: file, options: .mappedIfSafe), data.count == item.bytes,
-        data.count <= item.sizeLimit, sessionFingerprint(data) == item.sha256
+        data.count <= CloudAttachment.sizeLimit(item.kind, web), sessionFingerprint(data) == item.sha256
       else { continue }
       var headers = ["Content-Type": item.contentType, "x-bytes": String(item.bytes), "x-sha256": item.sha256]
       // Key frames and element positions belong to the active video; only frames have a time.
@@ -494,12 +492,15 @@ extension CloudLibrary {
       if item.kind == "video", let started = item.startedAtMs { headers["x-started-at-ms"] = String(started) }
       do {
         _ = try await CloudTransport.shared.request(
-          endpoint, "/api/v1/sessions/\(job.sessionID.uuidString.lowercased())/attachments/\(item.index)/\(item.kind)",
+          endpoint,
+          "/api/v1/sessions/\(job.sessionID.uuidString.lowercased())/attachments/\(position ?? item.index)/\(item.kind)",
           method: "PUT", token: token, file: file,
           headers: headers)
       } catch let failure as CloudFailure
-        where OutboxPolicy.disposition(for: failure, operation: item.kind == "elements" ? .elements : .attachment)
-        == .skip
+        where OutboxPolicy.disposition(
+          for: failure,
+          operation: item.kind == "elements"
+            ? .elements : ["overlay", "annotations"].contains(item.kind) ? .layer : .attachment) == .skip
       {
         // Element positions are optional to the video: a server before ADR 0007 rejects the kind, 409 job_conflict means
         // the item no longer has this video. Dropped without a message or retry.
@@ -620,7 +621,8 @@ extension CloudLibrary {
       let local = jobVideo(directory, image.index)
       if fm.fileExists(atPath: videoSidecars(local)[0].path) {
         try copyVideo(
-          local, elements: try? Data(contentsOf: videoElementsSidecar(local)), to: jobVideo(staging, index))
+          local, elements: try? Data(contentsOf: videoElementsSidecar(local)), to: jobVideo(staging, index),
+          upload: true)
       }
     }
     let revision = remote.revision.map(\.value).flatMap { CloudManifest.validRevision($0) ? $0 : nil }

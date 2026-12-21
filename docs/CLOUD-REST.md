@@ -31,6 +31,7 @@ existing service. A stored credential for another origin is never loaded.
 See the README for build-time local/test configuration. Cookies, caches and redirects are disabled in the native transport.
 JSON responses are bounded (16 MiB for session list/detail/PATCH, 32 MiB for the
 folder list, 512 KiB elsewhere); PNG request bodies stream from local files.
+Attachments are bounded by the limits of `/me` and go through a temporary file.
 Image uploads/downloads use a separate URLSession with a 4 h resource timeout
 and a 70 s idle timeout; JSON calls keep the 75 s resource limit.
 

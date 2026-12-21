@@ -8,7 +8,8 @@ import AppKit
   let item = CloudAttachment(index: 2, kind: "elements", bytes: 1, sha256: "a")
   assert(
     item.filename == "2.elements.json" && item.contentType == "application/json"
-      && item.sizeLimit == 8 * 1024 * 1024 && !item.isContext && CloudAttachment.validKind("elements"))
+      && CloudAttachment.sizeLimit("elements", .old) == 8 * 1024 * 1024 && !item.isContext
+      && CloudAttachment.validKind("elements"))
   // Any client rejection skips the sidecar; sign-in, timeout, rate limit and server errors retry.
   let rows: [(Int, OutboxDisposition)] = [
     (400, .skip), (403, .skip), (404, .skip), (409, .skip), (413, .skip), (422, .skip), (401, .retry), (408, .retry),
@@ -58,6 +59,7 @@ import AppKit
   var puts: [String: Data] = [:]
   ReviewStub.handler = { method, path, body in
     let parts = path.split(separator: "/").map(String.init)
+    if method == "GET", let answer = reviewSession(path) { return answer }
     if path == "/api/v1/me" { return (200, ["data": ["id": c.ownerID!.uuidString]]) }
     if parts.count == 7, parts[2] == "sessions", parts[4] == "attachments", method == "PUT" {
       if oldServer && parts[6] == "elements" { return (404, ["error": ["code": "not_found"]]) }
@@ -107,6 +109,7 @@ import AppKit
     _ = try lib.enqueue(
       Draft(images: [name], comment: "", title: "Rec " + name, topic: topic), root: shots, folders: [topic])
     await lib.sync()
+    await lib.videoTask?.value
     return lib
   }
 
@@ -134,7 +137,7 @@ import AppKit
   lib = try await upload("without.png")
   assert(puts["1/video"] != nil && puts["1/elements"] == nil && lib.pendingCount == 0)
   // Over 8 MiB the sidecar is skipped and the video goes alone.
-  try video("big.png", elements: Data(count: CloudAttachment.elementsLimit + 1))
+  try video("big.png", elements: Data(count: CloudVideoLimits.old.elementsMaxBytes + 1))
   lib = try await upload("big.png")
   assert(puts["1/video"] != nil && puts["1/elements"] == nil && lib.pendingCount == 0 && lib.parkedItems.isEmpty)
   // Without element texts in the target folder the texts stay on the Mac.
@@ -252,7 +255,7 @@ import AppKit
             kind: "elements", bytes: sidecar.count, sha256: sessionFingerprint(sidecar),
             path: path + "/attachments/1/elements"),
           .init(
-            kind: "elements", bytes: CloudAttachment.elementsLimit + 1, sha256: sessionFingerprint(sidecar),
+            kind: "elements", bytes: CloudVideoLimits.old.elementsMaxBytes + 1, sha256: sessionFingerprint(sidecar),
             path: path + "/attachments/1/elements"),
         ])
     ])

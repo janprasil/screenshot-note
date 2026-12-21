@@ -17,6 +17,8 @@ struct AttachmentRemoval: Codable {
 }
 /// Attachments that leave with a removed context; the element sidecar of a video carries page selectors and texts too.
 private let removalKinds = ["context", "har", "elements"]
+/// The item is also known by its annotation layer. That stays: it is sent again without page data (`enqueueVideoLayers`).
+private let identityKinds = removalKinds + ["overlay", "annotations"]
 extension CloudLibrary {
   private var removalsDirectory: URL { queue.appendingPathComponent(".attachment-removals", isDirectory: true) }
   /// Screenshots of a reopened session with removed context; the attachments are deleted on the server.
@@ -28,15 +30,25 @@ extension CloudLibrary {
       imported[$0.element].map(removed.contains) == true ? $0.offset + 1 : nil
     }
   }
-  func enqueueAttachmentRemoval(_ draft: Draft, sessionID: UUID) throws {
-    let indices = Self.removedAttachmentIndices(draft)
+  /// `known`: the session before its changed annotation layers left the record. The job of a changed layer (`layers`, from 0)
+  /// deletes the element positions itself and finds the item by its image, so an item without another identity is not
+  /// deleted by its position.
+  func enqueueAttachmentRemoval(_ draft: Draft, sessionID: UUID, known: SessionRecord? = nil, layers: [Int] = [])
+    throws
+  {
+    let record = known ?? cloudRecord(sessionID)
+    let indices = Self.removedAttachmentIndices(draft).filter {
+      !layers.contains($0 - 1) || Self.removalTargets([$0], record: record) != nil
+    }
     guard !indices.isEmpty, let c = connection, let owner = c.ownerID else { return }
-    let record = SessionIndex.shared.all.first { $0.isCloud && $0.id == sessionID.uuidString.lowercased() }
     try storeRemoval(
       AttachmentRemoval(
         endpoint: c.endpoint, ownerID: owner, sessionID: sessionID, indices: indices,
         targets: Self.removalTargets(indices, record: record)))
     didChange?()
+  }
+  func cloudRecord(_ id: UUID) -> SessionRecord? {
+    SessionIndex.shared.all.first { $0.isCloud && $0.id == id.uuidString.lowercased() }
   }
   /// sha256 of the downloaded context attachments of screenshots by index (from file fingerprints in the session index).
   fileprivate static func removalTargets(_ indices: [Int], record: SessionRecord?) -> [AttachmentRemoval.Target]? {
@@ -45,7 +57,7 @@ extension CloudLibrary {
       guard index >= 1, index <= record.images.count else { return nil }
       let stem = ((record.images[index - 1] as NSString).lastPathComponent as NSString).deletingPathExtension
       let shas = record.files.filter {
-        [stem + ".context.json", stem + ".har", stem + "." + videoElementsExtension].contains(
+        (["context.json", "har", videoElementsExtension] + videoLayerExtensions).map { stem + "." + $0 }.contains(
           ($0.key as NSString).lastPathComponent)
       }.map(\.value).sorted()
       return shas.isEmpty ? nil : AttachmentRemoval.Target(index: index, sha256: shas)
@@ -108,7 +120,7 @@ extension CloudLibrary {
     let scored = remote.images.map { image in
       (
         image.index,
-        Set((image.attachments ?? []).filter { removalKinds.contains($0.kind) }.map(\.sha256)).intersection(
+        Set((image.attachments ?? []).filter { identityKinds.contains($0.kind) }.map(\.sha256)).intersection(
           wanted
         ).count
       )

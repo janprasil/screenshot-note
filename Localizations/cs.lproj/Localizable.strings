@@ -470,6 +470,7 @@
 "cloud.transport.tooManyRequestsNext" = "Příliš mnoho požadavků. Další pokus počká na povolený interval.";
 "cloud.transport.transferCannotFinishTry" = "Přenos zatím nelze dokončit. Zkus jej později znovu; lokální data zůstávají zachovaná.";
 "cloud.transport.uploadingCloudRequiresActive" = "Nahrávání do cloudu vyžaduje aktivní tarif nebo trial. Poznámka zůstává uložená lokálně.";
+"cloud.transport.videoNotAccepted" = "Cloud video zkontroloval a nepřijal ho. Zůstává na tomto Macu.";
 
 /* cloud.trash: TrashNotifier.swift */
 "cloud.trash.restore" = "Obnovit";
@@ -486,6 +487,7 @@
 "cloud.uploads.sessionNotUploaded" = "Relace „%@“ se nenahrála: %@";
 "cloud.uploads.videoItemNotPrepared" = "Video položky %ld se nepodařilo připravit k nahrání. Ulož ho do místní složky.";
 "cloud.uploads.videoItemNotUploaded" = "Video položky %ld se do cloudu nenahrálo: %@";
+"cloud.uploads.videoOverLimits" = "Video položky %1$ld je nad limitem cloudu (%2$@, %3$@) a zůstává jen na tomto Macu.";
 "cloud.uploads.videoStaysLocal" = "Video položky %1$ld v relaci „%2$@“ zůstává jen na tomto Macu; cloud zatím nepřijme video delší než minuta nebo větší než 16 MB. Relace se nahraje s prvním snímkem videa.";
 "cloud.uploads.videoTooLarge" = "Video položky %ld je delší než minuta nebo větší než 16 MB a do cloudu ho nelze nahrát. Ulož ho do místní složky nebo nahraj kratší záznam.";
 

@@ -17,8 +17,8 @@ import VideoToolbox
     RecordingLimits.fps == 20 && RecordingLimits.maxSide == 1920 && RecordingLimits.bitrate == 1_750_000
       && RecordingLimits.maxDuration == 600 && RecordingLimits.maxFrames == 30)
   // 60 s of an iPhone recording at the target bitrate and cap fits in the cloud's 16 MiB limit.
-  assert(Double(RecordingLimits.bitrate) * 60 / 8 < Double(CloudAttachment.videoLimit) * 0.8)
-  assert(Double(RecordingLimits.peakBytesPerSecond) * 60 < Double(CloudAttachment.videoLimit) * 0.9)
+  assert(Double(RecordingLimits.bitrate) * 60 / 8 < Double(CloudVideoLimits.old.maxBytes) * 0.8)
+  assert(Double(RecordingLimits.peakBytesPerSecond) * 60 < Double(CloudVideoLimits.old.maxBytes) * 0.9)
   // Countdown: 3 s by default, only 3/5/10.
   let savedCountdown = UserDefaults.standard.object(forKey: "recordingCountdown")
   UserDefaults.standard.removeObject(forKey: "recordingCountdown")
@@ -246,10 +246,13 @@ import VideoToolbox
   // Cloud attachments: type, limit, file name in the queue and screenshot headers.
   let video = CloudAttachment(index: 2, kind: "video", bytes: 10, sha256: "a")
   assert(
-    video.filename == "2.mp4" && video.contentType == "video/mp4" && video.sizeLimit == 16 * 1024 * 1024
+    video.filename == "2.mp4" && video.contentType == "video/mp4"
+      && CloudAttachment.sizeLimit("video", .old) == 16 * 1024 * 1024
       && !video.isContext)
   let shot = CloudAttachment(index: 2, kind: "frame-12", bytes: 10, sha256: "b", timestampMs: 900, video: "a")
-  assert(shot.filename == "2.frame-12.png" && shot.contentType == "image/png" && shot.sizeLimit == 4 * 1024 * 1024)
+  assert(
+    shot.filename == "2.frame-12.png" && shot.contentType == "image/png"
+      && CloudAttachment.sizeLimit("frame-12", .old) == 4 * 1024 * 1024)
   assert(
     CloudAttachment(index: 1, kind: "har", bytes: 1, sha256: "").filename == "1.har"
       && CloudAttachment(index: 1, kind: "context", bytes: 1, sha256: "").contentType == "application/json")

@@ -136,10 +136,8 @@ extension CloudFolders {
       // Context attachments in the combined file too; the session index carries their hashes.
       let sides = try writeContextAttachments(
         contexts, names: names, assets: assets, previous: record?.files ?? [:])
-      files = files.filter {
-        !$0.key.hasSuffix(".context.json") && !$0.key.hasSuffix(".har") && !$0.key.hasSuffix(".mp4")
-          && !$0.key.hasSuffix("." + videoElementsExtension)
-      }.merging(sides) { a, _ in a }
+      files = files.filter { file in !assetSidecarExtensions.contains { file.key.hasSuffix("." + $0) } }.merging(sides)
+      { a, _ in a }
       var next = cloudRecord(item.id, topic: topic, base: base, body: "", images: names, note: note)
       next.combined = true
       next.files = files.filter { names.contains(String($0.key.dropFirst(7))) || sides[$0.key] != nil }

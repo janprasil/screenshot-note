@@ -24,6 +24,9 @@ struct CloudJob: Codable {
   var heldVideos: [Int]? = nil
   // Attachments already in the cloud; their files stay until the job ends, so that Save Locally returns everything.
   var sent: [CloudAttachment]? = nil
+  /// Indexes in `pendingVideos` that only change the annotations of a video already in the cloud; the value says whether
+  /// it had some before.
+  var layerEdits: [Int: Bool]? = nil
   // The session was seen in the session index; only then does its absence there end the marker.
   var indexed: Bool? = nil
 }
@@ -123,12 +126,29 @@ final class CloudLibrary {
     } catch { lastError = L("cloud.library.savedConnectionNotLoaded") }
   }
   var lastForcedVerify: Date?
-  // Cloud versions computed and sent in the background.
+  // Videos sent in the background, and cloud versions computed; a paused encoder must not hold up the others.
   var videoTask: Task<Void, Never>?
+  var encodeTask: Task<Void, Never>?
+  /// What the web takes, from the last /me; nil = not read yet.
+  private(set) var webVideo: CloudVideoLimits?
+  private var webVideoRead = Date.distantPast
+  func readWeb(_ me: CloudOwner) {
+    webVideo = me.video?.limits ?? .old
+    webVideoRead = now()
+  }
+  /// The queue pass has just read it.
+  var webVideoIsFresh: Bool { webVideo != nil && abs(now().timeIntervalSince(webVideoRead)) < 60 }
+  /// The original of an image of a downloaded session, for a video an old web did not take.
+  var savedVideo: (UUID, String) -> SavedVideo? = { CloudFolders.shared.savedVideo($0, image: $1) }
+  /// Videos refused in this run whose job still waits for its other videos before it goes to Parked.
+  var refusedVideos: [String: String] = [:]
+  var videoWait: @Sendable (TimeInterval) async throws -> Void = {
+    try await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000))
+  }
   var encodingPaused: @Sendable () -> Bool = { backgroundEncodingPaused() }
-  /// The cloud does not take the video of this item; the session goes with its poster.
-  var onVideoStaysLocal: (_ index: Int, _ title: String) -> Void = { index, title in
-    CloudFolders.shared.notify(LF("cloud.uploads.videoStaysLocal", index, title))
+  /// The cloud does not take the video of this item; the session goes with its poster. `reason` nil: the limits of an old web.
+  var onVideoStaysLocal: (_ index: Int, _ title: String, _ reason: String?) -> Void = { index, title, reason in
+    CloudFolders.shared.notify(reason ?? LF("cloud.uploads.videoStaysLocal", index, title))
   }
   var pendingCount: Int {
     jobs().count + edits().count + tagEdits().count + removals().count
@@ -392,6 +412,7 @@ final class CloudLibrary {
       let me = try await CloudTransport.shared.request(endpoint, "/api/v1/me", token: c.token)
       let current = try APIEnvelope<CloudOwner>.decode(me)
       guard current.id == owner else { throw CloudFailure.invalid }
+      readWeb(current)
       onAccess?(owner, current.cloud, requestedAt)
       var rebased: [UUID: Int] = [:]
       var tried = Set<String>()

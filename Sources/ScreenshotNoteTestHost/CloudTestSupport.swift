@@ -264,9 +264,15 @@ final class ReviewStub: URLProtocol {
   static var log: [(String, String, Data)] = []
   /// Request headers of the last request to each path.
   static var headers: [String: [String: String]] = [:]
+  /// Response headers by path.
+  static var replyHeaders: (String) -> [String: String]? = { _ in nil }
+  /// Paths that the network does not reach.
+  static var offline: (String) -> Bool = { _ in false }
   override class func canInit(with request: URLRequest) -> Bool { true }
   override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-  override func startLoading() {
+  // The thread of the protocol does not drain its pool between requests; the bodies would pile up in memory.
+  override func startLoading() { autoreleasepool { respond() } }
+  private func respond() {
     var data = request.httpBody ?? Data()
     if data.isEmpty, let stream = request.httpBodyStream {
       stream.open()
@@ -280,12 +286,18 @@ final class ReviewStub: URLProtocol {
     }
     let method = request.httpMethod ?? "GET"
     let path = request.url?.path ?? ""
+    if Self.offline(path) {
+      client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+      return
+    }
     Self.log.append((method, path, data))
     Self.headers[path] = request.allHTTPHeaderFields ?? [:]
     let (status, body) = Self.handler(method, path, data)
     let payload = (body as? Data) ?? (try! JSONSerialization.data(withJSONObject: body))
     client?.urlProtocol(
-      self, didReceive: HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!,
+      self,
+      didReceive: HTTPURLResponse(
+        url: request.url!, statusCode: status, httpVersion: nil, headerFields: Self.replyHeaders(path))!,
       cacheStoragePolicy: .notAllowed)
     client?.urlProtocol(self, didLoad: payload)
     client?.urlProtocolDidFinishLoading(self)
@@ -304,6 +316,25 @@ final class ReviewStub: URLProtocol {
       t.transferSession = saved.1
     }
   }
+}
+
+/// The detail and images of a session as they were uploaded to `ReviewStub`; the videos of a session are sent by them.
+func reviewSession(_ path: String) -> (Int, Any)? {
+  let parts = path.split(separator: "/").map(String.init)
+  guard parts.count == 4 || (parts.count == 6 && parts[4] == "images"), parts[2] == "sessions" else { return nil }
+  let images = ReviewStub.log.filter { $0.0 == "PUT" && $0.1.hasPrefix("/api/v1/uploads/\(parts[3])/images/") }
+  let numbered = Dictionary(images.map { ($0.1.split(separator: "/").last.flatMap { Int($0) } ?? 0, $0.2) }) { $1 }
+  if parts.count == 6 { return Int(parts[5]).flatMap { numbered[$0] }.map { (200, $0) } }
+  if numbered.isEmpty { return nil }
+  return (
+    200,
+    [
+      "data": [
+        "id": parts[3], "title": "", "comment": "", "template": "", "captions": numbered.map { _ in "" },
+        "images": numbered.keys.sorted().map { ["index": $0, "path": "/api/v1/sessions/\(parts[3])/images/\($0)"] },
+      ]
+    ]
+  )
 }
 
 func json(_ data: Data) -> [String: Any] { (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:] }

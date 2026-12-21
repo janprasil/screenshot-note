@@ -4,10 +4,10 @@ import BridgeWire
 // Element track of a screen recording (ADR 0007): record.start/stop around the recording, the browser window over time,
 // and the mapping of the extension's track to the sidecar `<poster>.elements.json` in video pixels.
 
-/// Sidecar limits that the web validates (ADR 0007, point 3, and ADR 0009). `bytes` and `frames` apply only to the
-/// upload (`cloudElements`): the sidecar on this Mac has any size.
+/// Sidecar limits that the web validates (ADR 0007, point 3, and ADR 0009). Size and number of frames apply only to the
+/// upload (`cloudElements`, limits in `CloudVideoLimits`): the sidecar on this Mac has any size.
 enum VideoElementLimits {
-  static let bytes = 8 << 20, elements = 5_000, frames = 4_000
+  static let elements = 5_000
   static let selector = 1_000, tag = 40, text = 200
   /// Video width and height in pixels, duration in ms, sampling interval in ms.
   static let videoSize = 1...8192, durationMs = RecordingLimits.durationMs, intervalMs = 16...16_000
@@ -169,57 +169,121 @@ func videoElementSidecarData(track: BridgeReply, recording: VideoElementRecordin
   else { return nil }
   return try? JSONSerialization.data(withJSONObject: sidecar, options: [.sortedKeys, .withoutEscapingSlashes])
 }
-/// The sidecar in pixels of the cloud version (ADR 0009, contract 4.1), or nil over the web's limits.
+/// The sidecar in pixels of the cloud version (ADR 0009, contract 4), or nil when it does not fit the web's limits.
 /// Edges are scaled and rounded half up, at least 1 px inside the video; a frame where nothing changes any more is left
-/// out, except the first one of a segment.
-func cloudElements(_ data: Data, from source: (width: Int, height: Int), to target: (width: Int, height: Int)) -> Data?
-{
+/// out, except the first one of a segment. Over the limits it is thinned, when the web takes the longer interval.
+/// Slow for a long recording, called off the main thread.
+func cloudElements(
+  _ data: Data, from source: (width: Int, height: Int), to target: (width: Int, height: Int),
+  limits: CloudVideoLimits = .old
+) -> Data? {
   let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-  if source == target {
-    let frames = (object?["frames"] as? [Any])?.count ?? 0
-    return data.count <= VideoElementLimits.bytes && frames <= VideoElementLimits.frames ? data : nil
+  if source == target, data.count <= limits.elementsMaxBytes,
+    ((object?["frames"] as? [Any])?.count ?? .max) <= limits.elementsMaxFrames
+  {
+    return data
   }
   guard source.width > 0, source.height > 0, var sidecar = object, var video = sidecar["video"] as? [String: Any],
-    let frames = sidecar["frames"] as? [[String: Any]]
+    let elements = sidecar["elements"] as? [String: Any], var interval = sidecar["intervalMs"] as? Int,
+    VideoElementLimits.intervalMs.contains(interval),
+    let frames = (sidecar["frames"] as? [[String: Any]])?.map(ElementFrame.init), !frames.contains(where: { $0 == nil })
   else { return nil }
-  func edges(_ start: Int, _ length: Int, _ from: Int, _ to: Int) -> [Int] {
-    func scaled(_ value: Int) -> Int { (value * to * 2 + from) / (from * 2) }
-    let a = min(scaled(start), to - 1)
-    return [a, min(max(scaled(start + length), a + 1), to) - a]
-  }
-  var result: [[String: Any]] = []
-  var state: [String: [Int]] = [:]
-  var segment: Int?
-  for frame in frames {
-    guard let set = frame["set"] as? [String: [Int]], let own = frame["segment"] as? Int,
-      set.values.allSatisfy({ $0.count == 4 && $0.allSatisfy((0...VideoElementLimits.videoSize.upperBound).contains) })
-    else { return nil }
-    let first = own != segment
-    if first { state = [:] }
-    segment = own
-    var changed: [String: [Int]] = [:]
-    for (key, r) in set {
-      let x = edges(r[0], r[2], source.width, target.width), y = edges(r[1], r[3], source.height, target.height)
-      let rect = [x[0], y[0], x[1], y[1]]
-      if state[key] != rect { changed[key] = rect }
-      state[key] = rect
-    }
-    let gone = frame["gone"] as? [String] ?? []
-    for key in gone { state[key] = nil }
-    guard first || !changed.isEmpty || !gone.isEmpty else { continue }
-    var next = frame
-    next["set"] = changed
-    result.append(next)
-  }
+  var result = withoutUnchanged(
+    frames.map { frame in
+      var frame = frame!
+      frame.set = frame.set.mapValues { r in
+        let x = scaledEdges(r[0], r[2], source.width, target.width)
+        let y = scaledEdges(r[1], r[3], source.height, target.height)
+        return [x[0], y[0], x[1], y[1]]
+      }
+      return frame
+    })
   video["width"] = target.width
   video["height"] = target.height
   sidecar["video"] = video
-  sidecar["frames"] = result
-  guard result.count <= VideoElementLimits.frames,
-    let output = try? JSONSerialization.data(withJSONObject: sidecar, options: [.sortedKeys, .withoutEscapingSlashes]),
-    output.count <= VideoElementLimits.bytes
-  else { return nil }
-  return output
+  while true {
+    if result.count <= limits.elementsMaxFrames {
+      let used = Set(result.flatMap(\.set.keys))
+      sidecar["elements"] = elements.filter { used.contains($0.key) }
+      sidecar["frames"] = result.map(\.json)
+      sidecar["intervalMs"] = interval
+      guard
+        let output = try? JSONSerialization.data(
+          withJSONObject: sidecar, options: [.sortedKeys, .withoutEscapingSlashes])
+      else { return nil }
+      if output.count <= limits.elementsMaxBytes { return output }
+    }
+    interval *= 2
+    guard limits.chunked, interval <= VideoElementLimits.intervalMs.upperBound else { return nil }
+    result = withoutUnchanged(thinned(result, interval: interval))
+  }
+}
+/// Start and length after scaling the edges, rounded half up: at least 1 px and inside the video.
+func scaledEdges(_ start: Int, _ length: Int, _ from: Int, _ to: Int) -> [Int] {
+  func scaled(_ value: Int) -> Int { (value * to * 2 + from) / (from * 2) }
+  let a = min(scaled(start), to - 1)
+  return [a, min(max(scaled(start + length), a + 1), to) - a]
+}
+/// One frame of the sidecar: changes since the previous one.
+private struct ElementFrame {
+  let t: Int, segment: Int
+  var set: [String: [Int]]
+  var gone: Set<String>
+  init?(_ json: [String: Any]) {
+    guard let t = json["t"] as? Int, let segment = json["segment"] as? Int, let set = json["set"] as? [String: [Int]],
+      set.values.allSatisfy({ $0.count == 4 && $0.allSatisfy((0...VideoElementLimits.videoSize.upperBound).contains) })
+    else { return nil }
+    self.t = t
+    self.segment = segment
+    self.set = set
+    gone = Set(json["gone"] as? [String] ?? []).subtracting(set.keys)
+  }
+  var json: [String: Any] {
+    var json: [String: Any] = ["t": t, "segment": segment, "set": set]
+    if !gone.isEmpty {
+      json["gone"] = gone.sorted { $0.count != $1.count ? $0.count < $1.count : $0 < $1 }
+    }
+    return json
+  }
+}
+/// Changes that change nothing are left out, and a frame without any too, except the first one of a segment.
+private func withoutUnchanged(_ frames: [ElementFrame]) -> [ElementFrame] {
+  var state: [String: [Int]] = [:]
+  var segment: Int?
+  return frames.compactMap { frame in
+    var frame = frame
+    let first = frame.segment != segment
+    if first { state = [:] }
+    segment = frame.segment
+    frame.set = frame.set.filter { state[$0.key] != $0.value }
+    frame.gone = frame.gone.filter { state[$0] != nil }
+    for key in frame.gone { state[key] = nil }
+    state.merge(frame.set) { $1 }
+    return first || !frame.set.isEmpty || !frame.gone.isEmpty ? frame : nil
+  }
+}
+/// Leaves out a frame when the one before it stayed and the next one of the segment follows within `interval`; its changes
+/// go to the next one. The first and the last frame of a segment stay.
+private func thinned(_ frames: [ElementFrame], interval: Int) -> [ElementFrame] {
+  var result: [ElementFrame] = []
+  var left: ElementFrame?
+  for (n, frame) in frames.enumerated() {
+    var frame = frame
+    if let left {
+      frame.gone.formUnion(left.gone.subtracting(frame.set.keys))
+      frame.set.merge(left.set.filter { !frame.gone.contains($0.key) }) { own, _ in own }
+    }
+    let inside =
+      n > 0 && n + 1 < frames.count && frames[n - 1].segment == frame.segment
+      && frames[n + 1].segment == frame.segment
+    if left == nil, inside, frames[n + 1].t - frame.t <= interval {
+      left = frame
+    } else {
+      left = nil
+      result.append(frame)
+    }
+  }
+  return result
 }
 
 /// Element track of one recording: `record.start` before the countdown, the browser window followed during it,

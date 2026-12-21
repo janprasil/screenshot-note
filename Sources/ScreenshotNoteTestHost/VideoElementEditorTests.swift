@@ -320,12 +320,12 @@ import AppKit
     let size = CGSize(width: width, height: height)
     return try drawnLayer(size) { layer.draw(in: $0, size: size, at: ms) }
   }
-  let player = VideoLayer(poster: item)!
+  let player = playedLayer(item)!
   try check(
     try redPixel(shown(player, 0), x: 32, y: 40) && redPixel(shown(player, 500), x: 192, y: 40)
       && !redPixel(shown(player, 900), x: 192, y: 40), "player follows the element")
   // Without the track it goes into the picture for the whole video, without page data as a plain rectangle.
-  let files = VideoLayerFiles(poster: item)!
+  let files = layerFiles(item)!
   let flat = try files.outgoing(item, pageData: false, names: false, track: false)
   let flatPicture = NSBitmapImageRep(data: flat.overlay!)!.cgImage!
   try check(

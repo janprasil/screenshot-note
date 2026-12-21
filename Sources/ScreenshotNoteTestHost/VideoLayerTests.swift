@@ -125,7 +125,7 @@ import AppKit
   let reopened = try workingDraft(from: previousSessions(for: open)[0], topic: open, root: work)
   let image = reopened.images[0]
   assert((reopened.imageNotes?[image] ?? "").isEmpty, "\(reopened.imageNotes ?? [:])")
-  let back = VideoLayerFiles(poster: work.appendingPathComponent(image))
+  let back = layerFiles(work.appendingPathComponent(image))
   assert(back?.overlay == overlay && back?.annotations == file)
   // Removing the context takes the page data out of the layer too, in the draft and after saving in assets/.
   let composer = Composer(draft: reopened, root: work)
@@ -153,12 +153,11 @@ import AppKit
       name == "closed"
         ? first.kind == .rectangle && first.element == nil : first.element == .init(key: "e2", selector: "#save"))
   }
-  // An unreadable JSON: the picture is still drawn.
-  let sides = try item("A.png")
-  try Data("{}".utf8).write(to: sides[4])
-  let partial = VideoLayerFiles(poster: shots.appendingPathComponent("A.png"))
-  assert(partial?.overlay == overlay && partial?.annotations == nil)
   print(
     "PASS: the annotation layer goes to assets/ with a Markdown link by the folder's context policy, comes back with a reopened session and loses page data with removed context"
   )
 }
+
+/// The layer of a video as the app reads it; an unreadable one ends the test.
+func layerFiles(_ poster: URL) -> VideoLayerFiles? { try! VideoLayerFiles.read(poster: poster) }
+func playedLayer(_ poster: URL) -> VideoLayer? { try! VideoLayer(poster: poster) }

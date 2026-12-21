@@ -57,7 +57,7 @@ extension CloudLibrary {
   /// REMOVE WITH THE UPLOAD OF THE LAYER (ADR 0009, Mac PR c), together with its two uses and the `layer` of
   /// `encodeCloudVideo`: the current web knows only burned annotations, so a clean video would lose them there. An
   /// annotated video is sent as a cloud version computed in the background with the layer drawn in.
-  func layerToBurn(_ poster: URL) -> VideoLayer? { VideoLayer(poster: poster) }
+  func layerToBurn(_ poster: URL) throws -> VideoLayer? { try VideoLayer(poster: poster) }
 
   /// Copies the original with key frames, the outgoing element positions and the annotation layer (nil = as it is next
   /// to `poster`); on APFS a clone without extra space.
@@ -73,7 +73,14 @@ extension CloudLibrary {
     {
       throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: to[2].path])
     }
-    try (layer ?? VideoLayerFiles(poster: poster))?.write(to: Array(to[3...]))
+    if let layer {
+      try layer.write(to: videoLayer(target))
+    } else {
+      for (source, copy) in zip(videoLayer(poster).all, videoLayer(target).all) where fm.fileExists(atPath: source.path)
+      {
+        try fm.copyItem(at: source, to: copy)
+      }
+    }
     // The MP4 last: an unfinished copy is not taken for a video.
     try fm.copyItem(at: from[0], to: to[0])
   }
@@ -269,7 +276,7 @@ extension CloudLibrary {
       let source = videoSidecars(poster)[0]
       let output = queue.appendingPathComponent(".encoding.mp4")
       let paused = encodingPaused
-      let layer = layerToBurn(poster)
+      let layer = try layerToBurn(poster)
       defer { try? fm.removeItem(at: output) }
       try await Task.detached(priority: .background) {
         try await encodeCloudVideo(source, layer: layer, to: output, paused: paused)

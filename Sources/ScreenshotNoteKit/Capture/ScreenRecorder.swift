@@ -391,10 +391,10 @@ struct VideoInfo: Codable, Equatable {
   var startedAtMs: Int64? = nil
 }
 /// An item's video lies next to its poster: `<poster>.mp4`, the folder `<poster>.frames/` with PNG frames and video.json,
-/// the optional element track `<poster>.elements.json` (ADR 0007) and annotation layer (`videoLayerExtensions`, ADR 0009).
+/// the optional element track `<poster>.elements.json` (ADR 0007) and annotation layer (`videoLayer`, ADR 0009).
 func videoSidecars(_ image: URL) -> [URL] {
   [image.appendingPathExtension("mp4"), image.appendingPathExtension("frames"), videoElementsSidecar(image)]
-    + videoLayerExtensions.map { image.appendingPathExtension($0) }
+    + videoLayer(image).all
 }
 /// Cloud version of a recording next to its key frames (ADR 0009); it belongs to the current MP4 and is not exported.
 func videoCloudVersion(_ image: URL) -> URL { videoSidecars(image)[1].appendingPathComponent("cloud/video.mp4") }
@@ -419,7 +419,7 @@ func assetVideoFiles(_ assets: URL, _ image: String) -> [URL] {
   return [
     assets.appendingPathComponent(base + ".mp4"), assets.appendingPathComponent(base + ".frames", isDirectory: true),
     assetElementsFile(assets, image),
-  ] + videoLayerExtensions.map { assets.appendingPathComponent(base + "." + $0) }
+  ] + assetVideoLayer(assets, image).all
 }
 /// Video metadata from the frames directory; invalid data = nil (the item then stays an image).
 func readVideoInfo(_ frames: URL) -> VideoInfo? {

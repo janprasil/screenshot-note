@@ -59,10 +59,18 @@
 "annotations.note.expandMultiLineMarkdown" = "Expand to multi-line Markdown";
 
 /* annotations.video: VideoAnnotations.swift */
+"annotations.video.annotation" = "Annotation";
+"annotations.video.annotationNumber" = "Annotation %d";
 "annotations.video.cancelExport" = "Cancel Export";
+"annotations.video.cleanRecordingDamaged" = "The recording without annotations is damaged or does not match this video. Nothing was changed.";
+"annotations.video.continueExport" = "Continue Export";
 "annotations.video.exportEllipsis" = "Export with Annotations…";
+"annotations.video.layerUnreadable" = "The video annotations could not be read (%@). The file was left as it is.";
 "annotations.video.notAddAnnotationsVideo" = "Could not add the annotations to the video.";
 "annotations.video.playPauseVideo" = "Play or pause the video";
+"annotations.video.saveInterrupted" = "Saving the annotations of the video in item %d was interrupted. Open its annotations and save them again.";
+"annotations.video.stopExportInfo" = "The unfinished video will not be saved.";
+"annotations.video.stopExportQuestion" = "Stop the export?";
 "annotations.video.video" = "Video";
 "annotations.video.videoPosition" = "Video position";
 
@@ -836,6 +844,7 @@
 /* notes: CaptureNote.swift */
 "notes.addLeastOneScreenshot" = "Add at least one screenshot, or choose Continue session.";
 "notes.invalidSharedMarkdownFilename" = "Invalid shared Markdown filename.";
+"notes.pageDataLeft" = "The session was saved, but the page data you removed could not be deleted. Delete these files yourself:\n%@";
 "notes.someScreenshotsDraftMissing" = "Some screenshots in this draft are missing.";
 
 /* notes.markdown: MarkdownEditor.swift */

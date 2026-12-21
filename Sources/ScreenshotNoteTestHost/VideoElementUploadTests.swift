@@ -217,7 +217,7 @@ import AppKit
   // Every file that travels with an image takes its name in assets/, a stale element sidecar too.
   let names = root.appendingPathComponent("names")
   try fm.createDirectory(at: names, withIntermediateDirectories: true)
-  for ext in ["context.json", "har", "mp4", "frames", "elements.json"] {
+  for ext in ["context.json", "har", "mp4", "frames", "elements.json"] + videoLayerExtensions {
     let file = names.appendingPathComponent("n." + ext)
     try Data().write(to: file)
     assert(assetStemTaken(names, "n"), "n.\(ext) does not take the name")

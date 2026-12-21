@@ -6,6 +6,28 @@ import AppKit
 
 /// Extensions of the layer files: `<poster>.overlay.png`, `assets/<name>.overlay.png` and the same for the JSON.
 let videoLayerExtensions = ["overlay.png", "video-annotations.json"]
+struct VideoLayerURLs {
+  let overlay: URL
+  let annotations: URL
+  /// In the order of `videoLayerExtensions`.
+  var all: [URL] { [overlay, annotations] }
+  init(_ file: (_ ext: String) -> URL) {
+    overlay = file(videoLayerExtensions[0])
+    annotations = file(videoLayerExtensions[1])
+  }
+  /// Compared as files, so an unreadable layer that nobody touched is the same too.
+  func same(as other: VideoLayerURLs) -> Bool {
+    zip(all, other.all).allSatisfy {
+      let exists = fm.fileExists(atPath: $0.path)
+      return exists == fm.fileExists(atPath: $1.path)
+        && (!exists || fm.contentsEqual(atPath: $0.path, andPath: $1.path))
+    }
+  }
+}
+func videoLayer(_ poster: URL) -> VideoLayerURLs { VideoLayerURLs { poster.appendingPathExtension($0) } }
+func assetVideoLayer(_ assets: URL, _ image: String) -> VideoLayerURLs {
+  VideoLayerURLs { assets.appendingPathComponent((image as NSString).deletingPathExtension + "." + $0) }
+}
 
 /// `video-annotations.json` (ADR 0009, contract 6), readable for agents: rects in video pixels, origin top left.
 struct VideoAnnotations: Codable, Equatable {
@@ -86,7 +108,8 @@ struct VideoAnnotations: Codable, Equatable {
       }
     }
   }
-  /// Texts are cut to their limit, and shorter still until the file fits.
+  /// Texts are cut to their limit, and shorter still until the file fits. Throws when it does not fit even without them:
+  /// nobody could read the file.
   func data() throws -> Data {
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
@@ -108,7 +131,8 @@ struct VideoAnnotations: Codable, Equatable {
         return item
       }
       let data = try encoder.encode(copy)
-      if data.count <= Self.bytes || limit == 0 { return data }
+      if data.count <= Self.bytes { return data }
+      if limit == 0 { throw videoAnnotationFailure() }
       limit /= 2
     }
   }
@@ -152,22 +176,32 @@ extension DrawingView {
   }
 }
 
-/// The layer files of one video. `annotations` nil = missing or invalid; the picture is drawn anyway.
+/// The layer files of one video; nil = that file is missing.
 struct VideoLayerFiles: Equatable {
   var overlay: Data?
   var annotations: VideoAnnotations?
 
-  /// `files`: the picture and the JSON.
-  init?(_ files: [URL]) {
-    overlay = try? boundedData(files[0], max: 52_428_800)
-    annotations = (try? boundedData(files[1], max: VideoAnnotations.bytes)).flatMap { try? VideoAnnotations(data: $0) }
-    if overlay == nil && annotations == nil { return nil }
+  /// nil without a layer. A file that is there and cannot be read or is invalid is an error: taken for a missing one, the
+  /// next write would lose its annotations.
+  static func read(_ files: VideoLayerURLs) throws -> VideoLayerFiles? {
+    func content<T>(_ file: URL, _ max: Int, _ parse: (Data) throws -> T?) throws -> T? {
+      guard fm.fileExists(atPath: file.path) else { return nil }
+      do {
+        guard let value = try parse(boundedData(file, max: max)) else { throw CocoaError(.fileReadCorruptFile) }
+        return value
+      } catch {
+        throw videoFailure(LF("annotations.video.layerUnreadable", file.lastPathComponent))
+      }
+    }
+    let result = VideoLayerFiles(
+      overlay: try content(files.overlay, .max) { NSBitmapImageRep(data: $0) == nil ? nil : $0 },
+      annotations: try content(files.annotations, VideoAnnotations.bytes) { try VideoAnnotations(data: $0) })
+    return result.overlay == nil && result.annotations == nil ? nil : result
   }
   /// The layer of an item in the draft. A video that still has its annotations burned in (older versions; the clean
   /// recording is parked) has none, also after an interrupted conversion.
-  init?(poster: URL) {
-    guard !hasBurnedAnnotations(poster) else { return nil }
-    self.init(Array(videoSidecars(poster)[3...]))
+  static func read(poster: URL) throws -> VideoLayerFiles? {
+    hasBurnedAnnotations(poster) ? nil : try read(videoLayer(poster))
   }
   /// The layer under the annotations the editor can change: from before the first edit (a reopened session has only the
   /// picture and the JSON, not the editable document).
@@ -175,8 +209,7 @@ struct VideoLayerFiles: Equatable {
     let parked = videoOriginals(poster)
     let files =
       fm.fileExists(atPath: parked.path)
-      ? VideoLayerFiles(videoLayerExtensions.map { parked.appendingPathComponent($0) })
-      : VideoLayerFiles(poster: poster)
+      ? try read(VideoLayerURLs { parked.appendingPathComponent($0) }) : try read(poster: poster)
     return try files?.outgoing(
       poster, pageData: true, names: true, track: fm.fileExists(atPath: videoElementsSidecar(poster).path))
   }
@@ -219,8 +252,8 @@ struct VideoLayerFiles: Equatable {
       names: policy?.includeElementText == true, track: track)
   }
   /// Writes the layer; a part that it does not have is deleted.
-  func write(to files: [URL]) throws {
-    for (file, data) in zip(files, [overlay, try annotations?.data()]) {
+  func write(to files: VideoLayerURLs) throws {
+    for (file, data) in zip(files.all, [overlay, try annotations?.data()]) {
       if let data {
         try data.write(to: file, options: .atomic)
       } else if fm.fileExists(atPath: file.path) {
@@ -228,7 +261,7 @@ struct VideoLayerFiles: Equatable {
       }
     }
     // Selectors and page texts: readable only by the owner, like the element sidecar.
-    if annotations != nil { try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: files[1].path) }
+    if annotations != nil { try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: files.annotations.path) }
   }
 }
 
@@ -275,21 +308,25 @@ extension VideoBoundMarks {
 struct VideoLayer {
   var overlay: CGImage?
   var bound: VideoBoundMarks?
+  /// For VoiceOver.
+  var annotations: VideoAnnotations?
 
-  init(overlay: CGImage?, bound: VideoBoundMarks? = nil) {
+  init(overlay: CGImage?, bound: VideoBoundMarks? = nil, annotations: VideoAnnotations? = nil) {
+    self.annotations = annotations
     self.overlay = overlay
     self.bound = bound
   }
   /// `poster` gives the element track; without it bound annotations stay where they were created.
   init(_ files: VideoLayerFiles, poster: URL) {
     overlay = files.overlay.flatMap(NSBitmapImageRep.init(data:))?.cgImage
+    annotations = files.annotations
     bound = files.annotations.flatMap {
       VideoBoundMarks($0, track: VideoElementSidecar.load(poster: poster), poster: poster)
     }
   }
   /// nil = a video without annotations or with burned ones; it plays as it is.
-  init?(poster: URL) {
-    guard let files = VideoLayerFiles(poster: poster) else { return nil }
+  init?(poster: URL) throws {
+    guard let files = try VideoLayerFiles.read(poster: poster) else { return nil }
     self.init(files, poster: poster)
   }
   /// Safe off the main thread.
@@ -325,12 +362,17 @@ final class VideoLayerView: NSView {
     }
   }
   private let bound = Bound()
+  private let annotations: VideoAnnotations?
   var time: Double {
     get { bound.time }
     set { if bound.marks != nil { bound.time = newValue } }
   }
   init(_ layer: VideoLayer) {
+    annotations = layer.annotations
     super.init(frame: .zero)
+    setAccessibilityElement(true)
+    setAccessibilityRole(.group)
+    setAccessibilityLabel(L("browser.videoAnnotations"))
     let picture = NSImageView()
     picture.imageScaling = .scaleAxesIndependently
     picture.image = layer.overlay.map { NSImage(cgImage: $0, size: .zero) }
@@ -343,4 +385,23 @@ final class VideoLayerView: NSView {
   }
   required init?(coder: NSCoder) { fatalError() }
   override func hitTest(_ point: NSPoint) -> NSView? { nil }
+  /// Number, text and comment of each annotation where it was created.
+  override func accessibilityChildren() -> [Any]? {
+    guard let annotations else { return [] }
+    let (x, y) = (bounds.width / CGFloat(annotations.video.width), bounds.height / CGFloat(annotations.video.height))
+    return annotations.annotations.map { item in
+      let element = NSAccessibilityElement()
+      element.setAccessibilityParent(self)
+      element.setAccessibilityRole(.staticText)
+      element.setAccessibilityLabel(
+        [
+          item.number.map { LF("annotations.video.annotationNumber", $0) } ?? L("annotations.video.annotation"),
+          item.text, item.comment,
+        ].compactMap { $0 }.joined(separator: ", "))
+      let r = item.rect.map(CGFloat.init)
+      element.setAccessibilityFrameInParentSpace(
+        NSRect(x: r[0] * x, y: bounds.height - (r[1] + r[3]) * y, width: r[2] * x, height: r[3] * y))
+      return element
+    }
+  }
 }

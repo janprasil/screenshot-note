@@ -26,6 +26,8 @@ import AppKit
   var local: [Topic] = []
   var subfolders: [[String: Any]] = []
   private var tint: CGFloat = 0.1
+  /// Background work of a finished scenario may still ask its web.
+  private static var alive: [VideoCloud] = []
 
   init(root: URL, combined: Bool = false, mapped: Bool = true) async throws {
     self.root = root
@@ -35,6 +37,7 @@ import AppKit
     let previousIndex = SessionIndex.shared
     SessionIndex.shared = SessionIndex(file: root.appendingPathComponent("index.json"))
     let uninstall = ReviewStub.install()
+    defer { Self.alive.append(self) }
     restore = {
       uninstall()
       SessionIndex.shared = previousIndex

@@ -1,0 +1,312 @@
+import AVFoundation
+import AppKit
+
+@testable import ScreenshotNoteKit
+
+/// Annotations of a video and its clean recording are never lost without a word. `small` is a real 640×400 recording.
+@MainActor func videoLayerSafetyTests(root: URL, recorded: RecordingResult, small: RecordingResult) async throws {
+  var problems: [String] = []
+  func expect(_ condition: Bool, _ message: String) { if !condition { problems.append(message) } }
+  func report(_ line: String) {
+    assert(problems.isEmpty, "\n" + problems.joined(separator: "\n"))
+    print(line)
+  }
+  func fails(_ body: () throws -> Void) -> Bool {
+    do { try body() } catch { return true }
+    return false
+  }
+  let data: (URL) -> Data? = { try? Data(contentsOf: $0) }
+  let mp4 = try Data(contentsOf: small.video)
+  let size = CGSize(width: 640, height: 400)
+  let picture = try drawnLayer(size) {
+    $0.setFillColor(CGColor(red: 1, green: 0, blue: 0, alpha: 1))
+    $0.fill(CGRect(x: 0, y: 200, width: 320, height: 200))
+  }
+  func mark(_ number: Int, _ comment: String) -> VideoAnnotations.Item {
+    .init(
+      number: number, kind: .rectangle, comment: comment, rect: [0, 0, 320, 200], visible: [[0, small.durationMs]])
+  }
+  func annotate(_ poster: URL, _ items: [VideoAnnotations.Item]) throws {
+    try commitVideoAnnotations(
+      poster: poster,
+      prepared: prepareVideoAnnotations(poster: poster, annotations: items, layer: VideoLayer(overlay: picture)))
+  }
+  /// A video item in `folder`; `annotated` = with a layer and without the editable document, like a reopened one.
+  @discardableResult func item(_ folder: URL, _ name: String, tint: CGFloat = 0.4, annotated: Bool = false) throws
+    -> URL
+  {
+    try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+    let poster = folder.appendingPathComponent(name)
+    let sides = videoSidecars(poster)
+    try cloudFixturePNG(tint).write(to: poster)
+    try mp4.write(to: sides[0])
+    try fm.createDirectory(at: sides[1], withIntermediateDirectories: true)
+    try cloudFixturePNG(0.9).write(to: sides[1].appendingPathComponent("1.png"))
+    try JSONEncoder().encode(
+      VideoInfo(durationMs: small.durationMs, width: 640, height: 400, frames: [.init(file: "1.png", ms: 0)])
+    ).write(to: sides[1].appendingPathComponent("video.json"))
+    if annotated {
+      try annotate(poster, [mark(1, "first")])
+      try fm.removeItem(at: videoOriginals(poster))
+    }
+    return poster
+  }
+  func addKey(_ file: URL) throws {
+    var object = json(try Data(contentsOf: file))
+    object["reviewed"] = true
+    try JSONSerialization.data(withJSONObject: object).write(to: file)
+  }
+  func folder(_ name: String) -> Topic {
+    var topic = Topic(
+      id: name, name: name, detail: "", folder: root.appendingPathComponent(name).path, combined: false,
+      combinedFile: "N.md")
+    topic.contextPolicy = ContextPolicy()
+    return topic
+  }
+
+  // A layer that cannot be read (another tool added a key, a damaged picture) is not taken for a missing one.
+  let shots = root.appendingPathComponent("shots")
+  for (n, name) in [(3, "picture.png"), (4, "json.png")] {
+    let poster = try item(shots, name, annotated: true)
+    let file = videoSidecars(poster)[n]
+    if n == 3 { try Data([1, 2, 3]).write(to: file) } else { try addKey(file) }
+    let before = videoSidecars(poster)[3...].map(data)
+    expect(fails { try annotate(poster, [mark(2, "second")]) }, "\(name): the next edit is refused")
+    expect(videoSidecars(poster)[3...].map(data) == before, "\(name): the unreadable layer stays as it is")
+    let target = folder("refused-" + name)
+    expect(
+      fails {
+        try finishSession(Draft(images: [name], comment: "", title: "T", topic: target), root: shots, folders: [target])
+      },
+      "\(name): saving it as a new item is refused")
+    expect(videoSidecars(poster)[3...].map(data) == before, "\(name): and the draft stays")
+  }
+  // A saved session whose JSON another tool changed: a text edit saves and keeps the file.
+  let open = folder("open")
+  try item(shots, "a.png", annotated: true)
+  try finishSession(Draft(images: ["a.png"], comment: "", title: "T", topic: open), root: shots, folders: [open])
+  let assets = URL(fileURLWithPath: open.folder).appendingPathComponent("assets")
+  let saved = try previousSessions(for: open)[0].images[0]
+  try addKey(assetVideoFiles(assets, saved)[4])
+  let changed = data(assetVideoFiles(assets, saved)[4])
+  let work = root.appendingPathComponent("work")
+  try fm.createDirectory(at: work, withIntermediateDirectories: true)
+  var reopened = try workingDraft(from: previousSessions(for: open)[0], topic: open, root: work)
+  reopened.comment = "Text"
+  expect(!fails { try finishSession(reopened, root: work, folders: [open]) }, "a text edit of that session is saved")
+  expect(
+    try previousSessions(for: open)[0].images == [saved] && data(assetVideoFiles(assets, saved)[4]) == changed,
+    "with the changed file kept")
+  report("PASS: an unreadable annotation layer is reported and kept, never replaced by one without its annotations")
+
+  // The parked clean recording replaces the playable video only when it really is that recording.
+  let cut = root.appendingPathComponent("cut.mp4")
+  let export = AVAssetExportSession(asset: AVURLAsset(url: small.video), presetName: AVAssetExportPresetPassthrough)!
+  export.outputURL = cut
+  export.outputFileType = .mp4
+  export.timeRange = CMTimeRange(start: .zero, duration: CMTime(value: 2, timescale: 10))
+  await export.export()
+  for (name, parked) in [
+    ("empty", Data()), ("half", mp4.prefix(mp4.count / 2)), ("size", try Data(contentsOf: recorded.cloud!)),
+    ("short", try Data(contentsOf: cut)),
+  ] {
+    for items in [[mark(1, "first")], []] {
+      let poster = try item(root.appendingPathComponent("burned"), name + ".png")
+      try fm.createDirectory(at: videoOriginals(poster), withIntermediateDirectories: true)
+      try parked.write(to: videoOriginals(poster).appendingPathComponent("video.mp4"))
+      try cloudFixturePNG(0.9).write(to: videoOriginals(poster).appendingPathComponent("1.png"))
+      expect(fails { try annotate(poster, items) }, "\(name): a wrong clean recording is an error")
+      expect(
+        data(videoSidecars(poster)[0]) == mp4 && !fm.fileExists(atPath: videoSidecars(poster)[4].path)
+          && hasBurnedAnnotations(poster), "\(name): the playable video stays")
+      try fm.removeItem(at: root.appendingPathComponent("burned"))
+    }
+  }
+  report("PASS: a damaged, cut or different clean recording never replaces the playable video of an old annotated item")
+
+  // A save that did not end is not sent out.
+  let unfinished = try item(shots, "half.png", annotated: true)
+  try fm.createDirectory(
+    at: videoSidecars(unfinished)[1].appendingPathComponent(".backup-x"), withIntermediateDirectories: true)
+  let halfTopic = folder("half")
+  expect(
+    fails {
+      try finishSession(
+        Draft(images: ["half.png"], comment: "", title: "T", topic: halfTopic), root: shots, folders: [halfTopic])
+    } && fm.fileExists(atPath: unfinished.path), "an interrupted save of annotations is not exported")
+
+  // The editor finishes it without another change and keeps the annotation from before; a save that fails and is taken back leaves no mark.
+  let editor = AnnotationEditor()
+  editor.canvas = DrawingView(
+    image: NSImage(contentsOf: unfinished)!, frame: NSRect(x: 0, y: 0, width: 600, height: 400))
+  editor.canvas.marks = [
+    Mark(
+      tool: .rectangle, points: [NSPoint(x: 10, y: 10), NSPoint(x: 40, y: 30)], color: .red, width: 3, text: "",
+      bold: false, italic: false, underline: false, fontSize: 12)
+  ]
+  editor.recordInitialState()
+  editor.baseData = try Data(contentsOf: unfinished)
+  editor.workingURL = unfinished
+  editor.isVideo = true
+  editor.interrupted = isVideoSaveInterrupted(unfinished)
+  try Data().write(to: videoSaveMarker(unfinished))
+  expect(editor.hasUnsavedChanges, "an interrupted save counts as a change")
+  try editor.saveWorkingImage()
+  expect(
+    !isVideoSaveInterrupted(unfinished) && layerFiles(unfinished)?.annotations?.annotations.count == 2,
+    "saving again finishes it")
+  editor.interrupted = false
+  editor.canvas.marks = []
+  let document = annotationSidecar(unfinished)
+  try fm.removeItem(at: document)
+  try fm.createDirectory(at: document, withIntermediateDirectories: true)
+  expect(fails { try editor.saveWorkingImage() }, "a document that cannot be written is an error")
+  expect(
+    !isVideoSaveInterrupted(unfinished) && layerFiles(unfinished)?.annotations?.annotations.count == 2,
+    "and the item is as before")
+
+  // Links next to a renamed image.
+  let links = [
+    videoMarkdown("S-1.png", durationMs: 1000), "> [!bug]- X",
+    "> - [A](<assets/S-1.video-annotations.json>) · [HAR](<assets/S-1.har>) · [C](<assets/S-1.context.json>)",
+    videoMarkdown("S-2.png", durationMs: 1000), "> - [A](<assets/S-2.video-annotations.json>)",
+  ].joined(separator: "\n")
+  let renamed = rewriteImageLinks(
+    links, order: ["S-1.png", "S-2.png"], rename: ["S-1.png": "S-2.png", "S-2.png": "S-1 2.png"])
+  expect(
+    renamed
+      == links.replacingOccurrences(of: "S-2", with: "S-1 2").replacingOccurrences(of: "S-1.", with: "S-2."),
+    "links follow the image: \(renamed)")
+
+  // An annotation of a cloud image that the poster does not show.
+  let web = try await VideoCloud(root: root.appendingPathComponent("web"))
+  defer { web.restore() }
+  try item(web.shots, "a.png", annotated: true)
+  let id = try await web.save(["a.png"], "Annotated")
+  await web.tick()
+  await web.store.refresh(web.c)
+  func reopen(_ name: String) throws -> (Draft, URL) {
+    let work = web.root.appendingPathComponent(name)
+    try fm.createDirectory(at: work, withIntermediateDirectories: true)
+    return (try workingDraft(from: previousSessions(for: web.topic)[0], topic: web.topic, root: work), work)
+  }
+  func edit(_ draft: Draft, _ work: URL) throws {
+    let record = SessionIndex.shared.cloud(UUID(uuidString: id)!, base: try Topics.checkedDestination(web.target.path))!
+    try web.library.enqueueEdit(
+      draft, root: work, sessionID: UUID(uuidString: id)!, base: record.shas!, original: CloudLibrary.editFields(draft),
+      revision: "1")
+  }
+  var (draft, workCloud) = try reopen("text")
+  draft.comment = "Text"
+  expect(!fails { try edit(draft, workCloud) }, "a text edit of an annotated cloud video is sent")
+  (draft, workCloud) = try reopen("marks")
+  try annotate(workCloud.appendingPathComponent(draft.images[0]), [mark(2, "second")])
+  expect(fails { try edit(draft, workCloud) }, "a new annotation of a cloud video is refused, not lost")
+  (draft, workCloud) = try reopen("removed")
+  let bare = workCloud.appendingPathComponent(draft.images[0])
+  for file in videoLayer(bare).all { try fm.removeItem(at: file) }
+  try Data().write(to: annotationSidecar(bare))
+  expect(fails { try edit(draft, workCloud) }, "so is removing all annotations")
+  (draft, workCloud) = try reopen("interrupted")
+  try Data().write(to: videoSaveMarker(workCloud.appendingPathComponent(draft.images[0])))
+  expect(fails { try edit(draft, workCloud) }, "an interrupted save of a cloud video is refused")
+  let waiting = try item(web.shots, "i.png", tint: 0.3, annotated: true)
+  try Data().write(to: videoSaveMarker(waiting))
+  var refused = false
+  do { _ = try await web.save(["i.png"], "Interrupted") } catch { refused = true }
+  expect(refused, "an interrupted save is not uploaded")
+
+  // The same MP4 already lies in the folder, its layer does not: the layer is placed too.
+  let placed = web.target.appendingPathComponent("assets")
+  try item(web.shots, "b.png", tint: 0.7, annotated: true)
+  web.gate.paused = true
+  let other = try await web.save(["b.png"], "Layer")
+  await web.store.refresh(web.c)
+  let record = SessionIndex.shared.cloud(UUID(uuidString: other)!, base: try Topics.checkedDestination(web.target.path))
+  let layer = Array(assetVideoFiles(placed, record?.images[0] ?? "")[3...])
+  expect(layer.allSatisfy { fm.fileExists(atPath: $0.path) }, "the layer is placed with its video")
+  if let (directory, _) = web.library.videoJobs().first(where: { $0.1.sessionID.uuidString.lowercased() == other }) {
+    try web.library.updateVideoJob(directory) { $0.originals = .keep }
+    for file in layer { try? fm.removeItem(at: file) }
+    await web.store.refresh(web.c)
+    expect(layer.allSatisfy { fm.fileExists(atPath: $0.path) }, "also next to the same video without it")
+  } else {
+    expect(false, "the video waits")
+  }
+  // Stopping sync takes the layer for a file of the app.
+  let known = web.store.knownFiles(try Topics.checkedDestination(web.target.path))
+  expect(layer.allSatisfy { known.contains(SessionIndex.key($0)) }, "stopping sync knows the layer")
+  report("PASS: links, folder and cloud keep the annotation layer; unfinished and unsendable annotations are refused")
+
+  // Moving a local folder to the cloud takes the layer along.
+  let local = folder("transfer")
+  try item(shots, "t.png", tint: 0.2, annotated: true)
+  try finishSession(Draft(images: ["t.png"], comment: "", title: "Moved", topic: local), root: shots, folders: [local])
+  let localFiles = assetVideoLayer(
+    URL(fileURLWithPath: local.folder).appendingPathComponent("assets"), try previousSessions(for: local)[0].images[0])
+  let moved = localFiles.all.map(data)
+  /// Videos in the outbox with this layer; the cloud version gets it burned in from there.
+  func queued() -> Int {
+    let files = fm.enumerator(at: web.library.queue, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? []
+    return files.filter { $0.path.hasSuffix(".overlay.png") && data($0) == moved[0] }.count
+  }
+  let before = queued()
+  _ = try await FolderTransfers(directory: root.appendingPathComponent("transfers")).move(
+    local, to: web.topic, library: web.library, folders: web.store)
+  expect(!moved.contains(nil) && queued() == before + 1, "the transfer queues the video with its layer")
+  expect(localFiles.all.map(data) == moved, "and leaves the local files")
+  report("PASS: a transferred folder takes the annotation layer along")
+
+  // The user learns that the page data they removed is still on disk.
+  let page = folder("page")
+  try item(shots, "p.png", annotated: true)
+  try finishSession(Draft(images: ["p.png"], comment: "", title: "T", topic: page), root: shots, folders: [page])
+  let pageImage = try previousSessions(for: page)[0].images[0]
+  let locked = assetVideoLayer(URL(fileURLWithPath: page.folder).appendingPathComponent("assets"), pageImage)
+    .annotations
+  let pageWork = root.appendingPathComponent("page-work")
+  try fm.createDirectory(at: pageWork, withIntermediateDirectories: true)
+  var without = try workingDraft(from: previousSessions(for: page)[0], topic: page, root: pageWork)
+  without.removedContexts = [pageImage]
+  try fm.setAttributes([.immutable: true], ofItemAtPath: locked.path)
+  var messages: [String] = []
+  let show = onPageDataLeft
+  onPageDataLeft = { messages.append($0) }
+  defer { onPageDataLeft = show }
+  try finishSession(without, root: pageWork, folders: [page])
+  try fm.setAttributes([.immutable: false], ofItemAtPath: locked.path)
+  expect(messages.count == 1 && messages[0].contains(locked.lastPathComponent), "\(messages)")
+  report("PASS: page data that could not be removed is reported with its file")
+
+  // The player: VoiceOver reads the annotations where they are, and closing asks before it stops an export.
+  let view = VideoLayerView(
+    VideoLayer(
+      overlay: picture,
+      annotations: VideoAnnotations(
+        video: .init(width: 640, height: 400, durationMs: small.durationMs),
+        annotations: [
+          mark(1, "Broken"),
+          .init(number: nil, kind: .text, text: "Here", rect: [320, 200, 320, 200], visible: [[0, 1]]),
+        ])))
+  view.frame = NSRect(x: 0, y: 0, width: 320, height: 200)
+  let read = (view.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityElement }
+  expect(
+    read.map { $0.accessibilityLabel() ?? "" }
+      == [LF("annotations.video.annotationNumber", 1) + ", Broken", L("annotations.video.annotation") + ", Here"]
+      && read.map { $0.accessibilityFrameInParentSpace() }
+        == [NSRect(x: 0, y: 100, width: 160, height: 100), NSRect(x: 160, y: 0, width: 160, height: 100)],
+    "VoiceOver: \(read.map { ($0.accessibilityLabel() ?? "", $0.accessibilityFrameInParentSpace()) })")
+  let dialog = AnnotatedVideoDialog()
+  let running = AnnotatedVideoDialog.Export()
+  var asked = 0
+  dialog.export = running
+  dialog.confirmStop = {
+    asked += 1
+    return asked == 2
+  }
+  dialog.cancel()
+  expect(asked == 1 && !running.cancelled, "the export continues")
+  dialog.cancel()
+  expect(asked == 2 && running.cancelled, "the export stops after the answer")
+  report("PASS: the video player reads annotations to VoiceOver and asks before closing stops an export")
+}

@@ -191,7 +191,9 @@ ADR 0009 in the project repo. A recording is stored in full size in HEVC (`<post
 cloud, the recorder makes an H.264 cloud version (up to 1920 px, 30 fps) from the same frames in
 `<poster>.frames/cloud/video.mp4`. It is not copied to `assets/`. Annotations are a layer next to the video
 (docs/BROWSER-CONTEXT.md), so an edit encodes neither version again. A video annotated by an older version has them burned
-in and its clean recording in `<poster>.frames/original/`; the next edit moves that one back.
+in and its clean recording in `<poster>.frames/original/`; the next edit moves that one back if it is the same recording
+(readable, same size and length), otherwise the edit is refused. The cloud takes no annotations of its existing videos:
+saving them is refused.
 
 - Until the upload in parts, only a cloud version up to 60.5 s and 16 MiB is sent, with at most 12 key frames. A longer
   or larger video stays on this Mac with a message and the session goes with its poster. In a folder without a directory

@@ -233,6 +233,8 @@ import AppKit
       let trashedVideo = assetVideoFiles(trash.appendingPathComponent("assets"), "\(P)-1.png")
       try Data([1]).write(to: trashedVideo[0])
       try fm.createDirectory(at: trashedVideo[1], withIntermediateDirectories: true)
+      let trashedLayer = assetVideoLayer(trash.appendingPathComponent("assets"), "\(P)-1.png")
+      for file in trashedLayer.all { try Data([2]).write(to: file) }
       gone.remove(id("První"))
       await store.refresh(c)
       assert(exists("\(P).md") && exists("assets/\(P)-1.png") && !exists(".trash/assets/\(P)-1.png"))
@@ -244,6 +246,9 @@ import AppKit
           && (try! Data(contentsOf: assets.appendingPathComponent("\(P)-1.png"))) == Data("cizí obrázek".utf8))
       assert(record.files["\(P).md"] == fileHash(dir.appendingPathComponent("\(P).md")))
       assert(exists("assets/\(P)-1 2.mp4") && exists("assets/\(P)-1 2.frames") && !exists(".trash/assets/\(P)-1.mp4"))
+      assert(
+        assetVideoLayer(assets, "\(P)-1 2.png").all.allSatisfy { fm.fileExists(atPath: $0.path) }
+          && !trashedLayer.all.contains { fm.fileExists(atPath: $0.path) }, "the annotation layer is renamed too")
       print(
         "PASS: web restore with an occupied image name renames the image and rewrites Markdown links and the index record"
       )

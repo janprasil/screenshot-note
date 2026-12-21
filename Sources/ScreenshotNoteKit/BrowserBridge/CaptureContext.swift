@@ -458,11 +458,16 @@ func contextLinks(_ base: String, har: Bool, annotations: Bool = false) -> Strin
 private func videoAnnotationsLink(_ base: String) -> String {
   "[" + L("browser.videoAnnotations") + "](<assets/\(base).\(videoLayerExtensions[1])>)"
 }
-func videoAnnotationsCallout(_ base: String) -> String {
+private func videoAnnotationsCallout(_ base: String) -> String {
   "> [!bug]- " + L("browser.videoAnnotations") + "\n> - " + videoAnnotationsLink(base)
 }
 func hasVideoAnnotations(_ assets: URL, _ image: String) -> Bool {
-  fm.fileExists(atPath: assetVideoFiles(assets, image)[4].path)
+  fm.fileExists(atPath: assetVideoLayer(assets, image).annotations.path)
+}
+/// Callout below an image: its context, for a video with annotations also their link; nil without both.
+func imageCallout(_ summary: ContextSummary?, base: String, har: Bool, annotations: Bool) -> String? {
+  summary.map { contextCallout($0, base: base, har: har, annotations: annotations) }
+    ?? (annotations ? videoAnnotationsCallout(base) : nil)
 }
 /// Collapsible callout below the image per PROTOCOL.md.
 func contextCallout(_ summary: ContextSummary, base: String, har: Bool, annotations: Bool = false) -> String {
@@ -521,16 +526,16 @@ func screenshotsWithContext(
     let video = assetVideoFiles(assets, pair.0)
     if fm.fileExists(atPath: video[0].path), let info = readVideoInfo(video[1]) { block.videoMs = info.durationMs }
     let base = (pair.0 as NSString).deletingPathExtension
-    let annotations = block.videoMs != nil && hasVideoAnnotations(assets, pair.0)
-    if annotations { block.context = videoAnnotationsCallout(base) }
     let files = assetContextFiles(assets, pair.0)
-    if !excluded.contains(pair.0), let data = try? boundedData(files[0], max: maxContextBytes),
-      let summary = ContextSummary(data)
-    {
-      let har = fm.fileExists(atPath: files[1].path)
-      block.context = contextCallout(summary, base: base, har: har, annotations: annotations)
-      items.append((offset + 1, summary, base, har))
-    }
+    let har = fm.fileExists(atPath: files[1].path)
+    let summary =
+      excluded.contains(pair.0)
+      ? nil : (try? boundedData(files[0], max: maxContextBytes)).flatMap { ContextSummary($0) }
+    block.context =
+      imageCallout(
+        summary, base: base, har: har, annotations: block.videoMs != nil && hasVideoAnnotations(assets, pair.0))
+      ?? block.context
+    if let summary { items.append((offset + 1, summary, base, har)) }
     return block
   }
   return (renderImageBlocks(blocks, template: imageTemplate), sessionContextMarkdown(items))

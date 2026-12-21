@@ -138,7 +138,9 @@ extension Composer {
     let poster = root.appendingPathComponent(draft.images[sender.tag])
     let video = videoSidecars(poster)
     // The system player would show the MP4 without its annotation layer.
-    guard let layer = VideoLayer(poster: poster), let info = readVideoInfo(video[1]) else {
+    var layer: VideoLayer?
+    do { layer = try VideoLayer(poster: poster) } catch { showError(error.localizedDescription) }
+    guard let layer, let info = readVideoInfo(video[1]) else {
       NSWorkspace.shared.open(video[0])
       return
     }
@@ -199,22 +201,21 @@ extension Composer {
   }
   /// false when the element sidecar could not be deleted: it would still go out (export, upload), so the context stays.
   @discardableResult func dropImageContext(_ image: String) -> Bool {
+    // Without the track the annotation layer has everything in its picture and no page data in its JSON.
+    let poster = root.appendingPathComponent(image)
+    if !bestEffort(
+      "video layer without page data",
+      {
+        try VideoLayerFiles.read(poster: poster)?.outgoing(poster, pageData: false, names: false, track: false)
+          .write(to: videoLayer(poster))
+      })
+    {
+      return false
+    }
     // The element sidecar of a video carries page selectors and texts; it goes with the context.
     let elements = videoElementsSidecar(root.appendingPathComponent(image))
     if fm.fileExists(atPath: elements.path),
       !bestEffort("element sidecar removal", { try fm.removeItem(at: elements) })
-    {
-      return false
-    }
-    // Without the track the annotation layer has everything in its picture and no page data in its JSON.
-    let poster = root.appendingPathComponent(image)
-    if let layer = VideoLayerFiles(poster: poster),
-      !bestEffort(
-        "video layer without page data",
-        {
-          try layer.outgoing(poster, pageData: false, names: false, track: false)
-            .write(to: Array(videoSidecars(poster)[3...]))
-        })
     {
       return false
     }

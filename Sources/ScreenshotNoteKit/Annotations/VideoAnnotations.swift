@@ -15,10 +15,29 @@ func hasBurnedAnnotations(_ poster: URL) -> Bool { fm.fileExists(atPath: parkedR
 func cleanVideo(_ poster: URL) -> URL {
   hasBurnedAnnotations(poster) ? parkedRecording(poster) : videoSidecars(poster)[0]
 }
-func videoAnnotationFailure() -> Error {
-  NSError(
-    domain: "ScreenshotNote", code: 46,
-    userInfo: [NSLocalizedDescriptionKey: L("annotations.video.notAddAnnotationsVideo")])
+func videoFailure(_ message: String) -> Error {
+  NSError(domain: "ScreenshotNote", code: 46, userInfo: [NSLocalizedDescriptionKey: message])
+}
+func videoAnnotationFailure() -> Error { videoFailure(L("annotations.video.notAddAnnotationsVideo")) }
+/// The parked recording is about to replace the playable video: it must be the same recording, only without annotations.
+private func requireCleanRecording(_ poster: URL) throws {
+  func facts(_ url: URL) -> (size: CGSize, ms: Double)? {
+    let asset = AVURLAsset(url: url)
+    guard let track = asset.tracks(withMediaType: .video).first, let reader = try? AVAssetReader(asset: asset)
+    else { return nil }
+    let output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
+    guard reader.canAdd(output) else { return nil }
+    reader.add(output)
+    guard reader.startReading(), output.copyNextSampleBuffer() != nil else { return nil }
+    reader.cancelReading()
+    return (track.naturalSize, asset.duration.seconds * 1000)
+  }
+  let info = readVideoInfo(videoSidecars(poster)[1])
+  guard let clean = facts(parkedRecording(poster)),
+    let current = facts(videoSidecars(poster)[0])
+      ?? info.map({ (CGSize(width: $0.width, height: $0.height), Double($0.durationMs)) }),
+    clean.size == current.size, abs(clean.ms - current.ms) <= 500
+  else { throw videoFailure(L("annotations.video.cleanRecordingDamaged")) }
 }
 
 /// Prepares the layer and the key frames with annotations in a temporary folder; neither the item nor its MP4 changes.
@@ -68,12 +87,24 @@ func prepareVideoAnnotations(poster: URL, annotations: [VideoAnnotations.Item], 
   return staging
 }
 
+/// Lies in the frames folder while the editor writes the poster, the editable document and the layer.
+func videoSaveMarker(_ poster: URL) -> URL { videoSidecars(poster)[1].appendingPathComponent(".saving") }
 /// Leftovers of an interrupted commit in the frames folder.
-func interruptedVideoCommit(_ poster: URL) -> [URL] {
+private func commitLeftovers(_ poster: URL) -> [URL] {
   let frames = videoSidecars(poster)[1]
   return ((try? fm.contentsOfDirectory(atPath: frames.path)) ?? []).filter {
     $0.hasPrefix(".backup-") || $0.hasPrefix(".original-")
   }.map { frames.appendingPathComponent($0) }
+}
+/// Saving the annotations ended in the middle: poster, key frames and layer may not belong together. The editor finishes it.
+func isVideoSaveInterrupted(_ poster: URL) -> Bool {
+  fm.fileExists(atPath: videoSaveMarker(poster).path) || !commitLeftovers(poster).isEmpty
+}
+/// Before an item leaves the draft; otherwise a video could go out without its annotations.
+func requireFinishedVideoSaves(_ draft: Draft, root: URL) throws {
+  for (index, image) in draft.images.enumerated() where isVideoSaveInterrupted(root.appendingPathComponent(image)) {
+    throw videoFailure(LF("annotations.video.saveInterrupted", index + 1))
+  }
 }
 
 /// Swaps the prepared layer and key frames with the item; what it had before is parked first. nil restores that state.
@@ -83,12 +114,13 @@ func interruptedVideoCommit(_ poster: URL) -> [URL] {
 func commitVideoAnnotations(poster: URL, prepared: URL?) throws {
   let sides = videoSidecars(poster)
   let originals = videoOriginals(poster)
-  func target(_ name: String) -> URL {
-    videoLayerExtensions.firstIndex(of: name).map { sides[3 + $0] } ?? sides[1].appendingPathComponent(name)
-  }
+  let layer = videoLayer(poster)
+  let layerTargets = Dictionary(uniqueKeysWithValues: zip(videoLayerExtensions, layer.all))
+  func target(_ name: String) -> URL { layerTargets[name] ?? sides[1].appendingPathComponent(name) }
   let exists: (URL) -> Bool = { fm.fileExists(atPath: $0.path) }
+  if hasBurnedAnnotations(poster) { try requireCleanRecording(poster) }
+  for leftover in commitLeftovers(poster) { try fm.removeItem(at: leftover) }
   if prepared == nil && !exists(originals) { return }
-  for leftover in interruptedVideoCommit(poster) { try fm.removeItem(at: leftover) }
   let source = prepared ?? originals
   // The layer files always: one that is not in `source` goes away.
   let names = Set(
@@ -96,7 +128,6 @@ func commitVideoAnnotations(poster: URL, prepared: URL?) throws {
   ).union(videoLayerExtensions).sorted()
   let backup = sides[1].appendingPathComponent(".backup-\(UUID().uuidString)", isDirectory: true)
   try fm.createDirectory(at: backup, withIntermediateDirectories: false)
-  defer { try? fm.removeItem(at: backup) }
   var replaced: [String] = []
   var createdOriginals = false
   do {
@@ -120,7 +151,7 @@ func commitVideoAnnotations(poster: URL, prepared: URL?) throws {
       replaced.append(name)
       if exists(new) {
         try Data(contentsOf: new).write(to: old, options: .atomic)
-        if name == videoLayerExtensions[1] {
+        if old == layer.annotations {
           try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: old.path)
         }
       } else if exists(old) {
@@ -135,20 +166,32 @@ func commitVideoAnnotations(poster: URL, prepared: URL?) throws {
       }
     }
   } catch {
-    for name in replaced.reversed() {
-      try? fm.removeItem(at: target(name))
-      try? fm.moveItem(at: backup.appendingPathComponent(name), to: target(name))
+    // What cannot be put back stays in the backup and the item counts as interrupted.
+    let restored = bestEffort("video annotations rollback") {
+      for name in replaced.reversed() {
+        if exists(target(name)) { try fm.removeItem(at: target(name)) }
+        let old = backup.appendingPathComponent(name)
+        if exists(old) { try fm.moveItem(at: old, to: target(name)) }
+      }
+      if createdOriginals { try fm.removeItem(at: originals) }
     }
-    if createdOriginals { try? fm.removeItem(at: originals) }
+    if restored { try? fm.removeItem(at: backup) }
     throw error
   }
-  // A leftover does no harm: it equals the restored state.
-  try? fm.removeItem(at: prepared ?? originals)
+  if let prepared {
+    try? fm.removeItem(at: prepared)
+  } else {
+    // At once: a half-deleted folder would look like a state without the missing files.
+    let away = sides[1].appendingPathComponent(".original-\(UUID().uuidString)", isDirectory: true)
+    try fm.moveItem(at: originals, to: away)
+    try? fm.removeItem(at: away)
+  }
+  try? fm.removeItem(at: backup)
 }
 
 /// The only video with burned annotations: a copy the user exports. An unfinished file never appears at `target`.
 func exportVideoWithAnnotations(poster: URL, to target: URL, cancelled: @escaping () -> Bool = { false }) throws {
-  guard let layer = VideoLayer(poster: poster) else { throw videoAnnotationFailure() }
+  guard let layer = try VideoLayer(poster: poster) else { throw videoAnnotationFailure() }
   let folder = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: target, create: true)
   defer { try? fm.removeItem(at: folder) }
   let output = folder.appendingPathComponent("video.mp4")
@@ -309,14 +352,19 @@ final class VideoAnnotationPlayer: NSObject {
 
 /// Plays a video with its annotation layer and exports a copy with the annotations burned in.
 final class AnnotatedVideoDialog: ModalDialog {
-  private final class Export: @unchecked Sendable {
+  final class Export: @unchecked Sendable {
     private let lock = NSLock()
     private var stopped = false
     var cancelled: Bool { lock.withLock { stopped } }
     func cancel() { lock.withLock { stopped = true } }
   }
   private var poster: URL!
-  private var export: Export?
+  var export: Export?
+  var confirmStop: () -> Bool = {
+    ask(
+      L("annotations.video.stopExportQuestion"), L("annotations.video.stopExportInfo"),
+      buttons: [L("annotations.video.cancelExport"), L("annotations.video.continueExport")], escape: true) == 0
+  }
   private var exportButton: AppButton!
   private let progress = NSProgressIndicator()
 
@@ -396,7 +444,10 @@ final class AnnotatedVideoDialog: ModalDialog {
   }
   /// The item may go away with the composer, so closing ends the export too.
   override func cancel() {
-    export?.cancel()
+    if let export {
+      guard confirmStop() else { return }
+      export.cancel()
+    }
     super.cancel()
   }
 }

@@ -234,6 +234,7 @@ func videoQualityFixture(_ name: String) throws -> Data {
   try await videoQualityUploadTests(
     root: root.appendingPathComponent("upload"), recorded: recorded, small: alone)
   try await videoSafetyTests(root: root.appendingPathComponent("safety"), recorded: recorded, small: alone)
+  try await videoLayerSafetyTests(root: root.appendingPathComponent("layer"), recorded: recorded, small: alone)
 }
 
 /// What goes to a web that takes only H.264 up to 1920 px, 60.5 s, 16 MiB and 12 key frames, and where the original ends.
@@ -316,8 +317,8 @@ func videoQualityFixture(_ name: String) throws -> Data {
 
   // An annotated video: the web gets a cloud version with the annotations burned in, also when a clean one is ready;
   // the clean original and its layer end in assets/ (until the upload of the layer, Mac PR c).
-  try item("annotated.png", hevc, cloud: standard)
-  let annotatedPoster = shots.appendingPathComponent("annotated.png")
+  try web.item("annotated.png", hevc, cloud: standard)
+  let annotatedPoster = web.shots.appendingPathComponent("annotated.png")
   let paint = try drawnLayer(CGSize(width: 640, height: 400)) {
     $0.setFillColor(CGColor(red: 1, green: 0, blue: 0, alpha: 1))
     $0.fill(CGRect(x: 0, y: 200, width: 320, height: 200))
@@ -327,22 +328,25 @@ func videoQualityFixture(_ name: String) throws -> Data {
     video: .init(width: 640, height: 400, durationMs: 1000),
     annotations: [.init(number: 1, kind: .rectangle, rect: [0, 0, 320, 200], visible: [[0, 1000]])]
   ).data().write(to: videoSidecars(annotatedPoster)[4])
-  let annotated = try await save(["annotated.png"], "Annotated", topic: topic)
-  await library.videoTask?.value
-  assert(sent(annotated) == ["1/frame-1", "1/video"], "\(sent(annotated))")
-  let web = root.appendingPathComponent("web.mp4")
-  try attachments[annotated + "/1/video"]!.0.write(to: web)
-  let webImage = try AVAssetImageGenerator(asset: AVURLAsset(url: web)).copyCGImage(at: .zero, actualTime: nil)
+  let annotated = try await web.save(["annotated.png"], "Annotated")
+  await web.library.videoTask?.value
+  assert(web.sent(annotated) == ["1/frame-1", "1/video"], "\(web.sent(annotated))")
+  let burned = root.appendingPathComponent("web.mp4")
+  try web.attachments[annotated + "/1/video"]!.0.write(to: burned)
+  let webImage = try AVAssetImageGenerator(asset: AVURLAsset(url: burned)).copyCGImage(at: .zero, actualTime: nil)
   assert(redPixel(webImage, x: 100, y: 100), "annotations missing in the cloud version")
-  await store.refresh(c)
+  await web.store.refresh(web.c)
   let home = placed(annotated)
   let homeImage = SessionIndex.shared.cloud(
-    UUID(uuidString: annotated)!, base: try Topics.checkedDestination(target.path))!.files.keys.first {
+    UUID(uuidString: annotated)!, base: try Topics.checkedDestination(web.target.path))!.files.keys.first {
       $0.hasSuffix(".png")
     }!
-  let homeFiles = assetVideoFiles(target.appendingPathComponent("assets"), (homeImage as NSString).lastPathComponent)
+  let homeLayer = try VideoLayerFiles.read(
+    assetVideoLayer(web.target.appendingPathComponent("assets"), (homeImage as NSString).lastPathComponent))
+  let homeFiles = assetVideoFiles(
+    web.target.appendingPathComponent("assets"), (homeImage as NSString).lastPathComponent)
   assert(
-    home.mp4 == hevc && VideoLayerFiles(Array(homeFiles[3...])) == VideoLayerFiles(poster: annotatedPoster)
+    home.mp4 == hevc && homeLayer == layerFiles(annotatedPoster)
       && home.markdown.contains("](<assets/" + homeFiles[4].lastPathComponent + ">)"), home.markdown)
   print(
     "PASS: the web gets an annotated video with the annotations burned in, the clean original with its layer stays on this Mac"

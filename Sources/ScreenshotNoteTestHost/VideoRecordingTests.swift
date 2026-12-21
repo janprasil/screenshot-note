@@ -394,7 +394,7 @@ import VideoToolbox
   // Preparation does not change the item.
   let prepared = try prepareVideoAnnotations(
     poster: item, annotations: annotations, layer: VideoLayer(overlay: overlay))!
-  assert(data(sides[0]) == raw && !fm.fileExists(atPath: originals.path) && VideoLayerFiles(poster: item) == nil)
+  assert(data(sides[0]) == raw && !fm.fileExists(atPath: originals.path) && layerFiles(item) == nil)
   let cloud = videoCloudVersion(item)
   try fm.createDirectory(at: cloud.deletingLastPathComponent(), withIntermediateDirectories: true)
   try Data([1]).write(to: cloud)
@@ -406,7 +406,7 @@ import VideoToolbox
   assert(framePixel(sides[1].appendingPathComponent("1.png")) > 150 && framePixel(sides[3]) > 150)
   let picture = NSBitmapImageRep(data: data(sides[3]))!
   assert(picture.pixelsWide == width && picture.pixelsHigh == height && picture.hasAlpha)
-  assert(VideoLayerFiles(poster: item)?.annotations?.annotations == annotations && annotations[0].kind == .rectangle)
+  assert(layerFiles(item)?.annotations?.annotations == annotations && annotations[0].kind == .rectangle)
   assert((try? fm.attributesOfItem(atPath: sides[4].path)[.posixPermissions] as? Int) == 0o600)
   // A further edit starts from the clean frames, not the already annotated ones.
   let annotatedFrame = data(sides[1].appendingPathComponent("1.png"))
@@ -430,7 +430,7 @@ import VideoToolbox
     at: sides[1].appendingPathComponent("video.json"), to: brokenSides[1].appendingPathComponent("video.json"))
   var failed = false
   do { try apply(broken, annotations) } catch { failed = true }
-  assert(failed && VideoLayerFiles(poster: broken) == nil && !fm.fileExists(atPath: videoOriginals(broken).path))
+  assert(failed && layerFiles(broken) == nil && !fm.fileExists(atPath: videoOriginals(broken).path))
   assert(((try? fm.contentsOfDirectory(atPath: root.path)) ?? []).allSatisfy { !$0.hasPrefix(".") })
   // Copying and removing an item take the clean frames with it (they are in the screenshots folder).
   try apply(item, annotations)
@@ -438,7 +438,7 @@ import VideoToolbox
   try Data().write(to: copy)
   try copyAnnotationSidecar(from: item, to: copy)
   assert(
-    fm.fileExists(atPath: videoOriginals(copy).path) && VideoLayerFiles(poster: copy) == VideoLayerFiles(poster: item))
+    fm.fileExists(atPath: videoOriginals(copy).path) && layerFiles(copy) == layerFiles(item))
   removeAnnotatedImage(copy)
   assert(!fm.fileExists(atPath: videoOriginals(copy).path))
   print(
@@ -464,10 +464,10 @@ import VideoToolbox
   }
   let legacy = try old("legacy.png")
   let legacySides = videoSidecars(legacy)
-  assert(VideoLayer(poster: legacy) == nil && data(cleanVideo(legacy)) == raw)
+  assert(playedLayer(legacy) == nil && data(cleanVideo(legacy)) == raw)
   try apply(legacy, annotations)
   assert(
-    data(legacySides[0]) == raw && !hasBurnedAnnotations(legacy) && VideoLayer(poster: legacy) != nil
+    data(legacySides[0]) == raw && !hasBurnedAnnotations(legacy) && playedLayer(legacy) != nil
       && !fm.fileExists(atPath: videoCloudVersion(legacy).path) && data(cleanVideo(legacy)) == raw)
   // Interrupted before its last step: burned video, clean one parked, layer written. No double drawing, no loss, and the
   // next save finishes it.
@@ -475,11 +475,11 @@ import VideoToolbox
   let halfSides = videoSidecars(half)
   for n in 3...4 { try fm.copyItem(at: legacySides[n], to: halfSides[n]) }
   try fm.createDirectory(at: halfSides[1].appendingPathComponent(".backup-x"), withIntermediateDirectories: true)
-  assert(VideoLayer(poster: half) == nil && data(cleanVideo(half)) == raw && !interruptedVideoCommit(half).isEmpty)
+  assert(playedLayer(half) == nil && data(cleanVideo(half)) == raw && isVideoSaveInterrupted(half))
   try apply(half, annotations)
   assert(
-    data(halfSides[0]) == raw && VideoLayer(poster: half) != nil && interruptedVideoCommit(half).isEmpty
-      && VideoLayerFiles(poster: half)?.annotations?.annotations.count == 1)
+    data(halfSides[0]) == raw && playedLayer(half) != nil && !isVideoSaveInterrupted(half)
+      && layerFiles(half)?.annotations?.annotations.count == 1)
   // A failed last step (a folder in place of the MP4) puts everything back.
   let stuck = try old("stuck.png")
   let stuckSides = videoSidecars(stuck)
@@ -489,14 +489,14 @@ import VideoToolbox
   do { try apply(stuck, annotations) } catch { failed = true }
   assert(
     failed && data(cleanVideo(stuck)) == raw && !stuckSides[3...].contains { fm.fileExists(atPath: $0.path) }
-      && interruptedVideoCommit(stuck).isEmpty)
+      && !isVideoSaveInterrupted(stuck))
   // Removing all annotations of an old item brings the clean recording back too.
   let cleared = try old("cleared.png")
   try apply(cleared, [])
   assert(
     data(videoSidecars(cleared)[0]) == raw
       && data(videoSidecars(cleared)[1].appendingPathComponent("1.png")) == rawFrame
-      && !fm.fileExists(atPath: videoOriginals(cleared).path) && VideoLayer(poster: cleared) == nil)
+      && !fm.fileExists(atPath: videoOriginals(cleared).path) && playedLayer(cleared) == nil)
   print(
     "PASS: a video with burned annotations becomes clean with a layer at the next edit, also after an interruption or an error, and is never drawn twice"
   )
@@ -515,11 +515,11 @@ import VideoToolbox
     try commitVideoAnnotations(
       poster: reopened,
       prepared: prepareVideoAnnotations(poster: reopened, annotations: [added], layer: VideoLayer(overlay: second)))
-    let layer = VideoLayerFiles(poster: reopened)!
+    let layer = layerFiles(reopened)!
     assert(layer.annotations?.annotations == annotations + [added] && framePixel(videoSidecars(reopened)[3]) > 150)
   }
   try apply(reopened, [])
-  assert(VideoLayerFiles(poster: reopened) == VideoLayerFiles(poster: item))
+  assert(layerFiles(reopened) == layerFiles(item))
   print("PASS: new annotations of a reopened video are added over its layer and removing them brings that layer back")
 
   // Export with annotations: a burned copy, the item unchanged; cancelling or an error leaves nothing at the target.

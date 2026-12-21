@@ -311,7 +311,7 @@ import AppKit
   try check(
     annotations == [
       .init(
-        number: 1, kind: .element, rect: [120, 40, 60, 40], visible: [[0, 800]],
+        number: 1, kind: .element, color: canvas.marks[0].color.hex, rect: [120, 40, 60, 40], visible: [[0, 800]],
         element: .init(key: "e1", selector: "#save", name: "Save"))
     ], "annotations: \(annotations)")
   try check(!fm.fileExists(atPath: sides[3].path) && fm.fileExists(atPath: sides[4].path), "layer files")
@@ -324,6 +324,27 @@ import AppKit
   try check(
     try redPixel(shown(player, 0), x: 32, y: 40) && redPixel(shown(player, 500), x: 192, y: 40)
       && !redPixel(shown(player, 900), x: 192, y: 40), "player follows the element")
+  // In its color, also without the editable document and in the picture; a file without a color is red.
+  var colored = layerFiles(item)!
+  colored.annotations?.annotations[0].color = "#0000FF"
+  /// As a browser reads it, in sRGB.
+  func pixel(_ image: CGImage, _ x: Int, _ y: Int) -> String {
+    var data = [UInt8](repeating: 0, count: 4)
+    CGContext(
+      data: &data, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+      space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!.draw(
+        image, in: CGRect(x: -x, y: y + 1 - image.height, width: image.width, height: image.height))
+    return String(format: "#%02X%02X%02X", data[0], data[1], data[2])
+  }
+  var uncolored = colored
+  uncolored.annotations?.annotations[0].color = nil
+  let blue = try shown(VideoLayer(colored, poster: item), 0)
+  try check(!redPixel(blue, x: 32, y: 40) && pixel(blue, 32, 40) == "#0000FF", "blue: \(pixel(blue, 32, 40))")
+  try check(try redPixel(shown(VideoLayer(uncolored, poster: item), 0), x: 32, y: 40), "red without a color")
+  let blueFlat = try colored.outgoing(item, pageData: false, names: false, track: false)
+  try check(
+    pixel(NSBitmapImageRep(data: blueFlat.overlay!)!.cgImage!, 112, 40) == "#0000FF"
+      && blueFlat.annotations?.annotations[0].color == nil, "blue in the picture, no color of a rectangle")
   // Without the track it goes into the picture for the whole video, without page data as a plain rectangle.
   let files = layerFiles(item)!
   let flat = try files.outgoing(item, pageData: false, names: false, track: false)

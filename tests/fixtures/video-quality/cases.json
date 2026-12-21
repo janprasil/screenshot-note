@@ -34,6 +34,7 @@
   {
    "number": 1,
    "kind": "element",
+   "color": "#FF9500",
    "comment": "Button does not react",
    "rect": [
     190,
@@ -130,6 +131,60 @@
     "html"
    ],
    "value": "<b>"
+  },
+  {
+   "name": "color is a name",
+   "path": [
+    "annotations",
+    0,
+    "color"
+   ],
+   "value": "red"
+  },
+  {
+   "name": "lowercase color",
+   "path": [
+    "annotations",
+    0,
+    "color"
+   ],
+   "value": "#ff9500"
+  },
+  {
+   "name": "color with alpha",
+   "path": [
+    "annotations",
+    0,
+    "color"
+   ],
+   "value": "#FF950080"
+  },
+  {
+   "name": "color with a trailing newline",
+   "path": [
+    "annotations",
+    0,
+    "color"
+   ],
+   "value": "#FF9500\n"
+  },
+  {
+   "name": "color is a number",
+   "path": [
+    "annotations",
+    0,
+    "color"
+   ],
+   "value": 16749824
+  },
+  {
+   "name": "color of a static annotation",
+   "path": [
+    "annotations",
+    1,
+    "color"
+   ],
+   "value": "#FF9500"
   },
   {
    "name": "unknown kind",

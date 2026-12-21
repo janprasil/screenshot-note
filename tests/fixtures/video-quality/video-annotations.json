@@ -10,6 +10,7 @@
   {
    "number": 1,
    "kind": "element",
+   "color": "#FF9500",
    "comment": "Button does not react",
    "rect": [
     190,

@@ -65,6 +65,7 @@
 "annotations.video.cleanRecordingDamaged" = "The recording without annotations is damaged or does not match this video. Nothing was changed.";
 "annotations.video.continueExport" = "Continue Export";
 "annotations.video.exportEllipsis" = "Export with Annotations…";
+"annotations.video.fileWithoutAnnotations" = "The MP4 file itself does not contain the annotations.";
 "annotations.video.layerUnreadable" = "The video annotations could not be read (%@). The file was left as it is.";
 "annotations.video.notAddAnnotationsVideo" = "Could not add the annotations to the video.";
 "annotations.video.playPauseVideo" = "Play or pause the video";

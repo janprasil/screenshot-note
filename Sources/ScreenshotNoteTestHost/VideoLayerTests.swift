@@ -7,6 +7,14 @@ import AppKit
   let fixture = try videoQualityFixture("video-annotations")
   let valid = try VideoAnnotations(data: fixture)
   assert(valid.annotations.map(\.kind) == [.element, .rectangle, .text, .arrow] && valid.annotations[2].number == nil)
+  assert(valid.annotations.map(\.color) == ["#FF9500", nil, nil, nil])
+  // Another color space is converted, alpha is dropped, and only the contract's form is read.
+  assert(
+    NSColor(displayP3Red: 0, green: 0, blue: 1, alpha: 0.5).hex == "#0000FF"
+      && NSColor(white: 0.5, alpha: 1).usingColorSpace(.sRGB)?.hex == NSColor(white: 0.5, alpha: 1).hex
+      && NSColor(srgbRed: 1, green: 149 / 255, blue: 0, alpha: 0.3).hex == "#FF9500"
+      && NSColor(hex: "#FF9500")?.hex == "#FF9500")
+  assert(["FF9500", "#FF950", "#GG9500", "#ff9500", "#+F9500"].allSatisfy { NSColor(hex: $0) == nil })
   let again = try VideoAnnotations(data: valid.data())
   assert(again == valid)
   // Every invalid document of the contract: one value of the fixture changed or removed.
@@ -30,7 +38,7 @@ import AppKit
     let data = try JSONSerialization.data(withJSONObject: changed)
     assert((try? VideoAnnotations(data: data)) == nil, "accepted: \(item["name"]!)")
   }
-  assert(invalid.count == 19)
+  assert(invalid.count == 25)
   // Visible intervals by the element track.
   let samples = try json(videoQualityFixture("samples"))["visible"] as! [String: [String: [[Int]]]]
   for (kind, expected) in samples {
@@ -70,7 +78,8 @@ import AppKit
     video: .init(width: 3024, height: 1964, durationMs: 4000),
     annotations: [
       .init(
-        number: 1, kind: .element, comment: "Broken", rect: [300, 601, 333, 75], visible: local.visible("e2"),
+        number: 1, kind: .element, color: "#0000FF", comment: "Broken", rect: [300, 601, 333, 75],
+        visible: local.visible("e2"),
         element: .init(key: "e2", selector: "#save", name: "Save")),
       .init(number: 2, kind: .arrow, rect: [500, 500, 200, 1], visible: [[0, 4000]]),
     ])

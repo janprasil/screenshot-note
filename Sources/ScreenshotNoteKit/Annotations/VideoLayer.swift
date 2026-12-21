@@ -45,6 +45,8 @@ struct VideoAnnotations: Codable, Equatable {
   struct Item: Codable, Equatable {
     var number: Int?
     var kind: Kind
+    /// Outline of an element, `#RRGGBB` in sRGB; without it red. The other annotations have theirs in the picture.
+    var color: String?
     var text: String?
     var comment: String?
     var rect: [Int]
@@ -90,6 +92,8 @@ struct VideoAnnotations: Codable, Equatable {
         && numbers.allSatisfy(Self.numbers.contains), "count or numbers")
     for item in annotations {
       try require((item.kind == .element) == (item.element != nil), "element")
+      try require(
+        item.color == nil || (item.kind == .element && item.color.flatMap(NSColor.init(hex:)) != nil), "color")
       try require(
         [item.text, item.comment].allSatisfy { ($0?.utf8.count ?? 0) <= Self.textBytes }
           && (item.element?.selector.utf16.count ?? 0) <= VideoElementLimits.selector
@@ -162,6 +166,7 @@ extension DrawingView {
       case .element:
         guard let info = mark.element else { break }
         item.kind = .element
+        item.color = mark.color.hex
         let name = clip(info.name.isEmpty ? info.text : info.name, VideoElementLimits.text)
         item.element = .init(
           selector: clip(info.selector, VideoElementLimits.selector), name: name.isEmpty ? nil : name)
@@ -238,6 +243,7 @@ struct VideoLayerFiles: Equatable {
       }
       if !pageData {
         item.kind = .rectangle
+        item.color = nil
         item.element = nil
       }
       return item
@@ -265,6 +271,26 @@ struct VideoLayerFiles: Equatable {
   }
 }
 
+extension NSColor {
+  /// `#RRGGBB` in sRGB, without alpha; nil for a color that has no RGB form (a pattern).
+  var hex: String? {
+    guard let c = usingColorSpace(.sRGB) else { return nil }
+    let parts = [c.redComponent, c.greenComponent, c.blueComponent].map { Int((min(max($0, 0), 1) * 255).rounded()) }
+    return String(format: "#%02X%02X%02X", parts[0], parts[1], parts[2])
+  }
+  /// Only the exact form that `hex` writes.
+  convenience init?(hex: String) {
+    let digits = hex.utf8.dropFirst()
+    guard hex.utf8.first == UInt8(ascii: "#"), digits.count == 6,
+      digits.allSatisfy({ (48...57).contains($0) || (65...70).contains($0) }),
+      let value = Int(hex.dropFirst(), radix: 16)
+    else { return nil }
+    self.init(
+      srgbRed: CGFloat(value >> 16) / 255, green: CGFloat(value >> 8 & 255) / 255, blue: CGFloat(value & 255) / 255,
+      alpha: 1)
+  }
+}
+
 /// A transparent picture of `size` pixels with what `draw` paints.
 func drawnLayer(_ size: CGSize, _ draw: (CGContext) -> Void) throws -> CGImage {
   guard
@@ -278,8 +304,8 @@ func drawnLayer(_ size: CGSize, _ draw: (CGContext) -> Void) throws -> CGImage {
 }
 
 extension VideoBoundMarks {
-  /// Annotations bound to an element, from the JSON. Their look comes from the editable document when the
-  /// draft still has it; the JSON does not carry it.
+  /// Annotations bound to an element, from the JSON. The rest of their look comes from the editable document when the
+  /// draft still has it; the JSON carries only the color.
   init?(_ file: VideoAnnotations, track: VideoElementSidecar?, poster: URL) {
     let styles = annotationMarks(poster)
     self.track = track
@@ -291,6 +317,7 @@ extension VideoBoundMarks {
         ?? Mark(
           tool: .element, points: [], color: .systemRed, width: 4, text: "", bold: false, italic: false,
           underline: false, fontSize: 28)
+      if let color = item.color.flatMap(NSColor.init(hex:)) { mark.color = color }
       mark.element = ElementInfo(
         number: item.number ?? 0, selector: element.selector, tag: "", name: "", text: "", key: key)
       let y = CGFloat(file.video.height - item.rect[1])
@@ -329,6 +356,8 @@ struct VideoLayer {
     guard let files = try VideoLayerFiles.read(poster: poster) else { return nil }
     self.init(files, poster: poster)
   }
+  /// The MP4 next to the layer does not have what the player shows.
+  var hasAnnotations: Bool { overlay != nil || annotations?.annotations.isEmpty == false }
   /// Safe off the main thread.
   func draw(in context: CGContext, size: CGSize, at ms: Double) {
     if let overlay { context.draw(overlay, in: CGRect(origin: .zero, size: size)) }

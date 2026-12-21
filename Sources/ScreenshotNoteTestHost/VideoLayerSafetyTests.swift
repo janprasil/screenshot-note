@@ -322,6 +322,11 @@ import AppKit
       && read.map { $0.accessibilityFrameInParentSpace() }
         == [NSRect(x: 0, y: 100, width: 160, height: 100), NSRect(x: 160, y: 0, width: 160, height: 100)],
     "VoiceOver: \(read.map { ($0.accessibilityLabel() ?? "", $0.accessibilityFrameInParentSpace()) })")
+  // The sentence that the MP4 has no annotations; an older burned video has no layer at all (videoAnnotationTests).
+  let none = VideoAnnotations(video: .init(width: 640, height: 400, durationMs: 1), annotations: [])
+  expect(
+    VideoLayer(overlay: picture).hasAnnotations && !VideoLayer(overlay: nil, annotations: none).hasAnnotations,
+    "only a layer with annotations has the sentence")
   let dialog = AnnotatedVideoDialog()
   let running = AnnotatedVideoDialog.Export()
   var asked = 0

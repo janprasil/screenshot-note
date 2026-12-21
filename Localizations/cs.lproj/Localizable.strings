@@ -65,6 +65,7 @@
 "annotations.video.cleanRecordingDamaged" = "Nahrávka bez anotací je poškozená nebo neodpovídá tomuto videu. Nic se nezměnilo.";
 "annotations.video.continueExport" = "Pokračovat v exportu";
 "annotations.video.exportEllipsis" = "Exportovat s anotacemi…";
+"annotations.video.fileWithoutAnnotations" = "Samotný soubor MP4 anotace neobsahuje.";
 "annotations.video.layerUnreadable" = "Anotace videa nejde přečíst (%@). Soubor zůstal beze změny.";
 "annotations.video.notAddAnnotationsVideo" = "Anotace se do videa nepodařilo vložit.";
 "annotations.video.playPauseVideo" = "Přehrát nebo pozastavit video";

@@ -380,7 +380,9 @@ final class AnnotatedVideoDialog: ModalDialog {
     root.addSubview(
       designLabel(
         L("annotations.video.video"), NSRect(x: 20, y: h - 47, width: w - 40, height: 32), size: 17, weight: .semibold))
-    let area = NSRect(x: 16, y: 65, width: w - 32, height: h - 131)
+    // Room under the buttons for the sentence about the MP4.
+    let foot: CGFloat = layer.hasAnnotations ? 14 : 0
+    let area = NSRect(x: 16, y: 65 + foot, width: w - 32, height: h - 131 - foot)
     let factor = min(area.width / video.width, area.height / video.height)
     let picture = NSSize(width: video.width * factor, height: video.height * factor)
     let player = VideoAnnotationPlayer(source: videoSidecars(poster)[0], durationMs: info.durationMs)
@@ -394,24 +396,32 @@ final class AnnotatedVideoDialog: ModalDialog {
       root.addSubview(view)
     }
     let close = styledButton(
-      L("common.close"), role: .quiet, frame: NSRect(x: 20, y: 18, width: 100, height: 34), target: self,
+      L("common.close"), role: .quiet, frame: NSRect(x: 20, y: 18 + foot, width: 100, height: 34), target: self,
       action: #selector(cancel))
     close.keyEquivalent = "\u{1b}"
     root.addSubview(close)
-    player.playButton.frame = NSRect(x: 132, y: 18, width: 36, height: 34)
+    player.playButton.frame = NSRect(x: 132, y: 18 + foot, width: 36, height: 34)
     root.addSubview(player.playButton)
-    player.timeline.frame = NSRect(x: 178, y: 24, width: max(40, w - 480), height: 22)
+    player.timeline.frame = NSRect(x: 178, y: 24 + foot, width: max(40, w - 480), height: 22)
     root.addSubview(player.timeline)
     progress.style = .spinning
     progress.controlSize = .small
     progress.isDisplayedWhenStopped = false
-    progress.frame = NSRect(x: w - 290, y: 27, width: 16, height: 16)
+    progress.frame = NSRect(x: w - 290, y: 27 + foot, width: 16, height: 16)
     progress.setAccessibilityLabel(L("annotations.addingAnnotationsVideoEllipsis"))
     root.addSubview(progress)
     exportButton = styledButton(
-      L("annotations.video.exportEllipsis"), role: .primary, frame: NSRect(x: w - 260, y: 18, width: 240, height: 34),
+      L("annotations.video.exportEllipsis"), role: .primary,
+      frame: NSRect(x: w - 260, y: 18 + foot, width: 240, height: 34),
       target: self, action: #selector(exportOrStop))
     root.addSubview(exportButton)
+    if layer.hasAnnotations {
+      let note = designLabel(
+        L("annotations.video.fileWithoutAnnotations"), NSRect(x: 20, y: 9, width: w - 40, height: 16), size: 11,
+        color: .secondaryLabelColor)
+      note.alignment = .right
+      root.addSubview(note)
+    }
     presentScreenshotPanel(window)
     _ = runModal(export: "annotated-video")
   }

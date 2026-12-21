@@ -11,8 +11,11 @@ enum CLIChannel {
   static let requestLimit = 64 << 10
   static let replyLimit = 4 << 20
 
+  /// Nil when the request would not fit one frame; the server would drop it without an answer.
   static func request(_ arguments: [String]) -> Data? {
-    try? JSONSerialization.data(withJSONObject: ["type": "cli", "v": 1, "args": arguments])
+    (try? JSONSerialization.data(withJSONObject: ["type": "cli", "v": 1, "args": arguments])).flatMap {
+      $0.count <= requestLimit ? $0 : nil
+    }
   }
   /// Arguments of a valid request; anything else (other keys, other version, non-strings) is nil.
   static func arguments(_ data: Data) -> [String]? {
@@ -22,9 +25,11 @@ enum CLIChannel {
     else { return nil }
     return arguments
   }
-  static func foldersJSON(_ folders: [AppFolder]) -> Data {
-    (try? JSONSerialization.data(
-      withJSONObject: folders.map { ["id": $0.id, "name": $0.name] }, options: [.sortedKeys])) ?? Data("[]".utf8)
+  static func folderList(_ folders: [AppFolder]) -> [[String: String]] {
+    folders.map { ["id": $0.id, "name": $0.name] }
+  }
+  static func foldersJSON(_ folders: [AppFolder]) throws -> Data {
+    try JSONSerialization.data(withJSONObject: folderList(folders), options: [.sortedKeys])
   }
 }
 
@@ -38,8 +43,13 @@ final class CLIServer: @unchecked Sendable {
   private var clients = 0
   private var inode: ino_t?
 
-  init(path: String = CLIChannel.socketPath, handle: @escaping @Sendable ([String]) async -> [String: Any]) {
+  let requestTimeout: TimeInterval
+  init(
+    path: String = CLIChannel.socketPath, requestTimeout: TimeInterval = 5,
+    handle: @escaping @Sendable ([String]) async -> [String: Any]
+  ) {
     self.path = path
+    self.requestTimeout = requestTimeout
     self.handle = handle
   }
 
@@ -61,10 +71,9 @@ final class CLIServer: @unchecked Sendable {
     let fd = socket(AF_UNIX, SOCK_STREAM, 0)
     guard fd >= 0 else { throw CLIServerError("socket: \(String(cString: strerror(errno)))") }
     // The directory is 0700, so nobody else reaches the socket before chmod.
-    let bound = BridgeWire.withAddress(path, { bind(fd, $0, $1) }) == 0
-    chmod(path, 0o600)
-    guard bound, listen(fd, 8) == 0 else {
-      let reason = String(cString: strerror(errno))
+    let bound = BridgeWire.withAddress(path, { bind(fd, $0, $1) })
+    guard bound == 0, chmod(path, 0o600) == 0, listen(fd, 8) == 0 else {
+      let reason = bound == nil ? "path too long" : String(cString: strerror(errno))
       close(fd)
       unlink(path)
       throw CLIServerError("bind \(path): \(reason)")
@@ -97,6 +106,11 @@ final class CLIServer: @unchecked Sendable {
       let fd = Darwin.accept(listenFD, nil, nil)
       if fd < 0 {
         if errno == EINTR { continue }
+        // Out of descriptors: the connection stays queued and the source would fire again at once; wait a second.
+        if errno != EAGAIN && errno != EWOULDBLOCK, let source = lock.withLock({ listener }) {
+          source.suspend()
+          DispatchQueue.global().asyncAfter(deadline: .now() + 1) { source.resume() }
+        }
         return
       }
       _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) & ~O_NONBLOCK)
@@ -122,16 +136,20 @@ final class CLIServer: @unchecked Sendable {
   }
 
   private func serve(_ fd: Int32) {
-    // A client that connects and sends nothing does not hold a slot.
-    var limit = timeval(tv_sec: 5, tv_usec: 0)
-    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &limit, socklen_t(MemoryLayout<timeval>.size))
-    guard case .message(let data) = BridgeWire.readFrame(fd, limit: CLIChannel.requestLimit) else { return }
+    // A client that does not send the whole request in time (nothing, or a byte at a time) does not hold a slot.
+    // The flag keeps a deadline that fires right after the read from cutting off the answer.
+    let state = NSLock()
+    var received = false
+    let deadline = DispatchWorkItem { state.withLock { if !received { shutdown(fd, SHUT_RDWR) } } }
+    DispatchQueue.global().asyncAfter(deadline: .now() + requestTimeout, execute: deadline)
+    let frame = BridgeWire.readFrame(fd, limit: CLIChannel.requestLimit)
+    state.withLock { received = true }
+    deadline.cancel()
+    guard case .message(let data) = frame else { return }
     guard let arguments = CLIChannel.arguments(data) else {
-      reply(fd, ["result": CLICommand.Outcome.invalid.rawValue])
+      Self.reply(fd, ["result": CLICommand.Outcome.invalid.rawValue])
       return
     }
-    limit = timeval(tv_sec: 0, tv_usec: 0)
-    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &limit, socklen_t(MemoryLayout<timeval>.size))
     let done = DispatchSemaphore(value: 0)
     let handle = handle
     let task = Task {
@@ -152,11 +170,9 @@ final class CLIServer: @unchecked Sendable {
     done.wait()
   }
 
-  private func reply(_ fd: Int32, _ object: [String: Any]) { Self.reply(fd, object) }
   private static func reply(_ fd: Int32, _ object: [String: Any]) {
     guard let data = try? JSONSerialization.data(withJSONObject: object) else { return }
-    let frame = BridgeWire.frame(data)
-    _ = frame.withUnsafeBytes { write(fd, $0.baseAddress, frame.count) }
+    _ = BridgeWire.writeAll(fd, BridgeWire.frame(data))
   }
 }
 
@@ -187,9 +203,8 @@ enum CLIClient {
           : "the running \(AppEnvironment.current.appName) does not accept commands; quit and reopen it")
     }
     defer { close(fd) }
-    guard let request = CLIChannel.request(arguments) else { return fail(.invalid, nil) }
-    let frame = BridgeWire.frame(request)
-    guard frame.withUnsafeBytes({ write(fd, $0.baseAddress, frame.count) }) == frame.count,
+    guard let request = CLIChannel.request(arguments) else { return fail(.invalid, "the arguments are too long") }
+    guard BridgeWire.writeAll(fd, BridgeWire.frame(request)),
       case .message(let data) = BridgeWire.readFrame(fd, limit: CLIChannel.replyLimit),
       let reply = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
       let outcome = (reply["result"] as? String).flatMap(CLICommand.Outcome.init(rawValue:))
@@ -211,11 +226,10 @@ enum CLIClient {
     // Missing file: the app never ran (or has no folders yet).
     let saved = (try? Data(contentsOf: CLIChannel.foldersFile)) ?? Data("[]".utf8)
     let folders = (try? JSONSerialization.jsonObject(with: saved)) as? [[String: String]] ?? []
-    FileHandle.standardOutput.write(
-      CLIChannel.foldersJSON(
-        folders.compactMap { item in
-          item["id"].flatMap { id in item["name"].map { AppFolder(id: id, name: $0) } }
-        }) + Data("\n".utf8))
+    let valid = folders.compactMap { item in
+      item["id"].flatMap { id in item["name"].map { AppFolder(id: id, name: $0) } }
+    }
+    FileHandle.standardOutput.write(((try? CLIChannel.foldersJSON(valid)) ?? Data("[]".utf8)) + Data("\n".utf8))
     return 0
   }
 
@@ -236,43 +250,5 @@ enum CLIClient {
       done.signal()
     }
     return done.wait(timeout: .now() + 20) == .success && started
-  }
-}
-
-extension AppDelegate {
-  static let cliServer = CLIServer { arguments in await AppDelegate.performCLI(arguments) }
-
-  /// Runs a CLI request through the same AppActions as Shortcuts; arguments are parsed again here, not trusted.
-  static func performCLI(_ arguments: [String]) async -> [String: Any] {
-    guard case .command(let command) = CLICommand.parse(arguments) else {
-      return ["result": CLICommand.Outcome.invalid.rawValue]
-    }
-    do {
-      switch command {
-      case .listFolders:
-        let folders = await MainActor.run { () -> [AppFolder] in
-          saveCLIFolders()
-          return AppActions.folders
-        }
-        return ["result": CLICommand.Outcome.ok.rawValue, "folders": folders.map { ["id": $0.id, "name": $0.name] }]
-      case .capture(let full, let request): try await AppActions.capture(full: full, request: request)
-      case .record(let request, let seconds, let immediate):
-        try await AppActions.record(request: request, maxSeconds: seconds, immediate: immediate)
-      }
-      return ["result": CLICommand.Outcome.ok.rawValue]
-    } catch let failure as AppActions.Failure {
-      return ["result": await CLICommand.Outcome(failure).rawValue]
-    } catch is CancellationError {
-      return ["result": CLICommand.Outcome.cancelled.rawValue]
-    } catch {
-      return ["result": CLICommand.Outcome.failed.rawValue]
-    }
-  }
-
-  /// Folder list for `--list-folders` while the app is not running; a stale list is fine, the app checks the folder.
-  @MainActor static func saveCLIFolders() {
-    bestEffort("CLI folder list") {
-      try CLIChannel.foldersJSON(AppActions.folders).write(to: CLIChannel.foldersFile, options: .atomic)
-    }
   }
 }

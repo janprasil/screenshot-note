@@ -52,6 +52,8 @@ Each environment has its own socket, so a local, staging and production build in
 
 `open -a "Screenshot Note" --args --capture …` still works when the app is not running: LaunchServices starts it with the arguments and it runs the action itself. A running app ignores `--args` from `open`; call the binary instead.
 
+Changes against older versions: a second launch with no CLI action still captures an area, but the launching process now waits until the selection ends; `--fullscreen` without `--capture` and any unknown argument now exit with 64 instead of capturing.
+
 To tell whether an installed app has the CLI, read `CFBundleShortVersionString` from its `Info.plist`; never run it to find out (older versions treat any second launch as an area capture).
 
 ## Security

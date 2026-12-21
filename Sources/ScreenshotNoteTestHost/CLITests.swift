@@ -64,6 +64,9 @@ func cliTests() {
     assert(CLIChannel.arguments(Data(bad.utf8)) == nil, bad)
   }
 
+  // Trimmed text within limits but a raw request over the frame limit is refused before sending, not left unanswered.
+  assert(CLIChannel.request(["--capture", "--note", String(repeating: " ", count: 70_000) + "x"]) == nil)
+
   let directory = fm.temporaryDirectory.appendingPathComponent("sn-cli-" + UUID().uuidString.prefix(8))
   defer { try? fm.removeItem(at: directory) }
   let path = directory.appendingPathComponent("cli.sock").path
@@ -110,6 +113,22 @@ func cliTests() {
   } else {
     assertionFailure("connect failed")
   }
+  // A client that sends its request a byte at a time does not hold a slot past the request deadline.
+  let slow = CLIServer(path: directory.appendingPathComponent("slow.sock").path, requestTimeout: 0.5) { _ in [:] }
+  do { try slow.start() } catch { fatalError("CLI server: \(error)") }
+  if let fd = BridgeWire.connect(slow.path) {
+    let started = Date()
+    // Announces 100 bytes, then sends them one by one.
+    var closed = write(fd, [UInt8(100), 0, 0, 0], 4) != 4
+    var space = UInt8(0x20)
+    while !closed && Date().timeIntervalSince(started) < 3 {
+      closed = write(fd, &space, 1) < 0
+      Thread.sleep(forTimeInterval: 0.2)
+    }
+    assert(closed && Date().timeIntervalSince(started) < 1.5, "slow client kept the connection")
+    close(fd)
+  }
+  slow.stop()
   // Still serving after all of the above.
   assert(exchange(CLIChannel.request(["--list-folders"])!)?["result"] as? String == "ok")
   server.stop()

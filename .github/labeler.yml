@@ -10,6 +10,10 @@ kritická zóna:
           - Sources/ScreenshotNoteKit/BrowserBridge/**
           - Sources/ScreenshotNoteBridge/**
           - Sources/BridgeWire/**
+          # Command line channel: a local socket that runs captures, like native messaging.
+          - Sources/ScreenshotNoteKit/App/CLIChannel.swift
+          - Sources/ScreenshotNoteKit/App/AppDelegate+CLI.swift
+          - Sources/ScreenshotNoteKit/App/CommandLineInterface.swift
           # Release, signing, updates and CI.
           - .github/**
           - build.sh

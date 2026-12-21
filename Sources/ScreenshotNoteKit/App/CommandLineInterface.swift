@@ -1,3 +1,4 @@
+import BridgeWire
 import Foundation
 
 /// Command-line actions (`--capture`, `--record`, `--list-folders`) for Raycast and scripts; docs/CLI.md describes them.
@@ -16,6 +17,14 @@ public enum CLICommand: Equatable {
 
   /// Developer and build switches that keep their old meaning; they cannot be combined with a CLI action.
   static let legacySwitches: Set<String> = ["--onboarding", "--preview-test", "--language-check"]
+  /// Each action with the options it accepts; the only list of CLI options.
+  static let actions: [String: Set<String>] = [
+    "--capture": ["--fullscreen", "--folder", "--title", "--note", "--save-now"],
+    "--record": ["--seconds", "--immediate", "--folder", "--title", "--note", "--save-now"],
+    "--list-folders": [],
+  ]
+  static let takingValue: Set<String> = ["--folder", "--title", "--note", "--seconds"]
+  static let known = actions.values.reduce(Set(actions.keys)) { $0.union($1) }
 
   /// `arguments` without argv[0]. Unknown, repeated or misplaced options are invalid, never ignored.
   public static func parse(_ arguments: [String]) -> Parsed {
@@ -45,13 +54,8 @@ public enum CLICommand: Equatable {
         if index + 1 < arguments.count, !arguments[index + 1].hasPrefix("-") { index += 1 }
         continue
       }
-      let takesValue = ["--folder", "--title", "--note", "--seconds"].contains(argument)
-      guard
-        takesValue
-          || [
-            "--capture", "--record", "--list-folders", "--fullscreen", "--immediate", "--save-now",
-          ].contains(argument)
-      else { return .invalid("unknown argument: \(argument)") }
+      guard known.contains(argument) else { return .invalid("unknown argument: \(argument)") }
+      let takesValue = takingValue.contains(argument)
       guard options[argument] == nil else { return .invalid("\(argument) given more than once") }
       if takesValue {
         guard let text = value() else { return .invalid("\(argument) needs a value") }
@@ -60,18 +64,13 @@ public enum CLICommand: Equatable {
         options[argument] = .some(nil)
       }
     }
-    let actions = ["--capture", "--record", "--list-folders"].filter { options[$0] != nil }
-    guard let action = actions.first else {
+    let chosen = actions.keys.sorted().filter { options[$0] != nil }
+    guard let action = chosen.first else {
       return options.isEmpty ? .none : .invalid("\(options.keys.sorted()[0]) needs --capture or --record")
     }
-    if actions.count > 1 { return .invalid("use only one of --capture, --record and --list-folders") }
+    if chosen.count > 1 { return .invalid("use only one of --capture, --record and --list-folders") }
     if legacy { return .invalid("\(action) cannot be combined with developer switches") }
-    let allowed: Set<String> =
-      switch action {
-      case "--capture": ["--capture", "--fullscreen", "--folder", "--title", "--note", "--save-now"]
-      case "--record": ["--record", "--seconds", "--immediate", "--folder", "--title", "--note", "--save-now"]
-      default: ["--list-folders"]
-      }
+    let allowed = actions[action, default: []].union([action])
     if let extra = options.keys.sorted().first(where: { !allowed.contains($0) }) {
       return .invalid("\(extra) cannot be used with \(action)")
     }
@@ -116,11 +115,11 @@ public enum CLICommand: Equatable {
       case .ok: nil
       case .failed: "the screenshot or recording failed"
       case .cancelled: "cancelled"
-      case .busy: "Screenshot Note is already capturing, recording or choosing a session"
+      case .busy: "\(AppEnvironment.current.appName) is already capturing, recording or choosing a session"
       case .unknownFolder: "the folder no longer exists"
-      case .notReady: "Screenshot Note is still starting, try again"
+      case .notReady: "\(AppEnvironment.current.appName) is still starting, try again"
       case .invalid: "invalid request"
-      case .unavailable: "Screenshot Note is not available"
+      case .unavailable: "\(AppEnvironment.current.appName) is not available"
       }
     }
     @MainActor init(_ failure: AppActions.Failure) {

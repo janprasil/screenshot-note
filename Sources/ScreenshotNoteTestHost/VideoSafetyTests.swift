@@ -795,8 +795,10 @@ import AppKit
     expect(boxes.contains("moov") && !boxes.contains("moof"), "no fragments in a finished file: \(boxes)")
   }
   // The encoder of the cloud version is busy when the last change comes.
-  let encoder = try CloudVideoEncoder(output: output("busy.mp4"), width: 3840, height: 2160, realTime: true)
-  let dark = pixelBuffer(width: 3840, height: 2160, luma: 40)
+  // The source has the size of the output: on a virtual Mac scaling runs on the CPU and is slower than the encoder,
+  // which then never gets busy.
+  let encoder = try CloudVideoEncoder(output: output("busy.mp4"), width: 1920, height: 1080, realTime: true)
+  let dark = pixelBuffer(width: 1920, height: 1080, luma: 40)
   var count = 0
   while try encoder.isReady(), count < 900 {
     try encoder.append(dark, at: CMTime(value: CMTimeValue(count), timescale: 30))
@@ -804,7 +806,7 @@ import AppKit
   }
   expect(count < 900, "the encoder gets busy")
   try encoder.append(
-    pixelBuffer(width: 3840, height: 2160, luma: 220), at: CMTime(value: CMTimeValue(count), timescale: 30))
+    pixelBuffer(width: 1920, height: 1080, luma: 220), at: CMTime(value: CMTimeValue(count), timescale: 30))
   try await encoder.finish(at: CMTime(value: CMTimeValue(count + 1), timescale: 30))
   let reader = AVAssetImageGenerator(asset: AVURLAsset(url: output("busy.mp4")))
   reader.requestedTimeToleranceBefore = .zero

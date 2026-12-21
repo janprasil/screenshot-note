@@ -113,11 +113,13 @@ func captureTarget(windows: [[String: Any]], pid: pid_t, screens: [CGRect] = dis
 /// Window match tolerance in points, same as in the extension (the extension's docs/fixtures/contract.json).
 let bridgeWindowTolerance: CGFloat = 8
 /// The bundle comes from the window with the given bounds (tolerance `bridgeWindowTolerance`, the page zoom rescales the geometry).
+/// A context bundle has the geometry in `page`, an element track (ADR 0007) in its first frame.
 func bundleMatches(_ data: Data, bounds: [String: CGFloat]?) -> Bool {
   guard let bounds else { return true }
   guard let x = bounds["x"], let y = bounds["y"], let width = bounds["width"], let height = bounds["height"], width > 0,
     let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-    let geometry = (object["page"] as? [String: Any])?["geometry"] as? [String: Any]
+    let geometry = ((object["page"] as? [String: Any]) ?? (object["frames"] as? [[String: Any]])?.first)?["geometry"]
+      as? [String: Any]
   else { return false }
   func value(_ key: String) -> CGFloat? { (geometry[key] as? NSNumber).map { CGFloat($0.doubleValue) } }
   guard let left = value("screenX"), let top = value("screenY"), let outerWidth = value("outerWidth"),

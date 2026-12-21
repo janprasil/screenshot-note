@@ -386,11 +386,12 @@ final class BrowserBridge: @unchecked Sendable {
     defer { lock.unlock() }
     return recordings.removeValue(forKey: id) ?? []
   }
-  /// Stops the element track and returns the track JSON of the first `record.result`, or nil (error, timeout, disconnect).
-  func stopRecord(_ id: String, timeout: TimeInterval = 2) async -> Data? {
+  /// Stops the element track and returns the track JSON of the first accepted `record.result`, or nil (error, timeout,
+  /// disconnect). `accept` refuses a track from another window, as for `request`.
+  func stopRecord(_ id: String, timeout: TimeInterval = 2, accept: ((Data) -> Bool)? = nil) async -> Data? {
     let clients = takeRecording(id)
     guard !clients.isEmpty else { return nil }
-    return await ask(["type": "record.stop"], timeout: timeout, id: id, only: clients)
+    return await ask(["type": "record.stop"], timeout: timeout, id: id, only: clients, accept: accept)
   }
 
   // Self-test only.

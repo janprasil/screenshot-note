@@ -321,16 +321,22 @@ func browserBridgeTests() async throws {
   let poster = CGContext(
     data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!.makeImage()!
-  // A browser window whose page (record-result.json: 1000 × 700 CSS px, devicePixelRatio 2) fits the window at its zoom.
+  // The browser window of record-result.json (screenX 100, screenY 50, outer 1000 × 800 CSS px) at its page zoom.
   let pageZoom = 2 / (browserDisplayScale(CGRect(x: screen.minX, y: screen.minY, width: 10, height: 10)) ?? 2)
-  let page = BrowserWindow(
-    pid: 0,
-    target: [
-      "windowBounds": [
-        "x": screen.minX, "y": screen.minY, "width": 1000 * pageZoom, "height": 700 * pageZoom + 80,
-      ] as [String: CGFloat]
-    ])
-  for (destination, keeps) in [(folder, true), (other, false)] {
+  func browserWindow(x: CGFloat) -> BrowserWindow {
+    BrowserWindow(
+      pid: 0,
+      target: [
+        "windowBounds": [
+          "x": x * pageZoom, "y": 50 * pageZoom, "width": 1000 * pageZoom, "height": 800 * pageZoom,
+        ] as [String: CGFloat]
+      ])
+  }
+  // The track of another browser window (a second browser or profile answering first) is not taken, like capture.result.
+  for (destination, page, keeps) in [
+    (folder, browserWindow(x: 100), true), (other, browserWindow(x: 100), false),
+    (folder, browserWindow(x: 400), false),
+  ] {
     guard let track = VideoElementRecording.start(folder: folder, browser: page, target: .region, bridge: server)
     else { throw BrowserBridgeError(message: "track not started") }
     reply = await blocking { fakeOutput.next() }

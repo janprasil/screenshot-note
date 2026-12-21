@@ -61,9 +61,11 @@ struct VideoElementSidecar {
     let file = try JSONDecoder().decode(File.self, from: data)
     try require(file.format == "screenshot-note-elements" && file.version == 1, "format")
     let video = file.video
-    try require((1...8192).contains(video.width) && (1...8192).contains(video.height), "video size")
-    try require((1...600_000).contains(video.durationMs), "duration")
-    try require((16...1000).contains(file.intervalMs), "interval")
+    try require(
+      VideoElementLimits.videoSize.contains(video.width) && VideoElementLimits.videoSize.contains(video.height),
+      "video size")
+    try require(VideoElementLimits.durationMs.contains(video.durationMs), "duration")
+    try require(VideoElementLimits.intervalMs.contains(file.intervalMs), "interval")
     try require(
       file.elements.count <= VideoElementLimits.elements && file.frames.count <= VideoElementLimits.frames, "count")
     for (key, element) in file.elements {

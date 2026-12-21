@@ -8,6 +8,8 @@ import BridgeWire
 enum VideoElementLimits {
   static let bytes = 8 << 20, elements = 5_000, frames = 4_000
   static let selector = 1_000, tag = 40, text = 200
+  /// Video width and height in pixels, duration in ms, sampling interval in ms.
+  static let videoSize = 1...8192, durationMs = 1...600_000, intervalMs = 16...1000
   /// Element key (`e1`…), also in the `sn:track` marker.
   static let key = "e[1-9][0-9]{0,5}"
   static func isKey(_ value: String) -> Bool { value.range(of: "^\(key)$", options: .regularExpression) != nil }
@@ -45,10 +47,11 @@ private func keyNumber(_ key: String) -> Int { Int(key.dropFirst()) ?? 0 }
 /// Over the frame or element limit it is trimmed: later frames and new elements are left out.
 func videoElementSidecar(track: [String: Any], recording: VideoElementRecordingInfo) -> [String: Any]? {
   guard track["format"] as? String == "screenshot-note-track", integer(track["version"]) == 1,
-    let interval = integer(track["intervalMs"]), (16...1000).contains(interval),
+    let interval = integer(track["intervalMs"]), VideoElementLimits.intervalMs.contains(interval),
     let catalog = track["elements"] as? [String: Any],
-    let rawFrames = track["frames"] as? [[String: Any]], (1...8192).contains(recording.width),
-    (1...8192).contains(recording.height), (1...600_000).contains(recording.durationMs), recording.region.width > 0,
+    let rawFrames = track["frames"] as? [[String: Any]], VideoElementLimits.videoSize.contains(recording.width),
+    VideoElementLimits.videoSize.contains(recording.height),
+    VideoElementLimits.durationMs.contains(recording.durationMs), recording.region.width > 0,
     recording.region.height > 0, recording.browserScale > 0
   else { return nil }
   // Descriptions cut to the sidecar limits; an element without a selector or tag is left out with its rects.
@@ -261,12 +264,17 @@ final class VideoElementRecording: @unchecked Sendable {
   /// `folder` is where the recording goes, asked after the wait: the folder may have changed meanwhile, and the sidecar
   /// is kept only for the folder whose policy started the track and still includes elements.
   func finish(_ result: RecordingResult, folder: @escaping () -> Topic?, completion: @escaping (Data?) -> Void) {
-    let info = recordingInfo(result, windows: stopFollowing())
+    let windows = stopFollowing()
+    let info = recordingInfo(result, windows: windows)
     let bridge = bridge
     let id = id
     let started = folderID
+    // Only the track of the window from record.start counts; another browser or profile may answer first.
+    let bounds = windows.first.map {
+      ["x": $0.rect.minX, "y": $0.rect.minY, "width": $0.rect.width, "height": $0.rect.height]
+    }
     Task.detached {
-      let track = await bridge.stopRecord(id, timeout: 2)
+      let track = await bridge.stopRecord(id, timeout: 2, accept: { bundleMatches($0, bounds: bounds) })
       let data = track.flatMap { track in info.flatMap { videoElementSidecarData(track: track, recording: $0) } }
       DispatchQueue.main.async {
         let target = folder()

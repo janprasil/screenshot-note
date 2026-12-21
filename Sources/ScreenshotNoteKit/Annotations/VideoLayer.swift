@@ -266,7 +266,8 @@ struct VideoLayerFiles: Equatable {
       guard let image = NSBitmapImageRep(data: overlay)?.cgImage else { throw videoAnnotationFailure() }
       if image.width != target.width || image.height != target.height || overlay.count > CloudAttachment.frameLimit {
         // A picture that is still too large gets coarser until it fits.
-        result.overlay = try [1, 2, 4, 8, 16].lazy.map { step -> Data in
+        result.overlay = nil
+        for step in [1, 2, 4, 8, 16] where result.overlay == nil {
           func draw(_ image: CGImage, _ size: (width: Int, height: Int), _ quality: CGInterpolationQuality) throws
             -> CGImage
           {
@@ -281,8 +282,8 @@ struct VideoLayerFiles: Equatable {
           guard let png = NSBitmapImageRep(cgImage: picture).representation(using: .png, properties: [:]) else {
             throw videoAnnotationFailure()
           }
-          return png
-        }.first { $0.count <= CloudAttachment.frameLimit }
+          if png.count <= CloudAttachment.frameLimit { result.overlay = png }
+        }
         if result.overlay == nil { throw videoAnnotationFailure() }
       }
     }

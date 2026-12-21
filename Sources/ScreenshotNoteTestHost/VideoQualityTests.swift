@@ -215,7 +215,7 @@ func videoQualityFixture(_ name: String) throws -> Data {
   let whole = cloudElements(localSidecar, from: (3024, 1964), to: (1920, 1246), limits: .standard)!
   let lighter = cloudElements(
     localSidecar, from: (3024, 1964), to: (1920, 1246), limits: web(8000, bytes: whole.count - 1))
-  assert(lighter.map { $0.count < whole.count } != false)
+  assert(lighter.map { $0.count < whole.count } == true)
   let same = cloudElements(localSidecar, from: (1920, 1246), to: (1920, 1246))
   let tooBig = cloudElements(Data(count: CloudVideoLimits.old.elementsMaxBytes + 1), from: (10, 10), to: (10, 10))
   let hostile = cloudElements(

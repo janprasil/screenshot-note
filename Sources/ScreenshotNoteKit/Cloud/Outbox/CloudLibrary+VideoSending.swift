@@ -219,8 +219,9 @@ extension CloudLibrary {
     let keys = (job.pendingVideos ?? []).map { videoKey(directory, $0) }
     let reasons = keys.compactMap { refusedVideos[$0] }
     guard let reason = reasons.first, reasons.count == keys.count else { return }
+    // Also when parking fails: the next pass refuses them again and tries once more.
+    defer { for key in keys { refusedVideos[key] = nil } }
     try park(directory, job, reason: reason)
-    for key in keys { refusedVideos[key] = nil }
   }
   @MainActor private func stopVideos(_ directory: URL, _ job: CloudJob) throws {
     if job.holdsOriginals { return try park(directory, job, reason: Self.stoppedFailure.message) }

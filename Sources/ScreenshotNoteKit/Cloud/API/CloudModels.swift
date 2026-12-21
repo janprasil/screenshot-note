@@ -70,7 +70,8 @@ extension CloudVideoLimits {
     func number(_ key: String, _ range: ClosedRange<Int>) -> Int? {
       values[key]?.value.flatMap { range.contains($0) ? $0 : nil }
     }
-    // Lower bounds: at least what an old web takes; the upper ones keep a part in memory and a video on the disk.
+    // Lower bounds of size and length: at least what an old web takes; the upper ones keep a part in memory and a video
+    // on the disk.
     guard let bytes = number("max_bytes", Self.old.maxBytes...(4 << 30)),
       let part = number("part_bytes", (64 << 10)...(64 << 20)),
       let duration = number("max_duration_ms", Self.old.maxDurationMs...86_400_000),

@@ -69,12 +69,17 @@ extension CloudFolders {
     return limits
   }
   /// Downloads context attachments and checks size and hash; the result is screenshot index → kind → data.
-  @MainActor func contextAttachments(_ note: RemoteNote, topic: Topic, endpoint: CloudEndpoint, token: String)
-    async throws -> [Int: [String: Data]]
-  {
+  /// `record`, `shas`: what is on disk and the images now; a video whose original lies here is not downloaded.
+  @MainActor func contextAttachments(
+    _ note: RemoteNote, topic: Topic, endpoint: CloudEndpoint, token: String, record: SessionRecord? = nil,
+    base: URL? = nil, shas: [String] = []
+  ) async throws -> [Int: [String: Data]] {
     var result: [Int: [String: Data]] = [:]
     for image in note.images {
-      for item in image.attachments ?? [] {
+      let original =
+        record.flatMap { localOriginal($0, base: base, shas: shas, position: image.index - 1) } == true
+        || waitingOriginal(note.id, sha: shas.indices.contains(image.index - 1) ? shas[image.index - 1] : nil)
+      for item in image.attachments ?? [] where !original || item.kind == "context" || item.kind == "har" {
         guard isCurrent(topic, token: token) else { throw CloudFailure.invalid }
         // A missing or damaged attachment does not block downloading the session; a temporary error retries it later.
         let data: Data
@@ -201,6 +206,24 @@ extension CloudFolders {
       try fm.moveItem(at: copy, to: target)
     }
     return true
+  }
+  /// The original recording lies next to the same image as on the web; the web's version of it and everything bound to
+  /// it (key frames, positions, layer in its pixels) would only be downloaded and dropped.
+  func localOriginal(_ record: SessionRecord, base: URL?, shas: [String], position: Int) -> Bool {
+    guard let base, record.shas == shas, record.images.indices.contains(position) else { return false }
+    let assets = fileURL(record, "assets", base: base)
+    let video = assetVideoFiles(assets, record.images[position])[0]
+    return record.files["assets/" + video.lastPathComponent] == nil && fm.fileExists(atPath: video.path)
+      && fileHash(assets.appendingPathComponent(record.images[position])) == shas[position]
+  }
+  /// The original of an image is in the outbox, on its way next to the image (`placeOriginals`).
+  func waitingOriginal(_ id: UUID, sha: String?) -> Bool {
+    (outbox?.videoJobs() ?? []).contains { directory, job in
+      job.sessionID == id && job.originals == .keep
+        && job.manifest.images.contains {
+          $0.sha256 == sha && fm.fileExists(atPath: videoSidecars(jobVideo(directory, $0.index))[0].path)
+        }
+    }
   }
   /// A video the web does not have is rendered like a downloaded one while it lies next to its image.
   func addLocalVideos(_ record: SessionRecord, base: URL, to contexts: inout [Int: [String: Data]]) {

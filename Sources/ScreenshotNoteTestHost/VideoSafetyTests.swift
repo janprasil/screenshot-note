@@ -41,6 +41,8 @@ import AppKit
   var after: (_ method: String, _ path: String) -> (Int, String)? = { _, _ in nil }
   /// How many times /complete answers that the check still runs.
   var verifying = 0
+  /// Attachments the Mac downloaded, as "1/video".
+  var downloads: [String] = []
   /// Every request that changes something, as "PUT 1/video".
   var requests: [String] = []
   var media: [String: Any] = ["duration_ms": 1000, "width": 640, "height": 400]
@@ -314,7 +316,10 @@ import AppKit
     }
     if path.contains("/images/") { return images[id + "/" + parts[5]]! }
     if let corrupt, path.hasSuffix("/" + corrupt) { return Data([9]) }
-    if path.contains("/attachments/") { return attachments[id + "/" + parts[5] + "/" + parts[6]]!.0 }
+    if path.contains("/attachments/") {
+      downloads.append(parts[5] + "/" + parts[6])
+      return attachments[id + "/" + parts[5] + "/" + parts[6]]!.0
+    }
     let base = "/api/v1/sessions/" + id
     func files(_ index: Int) -> [[String: Any]] {
       attachments.filter { $0.key.hasPrefix(id + "/\(index)/") }.map { key, value in

@@ -185,7 +185,7 @@ import AppKit
     web.attachments[id + "/1/video"]?.0 == standard && web.sent(id).contains("1/frame-1")
       && web.library.pendingCount == 0
   }
-  for (status, code, repeats) in [(408, "request_timeout", 2), (409, "job_conflict", 1), (429, "rate_limited", 4)] {
+  for (status, code, repeats) in [(408, "timeout", 2), (409, "job_conflict", 1), (429, "rate_limited", 4)] {
     var left = repeats
     try await failing(
       "part-\(status)",
@@ -287,9 +287,73 @@ import AppKit
     let error = CloudTransport.message(.invalidVideo, status: 422)
     expect(!error.isEmpty && error != CloudTransport.message(.uploadIncomplete, status: 409), error)
   }
+  // The video on the web does not show the annotations: a layer it does not take is sent later or the user is told.
+  for (status, code, final) in [
+    (404, "proxy", false), (403, "device_forbidden", false), (400, "invalid_parameters", true),
+    (415, "invalid_parameters", true),
+  ] {
+    for synced in [true, false] {
+      let name = "layer-\(status)-\(synced)"
+      try await inCloud("error-" + name) { web in
+        var told = 0
+        web.library.onVideoStaysLocal = { _, _, reason in told += reason == nil ? 0 : 1 }
+        web.before = { _, path in path.hasSuffix("/overlay") ? (status, code) : nil }
+        try web.item("a.png", hevc, cloud: standard)
+        try layer(["Kept"]).write(to: videoLayer(web.shots.appendingPathComponent("a.png")))
+        let id = try await web.save(["a.png"], name, synced: synced)
+        for _ in 1...4 { await web.tick(after: 4000) }
+        if final {
+          expect(
+            web.library.pendingCount == 0 && web.sent(id).contains("1/video"),
+            "\(name): the web refused it: \(web.library.pendingCount) \(web.sent(id))")
+          expect(
+            synced ? told == 1 : web.parked(name) != nil,
+            "\(name): the user is told or the only copy is parked: \(told)")
+        } else {
+          expect(
+            web.library.pendingCount == 1 && web.library.parkedItems.isEmpty, "\(name): the layer waits for another try"
+          )
+          web.before = { _, _ in nil }
+          await web.tick(after: 40_000)
+          expect(done(web, id) && web.sent(id).contains("1/overlay"), "\(name): and goes later: \(web.sent(id))")
+        }
+      }
+    }
+  }
+  // Parked with a refused video while another one still waits: nothing stays blocked for Try Again.
+  try await inCloud("error-parked") { web in
+    web.before = { _, path in
+      path.hasSuffix("/complete")
+        ? path.contains("/1/video/") ? (422, "invalid_video") : (503, "service_unavailable") : nil
+    }
+    for name in ["a.png", "b.png"] { try web.item(name, hevc, cloud: standard) }
+    try await web.save(["a.png", "b.png"], "Both", synced: false)
+    await web.tick()
+    expect(web.library.refusedVideos.count == 1, "one is refused, the other one waits")
+    // Parked by another way, here directly, as stopping the sync of its folder does.
+    let (directory, job) = web.library.videoJobs()[0]
+    try web.library.park(directory, job, reason: "stopped")
+    expect(
+      web.parked("Both") != nil && web.library.refusedVideos.isEmpty,
+      "the refusal ends with the job: \(web.library.refusedVideos)")
+  }
   finish(
     "PASS: every error of an upload in parts ends as the contract says: repeated part, lost parts, a new upload, back-off or a video left on this Mac with a reason"
   )
+
+  // The Mac that made the recording does not download its cloud version.
+  for combined in [false, true] {
+    try await inCloud("own-\(combined)", combined: combined) { web in
+      try web.item("a.png", hevc, cloud: standard)
+      try layer(["Own"]).write(to: videoLayer(web.shots.appendingPathComponent("a.png")))
+      let id = try await web.save(["a.png"], "Own")
+      for _ in 1...2 { await web.store.refresh(web.c) }
+      web.manifests[id]?["comment"] = "Changed on the web"
+      for _ in 1...2 { await web.store.refresh(web.c) }
+      expect(done(web, id) && web.videos(web.target) == [hevc], "the original stays next to its image")
+      expect(web.downloads.isEmpty, "combined \(combined): nothing of its video is downloaded: \(web.downloads)")
+    }
+  }
 
   // Interrupted in every state: the next run of the app goes on with the same upload.
   for (state, count) in [("created", 0), ("parts", 2), ("complete", parts), ("bound", parts)] {

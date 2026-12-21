@@ -95,7 +95,9 @@ extension CloudFolders {
       let contexts: [Int: [String: Data]]
       do {
         data = try await images(note, topic: topic, endpoint: endpoint, token: token)
-        contexts = try await contextAttachments(note, topic: topic, endpoint: endpoint, token: token)
+        contexts = try await contextAttachments(
+          note, topic: topic, endpoint: endpoint, token: token, record: record, base: base,
+          shas: data.map(sessionFingerprint))
       } catch {
         guard isCurrent(topic, token: token), record?.note != nil || record == nil else { throw error }
         failure = failure ?? error

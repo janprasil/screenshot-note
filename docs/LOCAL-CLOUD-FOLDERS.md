@@ -205,6 +205,8 @@ in and its clean recording in `<poster>.frames/original/`; the next edit moves t
   as a cloud version with the annotations burned in, computed in the background like a missing one. A longer or larger
   video stays on this Mac with a message and the session goes with its poster. In a folder without a directory on this
   Mac saving is refused instead.
+- In a folder without a directory on this Mac a video the web took is kept only in its cloud version (up to 1920 px),
+  without a message, because no folder holds the original. One the web refuses, or whose layer it refuses, is parked.
 - Changed annotations of a video in the cloud go through a job of their own (`CloudLibrary+VideoLayers.swift`): the layer,
   the key frames and the caption are sent, the video is not, unless the web still has one with burned annotations. The
   poster on the web stays as it was. A web known to be older refuses the change and the draft stays.

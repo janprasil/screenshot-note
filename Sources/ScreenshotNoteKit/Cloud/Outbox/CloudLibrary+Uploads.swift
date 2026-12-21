@@ -497,7 +497,9 @@ extension CloudLibrary {
           method: "PUT", token: token, file: file,
           headers: headers)
       } catch let failure as CloudFailure
-        where OutboxPolicy.disposition(
+        // In the video lane the item may have moved meanwhile: it is looked up again.
+        where !(position != nil && failure.isConfirmedNotFound)
+        && OutboxPolicy.disposition(
           for: failure,
           operation: item.kind == "elements"
             ? .elements : ["overlay", "annotations"].contains(item.kind) ? .layer : .attachment) == .skip
@@ -546,6 +548,8 @@ extension CloudLibrary {
     try fm.moveItem(at: directory, to: target)
     writeParkedReason(reason, to: target)
     clearFailure("job:" + directory.lastPathComponent)
+    // Refusals of its videos end with it; Try Again brings it back under the same name.
+    refusedVideos = refusedVideos.filter { !$0.key.hasPrefix("video:\(directory.lastPathComponent):") }
     didChange?()
   }
   @MainActor func rebase(_ directory: URL, _ job: CloudJob, endpoint: CloudEndpoint, token: String) async throws {

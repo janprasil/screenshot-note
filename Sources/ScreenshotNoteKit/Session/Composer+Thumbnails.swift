@@ -37,9 +37,12 @@ extension Composer {
       thumbnails.addSubview(remove)
       let video = videoSidecars(root.appendingPathComponent(image))
       let info = fm.fileExists(atPath: video[0].path) ? readVideoInfo(video[1]) : nil
-      // With a video the context badge gets less room; playback always has 84 points.
+      // With a video the context badge gets less room; playback always has 84 points. An element sidecar without
+      // page context (the capture failed) gets the badge too: its menu is the only way to remove the sidecar.
       let context =
-        draft.contexts?[image] != nil ? contextBadge(image, index: i, maxWidth: info == nil ? 180 : 92) : nil
+        draft.contexts?[image] != nil
+          || fm.fileExists(atPath: videoElementsSidecar(root.appendingPathComponent(image)).path)
+        ? contextBadge(image, index: i, maxWidth: info == nil ? 180 : 92) : nil
       if let context { thumbnails.addSubview(context) }
       if let info {
         let x = CGFloat(i) * 238 + 8 + (context.map { $0.frame.width + 6 } ?? 0)
@@ -181,10 +184,18 @@ extension Composer {
   }
   /// Deletes the context files in the working folder; for a reopened session finish deletes them from assets/ too.
   func removeImageContext(_ image: String) {
-    dropImageContext(image)
+    if !dropImageContext(image) { showError(L("session.thumbnails.contextNotRemoved")) }
     reloadThumbnails()
   }
-  func dropImageContext(_ image: String) {
+  /// false when the element sidecar could not be deleted: it would still go out (export, upload), so the context stays.
+  @discardableResult func dropImageContext(_ image: String) -> Bool {
+    // The element sidecar of a video carries page selectors and texts; it goes with the context.
+    let elements = videoElementsSidecar(root.appendingPathComponent(image))
+    if fm.fileExists(atPath: elements.path),
+      !bestEffort("element sidecar removal", { try fm.removeItem(at: elements) })
+    {
+      return false
+    }
     // For an image from a saved session the draft remembers the original name, so the export deletes the files in assets/ too.
     if let original = draft.previous?.imported[image], draft.removedContexts?.contains(original) != true {
       draft.removedContexts = (draft.removedContexts ?? []) + [original]
@@ -192,12 +203,8 @@ extension Composer {
     draft.contexts?.removeValue(forKey: image)
     if draft.contexts?.isEmpty == true { draft.contexts = nil }
     contextSummaries[image] = nil
-    // The element sidecar of a video carries page selectors and texts; it goes with the context.
-    for url in contextSidecars(root.appendingPathComponent(image)) + [
-      videoElementsSidecar(root.appendingPathComponent(image))
-    ] {
-      try? fm.removeItem(at: url)
-    }
+    for url in contextSidecars(root.appendingPathComponent(image)) { try? fm.removeItem(at: url) }
+    return true
   }
   @objc func edit(_ sender: NSButton) {
     guard draft.images.indices.contains(sender.tag) else { return }

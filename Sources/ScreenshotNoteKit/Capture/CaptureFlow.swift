@@ -195,8 +195,13 @@ extension AppDelegate {
           draft.topic?.id == folder?.id ? files.map { (try? $0.write(besides: poster)) != nil } ?? false : false
         // The element sidecar too: it was made under the policy of `folder`; another target does not take it along.
         let foreign = draft.topic?.id != folder?.id ? videoElementsSidecar(poster) : nil
-        if let foreign { try? fm.removeItem(at: foreign) }
         let target = root.appendingPathComponent(poster.lastPathComponent)
+        // Left in holding it goes away with it (it is not moved below); next to a poster that stays put it would go out.
+        if let foreign, fm.fileExists(atPath: foreign.path),
+          !bestEffort("foreign element sidecar removal", { try fm.removeItem(at: foreign) }), target == poster
+        {
+          throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: foreign.path])
+        }
         if target != poster {
           do {
             for (source, side) in zip(

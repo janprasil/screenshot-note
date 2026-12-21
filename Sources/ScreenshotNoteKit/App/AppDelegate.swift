@@ -148,21 +148,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     recording.onFinish = { [weak self] result in self?.recordingFinished(result) }
     let errors = CommandLine.arguments.contains("--preview-test") ? [] : hotkeys.register()
     if !errors.isEmpty { DispatchQueue.main.async { showError(errors.joined(separator: "\n")) } }
-    DistributedNotificationCenter.default().addObserver(
-      self, selector: #selector(external(_:)), name: captureNotification, object: nil)
     settings.showGuide = { [weak self] in self?.onboarding.show(at: .welcome) }
     // First-launch guide (not in tests or automated runs with switches); --onboarding forces it.
     if showGuide { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.onboarding.show() } }
     if CommandLine.arguments.contains("--preview-test") {
       previewTest()
-    } else if CommandLine.arguments.contains("--capture") {
+    } else if case .command = CLICommand.parse(Array(CommandLine.arguments.dropFirst())) {
+      // Launched by LaunchServices with a CLI action (`open -a … --args --capture`); nobody waits for the result.
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-        self.capture(full: CommandLine.arguments.contains("--fullscreen"))
+        Task { _ = await Self.performCLI(Array(CommandLine.arguments.dropFirst())) }
       }
+    }
+    if !CommandLine.arguments.contains(where: { $0.hasSuffix("-test") }) {
+      do { try Self.cliServer.start() } catch { NSLog("CLI channel failed: %@", error.localizedDescription) }
+      Self.saveCLIFolders()
     }
     captureLinksReady()
   }
-  @objc func external(_ notification: Notification) { capture(full: notification.object as? String == "full") }
   lazy var onboarding: Onboarding = {
     let guide = Onboarding(hotkeys: hotkeys)
     guide.manageFolders = { [weak self] in self?.settings.topicSettings.show() }
@@ -236,6 +238,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
   }
   func applicationWillTerminate(_ notification: Notification) {
+    Self.cliServer.stop()
+    Self.saveCLIFolders()
     // The bridge also sends an offline hello after the app quits; this ends the session right away.
     BrowserBridge.shared.setSession(Self.browserSession, open: false)
     if LinkFeature.enabled {

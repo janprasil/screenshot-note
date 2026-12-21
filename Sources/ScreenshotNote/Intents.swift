@@ -60,7 +60,7 @@ struct CaptureFullScreenIntent: AppIntent {
   }
 }
 
-/// Recording lengths; the upper bound matches RecordingLimits.maxDuration.
+/// Recording lengths: must match RecordingLimits.lengths (shared with the CLI); AppActions.record refuses any other value.
 enum RecordingLength: Int, AppEnum {
   case s5 = 5
   case s10 = 10

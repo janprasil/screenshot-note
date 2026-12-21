@@ -104,6 +104,7 @@ if CommandLine.arguments.contains("--self-test") {
     try linkPairingWindowTests()
   }
   captureLinkTests()
+  cliTests()
   let interactiveUITests = CommandLine.arguments.contains("--interactive-ui-tests")
   _ = NSApplication.shared
   NSApp.setActivationPolicy(interactiveUITests ? .accessory : .prohibited)

@@ -7,13 +7,15 @@ import UniformTypeIdentifiers
 import VideoToolbox
 
 /// Video limits as decided in issue #32 (web #85 re-checks them).
-enum RecordingLimits {
+public enum RecordingLimits {
   static let fps: Int32 = 20
   static let maxSide = 1920
   // Average 1.75 Mbit/s, a 2 Mbit/s cap limits peaks; a video over 16 MiB is refused by the cloud with a message.
   static let bitrate = 1_750_000
   static let peakBytesPerSecond = 250_000
-  static let maxDuration: TimeInterval = 60
+  /// Lengths offered by Shortcuts (RecordingLength) and the CLI (--seconds); the longest is the hard limit.
+  public static let lengths = [5, 10, 15, 30, 45, 60]
+  static let maxDuration = TimeInterval(lengths.last!)
   static let maxFrames = 12
   static let countdowns = [3, 5, 10]
 }

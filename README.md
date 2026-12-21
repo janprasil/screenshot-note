@@ -22,6 +22,7 @@ Capture an area or your screen, annotate images, add a title and a comment, and 
 - Separate notes per session or a shared Markdown file.
 - Add screenshots to previously exported sessions, including sections of a shared note.
 - Light and dark appearance, fullscreen-aware panels, and optional launch at login.
+- Shortcuts actions and a command line (`--capture`, `--record`, `--list-folders`) for Raycast and scripts; see [docs/CLI.md](docs/CLI.md).
 
 ## Output
 
@@ -101,7 +102,7 @@ Each environment is a separate app that can run next to the others:
 | test (staging) | `cz.janprasil.screenshotnote.staging` | Screenshot Note (Staging) | orange **S** badge | `Screenshot Note (Staging)` | `cz.janprasil.screenshotnote.staging.bridge` |
 | local | `cz.janprasil.screenshotnote.local` | Screenshot Note (Local) | green **L** badge | `Screenshot Note (Local)` | `cz.janprasil.screenshotnote.local.bridge` |
 
-Default screenshot folders carry the environment too (`~/Documents/ScreenshotNote (Staging)/Default`). Settings (`UserDefaults`), Shortcuts actions, the running-instance check, the capture notification, paired iPhones and the bridge socket follow the bundle ID. The menu bar menu of staging and local builds starts with a STAGING / LOCAL row. The extension from the Chrome Web Store talks only to the production host; each host allows only the extension build of its environment: `npm run build` → `dist/` (Store ID), `npm run build:staging` → `dist-staging/`, `npm run build:local` → `dist-local/` in the extension repository, each with its own ID (`scripts/environments.mjs` there, `NativeHostRegistration.allowedOrigins(for:)` here), so all three can be loaded in Chrome side by side.
+Default screenshot folders carry the environment too (`~/Documents/ScreenshotNote (Staging)/Default`). Settings (`UserDefaults`), Shortcuts actions, the running-instance check, the CLI socket, paired iPhones and the bridge socket follow the bundle ID. The menu bar menu of staging and local builds starts with a STAGING / LOCAL row. The extension from the Chrome Web Store talks only to the production host; each host allows only the extension build of its environment: `npm run build` → `dist/` (Store ID), `npm run build:staging` → `dist-staging/`, `npm run build:local` → `dist-local/` in the extension repository, each with its own ID (`scripts/environments.mjs` there, `NativeHostRegistration.allowedOrigins(for:)` here), so all three can be loaded in Chrome side by side.
 
 Switching from a build made before environments were split: staging and local copies then used the production bundle ID and data. The new builds start without settings, drafts or paired iPhones; pair the iPhone again and delete the old copy (for example `Screenshot Note (test).app`). Production installs are unchanged.
 

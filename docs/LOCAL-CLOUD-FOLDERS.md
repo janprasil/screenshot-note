@@ -217,6 +217,6 @@ cloud, the recorder makes an H.264 cloud version (up to 1920 px, 30 fps) from th
 - When the writer fails while recording (full disk), the recording stops with a message and the cloud version, or the
   original up to its last ten-second fragment, becomes the item.
 - A recording lies in `Recordings/` in the app's support folder until a note has it. When it cannot be added, it stays
-  there and the user gets the file. Quitting first finishes a running recording. On launch, what is left there becomes
-  an unsaved note (without page context and element positions); a file that cannot be played goes to the Trash with a
-  message.
+  there and the user gets the file; it also stays when the note has no backup yet. Quitting first finishes a running
+  recording. On launch, a recording left there becomes an unsaved note (without page context and element positions); one
+  that cannot be played goes to the Trash with a message. Files of the user in that folder stay.

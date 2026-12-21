@@ -218,6 +218,58 @@ func cancelAndRecoveryTests(root: URL, topic: Topic) throws {
   )
 }
 
+/// The note has the recording, but its backup may fail. Here because the window needs the main thread.
+func recordingBackupTests(root: URL) throws {
+  final class HiddenWindow: NSWindow { override func makeKeyAndOrderFront(_ sender: Any?) {} }
+  let app = AppDelegate()
+  let recordings = root.appendingPathComponent("recordings")
+  let backups = root.appendingPathComponent("backups")
+  app.draftBackup = backups.appendingPathComponent("recovery")
+  let image = CGContext(
+    data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!.makeImage()!
+  for writable in [false, true] {
+    let note = root.appendingPathComponent("note-\(writable)")
+    for folder in [note, backups, recordings] { try fm.createDirectory(at: folder, withIntermediateDirectories: true) }
+    let composer = Composer(draft: Draft(images: [], comment: ""), root: note)
+    composer.window = HiddenWindow()
+    app.composer = composer
+    let video = recordings.appendingPathComponent(UUID().uuidString + ".mp4")
+    try Data([1]).write(to: video)
+    try fm.setAttributes([.posixPermissions: writable ? 0o700 : 0o500], ofItemAtPath: backups.path)
+    app.deliverRecording(
+      .success(RecordingResult(video: video, durationMs: 1000, width: 8, height: 8, poster: image, frames: [])),
+      storage: note, recordings: recordings
+    ) { _, error in assertionFailure("not delivered: \(error)") }
+    try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: backups.path)
+    let held = try fm.contentsOfDirectory(atPath: recordings.path)
+    assert(composer.draft.images.count == 1, "the note gets the recording")
+    assert(held.count == (writable ? 0 : 1), "holding goes only after a backup, written \(writable): \(held)")
+    try fm.removeItem(at: recordings)
+  }
+
+  // Next to an open note, a quick session that could not be saved goes to Unsaved.
+  let unsaved = root.appendingPathComponent("unsaved")
+  try fm.createDirectory(at: unsaved, withIntermediateDirectories: true)
+  for writable in [false, true] {
+    let quick = root.appendingPathComponent("quick-\(writable)")
+    try fm.createDirectory(at: quick, withIntermediateDirectories: true)
+    try Data([1]).write(to: quick.appendingPathComponent("a.png"))
+    try fm.setAttributes([.posixPermissions: writable ? 0o700 : 0o500], ofItemAtPath: unsaved.path)
+    var shown: [URL] = []
+    let stored = app.keepUnsavedQuickSession(
+      Draft(images: ["a.png"], comment: ""), root: quick, error: CocoaError(.fileWriteUnknown), into: unsaved
+    ) { shown.append($1) }
+    try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: unsaved.path)
+    assert(stored == writable && app.unsavedQuickSessions(in: unsaved).count == (writable ? 1 : 0))
+    assert(
+      shown.count == 1 && fm.fileExists(atPath: shown[0].appendingPathComponent("a.png").path),
+      "the files stay and are shown: \(shown)")
+  }
+  app.composer = nil
+  print("PASS: a recording leaves its holding folder only when the note has a permanent copy")
+}
+
 func panelTests() -> ScreenshotPanel {
   let panel = ScreenshotPanel(
     contentRect: NSRect(x: 50, y: 50, width: 740, height: 450), styleMask: [.titled, .nonactivatingPanel],

@@ -30,6 +30,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   private var folderTimer: Timer?
   private var nextFolderRefresh = Date.distantPast
   let recording = RecordingController()
+  /// Where `autosave` keeps the open note.
+  var draftBackup = recoveryRoot
   /// Quitting waits until the running recording is in a note.
   private var quitsAfterRecording = false
   var replyToQuit: (Bool) -> Void = { NSApp.reply(toApplicationShouldTerminate: $0) }

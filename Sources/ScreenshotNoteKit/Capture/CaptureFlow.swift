@@ -221,17 +221,22 @@ extension AppDelegate {
           throw error
         }
         var rejected: Error?
+        let stored: Bool
         if let active {
-          let added = self.appendToComposer(active, target, root: root, attached: attached, request: request)
+          let added: Bool
+          (added, stored) = self.appendToComposer(active, target, root: root, attached: attached, request: request)
           active.expandCompact()
           if added { active.window.makeKeyAndOrderFront(nil) } else { rejected = ShotRejected() }
         } else {
-          self.deliverCapture(
-            target.lastPathComponent, draft: draft, root: root, attached: attached, request: request, quick: quick,
-            rejected: { rejected = $0 })
+          stored =
+            self.deliverCapture(
+              target.lastPathComponent, draft: draft, root: root, attached: attached, request: request, quick: quick,
+              rejected: { rejected = $0 }
+            ).stored
         }
         if let rejected { throw rejected }
-        try? fm.removeItem(at: holding)
+        // Without a backup the note is only in a temporary folder; the recording stays for the next launch.
+        if stored { try? fm.removeItem(at: holding) }
       } catch {
         if !quick { self.composer?.expandCompact() }
         kept(videoSidecars(poster)[0], error)
@@ -241,6 +246,7 @@ extension AppDelegate {
   }
   /// Recordings of the last run left by a crash or a failed delivery become unsaved notes. Called on launch, before a new
   /// recording can start. One that cannot be played goes to the Trash; after another error it stays for the next launch.
+  /// Only files under the names the app gives are taken: Finder may have shown the folder to the user, who put others there.
   func recoverRecordings(
     from folder: URL = recordingsRoot, into unsaved: URL = unsavedQuickRoot,
     recycle: (URL) throws -> Void = { try fm.trashItem(at: $0, resultingItemURL: nil) }
@@ -249,15 +255,34 @@ extension AppDelegate {
     func files(_ directory: URL) -> [URL] {
       (try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
     }
-    // One recording: its folder, or the original with the cloud version of the same name.
-    let left = Dictionary(grouping: files(folder)) { $0.lastPathComponent.prefix { $0 != "." } }
-    for parts in left.values {
-      let videos = parts.flatMap { $0.pathExtension == "mp4" ? [$0] : files($0).filter { $0.pathExtension == "mp4" } }
-        .sorted { !$0.path.hasSuffix(".cloud.mp4") && $1.path.hasSuffix(".cloud.mp4") }
-      guard !videos.isEmpty else { continue }
+    func named(_ file: URL) -> Bool { UUID(uuidString: file.deletingPathExtension().lastPathComponent) != nil }
+    // Playable versions in order of preference and all files of each recording.
+    var left: [(videos: [URL], parts: [URL])] = []
+    for entry in files(folder) {
+      let base = entry.deletingPathExtension()
+      if entry.pathExtension.isEmpty, named(entry) {
+        for video in files(entry) where video.pathExtension == "mp4" {
+          let poster = video.deletingPathExtension()
+          guard poster.pathExtension == "png", named(poster) else { continue }
+          left.append(([video], [poster] + contextSidecars(poster) + videoSidecars(poster)))
+        }
+      } else if entry.pathExtension == "mp4", named(entry) {
+        let both = [entry, base.appendingPathExtension("cloud.mp4")]
+        left.append((both, both))
+      } else if entry.pathExtension == "mp4", base.pathExtension == "cloud", named(base),
+        !fm.fileExists(atPath: base.deletingPathExtension().appendingPathExtension("mp4").path)
+      {
+        left.append(([entry], [entry]))
+      }
+    }
+    for (videos, all) in left {
+      let parts = all.filter { fm.fileExists(atPath: $0.path) }
       let root = unsaved.appendingPathComponent(UUID().uuidString, isDirectory: true)
       let image = root.appendingPathComponent(UUID().uuidString + ".png")
+      let holding = videos[0].deletingLastPathComponent()
       bestEffort("recording recovery") {
+        // Only an empty holding folder goes.
+        defer { if holding.path != folder.path { rmdir(holding.path) } }
         guard let video = videos.first(where: { recordingFromFile($0) != nil }) else {
           for file in parts { try recycle(file) }
           result.unreadable += 1
@@ -288,18 +313,24 @@ extension AppDelegate {
     return result
   }
   /// After each screenshot the draft is backed up outside the temporary directory; after a crash it is restored on launch.
-  func autosave(_ draft: Draft, root: URL) {
-    do { try persist(draft, root: root, to: recoveryRoot) } catch {
+  /// False = there is no backup of this state.
+  @discardableResult func autosave(_ draft: Draft, root: URL) -> Bool {
+    do {
+      try persist(draft, root: root, to: draftBackup)
+      return true
+    } catch {
       // A damaged previous backup is replaced only by a complete new one (a full disk keeps the old one).
-      let fresh = recoveryRoot.deletingLastPathComponent().appendingPathComponent(
-        recoveryRoot.lastPathComponent + " " + UUID().uuidString, isDirectory: true)
+      let fresh = draftBackup.deletingLastPathComponent().appendingPathComponent(
+        draftBackup.lastPathComponent + " " + UUID().uuidString, isDirectory: true)
       do {
         try persist(draft, root: root, to: fresh)
-        try? fm.removeItem(at: recoveryRoot)
-        try fm.moveItem(at: fresh, to: recoveryRoot)
+        try? fm.removeItem(at: draftBackup)
+        try fm.moveItem(at: fresh, to: draftBackup)
+        return true
       } catch {
         try? fm.removeItem(at: fresh)
         NSLog("Draft autosave failed: %@", error.localizedDescription)
+        return false
       }
     }
   }
@@ -418,21 +449,23 @@ extension AppDelegate {
 
   /// Screenshot or recording into the open note window: adds it and saves the draft; a rejected file is deleted.
   /// The caller restores the windows the way it hid them before the capture or recording (Dock, or the compact window).
-  func appendToComposer(_ active: Composer, _ file: URL, root: URL, attached: Bool, request: CaptureRequest?) -> Bool {
+  /// `stored`: the note has a copy that survives a crash.
+  func appendToComposer(_ active: Composer, _ file: URL, root: URL, attached: Bool, request: CaptureRequest?)
+    -> (added: Bool, stored: Bool)
+  {
     guard active.appendCapturedImage(file.lastPathComponent, context: attached, request: request) else {
       removeAnnotatedImage(file)
-      return false
+      return (false, false)
     }
     active.snapshotFields()
-    autosave(active.draft, root: root)
-    return true
+    return (true, autosave(active.draft, root: root))
   }
   /// Delivers a screenshot or recording without an open note window: "save now" saves a new session, otherwise the draft opens.
-  /// The quick-save target folder is checked only here, the same for screenshots and recordings. false = the screenshot was not added or the session stayed among the unsaved ones.
-  @discardableResult func deliverCapture(
+  /// The quick-save target folder is checked only here, the same for screenshots and recordings. delivered false = the screenshot was not added or the session stayed among the unsaved ones; `stored` as in `appendToComposer`.
+  func deliverCapture(
     _ name: String, draft before: Draft, root: URL, attached: Bool, request: CaptureRequest?, quick: Bool,
     rejected: (Error) -> Void = { notifyLater($0.localizedDescription) }
-  ) -> Bool {
+  ) -> (delivered: Bool, stored: Bool) {
     var draft = before
     do {
       try draft.appendShot(name, root: root, context: attached, request: request)
@@ -442,22 +475,21 @@ extension AppDelegate {
       if session == root { session = nil }
       try? fm.removeItem(at: root)
       rejected(error)
-      return false
+      return (false, false)
     }
     guard quick else {
-      autosave(draft, root: root)
+      let stored = autosave(draft, root: root)
       present(draft, root: root, baseline: before)
-      return true
+      return (true, stored)
     }
     // A chosen folder that vanished does not silently change the target: the session ends among the unsaved ones.
     do {
       _ = try quickTopic(request)
       try saveNewSession(draft, root: root)
       try? fm.removeItem(at: root)
-      return true
+      return (true, true)
     } catch {
-      keepUnsavedQuickSession(draft, root: root, error: error)
-      return false
+      return (false, keepUnsavedQuickSession(draft, root: root, error: error))
     }
   }
   /// The folder from a Shortcuts action applies only to a new empty session; one in progress keeps its own.
@@ -603,7 +635,7 @@ extension AppDelegate {
               }
             }
             if let active = active {
-              guard self.appendToComposer(active, file, root: root, attached: attached, request: request) else {
+              guard self.appendToComposer(active, file, root: root, attached: attached, request: request).added else {
                 restoreWindows()
                 restoreComposer()
                 finish(.failed)
@@ -616,7 +648,8 @@ extension AppDelegate {
               restoreWindows()
               guard
                 self.deliverCapture(
-                  file.lastPathComponent, draft: draft, root: root, attached: attached, request: request, quick: quick)
+                  file.lastPathComponent, draft: draft, root: root, attached: attached, request: request, quick: quick
+                ).delivered
               else {
                 finish(.failed)
                 return

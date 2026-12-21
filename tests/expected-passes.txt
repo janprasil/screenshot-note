@@ -12,6 +12,7 @@ PASS: a second offline edit merges onto the queued edit and reopened cloud sessi
 PASS: account default templates sync with revision conflict reload, logout keeps last values as local defaults
 PASS: asynchronous download aborts after disconnect or a changed local mapping before publishing files
 PASS: cancel/close with unsaved work asks (keep/later/discard), unchanged drafts close directly, autosaved draft is recovered on next launch, kept drafts land in Unsaved sessions, session search ranks by field
+PASS: a recording leaves its holding folder only when the note has a permanent copy
 PASS: capture controls without session picker, exact shortcut matching and duplicate hotkey suppression
 PASS: centered inactive and editing text fields, frameless movable panels
 PASS: cloud folder names and descriptions are escaped and author names cannot leave their code span

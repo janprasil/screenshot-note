@@ -139,6 +139,7 @@ if CommandLine.arguments.contains("--self-test") {
   let (compose, deleteRoot, remove) = try composerImageTests(topic: topic, topicRoot: topicRoot)
   captureControlTests(compose: compose, remove: remove, topic: topic, deleteRoot: deleteRoot)
   try cancelAndRecoveryTests(root: root, topic: topic)
+  try recordingBackupTests(root: root.appendingPathComponent("backup"))
   assert(Shortcut(key: 103, modifiers: UInt32(256), name: "\u{F70E}").display == "⌘F11")
   assert(Shortcut.keyName(122, fallback: "?") == "F1" && Shortcut.keyName(111, fallback: "?") == "F12")
   print(

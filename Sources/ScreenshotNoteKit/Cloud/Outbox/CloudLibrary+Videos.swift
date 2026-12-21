@@ -87,6 +87,8 @@ extension CloudLibrary {
       fm.fileExists(atPath: file(video).path)
     else { return false }
     let sides = videoSidecars(poster)
+    // Left by an interrupted attempt.
+    for side in sides where fm.fileExists(atPath: side.path) { try fm.removeItem(at: side) }
     try fm.createDirectory(at: sides[1], withIntermediateDirectories: true)
     var complete = true
     var frames: [VideoInfo.Frame] = []

@@ -465,6 +465,19 @@ import AppKit
       web.library.parkedItems.isEmpty && told.sorted() == ["Later 1", "Live 1", "Plain 1"]
         && web.library.videoJobs().allSatisfy { $0.1.heldVideos == [1] } && web.library.videoJobs().count == 3,
       "with a message and a marker: \(told) \(web.library.parkedItems.map(\.title))")
+    // A crash while its original was being put aside left some of the files.
+    try web.item("e.png", standard)
+    try web.library.enqueue(
+      Draft(images: ["e.png"], comment: "", title: "Interrupted", topic: web.topic), root: web.shots,
+      folders: [web.topic])
+    let half = videoSidecars(jobVideo(web.library.jobs()[0].0, 1))
+    try fm.createDirectory(at: half[1], withIntermediateDirectories: true)
+    try Data([1]).write(to: half[1].appendingPathComponent("1.png"))
+    await web.tick(after: 4000)
+    for _ in 1...2 { await web.store.refresh(web.c) }
+    expect(
+      web.library.jobs().isEmpty && web.videos(web.target).count == 4 && told.last == "Interrupted 1",
+      "an interrupted rejection is finished: \(web.library.lastError ?? "")")
     try web.item("d.png", standard)
     try await web.save(["d.png"], "Only", synced: false)
     await web.tick(after: 4000)
@@ -636,17 +649,27 @@ import AppKit
   let left = root.appendingPathComponent("left")
   let unsaved = root.appendingPathComponent("unsaved")
   try fm.createDirectory(at: left, withIntermediateDirectories: true)
-  try fm.moveItem(at: shown[0].deletingLastPathComponent(), to: left.appendingPathComponent("holding"))
+  try fm.moveItem(at: shown[0].deletingLastPathComponent(), to: left.appendingPathComponent(UUID().uuidString))
   let crashed = try await syntheticRecorder(
     root.appendingPathComponent("live.mp4"), cloud: root.appendingPathComponent("live.cloud.mp4"), width: 640,
     height: 400, frames: 100, rate: 4)
   try await Task.sleep(nanoseconds: 300_000_000)
-  for name in ["live.mp4", "live.cloud.mp4"] {
-    try fm.copyItem(at: root.appendingPathComponent(name), to: left.appendingPathComponent(name))
+  let name = UUID().uuidString
+  for kind in [".mp4", ".cloud.mp4"] {
+    try fm.copyItem(at: root.appendingPathComponent("live" + kind), to: left.appendingPathComponent(name + kind))
   }
   _ = try await crashed.finish()
-  let live = try Data(contentsOf: left.appendingPathComponent("live.mp4"))
-  try Data([0, 0, 0, 8]).write(to: left.appendingPathComponent("bad.mp4"))
+  let live = try Data(contentsOf: left.appendingPathComponent(name + ".mp4"))
+  let bad = UUID().uuidString + ".mp4"
+  try Data([0, 0, 0, 8]).write(to: left.appendingPathComponent(bad))
+  // Finder showed the folder to the user, who put own files there.
+  let holding = try fm.contentsOfDirectory(at: left, includingPropertiesForKeys: nil).first {
+    $0.pathExtension.isEmpty
+  }!
+  let own =
+    ["0.mp4", "note.txt"].map { holding.appendingPathComponent($0) }
+    + ["clip.x.mp4", "clip.y.mp4"].map { left.appendingPathComponent($0) }
+  for file in own { try live.write(to: file) }
   var trashed: [String] = []
   let found = app.recoverRecordings(from: left, into: unsaved) {
     trashed.append($0.lastPathComponent)
@@ -662,8 +685,17 @@ import AppKit
   expect(
     found.notes == 2 && videos.count == 2 && videos.contains(hevc) && videos.contains(live),
     "leftovers become unsaved notes: \(found) \(videos.map(\.count))")
-  expect(found.unreadable == 1 && trashed == ["bad.mp4"], "a file that cannot be played goes to the Trash: \(trashed)")
-  expect((try? fm.contentsOfDirectory(atPath: left.path)) == [], "and nothing is offered twice")
+  expect(found.unreadable == 1 && trashed == [bad], "a file that cannot be played goes to the Trash: \(trashed)")
+  let remaining = try fm.subpathsOfDirectory(atPath: left.path).sorted()
+  expect(
+    remaining
+      == [
+        holding.lastPathComponent, holding.lastPathComponent + "/0.mp4",
+        holding.lastPathComponent + "/note.txt", "clip.x.mp4", "clip.y.mp4",
+      ].sorted(),
+    "files of the user stay: \(remaining)")
+  let again = app.recoverRecordings(from: left, into: unsaved) { _ in }
+  expect(again == (0, 0), "and nothing is offered twice: \(again)")
 }
 
 @MainActor private func recordingFailureTests(root: URL, expect: (Bool, String) -> Void) async throws {

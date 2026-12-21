@@ -70,6 +70,7 @@
 "app.backNote" = "Back to Note";
 "app.draftNoteCannotSaved" = "The draft note cannot be saved.";
 "app.quitAnyway" = "Quit Anyway";
+"app.recordingPreviousRunNotRestored" = "A recording from the previous run could not be restored. It is kept and the app tries again at the next launch.";
 "app.recordingPreviousRunUnreadable" = "A recording from the previous run could not be opened. It was moved to the Trash.";
 "app.unsavedNotePreviousRun" = "An unsaved note from the previous run was restored. Open it from the Unsaved sessions menu.";
 

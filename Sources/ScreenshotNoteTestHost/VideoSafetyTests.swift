@@ -727,6 +727,10 @@ import AppKit
   let live = try Data(contentsOf: left.appendingPathComponent(name + ".mp4"))
   let bad = UUID().uuidString + ".mp4"
   try Data([0, 0, 0, 8]).write(to: left.appendingPathComponent(bad))
+  // Only the cloud version of this one can be played.
+  let damaged = UUID().uuidString
+  try Data([0, 0, 0, 8]).write(to: left.appendingPathComponent(damaged + ".mp4"))
+  try live.write(to: left.appendingPathComponent(damaged + ".cloud.mp4"))
   // Finder showed the folder to the user, who put own files there.
   let holding = try fm.contentsOfDirectory(at: left, includingPropertiesForKeys: nil).first {
     $0.pathExtension.isEmpty
@@ -748,9 +752,11 @@ import AppKit
     }
   }
   expect(
-    found.notes == 2 && videos.count == 2 && videos.contains(hevc) && videos.contains(live),
+    found.notes == 3 && videos.count == 3 && videos.contains(hevc) && videos.contains(live),
     "leftovers become unsaved notes: \(found) \(videos.map(\.count))")
-  expect(found.unreadable == 1 && trashed == [bad], "a file that cannot be played goes to the Trash: \(trashed)")
+  expect(
+    found.unreadable == 1 && Set(trashed) == [bad, damaged + ".mp4"],
+    "a file that cannot be played goes to the Trash, also an original next to its cloud version: \(trashed)")
   let remaining = try fm.subpathsOfDirectory(atPath: left.path).sorted()
   expect(
     remaining
@@ -760,7 +766,12 @@ import AppKit
       ].sorted(),
     "files of the user stay: \(remaining)")
   let again = app.recoverRecordings(from: left, into: unsaved) { _ in }
-  expect(again == (0, 0), "and nothing is offered twice: \(again)")
+  expect(again == (0, 0, 0), "and nothing is offered twice: \(again)")
+  try live.write(to: left.appendingPathComponent(UUID().uuidString + ".mp4"))
+  let blocked = root.appendingPathComponent("blocked")
+  try Data().write(to: blocked)
+  let failed = app.recoverRecordings(from: left, into: blocked) { _ in }
+  expect(failed == (0, 0, 1), "a recording that cannot be restored now is counted and kept: \(failed)")
 }
 
 @MainActor private func recordingFailureTests(root: URL, expect: (Bool, String) -> Void) async throws {

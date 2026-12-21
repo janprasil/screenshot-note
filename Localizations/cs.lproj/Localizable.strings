@@ -70,6 +70,7 @@
 "app.backNote" = "Zpět k poznámce";
 "app.draftNoteCannotSaved" = "Rozpracovanou poznámku nejde uložit.";
 "app.quitAnyway" = "Přesto ukončit";
+"app.recordingPreviousRunNotRestored" = "Záznam z minulého spuštění se nepodařilo obnovit. Zůstal uložený a appka to zkusí znovu při dalším spuštění.";
 "app.recordingPreviousRunUnreadable" = "Záznam z minulého spuštění se nepodařilo otevřít. Je v koši.";
 "app.unsavedNotePreviousRun" = "Neuložená poznámka z minulého spuštění byla obnovena. Otevřeš ji v menu Neuložené relace.";
 

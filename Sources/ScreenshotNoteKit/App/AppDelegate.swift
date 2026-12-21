@@ -93,6 +93,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       let left = recoverRecordings()
       if left.notes > 0 { notifyLater(L("app.unsavedNotePreviousRun")) }
       if left.unreadable > 0 { notifyLater(L("app.recordingPreviousRunUnreadable")) }
+      if left.failed > 0 { notifyLater(L("app.recordingPreviousRunNotRestored")) }
     }
     // Also moves a draft parked by an older version.
     do { try parkDraftInUnsaved() } catch { NSLog("Parking the draft failed: %@", error.localizedDescription) }

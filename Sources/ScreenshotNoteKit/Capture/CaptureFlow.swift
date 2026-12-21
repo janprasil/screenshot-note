@@ -250,8 +250,8 @@ extension AppDelegate {
   func recoverRecordings(
     from folder: URL = recordingsRoot, into unsaved: URL = unsavedQuickRoot,
     recycle: (URL) throws -> Void = { try fm.trashItem(at: $0, resultingItemURL: nil) }
-  ) -> (notes: Int, unreadable: Int) {
-    var result = (notes: 0, unreadable: 0)
+  ) -> (notes: Int, unreadable: Int, failed: Int) {
+    var result = (notes: 0, unreadable: 0, failed: 0)
     func files(_ directory: URL) -> [URL] {
       (try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
     }
@@ -280,7 +280,7 @@ extension AppDelegate {
       let root = unsaved.appendingPathComponent(UUID().uuidString, isDirectory: true)
       let image = root.appendingPathComponent(UUID().uuidString + ".png")
       let holding = videos[0].deletingLastPathComponent()
-      bestEffort("recording recovery") {
+      let restored = bestEffort("recording recovery") {
         // Only an empty holding folder goes.
         defer { if holding.path != folder.path { rmdir(holding.path) } }
         guard let video = videos.first(where: { recordingFromFile($0) != nil }) else {
@@ -307,8 +307,12 @@ extension AppDelegate {
           throw error
         }
         result.notes += 1
-        for file in parts { try fm.removeItem(at: file) }
+        // An original that cannot be played, unlike its cloud version, may still be repaired.
+        for file in parts {
+          if file == videos[0], file != video { try recycle(file) } else { try fm.removeItem(at: file) }
+        }
       }
+      if !restored, !fm.fileExists(atPath: root.path) { result.failed += 1 }
     }
     return result
   }

@@ -1,0 +1,81 @@
+{
+  "$schema": "https://www.raycast.com/schemas/extension.json",
+  "name": "screenshot-note",
+  "title": "Screenshot Note",
+  "description": "Capture an area, the full screen or a video into Screenshot Note, with a folder, title and note.",
+  "icon": "extension-icon.png",
+  "author": "janprasil",
+  "categories": [
+    "Productivity",
+    "Developer Tools"
+  ],
+  "license": "MIT",
+  "platforms": [
+    "macOS"
+  ],
+  "commands": [
+    {
+      "name": "capture-area",
+      "title": "Capture Area",
+      "description": "Select an area of the screen and add it to a note.",
+      "mode": "view"
+    },
+    {
+      "name": "capture-full-screen",
+      "title": "Capture Full Screen",
+      "description": "Capture the whole screen and add it to a note.",
+      "mode": "view"
+    },
+    {
+      "name": "record-video",
+      "title": "Record Video",
+      "description": "Record the screen or an area into a note.",
+      "mode": "view"
+    }
+  ],
+  "preferences": [
+    {
+      "name": "environment",
+      "title": "App",
+      "description": "Which Screenshot Note build to use. Staging and Local are development builds.",
+      "type": "dropdown",
+      "required": false,
+      "default": "production",
+      "data": [
+        {
+          "title": "Screenshot Note",
+          "value": "production"
+        },
+        {
+          "title": "Screenshot Note (Staging)",
+          "value": "staging"
+        },
+        {
+          "title": "Screenshot Note (Local)",
+          "value": "local"
+        }
+      ]
+    }
+  ],
+  "dependencies": {
+    "@raycast/api": "^2.18.1",
+    "@raycast/utils": "^2.3.3"
+  },
+  "devDependencies": {
+    "@raycast/eslint-config": "^2.2.0",
+    "@types/node": "26.6.5",
+    "@types/react": "19.3.0",
+    "eslint": "^10.17.0",
+    "prettier": "^3.10.3",
+    "typescript": "~6.0.3"
+  },
+  "scripts": {
+    "build": "ray build",
+    "dev": "ray develop",
+    "fix-lint": "ray lint --fix",
+    "lint": "ray lint",
+    "test": "node --test src/cli.test.ts",
+    "prepublishOnly": "echo \"\\n\\nPublish to the Raycast Store with npm run publish, not to npm.\\n\\n\" && exit 1",
+    "publish": "npx @raycast/api@latest publish"
+  }
+}

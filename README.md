@@ -22,7 +22,7 @@ Capture an area or your screen, annotate images, add a title and a comment, and 
 - Separate notes per session or a shared Markdown file.
 - Add screenshots to previously exported sessions, including sections of a shared note.
 - Light and dark appearance, fullscreen-aware panels, and optional launch at login.
-- Shortcuts actions and a command line (`--capture`, `--record`, `--list-folders`) for Raycast and scripts; see [docs/CLI.md](docs/CLI.md).
+- Shortcuts actions and a command line (`--capture`, `--record`, `--list-folders`) for scripts, see [docs/CLI.md](docs/CLI.md), and a Raycast extension in [raycast/](raycast/README.md).
 
 ## Output
 

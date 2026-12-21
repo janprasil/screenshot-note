@@ -6,10 +6,10 @@ struct TransferProblem: Equatable {
     case depth, name, duplicate, limit, role, unreadable, unrecognized, missingImage
     var text: String {
       switch self {
-      case .depth: return L("cloud.subfolders.subfoldersMostTwoLevels")
+      case .depth: return L("common.subfoldersMostTwoLevels")
       case .name: return L("cloud.transfers.subfolderNameNotAllowed")
       case .duplicate: return L("common.subfolderNameAlreadyExists")
-      case .limit: return L("cloud.subfolders.folderMost500Subfolders")
+      case .limit: return L("common.folderMost500Subfolders")
       case .role: return L("common.onlyTeamOwnersAdmins")
       case .unreadable: return L("cloud.transfers.cannotBeRead")
       case .unrecognized: return L("cloud.transfers.partNotRecognized")

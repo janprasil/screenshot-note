@@ -384,7 +384,6 @@
 
 /* cloud.subfolders: CloudFolders+Subfolders.swift */
 "cloud.subfolders.directoryNotCloudSubfolder" = "Directory %@ is not a cloud subfolder. Create it in the app or on the web.";
-"cloud.subfolders.folderMost500Subfolders" = "A folder can have at most 500 subfolders.";
 "cloud.subfolders.notMovedCloudMoved" = "“%@” could not be moved in the cloud. It was moved back.";
 "cloud.subfolders.onlyAuthorTeamAdmin" = "Only the author or a team admin can move “%@” in a team folder. It was moved back.";
 "cloud.subfolders.serverDoesntSupportSubfolders" = "The server doesn’t support subfolders yet.";
@@ -392,7 +391,6 @@
 "cloud.subfolders.subfolderName1100Characters" = "A subfolder name can have 1–100 characters without / \\ : * ? \" < > |, can’t start with a dot, and “assets” is reserved for the images folder.";
 "cloud.subfolders.subfolderNoLongerCloud" = "Subfolder %@ is no longer in the cloud. The local files in it were kept.";
 "cloud.subfolders.subfoldersChangedMeantimeCurrent" = "The subfolders changed in the meantime. The current state was loaded, please try again.";
-"cloud.subfolders.subfoldersMostTwoLevels" = "Subfolders can be at most two levels deep.";
 
 /* cloud.syncBlock: SyncBlock.swift */
 "cloud.syncBlock.choosePlan" = "Choose a plan";
@@ -508,6 +506,7 @@
 "common.entireMainScreen" = "Entire main screen";
 "common.fileTemplate" = "File template";
 "common.folderContainsOtherFiles" = "The folder also contains other files. They stay in place; only Screenshot Note notes are moved to the macOS Trash.";
+"common.folderMost500Subfolders" = "A folder can have at most 500 subfolders.";
 "common.folderNoLongerExists" = "The folder no longer exists or has no local directory.";
 "common.folders" = "Folders";
 "common.giveBackMacosShortcuts" = "Give back macOS shortcuts";
@@ -548,6 +547,7 @@
 "common.skip" = "Skip";
 "common.stopRecording" = "Stop recording";
 "common.subfolderNameAlreadyExists" = "A subfolder with this name already exists.";
+"common.subfoldersMostTwoLevels" = "Subfolders can be at most two levels deep.";
 "common.sync" = "Sync";
 "common.syncLocalFoldersCloud" = "Sync local folders with the cloud?";
 "common.systemShortcutsTakenOver" = "⇧⌘4, ⇧⌘3 and ⇧⌘5 now belong to Screenshot Note. Giving them back turns the system shortcuts on and the app uses its defaults.";

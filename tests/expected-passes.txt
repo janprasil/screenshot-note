@@ -41,6 +41,7 @@ PASS: folder transfer keeps a note edited meanwhile and uploads a note added in 
 PASS: folder transfer asks before the first request about a third level, refused names, missing role, the limit and an unreadable subfolder; the rest moves only with consent
 PASS: folder transfer reports unrecognized parts, missing screenshots and unreadable files instead of skipping them
 PASS: folder transfer raises no alarm for own text and images, a deleted block or a _cloud copy; copied files upload both notes
+PASS: folder transfer finishes after notes were deleted, edited, moved or copied and directories renamed between attempts, without a silent omission
 PASS: heading fallback for edited and shifted blocks in shared Markdown, precise update keeps foreign text
 PASS: image transfers use a separate URLSession with a long resource timeout
 PASS: image-dependent editor dimensions and screen limits

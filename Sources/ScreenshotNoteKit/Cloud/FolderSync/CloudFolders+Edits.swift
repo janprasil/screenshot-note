@@ -41,10 +41,13 @@ extension CloudFolders {
     record.render = cloudRenderVersion
     record.imageTemplate = source.imageTemplate
     record.subfolder = subfolder?.uuidString.lowercased()
+    // A session with its own directory is a separate file also in a combined folder; sync adds it to the combined one.
+    let combined = source.combined && !ownDirectory
+    record.combined = combined
     if !source.combined && !ownDirectory { record.flat = true }
     var hashes: [String: String] = [:]
     for image in session.images { hashes["assets/" + image] = fileHash(assets.appendingPathComponent(image)) }
-    if source.combined {
+    if combined {
       record.note = note
       record.stem = uniqueStem(
         readableSessionName(heading, created: Date(), fallback: DefaultTitle.resolve(source)), base: base,
@@ -59,7 +62,7 @@ extension CloudFolders {
       if let local { index.remove(local) }
       index.put(record)
     }
-    if source.combined {
+    if combined {
       tagCombinedFile(file)
     } else {
       if ownDirectory { writeSessionTag(directory, lower) }

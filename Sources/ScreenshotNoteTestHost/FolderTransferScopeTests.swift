@@ -104,6 +104,13 @@ import AppKit
     return try JSONSerialization.data(withJSONObject: data)
   }
   private func create(_ path: String, _ sent: [String: Any]) throws -> Data {
+    if path.hasSuffix("/move") {
+      let i = AcceptingUploadStub.manifests.firstIndex { path.contains($0.0.uuidString.lowercased()) }!
+      AcceptingUploadStub.manifests[i].1["subfolder_id"] = sent["subfolder_id"]
+      return try JSONSerialization.data(withJSONObject: [
+        "data": ["subfolder_id": sent["subfolder_id"] ?? NSNull(), "location_revision": "1"]
+      ])
+    }
     guard path.hasSuffix("/subfolders") else { throw CloudFailure("unexpected " + path, status: 400) }
     if let createLimit, creates.count > createLimit { throw Offline() }
     let id = UUID(uuidString: sent["id"] as! String)!
@@ -489,5 +496,162 @@ import AppKit
   await twin.syncKeeps(twins)
   print(
     "PASS: folder transfer raises no alarm for own text and images, a deleted block or a _cloud copy; copied files upload both notes"
+  )
+
+  // Changes made between a failed attempt and the next one. Collected so one run shows every broken case.
+  var broken: [String] = []
+  func expect(_ ok: Bool, _ what: String) { if !ok { broken.append(what) } }
+  func expectDone(_ f: TransferFixture, _ what: String) async {
+    do { expect(try await f.transfer(), what + ": not finished") } catch { broken.append(what + ": \(error)") }
+  }
+  func edit(_ f: TransferFixture, _ title: String) throws {
+    let file = URL(fileURLWithPath: f.record(title).file)
+    try (try String(contentsOf: file, encoding: .utf8)).replacingOccurrences(of: title + " text", with: "Edited text")
+      .write(to: file, atomically: false, encoding: .utf8)
+  }
+  /// Moves the note's file and its images to another directory of the folder.
+  func relocate(_ f: TransferFixture, _ title: String, to path: String) throws {
+    let record = f.record(title)
+    let file = URL(fileURLWithPath: record.file)
+    let target = try f.directory(path)
+    let assets = try f.directory(path + "/assets")
+    try fm.moveItem(at: file, to: target.appendingPathComponent(file.lastPathComponent))
+    for image in record.images {
+      try fm.moveItem(
+        at: file.deletingLastPathComponent().appendingPathComponent("assets/" + image),
+        to: assets.appendingPathComponent(image))
+    }
+  }
+  func changes(_ f: TransferFixture, _ before: [String: String]) async -> [String] {
+    await f.folders.refresh(f.c)
+    await f.folders.refresh(f.c)
+    let after = f.snapshot()
+    return Set(before.keys).union(after.keys).filter { before[$0] != after[$0] }.sorted()
+  }
+  func signOut(_ f: TransferFixture) throws {
+    f.signedIn = false
+    f.folders.activate(nil)
+    try f.folders.convertToLocal(owner: f.c.ownerID!, origin: f.c.endpoint)
+  }
+  func comeBack(_ f: TransferFixture, _ answer: Bool? = nil) async throws -> Bool {
+    f.signedIn = true
+    await f.folders.refresh(f.c)
+    return try await f.folders.repair(
+      f.folders.repairCandidates[0], library: f.library,
+      transfers: FolderTransfers(directory: f.base.appendingPathComponent("transfers-back")),
+      ask: answer.map { value in
+        { problems in
+          f.asked += problems
+          return value
+        }
+      })
+  }
+
+  let deleted = try await fixture("deleted-between")
+  for title in ["One", "Two"] { try deleted.save(title, in: "Bugs") }
+  deleted.createLimit = -1
+  _ = try? await deleted.transfer()
+  deleted.createLimit = nil
+  let two2 = deleted.record("Two")
+  try fm.removeItem(atPath: two2.file)
+  SessionIndex.shared.remove(two2)
+  await expectDone(deleted, "note deleted between attempts")
+  expect(deleted.uploaded() == ["Bugs/One"], "deleted: \(deleted.uploaded())")
+
+  let retried = try await fixture("edited-between")
+  try retried.save("One", in: "Bugs")
+  retried.createLimit = -1
+  _ = try? await retried.transfer()
+  retried.createLimit = nil
+  try edit(retried, "One")
+  let retriedFiles = retried.snapshot()
+  await expectDone(retried, "note edited between attempts")
+  let retriedChanges = await changes(retried, retriedFiles)
+  expect(retriedChanges.isEmpty, "edited between attempts: \(retriedChanges)")
+
+  // The upload is queued; the note is edited or moved elsewhere before the next attempt.
+  let queued = try await fixture("changed-queued")
+  for title in ["One", "Edit"] { try queued.save(title, in: "First") }
+  try queued.save("Keep", in: "Second")
+  AcceptingUploadStub.limit = 0
+  _ = try await queued.transfer()
+  AcceptingUploadStub.limit = nil
+  await queued.start()
+  try relocate(queued, "One", to: "Second")
+  try edit(queued, "Edit")
+  let queuedFiles = queued.snapshot()
+  await expectDone(queued, "note changed while queued")
+  let queuedChanges = await changes(queued, queuedFiles).filter { !$0.contains("_cloud.") }
+  expect(queuedChanges.isEmpty, "changed while queued: \(queuedChanges)")
+  expect(
+    queued.uploaded() == ["First/Edit", "Second/Keep", "Second/One"], "changed while queued: \(queued.uploaded())")
+
+  // A renamed directory keeps its cloud subfolder although a new one took its former name.
+  let renamed = try await fixture("renamed")
+  try renamed.save("Old", in: "A")
+  _ = try await renamed.transfer()
+  try signOut(renamed)
+  try fm.moveItem(at: renamed.notes.appendingPathComponent("A"), to: renamed.notes.appendingPathComponent("B"))
+  try renamed.save("New", in: "A")
+  _ = try? await comeBack(renamed, true)
+  expect(renamed.asked.map(\.key) == ["duplicate:A"], "renamed: \(renamed.asked.map(\.key))")
+  expect(renamed.uploaded() == ["A/Old"], "renamed: \(renamed.uploaded())")
+  // Sync gives directories the server's names, so B is renamed, but nothing ends up among the notes of the new A.
+  let fresh = renamed.snapshot().filter { $0.key == "A" || $0.key.hasPrefix("A/") }
+  let old = renamed.snapshot()["B/" + URL(fileURLWithPath: renamed.record("Old").file).lastPathComponent]
+  _ = await changes(renamed, [:])
+  let settled = renamed.snapshot()
+  expect(
+    settled.filter { $0.key == "A" || $0.key.hasPrefix("A/") } == fresh
+      && settled.filter { $0.value == old && $0.key.hasSuffix(".md") }.count == 1, "renamed: \(settled.keys.sorted())")
+
+  // An unrecognized note pasted into the file of a session that is already in the cloud.
+  let pasted = try await fixture("pasted")
+  try pasted.save("One")
+  _ = try await pasted.transfer()
+  try signOut(pasted)
+  let host = URL(fileURLWithPath: pasted.record("One").file)
+  let tag = readSessionTag(host)!
+  try
+    (try String(contentsOf: host, encoding: .utf8)
+    + "\n\n---\n\n# Pasted\n\n![Screenshot 1](<assets/2026-01-01 Pasted-1.png>)\n").write(
+      to: host, atomically: false, encoding: .utf8)
+  expect(readSessionTag(host) == tag, "pasted: tag lost")
+  _ = try? await comeBack(pasted, false)
+  expect(pasted.asked.map(\.path) == [host.lastPathComponent + " › Pasted"], "pasted: \(pasted.asked.map(\.key))")
+
+  // A block copied inside one file.
+  let doubled = try await fixture("doubled", combined: true)
+  try doubled.save("A")
+  let block = try doubled.text("All.md")
+  try doubled.write(block + "\n\n---\n\n" + block.replacingOccurrences(of: "A text", with: "Other text"), "All.md")
+  _ = try? await doubled.transfer(false)
+  expect(
+    doubled.asked.map(\.key) == ["unrecognized:All.md › A"] || doubled.uploaded().count == 2,
+    "doubled: \(doubled.asked.map(\.key)) \(doubled.uploaded())")
+
+  // Consent is for one transfer.
+  let consent = try await fixture("consent")
+  try consent.save("One")
+  try consent.directory("a:b")
+  _ = try await consent.transfer(true)
+  let plan = try Data(contentsOf: try fm.contentsOfDirectory(at: consent.plans, includingPropertiesForKeys: nil)[0])
+  expect(!String(decoding: plan, as: UTF8.self).contains("accepted"), "consent kept after the transfer")
+
+  // The directory of one session inside a combined folder keeps its file and images.
+  let own = try await fixture("own-combined", combined: true)
+  let ownName = UUID().uuidString.lowercased()
+  try own.save("Root")
+  try own.save("Own", in: ownName)
+  let ownFiles = own.snapshot().filter { $0.key.hasPrefix(ownName) }
+  await expectDone(own, "own directory in a combined folder")
+  let ownChanges = await changes(own, own.snapshot())
+  let ownAfter = own.snapshot()
+  expect(ownFiles.allSatisfy { ownAfter[$0.key] == $0.value }, "own directory: \(ownChanges)")
+  expect(own.uploaded() == ["Own", "Root"], "own directory: \(own.uploaded())")
+
+  assert(broken.isEmpty, "\n" + broken.joined(separator: "\n"))
+  print(
+    "PASS: folder transfer finishes after notes were deleted, edited, moved or copied and directories renamed between attempts, without a silent omission"
   )
 }

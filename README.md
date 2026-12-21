@@ -196,7 +196,8 @@ The checks cover filenames and collisions, export modes, persistent drafts, prev
 | `Sources/ScreenshotNoteKit/Cloud/FolderSync/CloudFolders.swift`, `CloudFolderModels.swift` | Cloud folder sync and its models |
 | `Sources/ScreenshotNoteKit/Cloud/FolderSync/CloudFolders+*.swift` | Folder sync jobs: `StopSync` (detach, stop/resume, delete folder), `Edits` (local edits, tags, transfers), `Settings` (create/update, AI and default title), `Refresh`, `DeletePropagation`, `LocalTrash`, `Download` (incl. receipts and web links), `Combined`, `Attachments`, `Subfolders` |
 | `Sources/ScreenshotNoteKit/Cloud/UI/CloudSettings.swift` | Native cloud connection and retry controls |
-| `Sources/ScreenshotNoteKit/Cloud/FolderSync/FolderTransfers.swift` | Resumable move of a local folder into a cloud folder |
+| `Sources/ScreenshotNoteKit/Cloud/FolderSync/FolderTransfers.swift` | Resumable move of a local folder with its subfolders into a cloud folder |
+| `Sources/ScreenshotNoteKit/Cloud/FolderSync/FolderTransferScope.swift` | What the move takes along (notes, subfolders) and what it would leave out |
 | `Sources/ScreenshotNoteKit/Cloud/UI/FolderDialogs.swift`, `TrashNotifier.swift` | Folder sync dialogs (move, mapping, missing, deleted, stop sync, parked items) and Trash notifications |
 | `Sources/ScreenshotNoteTestHost/Cloud*Tests.swift`, `TeamFolderTests.swift`, `ReviewFindingTests.swift`, `CloudTestSupport.swift` | Offline and loopback native cloud checks |
 | `Sources/ScreenshotNoteKit/Session/Composer.swift` | Capture window: state, layout, folder choice, recording controls, Copy link and saving |

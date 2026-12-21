@@ -85,12 +85,13 @@ private func unreadParts(_ file: URL, _ ns: NSString, among all: [PreviousSessio
   let recognized = all.filter { $0.target.path == file.path }
   let tagged = sessionTagIDs(file)
   let ranges = recognized.map { NSRange(location: $0.target.start, length: $0.target.length) }
-  let used = Set(recognized.flatMap(\.images))
   let linked = Set(all.flatMap(\.images))
   let segments = sessionSegments(ns)
-  /// The section reads as a whole note, so it is a copy and not own text with a link.
+  /// The section reads as a whole note of its own, so it is a copy and not own text with a link.
   func isNote(_ location: Int) -> Bool {
-    guard let segment = segments.first(where: { NSLocationInRange(location, $0) }) else { return false }
+    guard let segment = segments.first(where: { NSLocationInRange(location, $0) }),
+      !ranges.contains(where: { NSIntersectionRange($0, segment).length > 0 })
+    else { return false }
     return [template, defaultMarkdownTemplate].compactMap { $0 }.contains {
       fuzzyBlock($0, ns, segment: segment, anchor: nil) != nil
     }
@@ -104,7 +105,7 @@ private func unreadParts(_ file: URL, _ ns: NSString, among all: [PreviousSessio
   var traces: [(location: Int, session: String?, missing: Bool)] = []
   for match in imageLinks(ns as String) where outside(match.range.location) {
     let name = linkName(match, in: ns)
-    guard !used.contains(name), !linked.contains(name) || isNote(match.range.location) else { continue }
+    guard !linked.contains(name) || isNote(match.range.location) else { continue }
     let record = expected.first { $0.images.contains(name) }
     let label = ns.substring(with: match.range)
     guard
@@ -142,7 +143,8 @@ private func unreadParts(_ file: URL, _ ns: NSString, among all: [PreviousSessio
     result.append(
       UnreadPart(
         file: file, heading: heading.map { String($0.dropFirst(2)) },
-        session: own.compactMap(\.session).first ?? (tagged.count == 1 ? tagged[0] : nil),
+        session: own.compactMap(\.session).first
+          ?? (tagged.count == 1 && !known.contains(tagged[0].lowercased()) ? tagged[0] : nil),
         reason: own.contains(where: \.missing) ? .missingImage : .unrecognized))
   }
   return result

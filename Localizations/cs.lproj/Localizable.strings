@@ -384,7 +384,6 @@
 
 /* cloud.subfolders: CloudFolders+Subfolders.swift */
 "cloud.subfolders.directoryNotCloudSubfolder" = "Adresář %@ není podsložka v cloudu. Vytvoř ji v aplikaci nebo na webu.";
-"cloud.subfolders.folderMost500Subfolders" = "Složka může mít nejvýš 500 podsložek.";
 "cloud.subfolders.notMovedCloudMoved" = "Relaci „%@“ nešlo v cloudu přesunout. Vrátil jsem ji na místo.";
 "cloud.subfolders.onlyAuthorTeamAdmin" = "Relaci „%@“ v týmové složce smí přesunout jen autor nebo správce. Vrátil jsem ji na místo.";
 "cloud.subfolders.serverDoesntSupportSubfolders" = "Server zatím podsložky nepodporuje.";
@@ -392,7 +391,6 @@
 "cloud.subfolders.subfolderName1100Characters" = "Název podsložky může mít 1–100 znaků bez / \\ : * ? \" < > |, nesmí začínat tečkou a „assets“ je vyhrazený pro složku obrázků.";
 "cloud.subfolders.subfolderNoLongerCloud" = "Podsložka %@ už v cloudu není. Místní soubory v ní zůstaly.";
 "cloud.subfolders.subfoldersChangedMeantimeCurrent" = "Podsložky se mezitím změnily. Načetl jsem aktuální stav, zkus to znovu.";
-"cloud.subfolders.subfoldersMostTwoLevels" = "Podsložky mohou mít nejvýš dvě úrovně.";
 
 /* cloud.syncBlock: SyncBlock.swift */
 "cloud.syncBlock.choosePlan" = "Vybrat plán";
@@ -508,6 +506,7 @@
 "common.entireMainScreen" = "Celá hlavní obrazovka";
 "common.fileTemplate" = "Šablona souboru";
 "common.folderContainsOtherFiles" = "Adresář obsahuje i jiné soubory. Ty zůstanou na místě; do Koše v macOS se přesunou jen poznámky Screenshot Note.";
+"common.folderMost500Subfolders" = "Složka může mít nejvýš 500 podsložek.";
 "common.folderNoLongerExists" = "Složka už neexistuje nebo nemá místní adresář.";
 "common.folders" = "Složky";
 "common.giveBackMacosShortcuts" = "Vrátit zkratky macOS";
@@ -548,6 +547,7 @@
 "common.skip" = "Přeskočit";
 "common.stopRecording" = "Zastavit záznam";
 "common.subfolderNameAlreadyExists" = "Podsložka s tímto názvem už existuje.";
+"common.subfoldersMostTwoLevels" = "Podsložky mohou mít nejvýš dvě úrovně.";
 "common.sync" = "Synchronizovat";
 "common.syncLocalFoldersCloud" = "Synchronizovat lokální složky s cloudem?";
 "common.systemShortcutsTakenOver" = "⇧⌘4, ⇧⌘3 a ⇧⌘5 teď patří Screenshot Note. Vrácením se zapnou systémové zkratky a aplikace použije výchozí.";

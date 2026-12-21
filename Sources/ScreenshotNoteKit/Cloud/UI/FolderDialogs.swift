@@ -168,7 +168,7 @@ enum FolderDialogs {
     alert.accessoryView = scroll
     return alert.runModal() == .alertSecondButtonReturn
   }
-  /// After a finished move the cloud folder takes over what the local one had set.
+  /// After a finished move the cloud folder takes over what the local one had set; a failure is only reported, the notes are moved.
   @MainActor static func adoptSettings(_ source: Topic, target: Topic, folders: CloudFolders = .shared) async {
     // A new cloud folder takes over the local folder's settings.
     if let moved = folders.topics.first(where: { $0.cloudFolderID == target.cloudFolderID }),
@@ -187,14 +187,16 @@ enum FolderDialogs {
       if moved.imageTemplate == nil || moved.imageTemplate == TemplateDefaults.shared.image {
         settings.imageTemplate = source.imageTemplate
       }
-      if settings != moved { _ = try? await folders.update(settings) }
+      if settings != moved {
+        do { _ = try await folders.update(settings) } catch { folders.notify(error.localizedDescription) }
+      }
     }
     // The local folder's default title moves to the cloud one if it has none of its own.
     if let title = source.defaultTitle,
       let moved = folders.topics.first(where: { $0.cloudFolderID == target.cloudFolderID }),
       moved.defaultTitle == nil, moved.canManageCloudFolder
     {
-      _ = try? await folders.setDefaultTitle(moved, title)
+      do { _ = try await folders.setDefaultTitle(moved, title) } catch { folders.notify(error.localizedDescription) }
     }
   }
   @MainActor private static func confirmMovedContext(_ source: Topic) -> Bool {

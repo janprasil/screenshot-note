@@ -439,8 +439,8 @@ extension CloudFolders {
   static func friendlySubfolder(_ failure: CloudFailure) -> CloudFailure {
     switch failure.code {
     case .subfolderNameTaken?: return failure.withMessage(L("common.subfolderNameAlreadyExists"))
-    case .subfolderDepthLimit?: return failure.withMessage(L("cloud.subfolders.subfoldersMostTwoLevels"))
-    case .subfolderLimit?: return failure.withMessage(L("cloud.subfolders.folderMost500Subfolders"))
+    case .subfolderDepthLimit?: return failure.withMessage(L("common.subfoldersMostTwoLevels"))
+    case .subfolderLimit?: return failure.withMessage(L("common.folderMost500Subfolders"))
     case .parentNotFound?, .subfolderConflict?:
       return failure.withMessage(L("cloud.subfolders.subfoldersChangedMeantimeCurrent"))
     case .invalidSubfolderName?: return failure.withMessage(invalidSubfolderName.message)

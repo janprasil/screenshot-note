@@ -3,7 +3,7 @@ import AppKit
 private struct FolderTransfer: Codable {
   // local is the session ID in the index; it also identifies a session edited during the move.
   struct Entry: Codable {
-    let key: String
+    var key: String
     let id: UUID
     var local: String? = nil
     // Cloud subfolder the session was sent to; nil = the root.
@@ -83,6 +83,12 @@ final class FolderTransfers {
     var known: [String: UUID] = [:]
     var used = Set<UUID>()
     var free = maxSubfolders - tree.count
+    /// The directory the subfolder was created for or linked to; it may have been renamed since.
+    func linked(_ item: CloudSubfolder, _ inode: String?) -> Bool {
+      guard let inode else { return false }
+      return plan.folders?.contains { $0.id == item.id && $0.inode == inode } == true || links[item.id]?.inode == inode
+    }
+    let inodes = Set(scope.directories.compactMap { itemIdentity($0.url) })
     for directory in scope.directories {
       // Its parent was left out together with it.
       guard scope.directories.contains(where: { $0 === directory }) else { continue }
@@ -92,17 +98,18 @@ final class FolderTransfers {
       // By directory identity first (it may have been renamed), then by name.
       let siblings =
         above != nil && parent == nil ? [] : tree.filter { $0.parent == parent && !used.contains($0.id) }
-      let found =
-        siblings.first { item in
-          plan.folders?.contains { $0.id == item.id && $0.inode != nil && $0.inode == inode } == true
-            || inode != nil && links[item.id]?.inode == inode
-        } ?? siblings.first { subfolderNameKey($0.name) == subfolderNameKey(directory.name) }
+      // By name only if the subfolder does not belong to another directory of the folder.
+      let named = siblings.first { subfolderNameKey($0.name) == subfolderNameKey(directory.name) }
+      let taken = named.map { item in inodes.contains { linked(item, $0) } } ?? false
+      let found = siblings.first { linked($0, inode) } ?? (taken ? nil : named)
       if let found {
         known[directory.path] = found.id
         used.insert(found.id)
       } else if directory.wanted {
         if !target.canManageCloudFolder {
           scope.leaveOut(directory, .role)
+        } else if taken {
+          scope.leaveOut(directory, .duplicate)
         } else if free <= 0 {
           scope.leaveOut(directory, .limit)
         } else {
@@ -137,6 +144,7 @@ final class FolderTransfers {
       func existing() -> UUID? {
         live(target, folders)?.subfolders?.first {
           $0.parent == parent && subfolderNameKey($0.name) == subfolderNameKey(directory.name)
+            && !ids.values.contains($0.id)
         }?.id
       }
       do { ids[directory.path] = try await create() } catch let failure as CloudFailure
@@ -219,9 +227,18 @@ final class FolderTransfers {
     let ids = try await createSubfolders(
       scope, known: known, plan: &plan, file: file, target: target, library: library, folders: folders)
     func waiting(_ id: UUID) -> Bool { !library.isCommitted(id, folder: target.cloudFolderID) }
+    // A queued upload goes out as it was queued; what changed since is settled after the move like any later change.
+    let queued = Dictionary(
+      library.jobs().map { ($0.1.sessionID, $0.1.manifest.subfolder_id) }, uniquingKeysWith: { a, _ in a })
     for (index, note) in scope.notes.enumerated() {
       let i = entry(note.session, keys[index], among: scope.notes)!
-      if waiting(plan.entries[i].id) { plan.entries[i].subfolder = note.directory.flatMap { ids[$0.path] } }
+      if !waiting(plan.entries[i].id) { continue }
+      if let sent = queued[plan.entries[i].id] {
+        plan.entries[i].subfolder = sent
+      } else {
+        plan.entries[i].key = keys[index]
+        plan.entries[i].subfolder = note.directory.flatMap { ids[$0.path] }
+      }
     }
     try save(plan, to: file)
     for (index, note) in scope.notes.enumerated() {
@@ -230,7 +247,7 @@ final class FolderTransfers {
         throw CloudFailure.invalid
       }
       let entry = plan.entries[entry(session, keys[index], among: scope.notes)!]
-      if !waiting(entry.id) { continue }
+      if !waiting(entry.id) || queued.keys.contains(entry.id) { continue }
       let root = fm.temporaryDirectory.appendingPathComponent("sn-folder-transfer-" + UUID().uuidString)
       try fm.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
       defer { try? fm.removeItem(at: root) }
@@ -250,7 +267,6 @@ final class FolderTransfers {
     guard library.connection?.ownerID == owner, library.connection?.endpoint == c.endpoint else {
       throw CloudFailure.invalid
     }
-    guard plan.entries.allSatisfy({ !waiting($0.id) }) else { return false }
     // A new session or subfolder added during the move must be uploaded first.
     let (current, paired) = try self.scope(
       source, target: live(target, folders) ?? target, plan: plan, folders: folders)
@@ -265,6 +281,8 @@ final class FolderTransfers {
       }
       return (note, plan.entries[i], plan.entries[i].key != fingerprint)
     }
+    // Entries of notes deleted or left out meanwhile hold nothing up.
+    guard matched.allSatisfy({ !waiting($0.1.id) }) else { return false }
     // Uploaded local files are taken over as a cloud session so they are not downloaded twice.
     for (note, found, changed) in matched {
       folders.adoptUpload(
@@ -283,6 +301,9 @@ final class FolderTransfers {
         index.setSubfolderLink(base: base, id, SubfolderLink(path: SessionIndex.key(url), inode: itemIdentity(url)))
       }
     }
+    // The consent was for this transfer only.
+    plan.accepted = nil
+    try save(plan, to: file)
     try folders.finishTransfer(source, to: target)
     return true
   }

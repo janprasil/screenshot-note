@@ -36,3 +36,19 @@ that change too. Delete the branch after the next stable release from `main`.
 
 Keep PRs focused. For larger changes, open an issue first.
 Security issues: see [SECURITY.md](SECURITY.md).
+
+## Raycast extension
+
+The extension in `raycast/` is not part of `build.sh` or CI. Check it by hand after a change:
+
+```sh
+cd raycast
+npm install
+npm test          # pure helpers in src/cli.ts (Node 23 or later)
+npx tsc --noEmit  # ray build does not type-check
+npm run lint
+npm run build
+npm run dev       # load into Raycast
+```
+
+`npm run publish` opens a pull request to raycast/extensions. Publish only after a stable app release with the CLI, with screenshots in `raycast/metadata/` (2000×1250, at least 3).

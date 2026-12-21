@@ -498,8 +498,9 @@ extension CloudLibrary {
           method: "PUT", token: token, file: file,
           headers: headers)
       } catch let failure as CloudFailure
-        // In the video lane the item may have moved meanwhile: it is looked up again.
-        where !(position != nil && failure.isConfirmedNotFound)
+        // In the video lane the item may have moved meanwhile: it is looked up again. Element positions are skipped on
+        // a 404 anyway: a web before ADR 0007 answers so for the kind, the next attempt sends them if they are missing.
+        where !(position != nil && item.kind != "elements" && failure.isConfirmedNotFound)
         && OutboxPolicy.disposition(
           for: failure,
           operation: item.kind == "elements"

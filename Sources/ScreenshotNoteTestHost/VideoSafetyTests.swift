@@ -22,7 +22,9 @@ import AppKit
   private(set) var library: CloudLibrary!
   private(set) var topic: Topic!
   private(set) var restore: () -> Void = {}
-  private var local: [Topic] = []
+  /// Local folders of the Mac, for a move to the cloud.
+  var local: [Topic] = []
+  var subfolders: [[String: Any]] = []
   private var tint: CGFloat = 0.1
 
   init(root: URL, combined: Bool = false, mapped: Bool = true) async throws {
@@ -47,10 +49,26 @@ import AppKit
         if path == "/api/v1/me" { return try cloudFixtureMe(c.ownerID!) }
         if path == "/api/v1/folders" {
           return try JSONSerialization.data(withJSONObject: [
-            "data": [["id": folderID.uuidString, "name": "Videa", "revision": "1", "combined": combined]]
+            "data": [
+              [
+                "id": folderID.uuidString, "name": "Videa", "revision": "1", "combined": combined,
+                "subfolders_revision": String(self.subfolders.count + 1), "subfolders": self.subfolders,
+              ]
+            ]
           ])
         }
         return try self.download(path)
+      },
+      send: { [unowned self] _, path, _, _, body in
+        guard path.hasSuffix("/subfolders") else { throw CloudFailure("unexpected " + path, status: 400) }
+        let sent = json(body)
+        self.subfolders.append([
+          "id": sent["id"]!, "folder_id": folderID.uuidString, "parent_id": sent["parent_id"] ?? NSNull(),
+          "name": sent["name"]!, "revision": "1",
+        ])
+        var answer = self.subfolders.last!
+        answer["subfolders_revision"] = String(self.subfolders.count + 1)
+        return try JSONSerialization.data(withJSONObject: ["data": answer])
       }, pending: { _ in false }, storedLocal: { [unowned self] in self.local },
       saveLocal: { [unowned self] in self.local = $0 }, recycle: { try fm.removeItem(at: $0) })
     await store.refresh(c)
@@ -106,7 +124,10 @@ import AppKit
       let bin = path.contains("state=trashed")
       return try JSONSerialization.data(withJSONObject: [
         "data": order.filter { trashed.contains($0) == bin }.map {
-          ["id": $0, "updated_at": version($0), "trashed_at": bin ? "2026-12-21T11:00:00Z" as Any : NSNull()]
+          [
+            "id": $0, "updated_at": version($0), "trashed_at": bin ? "2026-12-21T11:00:00Z" as Any : NSNull(),
+            "subfolder_id": manifests[$0]?["subfolder_id"] ?? NSNull(), "location_revision": "1",
+          ]
         }, "pagination": ["has_more": false],
       ])
     }
@@ -137,7 +158,7 @@ import AppKit
       "data": [
         "id": id, "title": manifest["title"]!, "comment": manifest["comment"]!, "template": manifest["template"]!,
         "captions": manifest["captions"]!, "updated_at": version(id), "created_at": "2026-12-21T10:00:00Z",
-        "images": list,
+        "images": list, "subfolder_id": manifest["subfolder_id"] ?? NSNull(), "location_revision": "1",
       ]
     ])
   }
@@ -533,6 +554,46 @@ import AppKit
     for _ in 1...2 { await web.store.refresh(web.c) }
     expect(web.library.videoJobs().isEmpty, "and leaves with it")
   }
+  // A local folder with recordings in subfolders (#233): every original stays with its note.
+  try await inCloud("transfer", mapped: false) { web in
+    let notes = web.root.appendingPathComponent("notes")
+    let source = Topic(
+      id: "local-videos", name: "Videa", detail: "", folder: notes.path, combined: false, combinedFile: "All.md")
+    web.local = [source]
+    let long = hevc + Data([0, 0, 0, 8]) + Data("free".utf8)
+    try web.item("long.png", long, ms: 60_501)
+    try web.item("short.png", hevc)
+    for (name, subfolder) in [("long", "Bugs"), ("short", "Bugs/Detail")] {
+      try fm.createDirectory(at: notes.appendingPathComponent(subfolder), withIntermediateDirectories: true)
+      var draft = Draft(images: [name + ".png"], comment: "", title: name, topic: source)
+      draft.subfolder = subfolder
+      try finishSession(draft, root: web.shots, folders: [source])
+    }
+    var told: [String] = []
+    web.library.onVideoStaysLocal = { _, title in told.append(title) }
+    let transfers = FolderTransfers(directory: web.root.appendingPathComponent("plans"))
+    let done = try await transfers.move(source, to: web.topic, library: web.library, folders: web.store)
+    expect(done && web.subfolders.count == 2, "the folder moves with its subfolders: \(web.subfolders)")
+    await web.tick()
+    for _ in 1...2 { await web.store.refresh(web.c) }
+    @MainActor func id(_ title: String) -> String {
+      web.manifests.first { $0.value["title"] as? String == title }?.key ?? ""
+    }
+    expect(web.sent(id("short")).contains("1/video"), "the short one is sent: \(web.sent(id("short")))")
+    expect(told == ["long"] && web.sent(id("long")).isEmpty, "the long one stays with a message: \(told)")
+    let bugs = notes.appendingPathComponent("Bugs")
+    expect(
+      web.videos(bugs.appendingPathComponent("Detail")) == [hevc] && web.videos(bugs).count == 2
+        && web.videos(bugs).contains(long), "originals stay as recorded: \(web.videos(notes).map(\.count))")
+    // Moved on the web to the root.
+    for title in ["long", "short"] { web.manifests[id(title)]?["subfolder_id"] = nil }
+    for _ in 1...2 { await web.store.refresh(web.c) }
+    let assets = notes.appendingPathComponent("assets")
+    expect(
+      web.videos(bugs).isEmpty && web.videos(assets).count == 2 && web.videos(assets).contains(long)
+        && web.videos(assets).contains(hevc) && web.store.lastError == nil,
+      "originals go with their notes: \(web.videos(assets).map(\.count)) \(web.store.lastError ?? "")")
+  }
   try await inCloud("unreadablejob") { web in
     try web.item("a.png", hevc, cloud: standard, ms: 60_501)
     try await web.save(["a.png"], "Unreadable")
@@ -638,6 +699,10 @@ import AppKit
   app.replyToQuit = { replies.append($0) }
   app.recording.state = .finishing
   expect(app.applicationShouldTerminate(NSApplication.shared) == .terminateLater, "quitting waits for the recording")
+  // A command from the CLI or Shortcuts meanwhile.
+  var refused: CaptureOutcome?
+  app.capture(full: true) { refused = $0 }
+  expect(refused == .busy && app.isBusy, "a command is refused while quitting waits")
   app.recording.state = .idle
   try deliver(broken)
   kept("quitting")

@@ -11,7 +11,7 @@ app="/Applications/Screenshot Note.app/Contents/MacOS/ScreenshotNote"
 
 - `--folder` takes an ID from `--list-folders`. It applies only to a new session, `--title` only to a session without a title.
 - `--save-now` saves the screenshot or recording right away as a new session; the draft in progress stays unchanged.
-- `--seconds` is one of `RecordingLimits.lengths` (today 5, 10, 15, 30, 45, 60). Without it you stop the recording yourself, at most after the longest length.
+- `--seconds` is one of `RecordingLimits.lengths` (today 5, 10, 15, 30, 45, 60). Without it you stop the recording yourself, at most after 10 minutes (`RecordingLimits.maxDuration`).
 - `--immediate` skips the recording setup and uses the last choice (screen or area, countdown).
 - `--title` has at most 200 characters, `--note` at most 4000, counted after trimming. Longer texts are refused, not cut.
 - Each option may appear once. An unknown, repeated or misplaced option is an error; nothing is forwarded.
@@ -36,6 +36,8 @@ It asks the running app; when the app is not running it prints the list the app 
 | 5 | the app is still starting |
 | 64 | invalid arguments |
 | 69 | the app is not available: it did not start, another build of a different environment runs, or a running copy predates the CLI (quit and reopen it) |
+
+A recording is reported when it starts, so what happens after that is shown by the app, not by the exit code. Quitting the app finishes the recording first. When it cannot be added to a note, the app shows a message and the file, which stays in `Recordings/` in the support directory; a recording left there after a crash becomes an unsaved note at the next launch.
 
 Errors are one English line on stderr, `screenshot-note: …`. Callers should map the exit code, not the text.
 

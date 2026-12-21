@@ -15,8 +15,6 @@ export const downloadURL = "https://screenshotnote.com/download";
 export const minimumVersion = "4.10.0";
 export const titleLimit = 200;
 export const noteLimit = 4000;
-// Must match RecordingLimits.lengths in the app.
-export const recordingLengths = [5, 10, 15, 30, 45, 60];
 
 export interface Folder {
   id: string;
@@ -28,8 +26,6 @@ export interface Request {
   title?: string;
   note?: string;
   saveNow?: boolean;
-  seconds?: string;
-  immediate?: boolean;
 }
 
 /** Negative, zero or positive like a comparator; pre-release suffixes ("4.10.0-rc.1") count as that release. */
@@ -55,8 +51,6 @@ export function supportsCLI(environment: Environment, version: string | undefine
 export function buildArgs(kind: Kind, request: Request): string[] {
   const args = kind === "record" ? ["--record"] : ["--capture"];
   if (kind === "fullscreen") args.push("--fullscreen");
-  if (kind === "record" && request.seconds) args.push("--seconds", request.seconds);
-  if (kind === "record" && request.immediate) args.push("--immediate");
   if (request.folder) args.push("--folder", request.folder);
   const title = request.title?.trim();
   if (title) args.push("--title", title);
@@ -93,4 +87,9 @@ export function outcomeMessage(code: number, kind: Kind, saveNow: boolean, stder
     default:
       return detail || (kind === "record" ? "Recording failed" : "Screenshot failed");
   }
+}
+
+/** Characters as the app counts them (Swift String.count, grapheme clusters), not UTF-16 units. */
+export function textLength(text: string): number {
+  return [...new Intl.Segmenter().segment(text.trim())].length;
 }

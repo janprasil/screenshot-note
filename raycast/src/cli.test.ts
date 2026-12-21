@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildArgs, compareVersions, outcomeMessage, parseFolders, supportsCLI } from "./cli.ts";
+import { buildArgs, compareVersions, outcomeMessage, parseFolders, supportsCLI, textLength } from "./cli.ts";
 
 test("versions", () => {
   assert.ok(compareVersions("4.10.0", "4.9.1") > 0);
@@ -23,16 +23,8 @@ test("arguments", () => {
     "Bug",
     "--save-now",
   ]);
-  assert.deepEqual(buildArgs("record", { seconds: "10", immediate: true, note: "--title x" }), [
-    "--record",
-    "--seconds",
-    "10",
-    "--immediate",
-    "--note",
-    "--title x",
-  ]);
-  // Recording-only options never reach a capture.
-  assert.deepEqual(buildArgs("area", { seconds: "10", immediate: true }), ["--capture"]);
+  // A value that looks like an option stays one argument.
+  assert.deepEqual(buildArgs("record", { note: "--title x" }), ["--record", "--note", "--title x"]);
 });
 
 test("folders and outcomes", () => {
@@ -44,4 +36,10 @@ test("folders and outcomes", () => {
   assert.equal(outcomeMessage(0, "area", true, ""), "Screenshot saved");
   assert.equal(outcomeMessage(69, "area", false, "screenshot-note: Quit and reopen it.\n"), "Quit and reopen it.");
   assert.equal(outcomeMessage(1, "record", false, ""), "Recording failed");
+});
+
+test("text length counts characters like the app", () => {
+  // Swift String.count counts grapheme clusters: an emoji or a letter with a combining accent is one character.
+  assert.equal(textLength("  👍🏽e\u0301 "), 2);
+  assert.equal(textLength("😀".repeat(200)), 200);
 });

@@ -5,6 +5,7 @@ import {
   Detail,
   Form,
   Icon,
+  open,
   popToRoot,
   PopToRootType,
   showHUD,
@@ -13,21 +14,10 @@ import {
 } from "@raycast/api";
 import { usePromise } from "@raycast/utils";
 import { findApp, listFolders, perform } from "./app";
-import {
-  buildArgs,
-  downloadURL,
-  Kind,
-  minimumVersion,
-  noteLimit,
-  outcomeMessage,
-  recordingLengths,
-  titleLimit,
-} from "./cli";
+import { buildArgs, downloadURL, Kind, minimumVersion, noteLimit, outcomeMessage, textLength, titleLimit } from "./cli";
 
 interface Values {
   folder: string;
-  seconds: string;
-  immediate: boolean;
   title: string;
   note: string;
   saveNow: boolean;
@@ -74,9 +64,9 @@ export function CaptureForm(props: { kind: Kind }) {
       return false;
     }
     const tooLong =
-      values.title.trim().length > titleLimit
+      textLength(values.title) > titleLimit
         ? `The title has more than ${titleLimit} characters`
-        : values.note.trim().length > noteLimit
+        : textLength(values.note) > noteLimit
           ? `The note has more than ${noteLimit} characters`
           : undefined;
     if (tooLong) {
@@ -88,6 +78,15 @@ export function CaptureForm(props: { kind: Kind }) {
     await closeMainWindow({ clearRootSearch: true, popToRootType: PopToRootType.Suspended });
     const { code, stderr } = await perform(binary, buildArgs(kind, values));
     const message = outcomeMessage(code, kind, values.saveNow, stderr);
+    if (code === 69) {
+      // The app could not be reached: offer the download, as for a missing or old app.
+      await showToast({
+        style: Toast.Style.Failure,
+        title: message ?? "Screenshot Note could not be run",
+        primaryAction: { title: "Download Screenshot Note", onAction: () => open(downloadURL) },
+      });
+      return;
+    }
     if (message) await showHUD(message);
     await popToRoot({ clearSearchBar: true });
   }
@@ -126,17 +125,6 @@ export function CaptureForm(props: { kind: Kind }) {
             <Form.Dropdown.Item key={folder.id} value={folder.id} title={folder.name} icon={Icon.Folder} />
           ))}
         </Form.Dropdown>
-      )}
-      {kind === "record" && (
-        <Form.Dropdown id="seconds" title="Length" storeValue>
-          <Form.Dropdown.Item value="" title="Stop Manually" />
-          {recordingLengths.map((s) => (
-            <Form.Dropdown.Item key={s} value={String(s)} title={`${s} Seconds`} />
-          ))}
-        </Form.Dropdown>
-      )}
-      {kind === "record" && (
-        <Form.Checkbox id="immediate" label="Skip setup and use the last screen or area" storeValue />
       )}
       <Form.TextField id="title" title="Title" placeholder="Optional" info="Applies to a note without a title." />
       <Form.TextArea id="note" title="Note" placeholder="Optional" />

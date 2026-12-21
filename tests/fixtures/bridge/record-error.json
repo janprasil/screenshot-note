@@ -1,0 +1,6 @@
+{
+  "type": "record.error",
+  "id": "rec-2",
+  "code": "disabled",
+  "message": "Elements are turned off in the capture policy."
+}

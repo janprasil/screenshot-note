@@ -1,4 +1,5 @@
 import BridgeWire
+import CoreGraphics
 import Foundation
 
 @testable import ScreenshotNoteKit
@@ -232,6 +233,140 @@ func browserBridgeTests() async throws {
   try check(
     reply?["type"] as? String == "hello" && server.clients.count == 2,
     "server did not survive invalid and oversized messages")
+  // Element recording (ADR 0007): nothing goes to extensions without the `record` feature.
+  try check(
+    server.startRecord(target: ["windowTitle": "Test"], policy: ["includeElements": true]) == nil,
+    "record.start sent to extensions without the record feature")
+  _ = BridgeWire.writeAll(
+    fake,
+    BridgeWire.frame(
+      json(["type": "hello", "protocol": 1, "extensionVersion": "2.0.0", "features": ["session", "record"]])))
+  reply = await blocking { fakeOutput.next() }
+  try check(
+    reply?["type"] as? String == "hello" && server.clients.contains { $0.features == ["session", "record"] },
+    "record feature not recorded: \(String(describing:reply))")
+  let recordID = server.startRecord(target: ["windowTitle": "Test"], policy: ["includeElements": true])
+  reply = await blocking { fakeOutput.next() }
+  try check(
+    recordID != nil && reply?["type"] as? String == "record.start" && reply?["id"] as? String == recordID
+      && reply?["intervalMs"] as? Int == 150
+      && (reply?["target"] as? [String: Any])?["windowTitle"] as? String == "Test"
+      && (reply?["policy"] as? [String: Any])?["includeElements"] as? Bool == true,
+    "record.start: \(String(describing:reply))")
+  reply = await blocking { output.next(0.5) }
+  try check(reply == nil, "record.start reached an extension without the feature: \(String(describing:reply))")
+  // record.result and record.error are the extension's golden messages (tests/fixtures/bridge) with this test's id.
+  func golden(_ name: String, id: String) throws -> [String: Any] {
+    let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+      .deletingLastPathComponent().appendingPathComponent("tests/fixtures/bridge/" + name)
+    guard var object = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any] else {
+      throw BrowserBridgeError(message: "\(name) is not an object")
+    }
+    object["id"] = id
+    return object
+  }
+  let stopped = Task { await server.stopRecord(recordID ?? "", timeout: 4) }
+  reply = await blocking { fakeOutput.next() }
+  try check(reply?["type"] as? String == "record.stop" && reply?["id"] as? String == recordID, "record.stop not sent")
+  let recorded = try golden("record-result.json", id: recordID ?? "")
+  _ = BridgeWire.writeAll(fake, BridgeWire.frame(json(recorded)))
+  let track = await stopped.value.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? NSDictionary }
+  try check(track != nil && track == recorded["track"] as? NSDictionary, "record.result track not returned")
+  // record.error right after record.start: record.stop is not sent and there is nothing to wait for.
+  let refusedID = server.startRecord(target: [:], policy: [:]) ?? ""
+  reply = await blocking { fakeOutput.next() }
+  _ = BridgeWire.writeAll(fake, BridgeWire.frame(json(try golden("record-error.json", id: refusedID))))
+  try await Task.sleep(nanoseconds: 200_000_000)
+  let started = Date()
+  try check(
+    await server.stopRecord(refusedID, timeout: 4) == nil && Date().timeIntervalSince(started) < 1,
+    "record.error did not end the track")
+  reply = await blocking { fakeOutput.next(0.3) }
+  try check(reply == nil, "record.stop sent after record.error: \(String(describing:reply))")
+  // The folder policy decides: elements off sends nothing, elements on sends record.start with the policy.
+  let screen = CGDisplayBounds(CGMainDisplayID())
+  let browser = BrowserWindow(
+    pid: 0,
+    target: [
+      "windowBounds": ["x": screen.minX, "y": screen.minY, "width": 800, "height": 600] as [String: CGFloat]
+    ])
+  folder.contextPolicy?.includeElements = false
+  try check(
+    VideoElementRecording.start(folder: folder, browser: browser, target: .region, bridge: server) == nil,
+    "elements off started a track"
+  )
+  reply = await blocking { fakeOutput.next(0.3) }
+  try check(reply == nil, "elements off sent: \(String(describing:reply))")
+  folder.contextPolicy?.includeElements = true
+  folder.contextPolicy?.includeElementText = true
+  let elementTrack = VideoElementRecording.start(folder: folder, browser: browser, target: .region, bridge: server)
+  reply = await blocking { fakeOutput.next() }
+  try check(
+    elementTrack?.folderID == folder.id && reply?["type"] as? String == "record.start"
+      && (reply?["policy"] as? [String: Any])?["includeElementText"] as? Bool == true
+      && (reply?["target"] as? [String: Any])?["windowBounds"] != nil, "folder track: \(String(describing:reply))")
+  elementTrack?.cancel()
+  reply = await blocking { fakeOutput.next() }
+  try check(reply?["type"] as? String == "record.stop", "cancelled track not stopped: \(String(describing:reply))")
+  // A window recording gets no sidecar in v1: no record.start, so nothing to wait for after it.
+  try check(
+    VideoElementRecording.start(folder: folder, browser: browser, target: .window, bridge: server) == nil,
+    "window recording started a track")
+  reply = await blocking { fakeOutput.next(0.3) }
+  try check(reply == nil, "window recording sent: \(String(describing:reply))")
+  // The folder may change while the app waits for record.result: the sidecar is kept only when the folder the recording
+  // goes to is still the one whose policy started the track.
+  var other = folder
+  other.id = "other"
+  let poster = CGContext(
+    data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!.makeImage()!
+  // The browser window of record-result.json (screenX 100, screenY 50, outer 1000 × 800 CSS px) at 100% page zoom
+  // on any display: devicePixelRatio is set to the scale of this one (CI runners have 1, a Retina Mac 2).
+  let displayScale = browserDisplayScale(CGRect(x: screen.minX, y: screen.minY, width: 10, height: 10)) ?? 2
+  func recordResult(id: String) throws -> [String: Any] {
+    var object = try golden("record-result.json", id: id)
+    guard var track = object["track"] as? [String: Any], var frames = track["frames"] as? [[String: Any]],
+      var geometry = frames.first?["geometry"] as? [String: Any]
+    else { throw BrowserBridgeError(message: "record-result.json without geometry") }
+    geometry["devicePixelRatio"] = Double(displayScale)
+    frames[0]["geometry"] = geometry
+    track["frames"] = frames
+    object["track"] = track
+    return object
+  }
+  func browserWindow(x: CGFloat) -> BrowserWindow {
+    BrowserWindow(
+      pid: 0,
+      target: [
+        "windowBounds": [
+          "x": x, "y": 50, "width": 1000, "height": 800,
+        ] as [String: CGFloat]
+      ])
+  }
+  // The track of another browser window (a second browser or profile answering first) is not taken, like capture.result.
+  for (destination, page, keeps) in [
+    (folder, browserWindow(x: 100), true), (other, browserWindow(x: 100), false),
+    (folder, browserWindow(x: 400), false),
+  ] {
+    guard let track = VideoElementRecording.start(folder: folder, browser: page, target: .region, bridge: server)
+    else { throw BrowserBridgeError(message: "track not started") }
+    reply = await blocking { fakeOutput.next() }
+    let id = reply?["id"] as? String ?? ""
+    let recorded = RecordingResult(
+      video: URL(fileURLWithPath: "/nonexistent.mp4"), durationMs: 4000, width: Int(screen.width),
+      height: Int(screen.height), poster: poster, frames: [], region: screen, firstFrame: hostSeconds())
+    let delivered = Task {
+      await withCheckedContinuation { (c: CheckedContinuation<Data?, Never>) in
+        DispatchQueue.main.async { track.finish(recorded, folder: { destination }) { c.resume(returning: $0) } }
+      }
+    }
+    reply = await blocking { fakeOutput.next() }
+    try check(reply?["type"] as? String == "record.stop", "record.stop: \(String(describing:reply))")
+    _ = BridgeWire.writeAll(fake, BridgeWire.frame(json(try recordResult(id: id))))
+    let sidecar = await delivered.value
+    try check((sidecar != nil) == keeps, "folder \(destination.id): sidecar \(sidecar?.count ?? -1)")
+  }
 
   // Chrome closes stdin, the bridge exits.
   try stdin.fileHandleForWriting.close()

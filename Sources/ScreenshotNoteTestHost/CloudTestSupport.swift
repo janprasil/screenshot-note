@@ -249,6 +249,8 @@ final class EditStub: URLProtocol {
 final class ReviewStub: URLProtocol {
   static var handler: ((String, String, Data) -> (Int, Any)) = { _, _, _ in (404, ["error": ["code": "not_found"]]) }
   static var log: [(String, String, Data)] = []
+  /// Request headers of the last request to each path.
+  static var headers: [String: [String: String]] = [:]
   override class func canInit(with request: URLRequest) -> Bool { true }
   override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
   override func startLoading() {
@@ -266,6 +268,7 @@ final class ReviewStub: URLProtocol {
     let method = request.httpMethod ?? "GET"
     let path = request.url?.path ?? ""
     Self.log.append((method, path, data))
+    Self.headers[path] = request.allHTTPHeaderFields ?? [:]
     let (status, body) = Self.handler(method, path, data)
     let payload = (body as? Data) ?? (try! JSONSerialization.data(withJSONObject: body))
     client?.urlProtocol(

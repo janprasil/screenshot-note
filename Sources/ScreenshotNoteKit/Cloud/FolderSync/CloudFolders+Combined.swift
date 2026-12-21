@@ -135,6 +135,7 @@ extension CloudFolders {
       let sides = try writeContextAttachments(contexts, names: names, assets: assets, previous: record?.files ?? [:])
       files = files.filter {
         !$0.key.hasSuffix(".context.json") && !$0.key.hasSuffix(".har") && !$0.key.hasSuffix(".mp4")
+          && !$0.key.hasSuffix("." + videoElementsExtension)
       }.merging(sides) { a, _ in a }
       var next = cloudRecord(item.id, topic: topic, base: base, body: "", images: names, note: note)
       next.combined = true
@@ -306,16 +307,12 @@ extension CloudFolders {
     where !image.contains("/") && fm.fileExists(atPath: source.appendingPathComponent(image).path) {
       let stem = (image as NSString).deletingPathExtension
       let ext = (image as NSString).pathExtension
-      let name =
-        mergedName(stem) { candidate in
-          [ext, "context.json", "har", "mp4", "frames"].contains {
-            fm.fileExists(atPath: assets.appendingPathComponent(candidate + "." + $0).path)
-          }
-        } + "." + ext
+      let name = mergedName(stem) { assetStemTaken(assets, $0, ext: ext) } + "." + ext
       // An image with context and video moves as a whole; a failure undoes all the session's moves and the session stays where it was (M11).
       let pairs = Array(
         zip(
-          [source.appendingPathComponent(image)] + assetContextFiles(source, image) + assetVideoFiles(source, image),
+          [source.appendingPathComponent(image)] + assetContextFiles(source, image)
+            + assetVideoFiles(source, image),
           [assets.appendingPathComponent(name)] + assetContextFiles(assets, name) + assetVideoFiles(assets, name)))
       guard moveAll(pairs, "combined image move") else {
         moveBack(moved)
@@ -332,9 +329,9 @@ extension CloudFolders {
     for (old, new) in renamed {
       let o = (old as NSString).deletingPathExtension
       let n = (new as NSString).deletingPathExtension
-      for (from, to) in [
-        (old, new), (o + ".context.json", n + ".context.json"), (o + ".har", n + ".har"), (o + ".mp4", n + ".mp4"),
-      ] { if let hash = next.files.removeValue(forKey: "assets/" + from) { next.files["assets/" + to] = hash } }
+      for (from, to) in [(old, new)] + assetSidecarExtensions.map({ (o + "." + $0, n + "." + $0) }) {
+        if let hash = next.files.removeValue(forKey: "assets/" + from) { next.files["assets/" + to] = hash }
+      }
     }
     // The block is not in the new file yet; it is written while assembling.
     next.file = SessionIndex.key(file)

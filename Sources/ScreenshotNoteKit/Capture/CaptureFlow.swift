@@ -19,10 +19,16 @@ extension AppDelegate {
       }
     }
     if request?.saveNow != true { composer?.collapseCompact() }
-    recordingBrowser = browserCaptureTarget()
+    let browser = browserCaptureWindow()
+    recordingBrowser = browser?.target
     recordingRequest = request
     // An extension in "only during a session" mode starts recording when the recording starts; the end is handled by updateRecordingState and recordingFinished.
     browserSessionStarting = true
+    // Element track (ADR 0007) once the target is chosen, before the countdown, under the policy of the folder the video
+    // is expected to land in.
+    recording.startElementTrack = { [weak self] target in
+      VideoElementRecording.start(folder: self?.recordingFolder(request), browser: browser, target: target)
+    }
     recording.start(
       output: fm.temporaryDirectory.appendingPathComponent("ScreenshotNote-\(UUID().uuidString).mp4"),
       maxDuration: maxDuration, immediate: immediate, started: started)
@@ -83,8 +89,46 @@ extension AppDelegate {
       item.button?.toolTip = active ? L("common.stopRecording") : nil
     }
   }
-  /// Finished recording: the poster as the item's image, video and frames next to it, browser context for the whole duration.
+  /// Folder a finished recording goes to: the open window's, the stored draft's, or the Shortcuts action's.
+  func recordingFolder(_ request: CaptureRequest?) -> Topic? {
+    let quick = request?.saveNow == true
+    var stored = quick ? nil : try? readDraft(draftRoot)
+    if !quick, composer == nil, var draft = stored {
+      applyRequestedTopic(request?.folderID, to: &draft)
+      stored = draft
+    }
+    // Without a stored draft (also with "save now") a new session is created, and its folder also comes from the Shortcuts action.
+    let topic =
+      quick
+      ? try? quickTopic(request)
+      : recordingSessionTopic(
+        composer: composer?.draft.topic, hasComposer: composer != nil, stored: stored?.topic,
+        requested: requestedTopic(request), initial: Topics.initialTopic)
+    return topic.flatMap { saved in Topics.all.first { $0.id == saved.id } }
+  }
+  /// Finished recording: waits for the element track (at most 2 s) when one runs, then delivers the video.
   func recordingFinished(_ result: Result<RecordingResult, Error>?) {
+    let track = recording.elementTrack
+    recording.elementTrack = nil
+    // A sidecar only for the folder whose policy started the track and still includes elements.
+    let folder = track == nil ? nil : recordingFolder(recordingRequest)
+    guard let track, case .success(var recorded)? = result, folder?.id == track.folderID,
+      folder?.effectiveContextPolicy?.includeElements == true
+    else {
+      track?.cancel()
+      deliverRecording(result)
+      return
+    }
+    // Delivery in progress: keeps the extension's session open and blocks another capture meanwhile.
+    deliveringRecording = true
+    track.finish(recorded, folder: { self.recordingFolder(self.recordingRequest) }) { elements in
+      self.deliveringRecording = false
+      recorded.elements = elements
+      self.deliverRecording(.success(recorded))
+    }
+  }
+  /// The poster as the item's image, video, frames and element track next to it, browser context for the whole duration.
+  func deliverRecording(_ result: Result<RecordingResult, Error>?) {
     // Even a recording that never started (missing permission) ends the session; delivery holds it via deliveringRecording.
     defer { browserSessionStarting = false }
     guard let result else {
@@ -116,17 +160,7 @@ extension AppDelegate {
     let request = recordingRequest
     recordingRequest = nil
     let quick = request?.saveNow == true
-    var stored = quick ? nil : try? readDraft(draftRoot)
-    if !quick, composer == nil, var draft = stored {
-      applyRequestedTopic(request?.folderID, to: &draft)
-      stored = draft
-    }
-    // Without a stored draft (also with "save now") a new session is created, and its folder also comes from the Shortcuts action.
-    let topic =
-      quick
-      ? try? quickTopic(request)
-      : composer?.draft.topic ?? stored?.topic ?? (composer == nil ? requestedTopic(request) : nil)
-    let folder = topic.flatMap { saved in Topics.all.first { $0.id == saved.id } }
+    let folder = recordingFolder(request)
     let window = recorded.durationMs + (recording.countdownSeconds + 5) * 1000
     let browser = recordingBrowser
     recordingBrowser = nil
@@ -159,13 +193,21 @@ extension AppDelegate {
         // The context was collected under the rules of `folder`; another target (discarded draft, changed folder) does not get it.
         let attached =
           draft.topic?.id == folder?.id ? files.map { (try? $0.write(besides: poster)) != nil } ?? false : false
+        // The element sidecar too: it was made under the policy of `folder`; another target does not take it along.
+        let foreign = draft.topic?.id != folder?.id ? videoElementsSidecar(poster) : nil
         let target = root.appendingPathComponent(poster.lastPathComponent)
+        // Left in holding it goes away with it (it is not moved below); next to a poster that stays put it would go out.
+        if let foreign, fm.fileExists(atPath: foreign.path),
+          !bestEffort("foreign element sidecar removal", { try fm.removeItem(at: foreign) }), target == poster
+        {
+          throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: foreign.path])
+        }
         if target != poster {
           do {
             for (source, side) in zip(
               [poster] + contextSidecars(poster) + videoSidecars(poster),
-              [target] + contextSidecars(target) + videoSidecars(target)) where fm.fileExists(atPath: source.path)
-            { try fm.moveItem(at: source, to: side) }
+              [target] + contextSidecars(target) + videoSidecars(target))
+            where source != foreign && fm.fileExists(atPath: source.path) { try fm.moveItem(at: source, to: side) }
           } catch {
             removeAnnotatedImage(target)
             if active == nil { try? fm.removeItem(at: root) }
@@ -868,4 +910,11 @@ extension AppDelegate {
         root: root)
     } catch { showError(error.localizedDescription) }
   }
+}
+/// Folder of the session a recording goes to: the open window's, the stored draft's, or the Shortcuts action's.
+/// A new session without a chosen folder starts in the initial folder, like a screenshot; without it the context is lost.
+func recordingSessionTopic(composer: Topic?, hasComposer: Bool, stored: Topic?, requested: Topic?, initial: Topic)
+  -> Topic?
+{
+  composer ?? stored ?? (hasComposer ? nil : requested ?? initial)
 }

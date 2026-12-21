@@ -89,6 +89,7 @@ PASS: session and issue titles escape \ [ ] like the web (no links or images), a
 PASS: comment and image templates match the web export byte for byte ({date} cs/en, image comments, {elements}, {issues}, escaping)
 PASS: image template paragraphs, {elements} split, template checks and caption parsing with a custom image template
 PASS: recording size, duration format, limits, countdown setting and region coordinates
+PASS: recording into a new session without a chosen folder uses the folder a new session starts in
 PASS: temporary Esc hotkey follows the recording state and is released on stop
 PASS: video annotation canvas renders marks only on a transparent overlay at the poster size
 PASS: annotations burn into the MP4 and key frames at the right place; the original recording is kept for re-editing and restored without marks
@@ -97,6 +98,7 @@ PASS: video Markdown links the poster to the MP4 like the web export; link parsi
 PASS: recording files beside the poster, copy/remove with the item, assets rendering and cloud download of MP4 and frames
 PASS: video and key frame cloud attachments: kinds, MIME types, size limits, queue file names and legacy jobs
 PASS: area capture maps elements of the selected region only and stores its geometry
+PASS: video element track maps to the ADR 0007 sidecar fixture; scroll, zoom, crop, window moves, start offset, trimming over the limits and no sidecar without visible elements, valid track or element policy
 PASS: AI title folder setting round-trip: legacy server hidden, off by default, PUT {enabled,notice} persisted, kept on folder save, plan error, member cannot change
 PASS: AI title library limit decoding: old payload, personal and team quota text, reset date, zero limit unavailable, toggle rule
 PASS: retention: 404 not_found with omitted reason still purges .trash as before, no retention notice
@@ -208,7 +210,7 @@ PASS: pairing window is excluded from screen capture
 PASS: recording setup defaults, region requirement, countdown choice and saved preferences
 PASS: renamed cloud folders rename their app-named directory with content
 PASS: web link to an unsynced bucket finds the folder and opens a temporary copy with the server base
-PASS: bridge golden fixtures from the extension: protocol, window tolerance edge, list limits and dedup, hello/pong/capture.result/capture.error shapes
+PASS: bridge golden fixtures from the extension: protocol, window tolerance edge, list limits and dedup, hello/pong/capture.result/capture.error/record.result/record.error shapes
 PASS: one outbox disposition table for uploads, additions, edits, tags, attachment removals and uploaded attachments
 PASS: parked reason is written next to the parked item; a missing directory leaves no file
 PASS: a text edit saved again while its PATCH is in flight stays queued with the server revision and is sent next; nothing is deleted
@@ -225,3 +227,15 @@ PASS: an unreadable legacy Markdown file (iCloud placeholder) keeps its folder u
 PASS: deleting a local session cuts its block out of a combined file or trashes its file, with its images
 PASS: delete from the session window: refused delete changes nothing, own session goes to web and local Trash
 PASS: library folder: picker accepts only empty or Screenshot Note folders, hidden items of other tools are foreign
+PASS: video element sidecar interpolation matches the ADR 0007 fixtures (samples, firstVisible, editor coordinates)
+PASS: video element sidecar validation rejects limits, unknown keys, decreasing time and rects outside the video
+PASS: video element map of a sidecar at the limits is cheap enough for every playback tick
+PASS: Element annotation key: legacy marks decode, sn:track follows sn:area in the caption and stripAreas removes both
+PASS: video Element tool picks elements at the current time, bound annotations follow, hide and stay out of the static overlay
+PASS: burn draws bound annotations per frame at the interpolated rect, hides them when gone, key frames at their time
+PASS: elements attachment kind, limit, rejection table and stripping element texts
+PASS: elements sidecar uploads with the video, skipped without it, over the limit, bound to the video hash, dropped on 409, by folder policy, after removed context and on an old server
+PASS: elements sidecar downloads to assets/<name>.elements.json and goes away with the cloud copy
+PASS: elements sidecar exports to assets/ by folder policy with or without page context, without texts, and goes with removed context
+PASS: an element sidecar without page context has the context badge that removes it
+PASS: a failed element sidecar removal keeps the context, sn:track only when the sidecar goes out, every file next to an image takes its asset name

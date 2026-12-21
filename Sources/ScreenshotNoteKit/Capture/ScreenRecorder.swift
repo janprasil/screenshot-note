@@ -99,7 +99,15 @@ struct RecordingResult {
   var poster: CGImage
   var frames: [(ms: Int, image: CGImage)]
   var startedAt: Date? = nil
+  /// Recorded area in global points (origin top left) and the first frame on the host clock (`hostSeconds`), for the element track.
+  var region: CGRect? = nil
+  var firstFrame: Double? = nil
+  /// Element sidecar JSON (ADR 0007), written next to the poster by `storeRecording`.
+  var elements: Data? = nil
 }
+
+/// Monotonic host clock in seconds; the clock of the stream's sample times.
+func hostSeconds() -> Double { CMClockGetTime(CMClockGetHostTimeClock()).seconds }
 
 /// H.264: average bitrate, per-second cap and a key frame every 3 s.
 func recordingVideoSettings(width: Int, height: Int, bitrate: Int = RecordingLimits.bitrate) -> [String: Any] {
@@ -131,13 +139,18 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
   let output: URL
   let width: Int
   let height: Int
+  /// Recorded area in global points; nil for a window recording (the area follows the window).
+  let region: CGRect?
   /// Recording length for frames and the video end; at most RecordingLimits.maxDuration.
   let limit: TimeInterval
   /// Called on the main thread on a stream error.
   var onFailure: ((Error) -> Void)?
 
-  init(output: URL, width: Int, height: Int, limit: TimeInterval = RecordingLimits.maxDuration) throws {
+  init(
+    output: URL, width: Int, height: Int, limit: TimeInterval = RecordingLimits.maxDuration, region: CGRect? = nil
+  ) throws {
     self.output = output
+    self.region = region
     self.width = width
     self.height = height
     self.limit = min(max(limit, 1), RecordingLimits.maxDuration)
@@ -235,7 +248,7 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
       ((CMTimeMaximum(end, start + CMTime(value: 1, timescale: RecordingLimits.fps)) - start).seconds * 1000).rounded())
     return RecordingResult(
       video: output, durationMs: duration, width: width, height: height, poster: first.frame,
-      frames: frames.map { ($0.ms, $0.frame) }, startedAt: startedAt)
+      frames: frames.map { ($0.ms, $0.frame) }, startedAt: startedAt, region: region, firstFrame: start.seconds)
   }
   func cancel() {
     Task {
@@ -260,15 +273,23 @@ struct VideoInfo: Codable, Equatable {
   /// Recording start (epoch ms); older videos do not have it.
   var startedAtMs: Int64? = nil
 }
-/// An item's video lies next to its poster: `<poster>.mp4` and the folder `<poster>.frames/` with PNG frames and video.json.
+/// An item's video lies next to its poster: `<poster>.mp4`, the folder `<poster>.frames/` with PNG frames and video.json
+/// and the optional element track `<poster>.elements.json` (ADR 0007).
 func videoSidecars(_ image: URL) -> [URL] {
-  [image.appendingPathExtension("mp4"), image.appendingPathExtension("frames")]
+  [image.appendingPathExtension("mp4"), image.appendingPathExtension("frames"), videoElementsSidecar(image)]
 }
-/// The same files in assets/: `<name>.mp4` and `<name>.frames/` next to `<name>.png`.
+/// Extension of the element sidecar (ADR 0007): `<poster>.elements.json`, `assets/<name>.elements.json`.
+let videoElementsExtension = "elements.json"
+func videoElementsSidecar(_ image: URL) -> URL { image.appendingPathExtension(videoElementsExtension) }
+func assetElementsFile(_ assets: URL, _ image: String) -> URL {
+  assets.appendingPathComponent((image as NSString).deletingPathExtension + "." + videoElementsExtension)
+}
+/// The same files in assets/: `<name>.mp4`, `<name>.frames/` and `<name>.elements.json` next to `<name>.png`.
 func assetVideoFiles(_ assets: URL, _ image: String) -> [URL] {
   let base = (image as NSString).deletingPathExtension
   return [
     assets.appendingPathComponent(base + ".mp4"), assets.appendingPathComponent(base + ".frames", isDirectory: true),
+    assetElementsFile(assets, image),
   ]
 }
 /// Video metadata from the frames directory; invalid data = nil (the item then stays an image).
@@ -309,6 +330,14 @@ func storeRecording(_ result: RecordingResult, poster: URL) throws {
       durationMs: result.durationMs, width: result.width, height: result.height, frames: frames,
       startedAtMs: result.startedAt.map { Int64(($0.timeIntervalSince1970 * 1000).rounded()) })
   ).write(to: sides[1].appendingPathComponent("video.json"), options: .atomic)
+  let elementsFile = videoElementsSidecar(poster)
+  try? fm.removeItem(at: elementsFile)
+  // Page selectors and texts: readable only by the owner, like the browser context. Without it the video stays as it is.
+  if let elements = result.elements,
+    !fm.createFile(atPath: elementsFile.path, contents: elements, attributes: [.posixPermissions: 0o600])
+  {
+    NSLog("Element track not saved next to the recording")
+  }
 }
 func writePNG(_ image: CGImage, to url: URL) throws {
   guard let target = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil) else {
@@ -335,7 +364,11 @@ func remoteVideoInfo(_ attachments: [RemoteNote.Image.Attachment], downloaded: S
   }.sorted { $0.ms < $1.ms }
   return VideoInfo(durationMs: duration, width: width, height: height, frames: frames, startedAtMs: video.started_at_ms)
 }
-/// A name in assets/ is also taken by another item's video (`.mp4`, `.frames`), not only by an image.
-func assetStemTaken(_ assets: URL, _ stem: String) -> Bool {
-  ["png", "mp4", "frames"].contains { fm.fileExists(atPath: assets.appendingPathComponent(stem + "." + $0).path) }
+/// Files that travel with an image in assets/ as `<name>.<ext>`: page context, HAR, video, key frames, element positions.
+let assetSidecarExtensions = ["context.json", "har", "mp4", "frames", videoElementsExtension]
+/// A name in assets/ is taken by an image (`ext`) or by any file that travels with one (`assetSidecarExtensions`).
+func assetStemTaken(_ assets: URL, _ stem: String, ext: String = "png") -> Bool {
+  ([ext] + assetSidecarExtensions).contains {
+    fm.fileExists(atPath: assets.appendingPathComponent(stem + "." + $0).path)
+  }
 }

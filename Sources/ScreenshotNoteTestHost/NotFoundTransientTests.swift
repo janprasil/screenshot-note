@@ -420,7 +420,7 @@ import AppKit
     await lib.sync()
     assert(deletes == 1, name)
     await pass()
-    assert(deletes == 3 && !fm.fileExists(atPath: file.path) && lib.parkedItems.isEmpty, name)
+    assert(deletes == 4 && !fm.fileExists(atPath: file.path) && lib.parkedItems.isEmpty, name)
   }
   // An index added to the queue during sending stays in the queue and is sent next time.
   let growing = UUID()
@@ -441,16 +441,16 @@ import AppKit
   deletes = 0
   await pass()
   ReviewStub.handler = plainHandler
-  assert(deletes == 2 && indices(growFile) == [2], "index added in flight stays queued")
+  assert(deletes == 3 && indices(growFile) == [2], "index added in flight stays queued")
   await pass()
-  assert(deletes == 4 && !fm.fileExists(atPath: growFile.path), "index added in flight sent next")
+  assert(deletes == 6 && !fm.fileExists(atPath: growFile.path), "index added in flight sent next")
   // A verified 404 from the API: neither the attachment nor the session is on the server, the removal is done.
   let gone = try enqueue(UUID())
   deleteReply = notFound
   deletes = 0
   await pass()
   assert(
-    deletes == 2 && !fm.fileExists(atPath: gone.path) && lib.parkedItems.isEmpty && lib.lastError == nil, "not_found")
+    deletes == 3 && !fm.fileExists(atPath: gone.path) && lib.parkedItems.isEmpty && lib.lastError == nil, "not_found")
   // A session in the trash and an upload race: the removal waits in the queue, is not parked, and passes after the restore.
   for code in ["session_trashed", "job_conflict"] {
     let file = try enqueue(UUID())

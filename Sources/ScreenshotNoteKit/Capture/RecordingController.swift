@@ -308,6 +308,10 @@ final class RecordingController {
   var onChange: (() -> Void)?
   /// Whether the Esc shortcut is registered; otherwise hints do not mention Esc.
   var escapeAvailable: () -> Bool = { false }
+  /// Browser element track of this recording (ADR 0007); collected by CaptureFlow.
+  var elementTrack: VideoElementRecording?
+  /// Starts the element track once the target is chosen, before the countdown (set by CaptureFlow).
+  var startElementTrack: ((RecordingTarget) -> VideoElementRecording?)?
   /// Finished video: the result, or an error (cancelled = nil).
   var onFinish: ((Result<RecordingResult, Error>?) -> Void)?
   private var durationLimit = RecordingLimits.maxDuration
@@ -358,6 +362,7 @@ final class RecordingController {
         self.onFinish?(nil)
         return
       }
+      self.elementTrack = self.startElementTrack?(choice.target)
       self.countdownSeconds = choice.countdown
       self.state = .counting
       self.onChange?()
@@ -404,6 +409,8 @@ final class RecordingController {
       let filter: SCContentFilter
       var points: CGSize
       var source: CGRect?
+      // Recorded area in global points for the element track; a window recording has none (the area moves with the window).
+      var area: CGRect?
       if target == .window {
         guard let id = window, let scWindow = content.windows.first(where: { $0.windowID == id }) else {
           throw recordingError(L("capture.recording.frontWindowNotFound"))
@@ -415,13 +422,17 @@ final class RecordingController {
         else { throw recordingError(L("capture.recording.displayNotFound")) }
         filter = SCContentFilter(display: display, excludingApplications: own, exceptingWindows: [])
         points = CGSize(width: display.width, height: display.height)
+        let bounds = CGDisplayBounds(display.displayID)
+        area = bounds
         if let region {
           source = displaySourceRect(region, screen: screen.frame)
           points = region.size
+          area = source?.offsetBy(dx: bounds.minX, dy: bounds.minY)
         }
       }
       let size = recordingSize(width: points.width * scale, height: points.height * scale)
-      let recorder = try ScreenRecorder(output: output, width: size.width, height: size.height, limit: durationLimit)
+      let recorder = try ScreenRecorder(
+        output: output, width: size.width, height: size.height, limit: durationLimit, region: area)
       recorder.onFailure = { [weak self] _ in Task { @MainActor in self?.stop() } }
       try await recorder.begin(filter: filter, sourceRect: source)
       guard live() else {

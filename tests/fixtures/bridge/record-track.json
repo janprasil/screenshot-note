@@ -1,0 +1,32 @@
+{
+  "format": "screenshot-note-track",
+  "version": 1,
+  "intervalMs": 150,
+  "elements": {
+    "e1": { "selector": "header.top", "tag": "header", "role": "banner", "name": "Top bar", "segment": 0 },
+    "e2": { "selector": "#list > li:nth-child(1)", "tag": "li", "text": "First row", "segment": 0 },
+    "e3": { "selector": "#list > li:nth-child(2)", "tag": "li", "text": "Second row", "segment": 0 },
+    "e4": { "selector": "#list > li:nth-child(3)", "tag": "li", "text": "Third row", "segment": 0 },
+    "e5": { "selector": "#list > li:nth-child(4)", "tag": "li", "text": "Fourth row", "segment": 0 },
+    "e6": { "selector": "#mover", "tag": "button", "name": "Save", "text": "Save", "segment": 0 },
+    "e7": { "selector": "h1", "tag": "h1", "text": "Order detail", "segment": 1 }
+  },
+  "frames": [
+    { "t": 0, "segment": 0, "scroll": [0, 0],
+      "geometry": { "screenX": 100, "screenY": 50, "outerWidth": 1000, "outerHeight": 800, "innerWidth": 1000, "innerHeight": 700, "devicePixelRatio": 2 },
+      "rects": { "e1": [0, 0, 1000, 60], "e2": [20, 100, 960, 80], "e3": [20, 200, 960, 80], "e4": [20, 650, 960, 80], "e6": [500, 400, 100, 40] } },
+    { "t": 3150, "segment": 0, "scroll": [0, 150],
+      "rects": { "e1": [0, 150, 1000, 60], "e5": [20, 800, 960, 80] } },
+    { "t": 3300, "segment": 0, "scroll": [0, 300],
+      "rects": { "e1": [0, 300, 1000, 60] }, "gone": ["e2", "e3"] },
+    { "t": 4000, "segment": 0, "scroll": [0, 300],
+      "rects": { "e6": [700, 400, 100, 40] } },
+    { "t": 5200, "segment": 0, "hidden": true },
+    { "t": 5500, "segment": 0, "scroll": [0, 300],
+      "rects": { "e1": [0, 300, 1000, 60], "e4": [20, 650, 960, 80], "e5": [20, 800, 960, 80], "e6": [700, 400, 100, 40] } },
+    { "t": 6000, "segment": 1, "scroll": [0, 0],
+      "geometry": { "screenX": 100, "screenY": 50, "outerWidth": 1000, "outerHeight": 800, "innerWidth": 800, "innerHeight": 560, "devicePixelRatio": 2.5 },
+      "rects": { "e7": [10, 10, 200, 50] } }
+  ],
+  "trimmed": { "frames": 0, "elements": 0 }
+}

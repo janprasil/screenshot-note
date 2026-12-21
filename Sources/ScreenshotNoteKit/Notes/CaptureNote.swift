@@ -166,7 +166,10 @@ func finish(_ draft: Draft, root: URL, dest: URL, combinedFile: String? = nil, p
   var removedContext: [String: [URL]] = [:]
   let importedOriginals = Set(previous?.imported.values.map { $0 } ?? [])
   for original in draft.removedContexts ?? [] where importedOriginals.contains(original) && !original.contains("/") {
-    let stale = assetContextFiles(assets, original).filter { fm.fileExists(atPath: $0.path) }
+    // The element sidecar goes with the context it was removed with.
+    let stale = (assetContextFiles(assets, original) + [assetElementsFile(assets, original)]).filter {
+      fm.fileExists(atPath: $0.path)
+    }
     if !stale.isEmpty { removedContext[original] = stale }
   }
   do {
@@ -199,6 +202,19 @@ func finish(_ draft: Draft, root: URL, dest: URL, combinedFile: String? = nil, p
         try fm.copyItem(at: sources[1].appendingPathComponent(name), to: targets[1].appendingPathComponent(name))
       }
     }
+    // Element positions carry selectors and page texts: the same rule as the upload (`outgoingElements`).
+    func copyElements(_ image: String, as filename: String) throws {
+      let target = assetElementsFile(assets, filename)
+      guard !fm.fileExists(atPath: target.path),
+        let side = outgoingElements(
+          videoElementsSidecar(root.appendingPathComponent(image)), policy: draft.topic?.effectiveContextPolicy)
+      else { return }
+      // Readable only by the owner from the start, like the sidecar next to the recording.
+      guard fm.createFile(atPath: target.path, contents: side, attributes: [.posixPermissions: 0o600]) else {
+        throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: target.path])
+      }
+      copied.append(target)
+    }
     for (index, image) in draft.images.enumerated() {
       if let originalName = previous?.imported[image], !originalName.contains("/"),
         let old = try? Data(contentsOf: assets.appendingPathComponent(originalName)),
@@ -206,21 +222,19 @@ func finish(_ draft: Draft, root: URL, dest: URL, combinedFile: String? = nil, p
       {
         try copyContext(image, as: originalName)
         try copyVideo(image, as: originalName)
+        try copyElements(image, as: originalName)
         imageNames.append(originalName)
         continue
       }
-      // The name must be free for the image and for both context files.
-      let base = uniqueName(name + "-\(index+1)") { candidate in
-        ["png", "context.json", "har", "mp4", "frames"].contains {
-          fm.fileExists(atPath: assets.appendingPathComponent(candidate + "." + $0).path)
-        }
-      }
+      // The name must be free for the image and every file that travels with it.
+      let base = uniqueName(name + "-\(index+1)") { assetStemTaken(assets, $0) }
       let target = assets.appendingPathComponent(base + ".png")
       let filename = target.lastPathComponent
       try fm.copyItem(at: root.appendingPathComponent(image), to: target)
       copied.append(target)
       try copyContext(image, as: filename)
       try copyVideo(image, as: filename)
+      try copyElements(image, as: filename)
       imageNames.append(filename)
     }
     // Element annotations are written under the image caption and stay in it for re-rendering.

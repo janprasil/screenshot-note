@@ -80,12 +80,15 @@ runSuite("--context-self-test", "Capture context test") { @MainActor in
   try await captureContextTests()
   try bridgeContractTests()
   try elementMappingTests()
+  try videoElementTrackTests()
   try frozenScreensTests()
   try elementAnnotationTests()
+  try videoElementEditorTests()
   try curvedArrowTests()
   try textFitTests()
   try cloudAttachmentTests()
   try cloudAttachmentPolicyTests()
+  try await videoElementUploadTests()
   print("Capture context self-test passed")
 }
 runSuite("--cloud-self-test", "Native REST integration") { @MainActor in try await cloudIntegrationTest() }

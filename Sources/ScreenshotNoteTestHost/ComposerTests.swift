@@ -36,6 +36,20 @@ func composerImageTests(topic: Topic, topicRoot: URL) throws -> (compose: Compos
   compose.setImageNote("", for: "b.png")
   assert(compose.draft.imageNotes?["b.png"] == nil)
   print("PASS: thumbnail card opens the editor, note below the image, per-image notes independent of PNG editing")
+  // A video's element sidecar without page context (the context capture failed) still gets the context badge,
+  // whose menu is the only way to remove it.
+  try Data([1]).write(to: deleteRoot.appendingPathComponent("v.png"))
+  try Data("{}".utf8).write(to: videoElementsSidecar(deleteRoot.appendingPathComponent("v.png")))
+  let orphan = Composer(draft: Draft(images: ["v.png"], comment: "", title: "", topic: topic), root: deleteRoot)
+  func hasContextBadge() -> Bool {
+    orphan.reloadThumbnails()
+    return orphan.thumbnails.subviews.contains { ($0 as? NSButton)?.action == #selector(Composer.showContextMenu(_:)) }
+  }
+  assert(hasContextBadge(), "no context badge for an element sidecar without context")
+  orphan.removeImageContext("v.png")
+  assert(
+    !fm.fileExists(atPath: videoElementsSidecar(deleteRoot.appendingPathComponent("v.png")).path) && !hasContextBadge())
+  print("PASS: an element sidecar without page context has the context badge that removes it")
   return (compose, deleteRoot, remove)
 }
 

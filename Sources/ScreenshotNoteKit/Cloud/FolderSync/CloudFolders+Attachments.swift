@@ -96,14 +96,18 @@ extension CloudFolders {
     }
     return result
   }
-  /// Writes attachments next to the images in assets/ (`<name>.context.json`, `<name>.har`) and returns their hashes for the session index.
+  /// Writes attachments next to the images in assets/ (`<name>.context.json`, `<name>.har`, `<name>.elements.json`)
+  /// and returns their hashes for the session index.
   func writeContextAttachments(
     _ contexts: [Int: [String: Data]], names: [String], assets: URL, prefix: String = "assets/",
     previous: [String: String] = [:]
   ) throws -> [String: String] {
     var files: [String: String] = [:]
     for (position, name) in names.enumerated() {
-      for (kind, target) in zip(["context", "har"], assetContextFiles(assets, name)) {
+      for (kind, target) in zip(
+        ["context", "har", "elements"],
+        assetContextFiles(assets, name) + [assetElementsFile(assets, name)])
+      {
         let key = prefix + target.lastPathComponent
         let current = fileHash(target)
         // Like the MP4: a locally changed or foreign attachment (another hash than at the last download) is neither overwritten nor deleted.

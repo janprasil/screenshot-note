@@ -15,6 +15,8 @@ struct AttachmentRemoval: Codable {
   }
   var targets: [Target]? = nil
 }
+/// Attachments that leave with a removed context; the element sidecar of a video carries page selectors and texts too.
+private let removalKinds = ["context", "har", "elements"]
 extension CloudLibrary {
   private var removalsDirectory: URL { queue.appendingPathComponent(".attachment-removals", isDirectory: true) }
   /// Screenshots of a reopened session with removed context; the attachments are deleted on the server.
@@ -43,7 +45,8 @@ extension CloudLibrary {
       guard index >= 1, index <= record.images.count else { return nil }
       let stem = ((record.images[index - 1] as NSString).lastPathComponent as NSString).deletingPathExtension
       let shas = record.files.filter {
-        [stem + ".context.json", stem + ".har"].contains(($0.key as NSString).lastPathComponent)
+        [stem + ".context.json", stem + ".har", stem + "." + videoElementsExtension].contains(
+          ($0.key as NSString).lastPathComponent)
       }.map(\.value).sorted()
       return shas.isEmpty ? nil : AttachmentRemoval.Target(index: index, sha256: shas)
     }
@@ -105,7 +108,7 @@ extension CloudLibrary {
     let scored = remote.images.map { image in
       (
         image.index,
-        Set((image.attachments ?? []).filter { ["context", "har"].contains($0.kind) }.map(\.sha256)).intersection(
+        Set((image.attachments ?? []).filter { removalKinds.contains($0.kind) }.map(\.sha256)).intersection(
           wanted
         ).count
       )
@@ -135,7 +138,7 @@ extension CloudLibrary {
           var target = index
           if let identity { target = try await currentIndex(item, identity, endpoint: endpoint, token: c.token) }
           guard target > 0 else { continue }
-          for kind in ["context", "har"] {
+          for kind in removalKinds {
             do {
               _ = try await CloudTransport.shared.request(
                 endpoint, "/api/v1/sessions/\(item.sessionID.uuidString.lowercased())/attachments/\(target)/\(kind)",

@@ -969,6 +969,7 @@
 
 /* session.thumbnails: Composer+Thumbnails.swift */
 "session.thumbnails.clickEnlargeAnnotate" = "Kliknutím zvětšit a upravit";
+"session.thumbnails.contextNotRemoved" = "Kontext se nepodařilo odebrat.";
 "session.thumbnails.noImageAddRegion" = "Žádný obrázek. Přidej výřez nebo snímek celé obrazovky.";
 "session.thumbnails.removeContext" = "Odebrat kontext";
 "session.thumbnails.removeScreenshotSession" = "Odebrat tento obrázek z relace";

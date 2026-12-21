@@ -339,11 +339,13 @@ extension CloudLibrary {
     guard manifest.fitsRequest else {
       throw CloudFailure(L("cloud.sessionTextExceedsCloud"))
     }
+    let held = fm.fileExists(atPath: staging.appendingPathComponent("local").path)
     let job = CloudJob(
-      schemaVersion: 1, endpoint: c.endpoint, ownerID: owner, sessionID: id, manifest: manifest,
+      schemaVersion: held || !localVideos.isEmpty ? 2 : 1, endpoint: c.endpoint, ownerID: owner, sessionID: id,
+      manifest: manifest,
       base: base != nil && original?.captions.count == base?.count ? original : nil,
       attachments: attachments.isEmpty ? nil : attachments, pendingVideos: pendingVideos.isEmpty ? nil : pendingVideos,
-      originals: fm.fileExists(atPath: staging.appendingPathComponent("local").path) ? originals : nil)
+      originals: held || !localVideos.isEmpty ? originals : nil, heldVideos: localVideos.isEmpty ? nil : localVideos)
     let final = queue.appendingPathComponent(id.uuidString.lowercased(), isDirectory: true)
     if fm.fileExists(atPath: final.path) {
       guard let existing = readJob(final), existing.ownerID == owner, existing.endpoint == c.endpoint,
@@ -431,11 +433,6 @@ extension CloudLibrary {
         owner: owner, origin: c.endpoint, id: job.sessionID, folder: job.manifest.folder_id,
         digest: state.manifest_digest)
     ).write(to: receipt, options: .atomic)
-    if job.originals != nil, job.videosKept != true {
-      if job.originals == .keep { try keepVideos(job, directory) }
-      job.videosKept = true
-      try JSONEncoder().encode(job).write(to: directory.appendingPathComponent("job.json"), options: .atomic)
-    }
     // Attachments only after the commit and receipt; a temporary error leaves the job in the queue, a retry sends again, the server only confirms the same hash.
     let videoRejected = try await uploadAttachments(directory, job, endpoint: endpoint, token: c.token)
     // A rejected video is the only copy of the recording; the job is parked instead of deleted.
@@ -444,7 +441,7 @@ extension CloudLibrary {
       return nil
     }
     // New session without a title (AI folder): the AI title is awaited before download, alongside other jobs.
-    if job.pendingVideos?.isEmpty == false {
+    if job.originals != nil {
       try setVideosAside(directory, job)
     } else {
       try fm.removeItem(at: directory)
@@ -585,6 +582,7 @@ extension CloudLibrary {
     }
     var attachments: [CloudAttachment] = []
     var pendingVideos: [Int] = []
+    var heldVideos: [Int] = []
     for image in added {
       let index = images.count + 1
       try fm.copyItem(
@@ -601,6 +599,7 @@ extension CloudLibrary {
         attachments.append(moved)
       }
       if job.pendingVideos?.contains(image.index) == true { pendingVideos.append(index) }
+      if job.heldVideos?.contains(image.index) == true { heldVideos.append(index) }
       let local = jobVideo(directory, image.index)
       if fm.fileExists(atPath: videoSidecars(local)[0].path) {
         try copyVideo(
@@ -618,9 +617,11 @@ extension CloudLibrary {
     }
     try JSONEncoder().encode(
       CloudJob(
-        schemaVersion: 1, endpoint: job.endpoint, ownerID: job.ownerID, sessionID: job.sessionID, manifest: manifest,
+        schemaVersion: job.schemaVersion, endpoint: job.endpoint, ownerID: job.ownerID, sessionID: job.sessionID,
+        manifest: manifest,
         base: theirs, attachments: attachments.isEmpty ? nil : attachments,
-        pendingVideos: pendingVideos.isEmpty ? nil : pendingVideos, originals: job.originals)
+        pendingVideos: pendingVideos.isEmpty ? nil : pendingVideos, originals: job.originals,
+        heldVideos: heldVideos.isEmpty ? nil : heldVideos)
     ).write(to: staging.appendingPathComponent("job.json"), options: .atomic)
     _ = try fm.replaceItemAt(directory, withItemAt: staging)
   }

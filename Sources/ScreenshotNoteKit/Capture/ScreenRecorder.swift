@@ -152,6 +152,8 @@ struct RecordingResult {
   var elements: Data? = nil
   /// Cloud version made while recording (ADR 0009); nil = not needed or its encoder failed.
   var cloud: URL? = nil
+  /// The recording ended early (full disk, encoder); `video` is what stayed playable.
+  var failure: Error? = nil
 }
 
 /// Monotonic host clock in seconds; the clock of the stream's sample times.
@@ -196,7 +198,7 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
   let region: CGRect?
   /// Recording length for frames and the video end; at most RecordingLimits.maxDuration.
   let limit: TimeInterval
-  /// Called on the main thread on a stream error.
+  /// Called on the main thread on a stream or writer error (full disk); `finish` then returns what stayed playable.
   var onFailure: ((Error) -> Void)?
 
   init(
@@ -213,10 +215,10 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
     writer = try AVAssetWriter(outputURL: output, fileType: .mp4)
     input = AVAssetWriterInput(
       mediaType: .video,
-      outputSettings: supportedVideoSettings(
-        localVideoSettings(width: width, height: height, fps: fps), writer: writer,
-        bitrate: width * height * Int(fps) / 10))
+      outputSettings: localVideoSettings(width: width, height: height, fps: fps, writer: writer))
     input.expectsMediaDataInRealTime = true
+    // After a crash or a full disk the file is readable up to the last fragment; a finished one has a normal index.
+    writer.movieFragmentInterval = CMTime(seconds: 10, preferredTimescale: 600)
     guard writer.canAdd(input) else {
       throw NSError(
         domain: "ScreenshotNote", code: 40,
@@ -262,10 +264,7 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
     guard !stopped, let pixels = buffer.imageBuffer else { return }
     let time = buffer.presentationTimeStamp
     if start == nil {
-      guard writer.startWriting() else {
-        failure = writer.error
-        return
-      }
+      guard writer.startWriting() else { return fail() }
       writer.startSession(atSourceTime: time)
       start = time
       // Real time of the first frame for the browser context timeline.
@@ -275,13 +274,21 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
     guard let start else { return }
     let ms = Int(((time - start).seconds * 1000).rounded())
     guard ms <= Int(limit * 1000) else { return }
-    if input.isReadyForMoreMediaData, !input.append(buffer) { failure = writer.error }
+    // A failed writer is never ready again, so its state is asked too.
+    guard writer.status == .writing, !input.isReadyForMoreMediaData || input.append(buffer) else { return fail() }
     if let cloud {
       do { try cloud.append(pixels, at: time) } catch { dropCloud(error) }
     }
     selector.offer(ms: ms, signature: sceneSignature(luma: pixels)) {
       Self.image(pixels, maxSide: RecordingLimits.maxSide)
     }
+  }
+  /// The original cannot go on: nothing more is recorded and the user is told now, not after ten minutes.
+  private func fail() {
+    let error = writer.error ?? CocoaError(.fileWriteUnknown)
+    failure = error
+    stopped = true
+    DispatchQueue.main.async { self.onFailure?(error) }
   }
   private func dropCloud(_ error: Error) {
     NSLog("Cloud video dropped, the original goes on: %@", error.localizedDescription)
@@ -310,7 +317,7 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
       stopped = true
       return (self.start, self.failure, self.poster, self.startedAt)
     }
-    guard let start, let poster, writer.status == .writing else {
+    guard let start, let poster else {
       if writer.status == .writing { writer.cancelWriting() }
       cloud?.cancel()
       try? FileManager.default.removeItem(at: output)
@@ -323,21 +330,41 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
     let end = CMTimeMaximum(
       CMTimeMinimum(now, start + CMTime(seconds: limit, preferredTimescale: 600)),
       start + CMTime(value: 1, timescale: fps))
-    input.markAsFinished()
-    writer.endSession(atSourceTime: end)
-    await writer.finishWriting()
-    guard writer.status == .completed else {
-      cloud?.cancel()
-      try? FileManager.default.removeItem(at: output)
-      throw writer.error ?? failure ?? NSError(domain: "ScreenshotNote", code: 42)
+    if writer.status == .writing {
+      input.markAsFinished()
+      writer.endSession(atSourceTime: end)
+      await writer.finishWriting()
     }
     do { try await cloud?.finish(at: end) } catch { dropCloud(error) }
+    guard writer.status == .completed else {
+      return try salvage(
+        writer.error ?? failure ?? NSError(domain: "ScreenshotNote", code: 42), start: start, poster: poster,
+        startedAt: startedAt)
+    }
     let duration = Int(((end - start).seconds * 1000).rounded())
     selector.trim(to: RecordingLimits.frames(durationMs: duration))
     return RecordingResult(
       video: output, durationMs: duration, width: width, height: height, poster: poster,
       frames: selector.frames.map { ($0.ms, $0.frame) }, startedAt: startedAt, region: region,
       firstFrame: start.seconds, cloud: cloud?.output)
+  }
+  /// The original could not be finished: the cloud version runs up to the failure, otherwise the original up to its last
+  /// fragment stays. Only with neither is there nothing to keep.
+  private func salvage(_ error: Error, start: CMTime, poster: CGImage, startedAt: Date?) throws -> RecordingResult {
+    for file in [cloud?.output, output].compactMap({ $0 }) {
+      guard let track = AVURLAsset(url: file).tracks(withMediaType: .video).first,
+        case let duration = Int((track.timeRange.duration.seconds * 1000).rounded()), duration > 0
+      else { continue }
+      if file != output { try? fm.removeItem(at: output) }
+      selector.trim(to: RecordingLimits.frames(durationMs: duration))
+      return RecordingResult(
+        video: file, durationMs: duration, width: Int(track.naturalSize.width), height: Int(track.naturalSize.height),
+        poster: poster, frames: selector.frames.filter { $0.ms <= duration }.map { ($0.ms, $0.frame) },
+        startedAt: startedAt, region: region, firstFrame: start.seconds, failure: error)
+    }
+    cloud?.cancel()
+    try? fm.removeItem(at: output)
+    throw error
   }
   func cancel() {
     Task {
@@ -424,8 +451,10 @@ func storeRecording(_ result: RecordingResult, poster: URL) throws {
   var frames: [VideoInfo.Frame] = []
   for (offset, frame) in result.frames.enumerated() {
     let name = "\(offset+1).png"
-    try writePNG(frame.image, to: sides[1].appendingPathComponent(name))
-    frames.append(.init(file: name, ms: frame.ms))
+    // The video is worth more than one of its key frames.
+    if bestEffort("key frame write", { try writePNG(frame.image, to: sides[1].appendingPathComponent(name)) }) {
+      frames.append(.init(file: name, ms: frame.ms))
+    }
   }
   try JSONEncoder().encode(
     VideoInfo(

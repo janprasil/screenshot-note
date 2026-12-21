@@ -63,6 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // 401 during folder sync switches the Mac to the re-pairing state.
     CloudFolders.shared.onUnauthorized = { token in CloudLibrary.shared.markRevoked(token: token) }
     // The queue sends nothing to a folder this Mac stopped syncing.
+    CloudFolders.shared.outbox = .shared
     CloudLibrary.shared.isStopped = { folder, session in CloudFolders.shared.isStopped(folder: folder, session: session)
     }
     // 403 device_forbidden: check the device state right away; a removed Mac goes to the disconnected state.

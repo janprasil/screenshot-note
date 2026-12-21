@@ -4,6 +4,8 @@ import ImageIO
 import Security
 
 struct CloudJob: Codable {
+  /// 2 = the job holds originals of videos. An app before ADR 0009 would upload the note and delete them with the job; it
+  /// leaves an unknown version alone and counts it among the unreadable items.
   let schemaVersion: Int
   let endpoint: String
   let ownerID: UUID
@@ -16,10 +18,10 @@ struct CloudJob: Codable {
   var attachments: [CloudAttachment]? = nil
   // Indexes of videos whose cloud version is still computed from `local/` (ADR 0009).
   var pendingVideos: [Int]? = nil
-  // Set when the job holds originals in `local/`.
+  // Set for a job with originals of videos; until they are placed they are in `local/`.
   var originals: Original? = nil
-  // The session is committed and its originals were put aside for the download.
-  var videosKept: Bool? = nil
+  // Indexes of videos the web did not take (length, size, encoding): sent once it publishes its limits (ADR 0009).
+  var heldVideos: [Int]? = nil
 }
 struct RemoteSession: Decodable {
   struct Image: Decodable {
@@ -117,21 +119,24 @@ final class CloudLibrary {
     } catch { lastError = L("cloud.library.savedConnectionNotLoaded") }
   }
   var lastForcedVerify: Date?
-  // Cloud versions computed in the background and failed encodings by job; three per launch.
+  // Cloud versions computed and sent in the background.
   var videoTask: Task<Void, Never>?
-  var encodingAttempts: [String: Int] = [:]
   var encodingPaused: @Sendable () -> Bool = { backgroundEncodingPaused() }
   /// The cloud does not take the video of this item; the session goes with its poster.
   var onVideoStaysLocal: (_ index: Int, _ title: String) -> Void = { index, title in
     CloudFolders.shared.notify(LF("cloud.uploads.videoStaysLocal", index, title))
   }
-  var pendingCount: Int { jobs().count + edits().count + tagEdits().count + removals().count }
+  var pendingCount: Int {
+    jobs().count + edits().count + tagEdits().count + removals().count
+      + videoJobs().filter { belongs($0.1.endpoint, $0.1.ownerID) && $0.1.pendingVideos?.isEmpty == false }.count
+  }
   var legacyPendingCount: Int { entries().filter { readJob($0) == nil }.count }
   func readJob(_ directory: URL, strict: Bool = true) -> CloudJob? {
     guard let handle = try? FileHandle(forReadingFrom: directory.appendingPathComponent("job.json")) else { return nil }
     defer { try? handle.close() }
     guard let data = try? handle.read(upToCount: 167_772_161), data.count <= 167_772_160,
-      let job = try? JSONDecoder().decode(CloudJob.self, from: data), job.schemaVersion == 1, job.manifest.valid,
+      let job = try? JSONDecoder().decode(CloudJob.self, from: data), (1...2).contains(job.schemaVersion),
+      job.manifest.valid,
       job.manifestDigest == nil || job.manifestDigest!.range(of: "^[a-f0-9]{64}$", options: .regularExpression) != nil,
       !strict || directory.lastPathComponent == job.sessionID.uuidString.lowercased()
     else { return nil }
@@ -251,6 +256,7 @@ final class CloudLibrary {
     let lower = id.uuidString.lowercased()
     return (failures()["job:" + lower]?.count ?? 0) + (failures()["edit:" + lower]?.count ?? 0)
   }
+  func failureCount(key: String) -> Int { failures()[key]?.count ?? 0 }
   enum FailureKind { case permanent, timeout, transient, stop }
   static func classify(_ error: Error) -> FailureKind {
     if let failure = error as? CloudFailure {

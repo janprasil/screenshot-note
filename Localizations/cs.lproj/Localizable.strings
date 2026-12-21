@@ -185,12 +185,14 @@
 "capture.recording.dragSelectAreaEsc" = "Tažením vyber oblast · Esc zruší";
 "capture.recording.dragSelectAreaFirst" = "Nejdřív tažením vyber oblast.";
 "capture.recording.dragSelectAreaRecord" = "Tažením vyber oblast záznamu";
+"capture.recording.endedEarly" = "Nahrávání skončilo předčasně (%@). Část nahraná do té doby zůstala zachovaná.";
 "capture.recording.escCancels" = "Esc zruší";
 "capture.recording.frontWindowNotFound" = "Okno v popředí se nepodařilo najít.";
 "capture.recording.immediately" = "Okamžitě";
 "capture.recording.record" = "Nahrát";
 "capture.recording.recordEntireScreen" = "Nahrát celou obrazovku";
 "capture.recording.recordSelectedArea" = "Nahrát vybranou oblast";
+"capture.recording.keptAsFile" = "Záznam se nepodařilo přidat do poznámky (%1$@). Video je v dočasné složce, přesuň ho na bezpečné místo: %2$@";
 "capture.recording.recordingContainsNoFrames" = "Záznam neobsahuje žádný snímek.";
 "capture.recording.recordingStartsS" = "Záznam začne za %d s";
 "capture.recording.s" = "%d s";
@@ -320,6 +322,7 @@
 "cloud.library.folderNoLongerSyncs" = "Složka se na tomto Macu už nesynchronizuje. Do cloudu se nic neodešle; relaci ulož lokálně nebo do jiné složky.";
 "cloud.library.onlyAuthorAdminEdit" = "Relaci „%@“ v týmové složce smí upravit jen autor nebo správce. Úprava zůstala jen v místním souboru.";
 "cloud.library.onlyAuthorAdminRemove" = "Kontext stránky z relace „%@“ v týmové složce smí odebrat jen autor nebo správce. V cloudu zůstal.";
+"cloud.library.originalNotPlaced" = "Původní video relace „%@“ se nepodařilo uložit do její složky na tomto Macu: relace nebo složka už tam není, nebo má jeho název jiný soubor. Ulož ho lokálně.";
 "cloud.library.pageContextRemovalSession" = "Odebrání kontextu stránky z relace „%@“ se nepodařilo odeslat ani odložit. Zůstává ve frontě a zkusí se znovu.";
 "cloud.library.removingPageContextSession" = "Odebrání kontextu stránky z relace „%@“ opakovaně selhalo: %@";
 "cloud.library.roleDoesntAllowUploading" = "Do cloudové složky „%@“ nemáš oprávnění tuto změnu nahrát. Poznámka zůstala odložená a automaticky se neopakuje.";

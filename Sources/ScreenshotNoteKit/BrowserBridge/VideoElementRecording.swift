@@ -308,7 +308,8 @@ final class VideoElementRecording: @unchecked Sendable {
       durationMs: result.durationMs, startOffsetMs: ms(first - sentAt),
       windows: windows.map { (ms($0.at - first), $0.rect) })
   }
-  /// Stops the track and passes the sidecar JSON on the main thread, or nil; waits at most 2 s for record.result.
+  /// Stops the track and passes the sidecar JSON on the main thread, or nil. Waits 2 s for record.result to start
+  /// arriving and up to 3 s more for a long one to come whole.
   /// `folder` is where the recording goes, asked after the wait: the folder may have changed meanwhile, and the sidecar
   /// is kept only for the folder whose policy started the track and still includes elements.
   func finish(_ result: RecordingResult, folder: @escaping () -> Topic?, completion: @escaping (Data?) -> Void) {

@@ -257,3 +257,9 @@ PASS: only a cloud version within the web's limits is sent with up to 12 key fra
 PASS: originals are placed and linked by the download, survive the next ones and the cloud version sent later from the background
 PASS: a refused video keeps the draft, a parked job returns the original and a merged addition keeps its waiting video
 PASS: a download never replaces or deletes a local video over 50 MB
+PASS: an original whose session is never downloaded goes to the folder when sync stops, otherwise to Parked
+PASS: a waiting video that cannot be encoded is parked after three attempts without blocking the others; server errors back off and stay visible
+PASS: an unreadable or partly copied original is neither deleted nor taken for done
+PASS: a video the web did not take leaves a marker with its session and item until the session is gone
+PASS: an older app refuses an outbox job with originals and leaves it alone; purging a session takes its original along
+PASS: a failed writer stops the recording with a message and keeps the playable video; a crash leaves a readable original; the last frame of the cloud version is not lost

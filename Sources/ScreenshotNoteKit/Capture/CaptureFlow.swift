@@ -107,7 +107,7 @@ extension AppDelegate {
         requested: requestedTopic(request), initial: Topics.initialTopic)
     return topic.flatMap { saved in Topics.all.first { $0.id == saved.id } }
   }
-  /// Finished recording: waits for the element track (at most 2 s) when one runs, then delivers the video.
+  /// Finished recording: waits for the element track when one runs (`VideoElementRecording.finish`), then delivers the video.
   func recordingFinished(_ result: Result<RecordingResult, Error>?) {
     let track = recording.elementTrack
     recording.elementTrack = nil
@@ -152,11 +152,18 @@ extension AppDelegate {
       try fm.createDirectory(at: holding, withIntermediateDirectories: true)
       try storeRecording(recorded, poster: poster)
     } catch {
-      for file in [recorded.video, recorded.cloud].compactMap({ $0 }) { try? fm.removeItem(at: file) }
-      try? fm.removeItem(at: holding)
       composer?.expandCompact()
-      showError(error.localizedDescription)
+      // Without a poster or metadata (full disk) there is no item, but the video is never deleted: the user gets the file.
+      guard
+        let video = [videoSidecars(poster)[0], recorded.video].first(where: { fm.fileExists(atPath: $0.path) })
+      else { return showError(error.localizedDescription) }
+      NSWorkspace.shared.activateFileViewerSelecting([video])
+      showError(LF("capture.recording.keptAsFile", error.localizedDescription, video.path))
       return
+    }
+    // After the delivery, so that the message does not hold it up.
+    if let failure = recorded.failure {
+      DispatchQueue.main.async { showError(LF("capture.recording.endedEarly", failure.localizedDescription)) }
     }
     let request = recordingRequest
     recordingRequest = nil

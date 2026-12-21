@@ -3,34 +3,45 @@ import AppKit
 
 @testable import ScreenshotNoteKit
 
-/// A recording through the real recorder from generated frames; the timestamps end now, like frames from the stream.
-/// The picture moves every frame and turns bright in the middle.
-func syntheticRecording(
-  _ output: URL, cloud: URL?, width: Int, height: Int, frames: Int, rate: Int
-) async throws -> RecordingResult {
+func pixelBuffer(width: Int, height: Int, luma: Int32) -> CVPixelBuffer {
+  var made: CVPixelBuffer?
+  CVPixelBufferCreate(
+    nil, width, height, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+    [kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any]()] as CFDictionary, &made)
+  let pixels = made!
+  CVPixelBufferLockBaseAddress(pixels, [])
+  for (plane, value) in [luma, 128].enumerated() {
+    memset(
+      CVPixelBufferGetBaseAddressOfPlane(pixels, plane)!, value,
+      CVPixelBufferGetBytesPerRowOfPlane(pixels, plane) * CVPixelBufferGetHeightOfPlane(pixels, plane))
+  }
+  CVPixelBufferUnlockBaseAddress(pixels, [])
+  return pixels
+}
+/// The real recorder fed with generated frames; the timestamps end now, like frames from the stream.
+/// The picture moves every frame and turns bright in the middle. `breakAt`: this frame repeats an old time, which fails
+/// the writer of the original like a full disk does.
+func syntheticRecorder(
+  _ output: URL, cloud: URL?, width: Int, height: Int, frames: Int, rate: Int, breakAt: Int? = nil,
+  onFailure: ((Error) -> Void)? = nil
+) async throws -> ScreenRecorder {
   let recorder = try ScreenRecorder(output: output, cloudOutput: cloud, width: width, height: height)
+  recorder.onFailure = onFailure
   let start =
     CMClockGetTime(CMClockGetHostTimeClock()) - CMTime(value: CMTimeValue(frames), timescale: CMTimeScale(rate))
   for index in 0..<frames {
-    var made: CVPixelBuffer?
-    CVPixelBufferCreate(
-      nil, width, height, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
-      [kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any]()] as CFDictionary, &made)
-    let pixels = made!
+    let pixels = pixelBuffer(width: width, height: height, luma: index < frames / 2 ? 40 : 200)
     CVPixelBufferLockBaseAddress(pixels, [])
     let row = CVPixelBufferGetBytesPerRowOfPlane(pixels, 0)
     let luma = CVPixelBufferGetBaseAddressOfPlane(pixels, 0)!
-    memset(luma, index < frames / 2 ? 40 : 200, row * height)
     for y in 0..<min(height, 16) { memset(luma + y * row + index * 2 % (width / 2), 235, 32) }
-    memset(
-      CVPixelBufferGetBaseAddressOfPlane(pixels, 1)!, 128,
-      CVPixelBufferGetBytesPerRowOfPlane(pixels, 1) * CVPixelBufferGetHeightOfPlane(pixels, 1))
     CVPixelBufferUnlockBaseAddress(pixels, [])
     var format: CMVideoFormatDescription?
     CMVideoFormatDescriptionCreateForImageBuffer(allocator: nil, imageBuffer: pixels, formatDescriptionOut: &format)
     var timing = CMSampleTimingInfo(
       duration: .invalid,
-      presentationTimeStamp: start + CMTime(value: CMTimeValue(index), timescale: CMTimeScale(rate)),
+      presentationTimeStamp: start
+        + CMTime(value: CMTimeValue(index == breakAt ? 1 : index), timescale: CMTimeScale(rate)),
       decodeTimeStamp: .invalid)
     var sample: CMSampleBuffer?
     CMSampleBufferCreateReadyWithImageBuffer(
@@ -38,9 +49,18 @@ func syntheticRecording(
     recorder.record(sample!)
     try await Task.sleep(nanoseconds: 4_000_000)
   }
-  return try await recorder.finish()
+  return recorder
 }
-private struct VideoFacts {
+func syntheticRecording(
+  _ output: URL, cloud: URL?, width: Int, height: Int, frames: Int, rate: Int, breakAt: Int? = nil,
+  onFailure: ((Error) -> Void)? = nil
+) async throws -> RecordingResult {
+  try await syntheticRecorder(
+    output, cloud: cloud, width: width, height: height, frames: frames, rate: rate, breakAt: breakAt,
+    onFailure: onFailure
+  ).finish()
+}
+struct VideoFacts {
   var codec: FourCharCode
   var size: (Int, Int)
   var fps: Float
@@ -91,6 +111,13 @@ private struct VideoFacts {
   func paused(_ low: Bool, _ thermal: ProcessInfo.ThermalState, _ battery: Int?) -> Bool {
     backgroundEncodingPaused(lowPower: low, thermal: thermal, battery: battery)
   }
+  // And while a recording is set up, runs or finishes.
+  let controller = RecordingController()
+  for state in [RecordingController.State.preparing, .counting, .recording, .finishing] {
+    controller.state = state
+    assert(paused(false, .nominal, nil), "\(state)")
+  }
+  controller.state = .idle
   assert(
     !paused(false, .nominal, nil) && !paused(false, .fair, 20) && paused(true, .nominal, nil)
       && paused(false, .serious, nil) && paused(false, .critical, 100) && paused(false, .nominal, 19))
@@ -186,169 +213,50 @@ private struct VideoFacts {
     "PASS: element positions are rescaled to the cloud version like the ADR 0009 fixture and stay within the web's limits"
   )
 
-  try await videoQualityUploadTests(root: root, recorded: recorded, small: alone)
+  try await videoQualityUploadTests(
+    root: root.appendingPathComponent("upload"), recorded: recorded, small: alone)
+  try await videoSafetyTests(root: root.appendingPathComponent("safety"), recorded: recorded, small: alone)
 }
 
 /// What goes to a web that takes only H.264 up to 1920 px, 60.5 s, 16 MiB and 12 key frames, and where the original ends.
 @MainActor private func videoQualityUploadTests(root: URL, recorded: RecordingResult, small: RecordingResult)
   async throws
 {
-  let previousIndex = SessionIndex.shared
-  SessionIndex.shared = SessionIndex(file: root.appendingPathComponent("index.json"))
-  defer { SessionIndex.shared = previousIndex }
-  let restore = ReviewStub.install()
-  defer { restore() }
-  let vault = CloudMemoryVault()
-  let c = cloudFixtureConnection()
-  vault.value = c
-  let folderID = UUID()
-  // Server: keeps manifests, images and attachments and serves them to the folder download below.
-  var manifests: [String: [String: Any]] = [:]
-  var images: [String: Data] = [:]
-  var attachments: [String: (Data, [String: String])] = [:]
-  var order: [String] = []
-  ReviewStub.handler = { method, path, body in
-    let parts = path.split(separator: "/").map(String.init)
-    if path == "/api/v1/me" { return (200, ["data": ["id": c.ownerID!.uuidString]]) }
-    if parts.count == 7, parts[2] == "sessions", parts[4] == "attachments", method == "PUT" {
-      attachments[parts[3] + "/" + parts[5] + "/" + parts[6]] = (body, ReviewStub.headers[path] ?? [:])
-      return (200, ["data": ["confirmed": true]])
-    }
-    guard parts.count >= 4, parts[2] == "uploads" else { return (404, ["error": ["code": "not_found"]]) }
-    let id = parts[3]
-    if parts.count == 4 && method == "PUT" {
-      manifests[id] = json(body)
-      if !order.contains(id) { order.append(id) }
-    }
-    if parts.count == 6 {
-      images[id + "/" + parts[5]] = body
-      return (200, ["data": [:]])
-    }
-    let done = parts.last == "commit"
-    let count = (manifests[id]?["images"] as? [Any])?.count ?? 1
-    return (
-      200,
-      [
-        "data": [
-          "session_id": id, "state": done ? "committed" : "uploading",
-          "manifest_digest": sessionFingerprint(Data(id.utf8)), "confirmed_indices": done ? Array(1...count) : [],
-        ]
-      ]
-    )
-  }
-  let store = CloudFolders(
-    file: root.appendingPathComponent("folders.json"), connection: { c }, localTopics: { [] },
-    request: { _, path, _, _ in
-      if path == "/api/v1/me" { return try cloudFixtureMe(c.ownerID!) }
-      let parts = path.split(separator: "/").map(String.init)
-      if path == "/api/v1/folders" {
-        return try JSONSerialization.data(withJSONObject: [
-          "data": [["id": folderID.uuidString, "name": "Videa", "revision": "1", "combined": false]]
-        ])
-      }
-      // The version of a session changes with every attachment, like updated_at on the web.
-      func version(_ id: String) -> String { "t\(attachments.keys.filter { $0.hasPrefix(id) }.count)" }
-      if path.contains("?") {
-        let list = path.contains("state=trashed") ? [] : order
-        return try JSONSerialization.data(withJSONObject: [
-          "data": list.map { ["id": $0, "updated_at": version($0), "trashed_at": NSNull()] },
-          "pagination": ["has_more": false],
-        ])
-      }
-      if path.contains("/images/") { return images[parts[3] + "/" + parts[5]]! }
-      if path.contains("/attachments/") { return attachments[parts[3] + "/" + parts[5] + "/" + parts[6]]!.0 }
-      let id = parts[3]
-      let manifest = manifests[id]!
-      return try JSONSerialization.data(withJSONObject: [
-        "data": [
-          "id": id, "title": manifest["title"]!, "comment": manifest["comment"]!, "template": manifest["template"]!,
-          "captions": manifest["captions"]!, "updated_at": version(id), "created_at": "2026-12-21T10:00:00Z",
-          "images": (1...(manifest["images"] as! [Any]).count).map { index -> [String: Any] in
-            let base = "/api/v1/sessions/" + id
-            return [
-              "index": index, "path": base + "/images/\(index)",
-              "attachments": attachments.filter { $0.key.hasPrefix(id + "/\(index)/") }.map { key, value in
-                let kind = String(key.split(separator: "/").last!)
-                return [
-                  "kind": kind, "bytes": value.0.count, "sha256": sessionFingerprint(value.0),
-                  "path": base + "/attachments/\(index)/" + kind,
-                  "media": kind == "video"
-                    ? ["duration_ms": 1000, "width": 640, "height": 400]
-                    : ["timestamp_ms": Int(value.1["x-timestamp-ms"] ?? "") ?? 0],
-                ] as [String: Any]
-              },
-            ]
-          },
-        ]
-      ])
-    }, pending: { _ in false })
-  await store.refresh(c)
-  let target = root.appendingPathComponent("cloud")
-  try store.setFolder(store.topics[0], path: target.path)
-  let topic = store.topics[0]
-
-  let shots = root.appendingPathComponent("shots")
-  try fm.createDirectory(at: shots, withIntermediateDirectories: true)
-  var tint: CGFloat = 0.1
-  /// A video item in the draft; `cloud` = its cloud version.
-  func item(_ name: String, _ mp4: Data, cloud: Data? = nil, ms: Int = 1000, frames: Int = 1) throws {
-    let poster = shots.appendingPathComponent(name)
-    tint += 0.05
-    try cloudFixturePNG(tint).write(to: poster)
-    let sides = videoSidecars(poster)
-    try mp4.write(to: sides[0])
-    try fm.createDirectory(at: sides[1], withIntermediateDirectories: true)
-    for index in 1...frames { try cloudFixturePNG(0.9).write(to: sides[1].appendingPathComponent("\(index).png")) }
-    try JSONEncoder().encode(
-      VideoInfo(
-        durationMs: ms, width: 640, height: 400, frames: (1...frames).map { .init(file: "\($0).png", ms: $0 * 10) })
-    ).write(to: sides[1].appendingPathComponent("video.json"))
-    if let cloud {
-      try fm.createDirectory(
-        at: videoCloudVersion(poster).deletingLastPathComponent(), withIntermediateDirectories: true)
-      try cloud.write(to: videoCloudVersion(poster))
-    }
-  }
-  let library = CloudLibrary(
-    queue: root.appendingPathComponent("outbox"), vault: vault, endpoint: CloudEndpoint(c.endpoint)!,
-    recycle: { try fm.removeItem(at: $0) })
-  library.folderInfo = { store.folderInfo($0) }
+  let web = try await VideoCloud(root: root)
+  defer { web.restore() }
+  let (c, store, topic, target, shots, library) = (web.c, web.store!, web.topic!, web.target, web.shots, web.library!)
   var stayed: [String] = []
   library.onVideoStaysLocal = { index, title in stayed.append(title + " \(index)") }
-  final class Gate: @unchecked Sendable { var paused = false }
-  let gate = Gate()
-  library.encodingPaused = { gate.paused }
+  let gate = web.gate
   func save(_ names: [String], _ title: String, topic: Topic) async throws -> String {
     let id = try library.enqueue(
       Draft(images: names, comment: "", title: title, topic: topic), root: shots, folders: [topic])
     await library.sync()
-    assert(library.lastError == nil && library.pendingCount == 0, "\(title): \(library.lastError ?? "")")
+    assert(library.lastError == nil && library.jobs().isEmpty, "\(title): \(library.lastError ?? "")")
     return id.uuidString.lowercased()
   }
-  func sent(_ id: String) -> [String] {
-    attachments.keys.filter { $0.hasPrefix(id) }.map { String($0.dropFirst(id.count + 1)) }.sorted()
-  }
+  let sent = web.sent
   let hevc = try Data(contentsOf: small.video)
   let standard = try Data(contentsOf: recorded.cloud!)
 
   // Short with its cloud version: that one goes, with at most 12 key frames bound to it.
-  try item("ready.png", hevc, cloud: standard, frames: 14)
+  try web.item("ready.png", hevc, cloud: standard, frames: 14)
   let ready = try await save(["ready.png"], "Ready", topic: topic)
   assert(
     sent(ready) == (1...12).map { "1/frame-\($0)" }.sorted() + ["1/video"]
-      && attachments[ready + "/1/video"]?.0 == standard
-      && attachments[ready + "/1/frame-3"]?.1["x-video-sha256"] == sessionFingerprint(standard), "\(sent(ready))")
+      && web.attachments[ready + "/1/video"]?.0 == standard
+      && web.attachments[ready + "/1/frame-3"]?.1["x-video-sha256"] == sessionFingerprint(standard), "\(sent(ready))")
   // Too long or too large: the note goes with its poster and the user is told.
-  try item("long.png", hevc, cloud: standard, ms: 60_501)
+  try web.item("long.png", hevc, cloud: standard, ms: 60_501)
   let long = try await save(["long.png"], "Long", topic: topic)
-  try item("large.png", Data(count: CloudAttachment.videoLimit + 1))
+  try web.item("large.png", Data(count: CloudAttachment.videoLimit + 1))
   let large = try await save(["large.png"], "Large", topic: topic)
   assert(sent(long).isEmpty && sent(large).isEmpty && stayed == ["Long 1", "Large 1"], "\(stayed)")
-  // Without a cloud version: the note goes right away and does not count as waiting; the video follows in the background.
+  // Without a cloud version: the note goes right away; the video follows in the background.
   gate.paused = true
-  try item("later.png", hevc)
+  try web.item("later.png", hevc)
   let later = try await save(["later.png"], "Later", topic: topic)
-  assert(sent(later).isEmpty && library.videoJobs().count == 1 && !library.hasPending(UUID(uuidString: later)!))
+  assert(sent(later).isEmpty && library.pendingCount == 1 && !library.hasPending(UUID(uuidString: later)!))
   print(
     "PASS: only a cloud version within the web's limits is sent with up to 12 key frames; a long or large video stays local with a message, a missing cloud version does not hold the note"
   )
@@ -372,14 +280,14 @@ private struct VideoFacts {
         "pass \(pass), \(id == ready ? "ready" : id == long ? "long" : id == large ? "large" : "later"): \(got.mp4?.count ?? -1) \(got.markdown)"
       )
     }
-    assert(!fm.fileExists(atPath: root.appendingPathComponent("Kept Videos/" + ready).path))
+    assert(library.videoJobs().allSatisfy { $0.1.sessionID.uuidString.lowercased() != ready })
   }
   // Power is back: H.264 goes to the item, the original on this Mac stays also after the next download.
   gate.paused = false
   await library.videoTask?.value
-  assert(sent(later) == ["1/frame-1", "1/video"] && library.videoJobs().isEmpty, "\(sent(later))")
+  assert(sent(later) == ["1/frame-1", "1/video"] && library.pendingCount == 0, "\(sent(later))")
   let check = root.appendingPathComponent("check.mp4")
-  try attachments[later + "/1/video"]!.0.write(to: check)
+  try web.attachments[later + "/1/video"]!.0.write(to: check)
   let computed = try VideoFacts(check)
   assert(computed.codec == kCMVideoCodecType_H264 && computed.size == (640, 400) && computed.faststart)
   await store.refresh(c)
@@ -398,7 +306,7 @@ private struct VideoFacts {
   } catch { refused = true }
   assert(refused && library.pendingCount == 0)
   // A waiting video there is the only copy: a parked job gives back the original.
-  try item("only.png", hevc)
+  try web.item("only.png", hevc)
   let only = try library.enqueue(
     Draft(images: ["only.png"], comment: "", title: "Only", topic: nowhere), root: shots, folders: [nowhere])
   let (directory, job) = library.jobs()[0]
@@ -412,7 +320,7 @@ private struct VideoFacts {
   assert(returned == hevc)
   // An addition merged with a session that grew meanwhile keeps its waiting video under the new index.
   let base = try cloudImage(shots.appendingPathComponent("ready.png"))
-  try item("added.png", hevc)
+  try web.item("added.png", hevc)
   let session = UUID()
   try library.enqueue(
     Draft(images: ["ready.png", "added.png"], comment: "", title: "Add", topic: topic), root: shots, sessionID: session,

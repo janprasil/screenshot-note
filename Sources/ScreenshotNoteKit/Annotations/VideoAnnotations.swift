@@ -153,9 +153,7 @@ func burnVideoOverlay(
   let input = AVAssetWriterInput(
     mediaType: .video,
     outputSettings: needsCloudVersion(source)
-      ? supportedVideoSettings(
-        localVideoSettings(width: width, height: height, fps: fps), writer: writer,
-        bitrate: width * height * Int(fps) / 10)
+      ? localVideoSettings(width: width, height: height, fps: fps, writer: writer)
       : recordingVideoSettings(width: width, height: height, bitrate: bitrate))
   input.expectsMediaDataInRealTime = false
   input.transform = track.preferredTransform

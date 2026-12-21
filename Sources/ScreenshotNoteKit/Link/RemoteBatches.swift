@@ -264,7 +264,7 @@ final class RemoteBatchReceiver {
           }
           for part in parts {
             if part.item.kind == .screenRecording {
-              // Video per upload limits; longer than 60 s is split into parts with a caption.
+              // Converted like a Mac recording; longer than 10 min is split into parts with a caption.
               let stored = try RemoteVideo.store(
                 part.url, fileExtension: part.item.fileExtension, into: directory, name: name)
               converted.append(

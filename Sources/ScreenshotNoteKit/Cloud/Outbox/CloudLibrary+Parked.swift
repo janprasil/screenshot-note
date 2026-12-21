@@ -22,7 +22,7 @@ extension CloudLibrary {
     let stranded: Bool
     let retryable: Bool
   }
-  private func belongs(_ endpoint: String, _ owner: UUID) -> Bool {
+  func belongs(_ endpoint: String, _ owner: UUID) -> Bool {
     connection?.endpoint == endpoint && connection?.ownerID == owner
   }
   var parkedItems: [ParkedItem] {
@@ -57,7 +57,7 @@ extension CloudLibrary {
       }
     }
     // The queue of another account (or after disconnecting) is not uploaded, but must not disappear from view.
-    let videos = videoJobs().filter { $0.1.originals == .nowhere }.map(\.0)
+    let videos = videoJobs().filter(\.1.holdsOriginals).map(\.0)
     for directory in entries() + videos {
       if let job = readJob(directory, strict: false), !belongs(job.endpoint, job.ownerID) {
         result.append(
@@ -96,7 +96,10 @@ extension CloudLibrary {
   /// Waiting uploads, additions and edits of one cloud folder; folder sessions by ID from the index.
   func folderQueue(folder: UUID, sessions: Set<UUID>) -> [ParkedItem] {
     var result: [ParkedItem] = []
-    for (url, job) in jobs() where job.manifest.folder_id == folder || sessions.contains(job.sessionID) {
+    // Also a session already in the cloud whose original waits for the download, which will not come.
+    let originals = videoJobs().filter { $0.1.holdsOriginals && belongs($0.1.endpoint, $0.1.ownerID) }
+    for (url, job) in jobs() + originals
+    where job.manifest.folder_id == folder || sessions.contains(job.sessionID) {
       result.append(
         ParkedItem(
           url: url, kind: job.manifest.base_images == nil ? .upload : .addition, sessionID: job.sessionID,

@@ -293,7 +293,13 @@ final class RecordingController {
     /// States that Esc cancels or stops.
     var stopsOnEscape: Bool { self == .preparing || self == .counting || self == .recording }
   }
-  private(set) var state: State = .idle
+  /// Set only here and by the self-test.
+  var state: State = .idle {
+    didSet {
+      let running = state != .idle
+      recordingInProgress.withLock { $0 = running }
+    }
+  }
   private var recorder: ScreenRecorder?
   private var countdown: CountdownOverlay?
   private var setup: RecordingSetup?

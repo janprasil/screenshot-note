@@ -1,5 +1,6 @@
 import AVFoundation
 import IOKit.ps
+import os
 import VideoToolbox
 
 /// H.264 High by quality with a hard cap, no audio: the cloud standard of ADR 0009.
@@ -13,12 +14,13 @@ func cloudVideoSettings(width: Int, height: Int) -> [String: Any] {
     ])
 }
 /// HEVC by quality without a bitrate cap: the original on this Mac.
-func localVideoSettings(width: Int, height: Int, fps: Int32) -> [String: Any] {
-  videoSettings(
-    codec: .hevc, width: width, height: height,
-    compression: [
-      AVVideoProfileLevelKey: kVTProfileLevel_HEVC_Main_AutoLevel as String, AVVideoExpectedSourceFrameRateKey: fps,
-    ])
+func localVideoSettings(width: Int, height: Int, fps: Int32, writer: AVAssetWriter) -> [String: Any] {
+  supportedVideoSettings(
+    videoSettings(
+      codec: .hevc, width: width, height: height,
+      compression: [
+        AVVideoProfileLevelKey: kVTProfileLevel_HEVC_Main_AutoLevel as String, AVVideoExpectedSourceFrameRateKey: fps,
+      ]), writer: writer, bitrate: width * height * Int(fps) / 10)
 }
 private func videoSettings(codec: AVVideoCodecType, width: Int, height: Int, compression: [String: Any]) -> [String:
   Any]
@@ -135,6 +137,8 @@ final class CloudVideoEncoder {
     else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
   }
   func finish(at end: CMTime) async throws {
+    // The last change on screen must not be lost because the encoder is still busy.
+    while try skipped != nil && !isReady() { try await Task.sleep(nanoseconds: 2_000_000) }
     // The end of the video closes the last slot.
     try writeSkipped(before: slot(at: end) + 1)
     input.markAsFinished()
@@ -189,12 +193,16 @@ func encodeCloudVideo(
   }
 }
 
-/// Background encoding waits in Low Power Mode, on a hot Mac and on battery under 20 % (`battery` nil = on power).
+/// A recording is being set up, made or finished; written by `RecordingController`, read from the background encoder.
+let recordingInProgress = OSAllocatedUnfairLock(initialState: false)
+/// Background encoding waits while a recording runs, in Low Power Mode, on a hot Mac and on battery under 20 %
+/// (`battery` nil = on power).
 func backgroundEncodingPaused(
+  recording: Bool = recordingInProgress.withLock { $0 },
   lowPower: Bool = ProcessInfo.processInfo.isLowPowerModeEnabled,
   thermal: ProcessInfo.ThermalState = ProcessInfo.processInfo.thermalState, battery: Int? = batteryLevel()
 ) -> Bool {
-  lowPower || thermal.rawValue >= ProcessInfo.ThermalState.serious.rawValue || (battery ?? 100) < 20
+  recording || lowPower || thermal.rawValue >= ProcessInfo.ThermalState.serious.rawValue || (battery ?? 100) < 20
 }
 /// Battery charge in percent while the Mac runs on it; nil on power or without a battery.
 func batteryLevel() -> Int? {

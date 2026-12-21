@@ -144,7 +144,7 @@ extension CloudFolders {
       guard let f = r.fallback else { return !r.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
       return f.isEmpty || f == DefaultTitle.resolve(topic)
     }
-    if !hasKeptVideos(id), let saved = record, let updated = item.updated_at, saved.updated == updated,
+    if let saved = record, let updated = item.updated_at, saved.updated == updated,
       item.revision == nil || item.revision?.value == saved.revision,
       renderUpToDate(saved.render, title: saved.title, combined: false), fallbackCurrent(saved), present(saved)
     {
@@ -156,7 +156,7 @@ extension CloudFolders {
       record = migrateSeparate(
         id, note: note, created: created, topic: topic, base: base, endpoint: endpoint, owner: owner)
     }
-    if !hasKeptVideos(id), var saved = record, saved.digest == digest, Self.renderCurrent(saved, note, combined: false),
+    if var saved = record, saved.digest == digest, Self.renderCurrent(saved, note, combined: false),
       fallbackCurrent(saved), present(saved)
     {
       saved.updated = stamp?.updated_at ?? item.updated_at
@@ -169,6 +169,7 @@ extension CloudFolders {
     let data = try await images(note, topic: topic, endpoint: endpoint, token: token)
     let shas = data.map(sessionFingerprint)
     var contexts = try await contextAttachments(note, topic: topic, endpoint: endpoint, token: token)
+    if let record { addLocalVideos(record, base: base, to: &contexts) }
     func sidecar(_ key: String) -> Bool {
       key.hasSuffix(".context.json") || key.hasSuffix(".har") || key.hasSuffix(".mp4")
         || key.hasSuffix("." + videoElementsExtension)
@@ -196,16 +197,13 @@ extension CloudFolders {
       next.location = item.location_revision?.value ?? record?.location
       return next
     }
-    if var saved = record, !isRoot(saved, base), fm.fileExists(atPath: saved.directory.path),
+    if let saved = record, !isRoot(saved, base), fm.fileExists(atPath: saved.directory.path),
       directoryUnmodified(saved.directory, saved.files)
     {
       // An older untouched subfolder is updated in place; it is flattened on the next sync.
       let directory = saved.directory
       let markdown = URL(fileURLWithPath: saved.file).lastPathComponent
       let names = note.images.map { "\($0.index).png" }
-      try placeKeptVideos(
-        id, shas: shas, names: names, assets: directory.appendingPathComponent("assets"), files: &saved.files,
-        contexts: &contexts)
       let body = cloudSessionBody(
         note, images: names, contexts: contexts, assets: directory.appendingPathComponent("assets"),
         fallbackTitle: DefaultTitle.resolve(topic))
@@ -227,7 +225,7 @@ extension CloudFolders {
       writeSessionTag(directory.appendingPathComponent(markdown), lower)
       return
     }
-    if var saved = record, exists(saved) {
+    if let saved = record, exists(saved) {
       let flat = isRoot(saved, base)
       let markdown = URL(fileURLWithPath: saved.file)
       let stem = markdown.deletingPathExtension().lastPathComponent
@@ -243,12 +241,6 @@ extension CloudFolders {
             : (flat
               ? uniqueName(stem + "-\(i+1)") { assetStemTaken(folderAssets, $0) || names.contains($0 + ".png") }
                 + ".png" : "\(i+1).png"))
-      }
-      // An edited copy gets new names below; its originals are placed there.
-      if saved.files.allSatisfy({ fileHash(fileURL(saved, $0.key, base: base)) == $0.value }) {
-        try fm.createDirectory(at: folderAssets, withIntermediateDirectories: true)
-        try placeKeptVideos(
-          id, shas: shas, names: names, assets: folderAssets, files: &saved.files, contexts: &contexts)
       }
       let unmodified =
         !saved.files.isEmpty && saved.files.allSatisfy { fileHash(fileURL(saved, $0.key, base: base)) == $0.value }
@@ -330,7 +322,13 @@ extension CloudFolders {
           && !assetContextFiles(folderAssets, links[position - 1]).contains { fm.fileExists(atPath: $0.path) }
       }
       fresh = fresh.filter { videoFree($0.key) }
-      try placeKeptVideos(id, shas: shas, names: links, assets: folderAssets, files: &saved.files, contexts: &fresh)
+      // A video only on this Mac is linked from the copy too.
+      for (position, side) in contexts where fresh[position] == nil && links[position - 1] == names[position - 1] {
+        let mp4 = "assets/" + assetVideoFiles(folderAssets, names[position - 1])[0].lastPathComponent
+        if saved.files[mp4] == nil, side["video.keep"] != nil {
+          fresh[position] = side.filter { $0.key.hasPrefix("video.") }
+        }
+      }
       let sides = try writeContextAttachments(fresh, names: links, assets: folderAssets)
       let copy = markdown.deletingLastPathComponent().appendingPathComponent(stem + "_cloud.md")
       let text = Data(
@@ -372,7 +370,6 @@ extension CloudFolders {
       try bytes.write(to: homeAssets.appendingPathComponent(name), options: .withoutOverwriting)
       files["assets/" + name] = sessionFingerprint(bytes)
     }
-    try placeKeptVideos(id, shas: shas, names: names, assets: homeAssets, files: &files, contexts: &contexts)
     let body = cloudSessionBody(
       note, images: names, contexts: contexts, assets: homeAssets, fallbackTitle: DefaultTitle.resolve(topic))
     files[markdown.lastPathComponent] = sessionFingerprint(Data(body.utf8))

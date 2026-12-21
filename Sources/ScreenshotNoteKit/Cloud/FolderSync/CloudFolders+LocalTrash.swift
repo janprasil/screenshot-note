@@ -378,13 +378,14 @@ extension CloudFolders {
       }
     }
   }
-  /// Poster video in .trash: the MP4 only if untouched (hash from the index), the frames folder with it.
+  /// Poster video in .trash: a downloaded MP4 only if untouched (hash from the index), the frames folder with it. An
+  /// original recorded on this Mac has no hash and goes with its poster.
   private func removeTrashedVideo(_ record: SessionRecord, image: String, base: URL) {
     let files = assetVideoFiles(trashURL(base).appendingPathComponent("assets"), image)
-    guard let hash = record.files["assets/" + (image as NSString).deletingPathExtension + ".mp4"],
-      fileHash(files[0]) == hash
-    else { return }
-    for url in files { try? recycle(url) }
+    if let hash = record.files["assets/" + files[0].lastPathComponent], fileHash(files[0]) != hash { return }
+    for url in files where fm.fileExists(atPath: url.path) {
+      bestEffort("trashed video removal") { try recycle(url) }
+    }
   }
   /// A permanently deleted session leaves .trash only if nobody edited it, and goes to the system Trash, never straight off the disk.
   func purge(_ record: SessionRecord, base: URL) {

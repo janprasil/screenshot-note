@@ -43,7 +43,7 @@ pending request; no secret is recovered from the web.
 
 ## Outbox and PNG
 
-New `schemaVersion=1` jobs bind the exact origin, owner UUID, stable session UUID,
+New `schemaVersion=1` jobs (`2` with originals of videos, see "Video quality" in `LOCAL-CLOUD-FOLDERS.md`) bind the exact origin, owner UUID, stable session UUID,
 frozen manifest and per-image bytes/SHA256. No credential is stored in jobs.
 Files are staged privately and the complete directory is moved into the queue
 before a draft may be cleared. Metadata limits match the current server contract:

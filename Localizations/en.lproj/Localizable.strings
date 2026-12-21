@@ -185,12 +185,14 @@
 "capture.recording.dragSelectAreaEsc" = "Drag to select an area · Esc cancels";
 "capture.recording.dragSelectAreaFirst" = "Drag to select an area first.";
 "capture.recording.dragSelectAreaRecord" = "Drag to select the area to record";
+"capture.recording.endedEarly" = "The recording ended early (%@). The part recorded until then was kept.";
 "capture.recording.escCancels" = "Esc cancels";
 "capture.recording.frontWindowNotFound" = "The front window could not be found.";
 "capture.recording.immediately" = "Immediately";
 "capture.recording.record" = "Record";
 "capture.recording.recordEntireScreen" = "Record the entire screen";
 "capture.recording.recordSelectedArea" = "Record a selected area";
+"capture.recording.keptAsFile" = "The recording could not be added to a note (%1$@). The video is in a temporary folder, move it somewhere safe: %2$@";
 "capture.recording.recordingContainsNoFrames" = "The recording contains no frames.";
 "capture.recording.recordingStartsS" = "Recording starts in %d s";
 "capture.recording.s" = "%d s";
@@ -320,6 +322,7 @@
 "cloud.library.folderNoLongerSyncs" = "This folder no longer syncs on this Mac. Nothing is sent to the cloud; save the session locally or to another folder.";
 "cloud.library.onlyAuthorAdminEdit" = "Only the author or an admin can edit the session “%@” in a team folder. Your edit stays in the local file only.";
 "cloud.library.onlyAuthorAdminRemove" = "Only the author or an admin can remove the page context from the session “%@” in a team folder. It stays in the cloud.";
+"cloud.library.originalNotPlaced" = "The original video of the session “%@” could not be saved to its folder on this Mac: the session or the folder is no longer there, or another file has its name. Save it locally.";
 "cloud.library.pageContextRemovalSession" = "The page context removal from session “%@” could not be sent or set aside. It stays in the queue and will be retried.";
 "cloud.library.removingPageContextSession" = "Removing the page context from the session “%@” failed repeatedly: %@";
 "cloud.library.roleDoesntAllowUploading" = "Your role doesn’t allow uploading this change to the cloud folder “%@”. The note was set aside and isn’t retried automatically.";

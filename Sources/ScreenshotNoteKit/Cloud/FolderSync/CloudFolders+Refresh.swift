@@ -37,6 +37,8 @@ extension CloudFolders {
     }
     // An error of one folder in a limited pass does not delay other folders; a global back-off only on 401/429 or an error outside folders.
     var folderOnly = false
+    // Only originals from before this pass: a session uploaded during it is in the next lists.
+    let waiting = folders == nil ? outbox?.videoJobs().map(\.0) ?? [] : []
     do {
       // Teams from /me; a team that disappeared hides its folders before anything is downloaded.
       var libraries = try await self.libraries(endpoint: endpoint, token: c.token, owner: owner)
@@ -65,6 +67,7 @@ extension CloudFolders {
       if self === CloudFolders.shared { await syncDefaultTitle(c) }
       // An error of one folder does not stop the others; the first one is reported.
       var failure: Error?
+      var complete = folders == nil
       for topic in topics
       where topic.savesLocally && (folders.map { only in topic.cloudFolderID.map(only.contains) ?? false } ?? true) {
         if let id = topic.cloudFolderID, let wait = folderRetryAt[id], wait > now() {
@@ -94,8 +97,22 @@ extension CloudFolders {
             }
           }
           failure = failure ?? error
-          if let cloud = error as? CloudFailure, [401, 429].contains(cloud.status) { break }
+          if let cloud = error as? CloudFailure, [401, 429].contains(cloud.status) {
+            complete = false
+            break
+          }
         }
+      }
+      if complete {
+        outbox?.sweepVideoJobs(
+          waiting,
+          waits: { id in
+            self.topics.contains { topic in
+              topic.cloudFolderID == id && topic.savesLocally
+                && (id.map(self.failedFolders.contains) == true || self.isMissing(topic)
+                  || Topics.volumeMissing(topic.folder))
+            }
+          }, known: { id in SessionIndex.shared.all.contains { $0.isCloud && $0.id == id.uuidString.lowercased() } })
       }
       if let failure {
         folderOnly = folders != nil
@@ -413,8 +430,14 @@ extension CloudFolders {
     if readableRoot { captureTagEdits(topic, base: base) }
     var failure: Error?
     if topic.combined {
-      try await materializeCombined(
-        active, trashed: trashed ?? [], topic: topic, base: base, endpoint: endpoint, token: token)
+      func materialize() async throws {
+        try await materializeCombined(
+          active, trashed: trashed ?? [], topic: topic, base: base, endpoint: endpoint, token: token)
+      }
+      try await materialize()
+      var placed = false
+      for item in active where try await placeOriginals(item.id, base: base) { placed = true }
+      if placed { try await materialize() }
     } else {
       // An error of one session does not stop downloading the others.
       // New sessions oldest first, so file times match the screenshot order; the date is read only for new ones.
@@ -427,7 +450,12 @@ extension CloudFolders {
         + fresh.map { (serverSortTime($0.element.created_at) ?? .infinity, $0.offset, $0.element) }
         .sorted { ($0.0, $0.1) < ($1.0, $1.1) }.map(\.2)
       for item in ordered {
-        do { try await download(item, topic: topic, base: base, endpoint: endpoint, token: token) } catch {
+        do {
+          try await download(item, topic: topic, base: base, endpoint: endpoint, token: token)
+          if try await placeOriginals(item.id, base: base) {
+            try await download(item, topic: topic, base: base, endpoint: endpoint, token: token)
+          }
+        } catch {
           failure = failure ?? error
           guard isCurrent(topic, token: token) else { throw error }
         }

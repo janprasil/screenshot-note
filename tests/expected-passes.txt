@@ -281,6 +281,8 @@ PASS: a damaged, cut or different clean recording never replaces the playable vi
 PASS: links, folder and cloud keep the annotation layer; unfinished and unsendable annotations are refused
 PASS: Save Locally of a parked video brings its clean original with the annotation layer and its link
 PASS: a transferred folder takes the annotation layer along
+PASS: the annotation layer stays with its video in a transferred subfolder and follows its note
+PASS: a video recovered on launch keeps its annotation layer without page data
 PASS: key frames get an annotation saved with a removed context; over 500 annotations are refused, not cut
 PASS: page data that could not be removed is reported with its file
 PASS: the video player reads annotations to VoiceOver and asks before closing stops an export

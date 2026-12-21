@@ -301,6 +301,9 @@ extension AppDelegate {
             try fm.copyItem(at: video, to: recorded.video)
             try storeRecording(recorded, poster: image)
           }
+          // The layer goes along without page data, for the same reason.
+          try VideoLayerFiles.read(poster: poster)?.outgoing(poster, pageData: false, names: false, track: false)
+            .write(to: videoLayer(image))
           try stage(Draft(images: [image.lastPathComponent], comment: "", topic: Topics.initialTopic), root: root)
         } catch {
           try? fm.removeItem(at: root)

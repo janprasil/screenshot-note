@@ -283,6 +283,59 @@ import AppKit
   expect(localFiles.all.map(data) == moved, "and leaves the local files")
   report("PASS: a transferred folder takes the annotation layer along")
 
+  // The same from a subfolder (#233), and the note is then moved to another one on the web.
+  let tree = try await VideoCloud(root: root.appendingPathComponent("tree"), mapped: false)
+  let nested = folder("nested")
+  tree.local = [nested]
+  try item(tree.shots, "n.png", tint: 0.3, annotated: true)
+  let bugs = URL(fileURLWithPath: nested.folder).appendingPathComponent("Bugs")
+  try fm.createDirectory(at: bugs, withIntermediateDirectories: true)
+  var inside = Draft(images: ["n.png"], comment: "", title: "Nested", topic: nested)
+  inside.subfolder = "Bugs"
+  try finishSession(inside, root: tree.shots, folders: [nested])
+  /// The layer next to the only video in a directory.
+  func layerBeside(_ directory: URL) -> [Data?] {
+    let assets = directory.appendingPathComponent("assets")
+    let videos = ((try? fm.contentsOfDirectory(atPath: assets.path)) ?? []).filter { $0.hasSuffix(".mp4") }
+    guard videos.count == 1 else { return [] }
+    return assetVideoLayer(assets, (videos[0] as NSString).deletingPathExtension + ".png").all.map(data)
+  }
+  let nestedLayer = layerBeside(bugs)
+  let transfers = FolderTransfers(directory: tree.root.appendingPathComponent("plans"))
+  let done = try await transfers.move(nested, to: tree.topic, library: tree.library, folders: tree.store)
+  await tree.tick()
+  for _ in 1...2 { await tree.store.refresh(tree.c) }
+  expect(
+    done && nestedLayer.count == 2 && !nestedLayer.contains(nil) && layerBeside(bugs) == nestedLayer,
+    "a transferred subfolder keeps the layer")
+  for id in tree.order { tree.manifests[id]?["subfolder_id"] = nil }
+  for _ in 1...2 { await tree.store.refresh(tree.c) }
+  expect(
+    layerBeside(URL(fileURLWithPath: nested.folder)) == nestedLayer && layerBeside(bugs).isEmpty,
+    "and it goes with its note: \(tree.store.lastError ?? "")")
+  tree.restore()
+  report("PASS: the annotation layer stays with its video in a transferred subfolder and follows its note")
+
+  // Launch recovery takes the layer along, without page data: the note may go to another folder.
+  let left = root.appendingPathComponent("left")
+  let held = try item(left.appendingPathComponent(UUID().uuidString), UUID().uuidString + ".png", annotated: true)
+  var found = try VideoLayerFiles.read(poster: held)!
+  found.annotations!.annotations[0].kind = .element
+  found.annotations!.annotations[0].element = .init(key: nil, selector: "#save", name: "Save")
+  try found.write(to: videoLayer(held))
+  let unsaved = root.appendingPathComponent("unsaved")
+  let app = AppDelegate()
+  let recovered = app.recoverRecordings(from: left, into: unsaved) { _ in }
+  let note = app.unsavedQuickSessions(in: unsaved).first
+  let recoveredLayer = note.flatMap { layerFiles($0.root.appendingPathComponent($0.draft.images[0])) }
+  expect(
+    recovered == (1, 0) && recoveredLayer?.overlay != nil
+      && recoveredLayer?.annotations?.annotations.map(\.comment) == ["first"],
+    "a recovered video has its layer: \(recovered)")
+  expect(recoveredLayer?.annotations?.annotations.contains { $0.element != nil } == false, "without page data")
+  expect(try fm.contentsOfDirectory(atPath: left.path).isEmpty, "and nothing is left behind")
+  report("PASS: a video recovered on launch keeps its annotation layer without page data")
+
   // A new annotation that the poster does not show, saved together with a removed context: the key frames have it too.
   let hidden = folder("hidden")
   try item(shots, "h.png", annotated: true)

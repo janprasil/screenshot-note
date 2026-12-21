@@ -133,7 +133,8 @@ extension CloudLibrary {
   private enum Outcome {
     case sent
     /// The web does not take it; the reason for the user.
-    case refused(String)
+    /// `overLimits`: longer or larger than an old web takes; its own message says so.
+    case refused(String, overLimits: Bool = false)
     /// The session or its item is not in the cloud any more.
     case gone(String)
     /// It goes on in the other lane.
@@ -163,12 +164,15 @@ extension CloudLibrary {
           holdUnparked(failure.withMessage(failure.message, retryAfter: max(900, failure.retryAfter)), key: key)
           return true
         }
-        let final = failure.map { [400, 403, 413, 415, 422].contains($0.status) && !$0.isDeviceForbidden } ?? false
+        // In the trash on the web: the video stays here, like one whose item is gone.
+        let trashed = failure?.has(.sessionTrashed, .folderTrashed) == true
+        let final =
+          trashed || failure.map { [400, 403, 413, 415, 422].contains($0.status) && !$0.isDeviceForbidden } ?? false
         if !final { holdUnparked(error, key: key) }
         // An encoder or file error does not go away like a network one: three attempts.
         let ours = !(error is CloudFailure || error is URLError)
         guard final || (ours && failureCount(key: key) >= 3) else { return true }
-        outcome = .refused(message)
+        outcome = trashed ? .gone(message) : .refused(message)
       }
       try finish(index, directory, outcome)
     } catch {
@@ -183,10 +187,11 @@ extension CloudLibrary {
     let key = videoKey(directory, index)
     guard let job = readJob(directory, strict: false) else { return }
     var reason: String?
+    var overLimits = false
     switch outcome {
     case .waits: return clearFailure(key)
     case .sent: break
-    case .refused(let text): reason = text
+    case .refused(let text, let over): (reason, overLimits) = (text, over)
     case .gone(let text): reason = job.originals == .nowhere ? text : nil
     }
     clearFailure(key)
@@ -197,7 +202,7 @@ extension CloudLibrary {
         refusedVideos[key] = reason
         return try parkRefused(directory, job)
       }
-      onVideoStaysLocal(index, job.manifest.title, webVideo?.chunked == true ? reason : nil)
+      onVideoStaysLocal(index, job.manifest.title, overLimits && webVideo?.chunked != true ? nil : reason)
     }
     // An old web may take it later: `releaseHeldVideos`.
     let hold = reason != nil && webVideo?.chunked != true
@@ -347,7 +352,7 @@ extension CloudLibrary {
     guard let info = readVideoInfo(videoSidecars(poster)[1]) else { throw CocoaError(.fileReadCorruptFile) }
     let burn = burnsLayer(poster, web)
     let refusal = videoRefusal(poster, info, burn: burn, web: web, index: index)
-    if job.layerEdits?[index] == nil, let refusal { return .refused(refusal) }
+    if job.layerEdits?[index] == nil, let refusal { return .refused(refusal, overLimits: true) }
     guard let item = try await locate(index, job, endpoint: endpoint, token: c.token) else {
       return .gone(
         LF("cloud.uploads.videoItemNotUploaded", index, CloudTransport.message(.notFound, status: 404)))
@@ -368,8 +373,14 @@ extension CloudLibrary {
         let video = SentVideo(sha256: there.sha256, width: width, height: height, durationMs: duration)
         let sides = try await sideAttachments(index, poster, info, video, job, web: web, in: staging)
         _ = try await upload(sides, staging, job, item, endpoint: endpoint, token: c.token, web: web)
-        for kind in ["overlay", "annotations", "elements"]
-        where known.contains(where: { $0.kind == kind }) && !sides.contains(where: { $0.kind == kind }) {
+        let removed = ["overlay", "annotations", "elements"].filter { kind in
+          known.contains(where: { $0.kind == kind }) && !sides.contains(where: { $0.kind == kind })
+        }
+        // DELETE goes by position only: the item must still be where the layer went, once more otherwise.
+        if !removed.isEmpty, try await locate(index, job, endpoint: endpoint, token: c.token)?.index != item.index {
+          throw CloudFailure(CloudTransport.message(.jobConflict, status: 409), status: 409, code: .jobConflict)
+        }
+        for kind in removed {
           do {
             _ = try await CloudTransport.shared.request(endpoint, path + kind, method: "DELETE", token: c.token)
           } catch let failure as CloudFailure where failure.isConfirmedNotFound {}
@@ -378,7 +389,7 @@ extension CloudLibrary {
       }
       // The web needs the whole video.
       try updateVideoJob(directory) { $0.layerEdits?[index] = nil }
-      if let refusal { return .refused(refusal) }
+      if let refusal { return .refused(refusal, overLimits: true) }
     }
     guard let file = readyVideo(poster, burn: burn, web: web) else { return .waits }
     let (bytes, hash) = try await Task.detached { try fileDigest(file, max: web.maxBytes) }.value

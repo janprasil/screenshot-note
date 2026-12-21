@@ -307,7 +307,8 @@ extension CloudLibrary {
         throw CloudFailure(LF("cloud.uploads.videoItemNotPrepared", index + 1))
       }
       // An old web does not take it: without a directory on this Mac saving fails and the draft stays.
-      if originals == .nowhere, let web = webVideo, !web.chunked,
+      // Before the first /me of this run its limits are not known: those of an old web.
+      if originals == .nowhere, case let web = webVideo ?? .old, !web.chunked,
         videoRefusal(poster, info, burn: false, web: web, index: index + 1) != nil
       {
         throw CloudFailure(LF("cloud.uploads.videoTooLarge", index + 1))

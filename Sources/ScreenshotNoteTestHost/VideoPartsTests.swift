@@ -287,6 +287,35 @@ import AppKit
     let error = CloudTransport.message(.invalidVideo, status: 422)
     expect(!error.isEmpty && error != CloudTransport.message(.uploadIncomplete, status: 409), error)
   }
+  // The rest of the error table on creating the upload.
+  for (status, code, final) in [
+    (400, "invalid_parameters", true), (413, "resource_limit", true), (403, "role_forbidden", true),
+    (409, "session_trashed", true), (429, "daily_limit", false),
+  ] {
+    try await failing("create-\(code)", { _, _, path in path.hasSuffix("video/uploads") ? (status, code) : nil }) {
+      web, id in
+      for _ in 1...3 { await web.tick(after: 4000) }
+      let created = web.requests.filter { $0.hasSuffix("video/uploads") }.count
+      expect(
+        final ? created == 1 && web.library.pendingCount == 0 : web.library.pendingCount == 1,
+        "\(code): final \(final), \(created) tries, \(web.library.pendingCount) left")
+      if final {
+        for _ in 1...2 { await web.store.refresh(web.c) }
+        expect(web.library.parkedItems.isEmpty && web.videos(web.target) == [hevc], "\(code): the original stays here")
+      }
+    }
+  }
+  // An old web refusing a video that fits its limits says why, not that it is too long.
+  try await inCloud("error-told-old", limits: nil) { web in
+    var told: [Bool] = []
+    web.library.onVideoStaysLocal = { _, _, reason in told.append(reason != nil) }
+    web.before = { _, path in path.hasSuffix("/1/video") ? (400, "invalid_parameters") : nil }
+    try web.item("a.png", hevc, cloud: Data(contentsOf: recorded.cloud!))
+    try await web.save(["a.png"], "Old")
+    try web.item("b.png", hevc, cloud: Data(contentsOf: recorded.cloud!), ms: 90_001)
+    try await web.save(["b.png"], "Long")
+    expect(told == [true, false], "the refusal is told with its reason, the length with the old text: \(told)")
+  }
   // The video on the web does not show the annotations: a layer it does not take is sent later or the user is told.
   for (status, code, final) in [
     (404, "proxy", false), (403, "device_forbidden", false), (400, "invalid_parameters", true),
@@ -353,6 +382,15 @@ import AppKit
       expect(done(web, id) && web.videos(web.target) == [hevc], "the original stays next to its image")
       expect(web.downloads.isEmpty, "combined \(combined): nothing of its video is downloaded: \(web.downloads)")
     }
+  }
+
+  // An iPhone recording is already H.264: its original goes as it is, in parts.
+  try await inCloud("iphone") { web in
+    try web.item("a.png", standard)
+    let id = try await web.save(["a.png"], "Phone")
+    expect(
+      done(web, id) && web.requests.filter { $0.hasSuffix("video/uploads") }.count == 1 && puts(web).count == parts,
+      "the original is the cloud version: \(web.sent(id))")
   }
 
   // Interrupted in every state: the next run of the app goes on with the same upload.
@@ -668,6 +706,60 @@ import AppKit
       expect((here?.annotations?.annotations.count ?? 0) == comments.count, "\(step): the folder has them too")
       expect(web.videos(web.target) == [hevc] && web.library.videoJobs().isEmpty, "\(step): the original stays")
     }
+  }
+  // An edit held while the sync of its folder is stopped is not lost.
+  try await inCloud("edit-stopped") { web in
+    try web.item("a.png", hevc, cloud: standard)
+    let id = try await web.save(["a.png"], "Stopped")
+    for _ in 1...2 { await web.store.refresh(web.c) }
+    let (draft, work) = try reopen(web, "edit-stopped")
+    try layer(["Later"]).write(to: videoLayer(work.appendingPathComponent(draft.images[0])))
+    let uuid = UUID(uuidString: id)!
+    let record = SessionIndex.shared.cloud(uuid, base: try Topics.checkedDestination(web.target.path))!
+    try web.library.enqueueEdit(
+      draft, root: work, sessionID: uuid, base: record.shas!, original: CloudLibrary.editFields(draft), revision: "1")
+    web.library.isStopped = { _, _ in true }
+    web.library.sendPendingVideos()
+    await web.finishVideos()
+    web.library.isStopped = nil
+    for _ in 1...3 { await web.tick(after: 4000) }
+    let there = web.attachments[id + "/1/annotations"].map { try? VideoAnnotations(data: $0.0) } ?? nil
+    expect(
+      there?.annotations.compactMap(\.comment) == ["Later"] || web.library.parkedItems.count == 1,
+      "the edit goes later or waits in Parked: \(web.sent(id)) \(web.library.videoJobs().map(\.1.heldVideos))")
+  }
+  // Annotations removed while another image is deleted on the web: DELETE goes to the item's new number.
+  try await inCloud("edit-renumbered") { web in
+    try cloudFixturePNG(0.95).write(to: web.shots.appendingPathComponent("p.png"))
+    try web.item("a.png", hevc, cloud: standard)
+    try layer(["Gone"]).write(to: videoLayer(web.shots.appendingPathComponent("a.png")))
+    // The next one moves into the old number of the edited one.
+    try web.item("q.png", hevc, cloud: standard)
+    try layer(["Kept"]).write(to: videoLayer(web.shots.appendingPathComponent("q.png")))
+    let id = try await web.save(["p.png", "a.png", "q.png"], "Renumbered")
+    for _ in 1...2 { await web.store.refresh(web.c) }
+    let (draft, work) = try reopen(web, "edit-renumbered")
+    let poster = work.appendingPathComponent(draft.images[1])
+    try VideoLayerFiles().write(to: videoLayer(poster))
+    try JSONEncoder().encode(AnnotationDocument(marks: [], crop: NSRect(x: 0, y: 0, width: 640, height: 400))).write(
+      to: annotationSidecar(poster))
+    try cloudFixturePNG(0.3).write(to: videoSidecars(poster)[1].appendingPathComponent("1.png"))
+    var moved = false
+    // Right after the key frame went to the old number.
+    web.after = { [unowned web] _, path in
+      if path.hasSuffix("/frame-1"), !moved {
+        moved = true
+        web.deleteFirstImage()
+      }
+      return nil
+    }
+    web.requests = []
+    try await edit(web, id, draft, work)
+    let kept = web.attachments[id + "/2/annotations"].flatMap { try? VideoAnnotations(data: $0.0) }
+    expect(
+      moved && web.attachments[id + "/1/overlay"] == nil && web.attachments[id + "/2/overlay"] != nil
+        && kept?.annotations.compactMap(\.comment) == ["Kept"],
+      "only the moved item loses its layer: \(web.requests) \(draft.images) \(web.library.lastError ?? "")")
   }
   // The page context removed: positions, selectors and names leave the web too.
   try await inCloud("edit-context") { web in

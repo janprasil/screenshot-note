@@ -321,14 +321,26 @@ func browserBridgeTests() async throws {
   let poster = CGContext(
     data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!.makeImage()!
-  // The browser window of record-result.json (screenX 100, screenY 50, outer 1000 × 800 CSS px) at its page zoom.
-  let pageZoom = 2 / (browserDisplayScale(CGRect(x: screen.minX, y: screen.minY, width: 10, height: 10)) ?? 2)
+  // The browser window of record-result.json (screenX 100, screenY 50, outer 1000 × 800 CSS px) at 100% page zoom
+  // on any display: devicePixelRatio is set to the scale of this one (CI runners have 1, a Retina Mac 2).
+  let displayScale = browserDisplayScale(CGRect(x: screen.minX, y: screen.minY, width: 10, height: 10)) ?? 2
+  func recordResult(id: String) throws -> [String: Any] {
+    var object = try golden("record-result.json", id: id)
+    guard var track = object["track"] as? [String: Any], var frames = track["frames"] as? [[String: Any]],
+      var geometry = frames.first?["geometry"] as? [String: Any]
+    else { throw BrowserBridgeError(message: "record-result.json without geometry") }
+    geometry["devicePixelRatio"] = Double(displayScale)
+    frames[0]["geometry"] = geometry
+    track["frames"] = frames
+    object["track"] = track
+    return object
+  }
   func browserWindow(x: CGFloat) -> BrowserWindow {
     BrowserWindow(
       pid: 0,
       target: [
         "windowBounds": [
-          "x": x * pageZoom, "y": 50 * pageZoom, "width": 1000 * pageZoom, "height": 800 * pageZoom,
+          "x": x, "y": 50, "width": 1000, "height": 800,
         ] as [String: CGFloat]
       ])
   }
@@ -351,7 +363,7 @@ func browserBridgeTests() async throws {
     }
     reply = await blocking { fakeOutput.next() }
     try check(reply?["type"] as? String == "record.stop", "record.stop: \(String(describing:reply))")
-    _ = BridgeWire.writeAll(fake, BridgeWire.frame(json(try golden("record-result.json", id: id))))
+    _ = BridgeWire.writeAll(fake, BridgeWire.frame(json(try recordResult(id: id))))
     let sidecar = await delivered.value
     try check((sidecar != nil) == keeps, "folder \(destination.id): sidecar \(sidecar?.count ?? -1)")
   }

@@ -70,19 +70,62 @@ extension CloudLibrary {
     // The MP4 last: an unfinished copy is not taken for a video.
     try fm.copyItem(at: from[0], to: to[0])
   }
+  /// Puts the video of an item next to `poster`: the original, otherwise the version for the cloud from the attachments.
+  /// False = a file the job should have is missing; an item without a video is complete.
+  func exportVideo(_ index: Int, of job: CloudJob, in directory: URL, to poster: URL) throws -> Bool {
+    let original = jobVideo(directory, index)
+    if fm.fileExists(atPath: videoSidecars(original)[0].path) {
+      try copyVideo(original, elements: try? Data(contentsOf: videoElementsSidecar(original)), to: poster)
+      return true
+    }
+    let items = ((job.sent ?? []) + (job.attachments ?? [])).filter { $0.index == index }
+    func file(_ item: CloudAttachment) -> URL { directory.appendingPathComponent(item.filename) }
+    guard let video = items.first(where: { $0.kind == "video" }) else {
+      return job.pendingVideos?.contains(index) != true && job.heldVideos?.contains(index) != true
+    }
+    guard let duration = video.durationMs, let width = video.width, let height = video.height,
+      fm.fileExists(atPath: file(video).path)
+    else { return false }
+    let sides = videoSidecars(poster)
+    try fm.createDirectory(at: sides[1], withIntermediateDirectories: true)
+    var complete = true
+    var frames: [VideoInfo.Frame] = []
+    for item in items where item.kind.hasPrefix("frame-") || item.kind == "elements" {
+      guard fm.fileExists(atPath: file(item).path) else {
+        complete = false
+        continue
+      }
+      if let ms = item.timestampMs {
+        let name = String(item.kind.dropFirst(6)) + ".png"
+        try fm.copyItem(at: file(item), to: sides[1].appendingPathComponent(name))
+        frames.append(.init(file: name, ms: ms))
+      } else if item.kind == "elements" {
+        try fm.copyItem(at: file(item), to: sides[2])
+      }
+    }
+    try JSONEncoder().encode(
+      VideoInfo(
+        durationMs: duration, width: width, height: height, frames: frames.sorted { $0.ms < $1.ms },
+        startedAtMs: video.startedAtMs)
+    ).write(to: sides[1].appendingPathComponent("video.json"))
+    try fm.copyItem(at: file(video), to: sides[0])
+    return complete
+  }
 
   // Sessions already in the cloud whose video still has something to do here; outside the queue, so that they block
   // neither edits nor additions.
   private var videosDirectory: URL { queue.appendingPathComponent(".videos", isDirectory: true) }
-  func videoJobs() -> [(URL, CloudJob)] {
+  func videoEntries() -> [URL] {
     ((try? fm.contentsOfDirectory(at: videosDirectory, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]))
-      ?? []).sorted { $0.lastPathComponent < $1.lastPathComponent }.compactMap { url in
-        readJob(url, strict: false).map { (url, $0) }
-      }
+      ?? []).sorted { $0.lastPathComponent < $1.lastPathComponent }
+  }
+  func videoJobs() -> [(URL, CloudJob)] {
+    videoEntries().compactMap { url in readJob(url, strict: false).map { (url, $0) } }
   }
   /// After the commit and the other attachments; the images of a session never change, so indexes stay valid.
   func setVideosAside(_ directory: URL, _ job: CloudJob) throws {
     var rest = job
+    rest.sent = (job.sent ?? []) + (job.attachments ?? [])
     rest.attachments = nil
     try JSONEncoder().encode(rest).write(to: directory.appendingPathComponent("job.json"), options: .atomic)
     try fm.createDirectory(
@@ -106,21 +149,34 @@ extension CloudLibrary {
     guard let job = readJob(directory, strict: false), job.originals != .keep, job.pendingVideos?.isEmpty != false
     else { return }
     guard job.heldVideos?.isEmpty == false else { return try fm.removeItem(at: directory) }
+    if job.sent != nil || job.attachments != nil {
+      try updateVideoJob(directory) {
+        $0.sent = nil
+        $0.attachments = nil
+      }
+    }
     for name in try fm.contentsOfDirectory(atPath: directory.path) where name != "job.json" {
       try fm.removeItem(at: directory.appendingPathComponent(name))
     }
   }
   /// After a full pass over the folders, for jobs that waited since before it. An original it did not place (session in
   /// the trash or elsewhere, folder disconnected, another file in its place) goes to Parked; a marker leaves with its
-  /// session. `waits`: the folder could not be read this time.
+  /// session, but not before the session arrived (an unfinished folder move). `waits`: the folder could not be read this
+  /// time.
   func sweepVideoJobs(_ directories: [URL], waits: (UUID?) -> Bool, known: (UUID) -> Bool) {
     for directory in directories {
+      // A crash after placing the originals left their copies here.
+      bestEffort("video job cleanup") { try settle(directory) }
       guard let job = readJob(directory, strict: false), belongs(job.endpoint, job.ownerID),
         !waits(job.manifest.folder_id)
       else { continue }
       if job.originals == .keep {
         parkJobOrHold(directory, job, reason: LF("cloud.library.originalNotPlaced", job.manifest.title))
-      } else if job.pendingVideos?.isEmpty != false, !known(job.sessionID) {
+      } else if known(job.sessionID) {
+        if job.indexed != true {
+          bestEffort("video marker update") { try updateVideoJob(directory) { $0.indexed = true } }
+        }
+      } else if job.indexed == true, job.pendingVideos?.isEmpty != false {
         bestEffort("video marker removal") { try fm.removeItem(at: directory) }
       }
     }
@@ -186,6 +242,7 @@ extension CloudLibrary {
       }
       try updateVideoJob(directory) {
         $0.pendingVideos?.removeAll { $0 == index }
+        $0.sent = ($0.sent ?? []) + ($0.attachments ?? []).filter { $0.index == index }
         $0.attachments?.removeAll { $0.index == index }
         if reason != nil { $0.heldVideos = ($0.heldVideos ?? []) + [index] }
       }
@@ -222,6 +279,6 @@ extension CloudLibrary {
       throw URLError(.notConnectedToInternet)
     }
     job.attachments = job.attachments?.filter { $0.index == index }
-    return try await uploadAttachments(directory, job, endpoint: endpoint, token: c.token)
+    return try await uploadAttachments(directory, job, endpoint: endpoint, token: c.token)[index]
   }
 }

@@ -122,7 +122,8 @@ extension CloudFolders {
         let keys = targets.map { "assets/" + $0.lastPathComponent }
         guard
           try await placeOriginal(
-            videoSidecars(jobVideo(directory, image.index)), at: targets, downloaded: found.files[keys[0]])
+            videoSidecars(jobVideo(directory, image.index)), at: targets, downloaded: found.files[keys[0]],
+            staging: assets.appendingPathComponent(".\(directory.lastPathComponent)-\(image.index)", isDirectory: true))
         else {
           missing += 1
           continue
@@ -138,14 +139,21 @@ extension CloudFolders {
         changed = true
       }
       if missing == 0 {
-        try outbox?.updateVideoJob(directory) { $0.originals = .onDisk }
+        try outbox?.updateVideoJob(directory) {
+          $0.originals = .onDisk
+          $0.indexed = true
+        }
         try outbox?.settle(directory)
       }
     }
     return changed
   }
   /// `downloaded`: hash of the MP4 sync wrote there. False = another file has the name; it stays.
-  @MainActor private func placeOriginal(_ sources: [URL], at targets: [URL], downloaded: String?) async throws -> Bool {
+  /// `staging` is named after the job, so what a crash left there is ours.
+  @MainActor private func placeOriginal(_ sources: [URL], at targets: [URL], downloaded: String?, staging: URL)
+    async throws -> Bool
+  {
+    if fm.fileExists(atPath: staging.path) { try fm.removeItem(at: staging) }
     // On another volume the copy of a long recording takes minutes.
     let same = await Task.detached { fm.contentsEqual(atPath: sources[0].path, andPath: targets[0].path) }.value
     if same { return true }
@@ -153,8 +161,6 @@ extension CloudFolders {
       !fm.fileExists(atPath: targets[0].path) || (downloaded != nil && fileHash(targets[0]) == downloaded)
     }
     guard free() else { return false }
-    let staging = targets[0].deletingLastPathComponent().appendingPathComponent(
-      "." + UUID().uuidString, isDirectory: true)
     defer { try? fm.removeItem(at: staging) }
     try await Task.detached {
       try fm.createDirectory(at: staging, withIntermediateDirectories: true)

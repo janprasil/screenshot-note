@@ -30,6 +30,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   private var folderTimer: Timer?
   private var nextFolderRefresh = Date.distantPast
   let recording = RecordingController()
+  /// Quitting waits until the running recording is in a note.
+  private var quitsAfterRecording = false
+  var replyToQuit: (Bool) -> Void = { NSApp.reply(toApplicationShouldTerminate: $0) }
   var stopEntry: NSMenuItem?
   var recordEntry: NSMenuItem?
   /// Browser window in front when the recording starts; the context is requested from it after stop.
@@ -83,6 +86,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
       }
     } catch { NSLog("Draft recovery failed: %@", error.localizedDescription) }
+    // A test run beside the app must not take the recording it is making.
+    if !CommandLine.arguments.contains(where: { $0.hasSuffix("-test") }) {
+      let left = recoverRecordings()
+      if left.notes > 0 { notifyLater(L("app.unsavedNotePreviousRun")) }
+      if left.unreadable > 0 { notifyLater(L("app.recordingPreviousRunUnreadable")) }
+    }
     // Also moves a draft parked by an older version.
     do { try parkDraftInUnsaved() } catch { NSLog("Parking the draft failed: %@", error.localizedDescription) }
     TrashNotifier.shared.install()
@@ -250,8 +259,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       RemoteCaptureService.shared.clear()
     }
   }
-  /// Quitting the app (also system logout) parks the open note as unfinished.
+  /// Quitting the app (also system logout) first saves a running recording; `recordingDelivered` then answers.
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+    guard [.recording, .finishing].contains(recording.state) || deliveringRecording else { return parkBeforeQuitting() }
+    quitsAfterRecording = true
+    recording.stop()
+    return .terminateLater
+  }
+  func recordingDelivered() {
+    guard quitsAfterRecording else { return }
+    quitsAfterRecording = false
+    replyToQuit(parkBeforeQuitting() == .terminateNow)
+  }
+  /// The open note is parked as unfinished.
+  private func parkBeforeQuitting() -> NSApplication.TerminateReply {
     guard let composer, let root = session else { return .terminateNow }
     composer.snapshotFields()
     if composer.hasUnsavedWork?() ?? true {

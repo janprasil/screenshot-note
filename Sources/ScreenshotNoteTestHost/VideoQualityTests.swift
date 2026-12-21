@@ -46,6 +46,10 @@ func syntheticRecorder(
     var sample: CMSampleBuffer?
     CMSampleBufferCreateReadyWithImageBuffer(
       allocator: nil, imageBuffer: pixels, formatDescription: format!, sampleTiming: &timing, sampleBufferOut: &sample)
+    // A busy encoder makes the recorder drop frames; how busy it is depends on the load of the machine.
+    while index > 0, breakAt == nil, !recorder.input.isReadyForMoreMediaData {
+      try await Task.sleep(nanoseconds: 2_000_000)
+    }
     recorder.record(sample!)
     try await Task.sleep(nanoseconds: 4_000_000)
   }
@@ -63,7 +67,8 @@ func syntheticRecording(
 struct VideoFacts {
   var codec: FourCharCode
   var size: (Int, Int)
-  var fps: Float
+  /// From the frame times, without the last frame, which stays on screen until the end.
+  var fps: Double
   var audio: Bool
   var seconds: Double
   /// H.264 profile_idc from avcC (100 = High).
@@ -76,7 +81,15 @@ struct VideoFacts {
     let format = track.formatDescriptions[0] as! CMFormatDescription
     codec = CMFormatDescriptionGetMediaSubType(format)
     size = (Int(track.naturalSize.width), Int(track.naturalSize.height))
-    fps = track.nominalFrameRate
+    let reader = try AVAssetReader(asset: asset)
+    let output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
+    reader.add(output)
+    reader.startReading()
+    var times: [Double] = []
+    while let sample = output.copyNextSampleBuffer() {
+      if CMSampleBufferGetNumSamples(sample) > 0 { times.append(sample.presentationTimeStamp.seconds) }
+    }
+    fps = times.count > 1 ? Double(times.count - 1) / (times.max()! - times.min()!) : 0
     audio = !asset.tracks(withMediaType: .audio).isEmpty
     seconds = asset.duration.seconds
     let atoms =
@@ -131,7 +144,7 @@ struct VideoFacts {
   let original = try VideoFacts(recorded.video)
   let cloud = try VideoFacts(recorded.cloud!)
   assert(
-    original.codec == kCMVideoCodecType_HEVC && original.size == (3024, 1964) && original.fps > 40 && !original.audio
+    original.codec == kCMVideoCodecType_HEVC && original.size == (3024, 1964) && original.fps > 59 && !original.audio
       && recorded.width == 3024 && recorded.poster.width == 3024, "\(original)")
   assert(
     cloud.codec == kCMVideoCodecType_H264 && cloud.profile == 100 && cloud.size == (1920, 1246) && cloud.fps < 31

@@ -179,7 +179,7 @@ func recordingVideoSettings(width: Int, height: Int, bitrate: Int = RecordingLim
 final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
   private let queue = DispatchQueue(label: AppEnvironment.current.identifier("recording"), qos: .userInteractive)
   private let writer: AVAssetWriter
-  private let input: AVAssetWriterInput
+  let input: AVAssetWriterInput
   /// nil also after its error: the original goes on and the cloud version is computed later.
   private var cloud: CloudVideoEncoder?
   private var stream: SCStream?
@@ -441,6 +441,17 @@ func importAssetVideo(assets: URL, image: String, to destination: URL) throws {
   }
 }
 /// Stores the recording result next to the poster in the working folder.
+/// A recording left as a bare file; nil when it cannot be played.
+func recordingFromFile(_ video: URL) -> RecordingResult? {
+  let asset = AVURLAsset(url: video)
+  guard let track = asset.tracks(withMediaType: .video).first,
+    case let duration = Int((track.timeRange.duration.seconds * 1000).rounded()), duration > 0,
+    let poster = try? AVAssetImageGenerator(asset: asset).copyCGImage(at: .zero, actualTime: nil)
+  else { return nil }
+  return RecordingResult(
+    video: video, durationMs: min(duration, RecordingLimits.durationMs.upperBound),
+    width: Int(track.naturalSize.width), height: Int(track.naturalSize.height), poster: poster, frames: [])
+}
 func storeRecording(_ result: RecordingResult, poster: URL) throws {
   try writePNG(result.poster, to: poster)
   let sides = videoSidecars(poster)

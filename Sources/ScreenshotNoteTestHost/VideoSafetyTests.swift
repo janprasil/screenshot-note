@@ -25,7 +25,7 @@ import AppKit
   private var local: [Topic] = []
   private var tint: CGFloat = 0.1
 
-  init(root: URL, combined: Bool = false) async throws {
+  init(root: URL, combined: Bool = false, mapped: Bool = true) async throws {
     self.root = root
     target = root.appendingPathComponent("cloud")
     shots = root.appendingPathComponent("shots")
@@ -39,7 +39,8 @@ import AppKit
     }
     let c = c
     let folderID = UUID()
-    ReviewStub.handler = { [unowned self] in self.answer($0, $1, $2) }
+    // Discarding an item tells the web in the background, maybe after the test ended.
+    ReviewStub.handler = { [weak self] in self?.answer($0, $1, $2) ?? (503, [:] as [String: Any]) }
     store = CloudFolders(
       file: root.appendingPathComponent("folders.json"), connection: { c }, localTopics: { [] },
       request: { [unowned self] _, path, _, _ in
@@ -53,7 +54,7 @@ import AppKit
       }, pending: { _ in false }, storedLocal: { [unowned self] in self.local },
       saveLocal: { [unowned self] in self.local = $0 }, recycle: { try fm.removeItem(at: $0) })
     await store.refresh(c)
-    try store.setFolder(store.topics[0], path: target.path)
+    if mapped { try store.setFolder(store.topics[0], path: target.path) }
     topic = store.topics[0]
     let vault = CloudMemoryVault()
     vault.value = c
@@ -202,12 +203,12 @@ import AppKit
   }
   let hevc = try Data(contentsOf: small.video)
   let standard = try Data(contentsOf: recorded.cloud!)
-  func inCloud(_ name: String, combined: Bool = false, _ body: @MainActor (VideoCloud) async throws -> Void)
-    async throws
-  {
-    let web = try await VideoCloud(root: root.appendingPathComponent(name), combined: combined)
+  func inCloud(
+    _ name: String, combined: Bool = false, mapped: Bool = true, _ body: @MainActor (VideoCloud) async throws -> Void
+  ) async throws {
+    let web = try await VideoCloud(root: root.appendingPathComponent(name), combined: combined, mapped: mapped)
     defer { web.restore() }
-    try await body(web)
+    do { try await body(web) } catch { problems.append("\(name): \(error)") }
   }
 
   // A session that is never downloaded.
@@ -396,10 +397,273 @@ import AppKit
     "PASS: an older app refuses an outbox job with originals and leaves it alone; purging a session takes its original along"
   )
 
+  // Everything a job holds is saved, or the job stays.
+  try await inCloud("several") { web in
+    try web.item("a.png", standard)
+    try web.item("b.png", hevc, cloud: standard, ms: 60_501)
+    web.trashed = [try await web.save(["a.png", "b.png"], "Several")]
+    await web.store.refresh(web.c)
+    let got = try web.exported(web.parked("Several"))
+    expect(got.count == 2 && got.contains(hevc) && got.contains(standard), "sent videos are saved too: \(got.count)")
+    expect(web.parked("Several") == nil, "a completely saved job is gone")
+  }
+  try await inCloud("signedout") { web in
+    let policies = CloudContextPolicies.defaults
+    CloudContextPolicies.defaults = UserDefaults(suiteName: "sn-test-" + UUID().uuidString)!
+    defer { CloudContextPolicies.defaults = policies }
+    CloudContextPolicies.set(ContextPolicy(), for: web.topic.cloudFolderID!)
+    web.gate.paused = true
+    try web.item("a.png", hevc, cloud: standard)
+    try web.item("b.png", hevc)
+    for name in ["a.png", "b.png"] {
+      let sides = contextSidecars(web.shots.appendingPathComponent(name))
+      try Data(#"{"format":"screenshot-note-context","version":1,"page":{"url":"https://app.test/x"}}"#.utf8).write(
+        to: sides[0])
+      try Data(#"{"log":{"entries":[]}}"#.utf8).write(to: sides[1])
+    }
+    let id = try await web.save(["a.png", "b.png"], "Left", synced: false)
+    expect(web.sent(id).contains("1/video") && web.sent(id).contains("2/har"), "the ready video is sent")
+    web.library.connection = nil
+    let item = web.parked("Left")
+    // One of its files is gone: the rest is saved and the job stays.
+    let lost = item!.url.appendingPathComponent("1.mp4")
+    try? fm.moveItem(at: lost, to: web.root.appendingPathComponent("lost"))
+    expect((try? web.exported(item)) == nil && web.parked("Left") != nil, "an incomplete save keeps the job")
+    try? fm.moveItem(at: web.root.appendingPathComponent("lost"), to: lost)
+    let folder = web.root.appendingPathComponent("saved")
+    try web.library.saveParkedLocally(item!, to: folder)
+    let names = try fm.contentsOfDirectory(atPath: folder.appendingPathComponent("assets").path)
+    expect(
+      web.videos(folder).count == 2 && web.videos(folder).contains(hevc)
+        && names.filter { $0.hasSuffix(".context.json") }.count == 2
+        && names.filter { $0.hasSuffix(".har") }.count == 2,
+      "both videos and the page context are saved: \(names)")
+    web.gate.paused = false
+  }
+  finish(
+    "PASS: Save Locally returns all videos and page context of a job, also those already sent; otherwise the job stays")
+
+  // One outcome for a video the web rejects.
+  try await inCloud("rejected") { web in
+    var told: [String] = []
+    web.library.onVideoStaysLocal = { index, title in told.append("\(title) \(index)") }
+    web.refuse = { $0.hasSuffix("/video") ? 400 : nil }
+    try web.item("a.png", hevc, cloud: standard)
+    try await web.save(["a.png"], "Live")
+    try web.item("b.png", standard)
+    try await web.save(["b.png"], "Plain")
+    await web.tick(after: 4000)
+    try web.item("c.png", hevc)
+    try await web.save(["c.png"], "Later")
+    await web.tick(after: 4000)
+    for _ in 1...2 { await web.store.refresh(web.c) }
+    let placed = web.videos(web.target)
+    expect(
+      placed.count == 3 && placed.filter { $0 == hevc }.count == 2 && placed.contains(standard),
+      "rejected videos lie next to their notes: \(placed.count)")
+    expect(
+      web.library.parkedItems.isEmpty && told.sorted() == ["Later 1", "Live 1", "Plain 1"]
+        && web.library.videoJobs().allSatisfy { $0.1.heldVideos == [1] } && web.library.videoJobs().count == 3,
+      "with a message and a marker: \(told) \(web.library.parkedItems.map(\.title))")
+    try web.item("d.png", standard)
+    try await web.save(["d.png"], "Only", synced: false)
+    await web.tick(after: 4000)
+    expect(try web.exported(web.parked("Only")) == [standard], "without a folder the only copy is parked")
+  }
+  finish(
+    "PASS: a video rejected by the web ends the same way whenever it was encoded: next to its note, with a marker and a message"
+  )
+
+  // Adding to a note edited by hand.
+  try await inCloud("edited") { web in
+    try cloudFixturePNG(0.95).write(to: web.shots.appendingPathComponent("p.png"))
+    let id = UUID(uuidString: try await web.save(["p.png"], "Edited"))!
+    await web.store.refresh(web.c)
+    let base = try Topics.checkedDestination(web.target.path)
+    let record = SessionIndex.shared.cloud(id, base: base)!
+    let note = URL(fileURLWithPath: record.file)
+    let own = try String(contentsOf: note, encoding: .utf8) + "\nmy own line\n"
+    try own.write(to: note, atomically: true, encoding: .utf8)
+    try web.item("v.png", hevc, cloud: standard)
+    try web.library.enqueue(
+      Draft(images: ["p.png", "v.png"], comment: "", title: "Edited", topic: web.topic), root: web.shots, sessionID: id,
+      folders: [web.topic], base: record.shas!)
+    await web.library.sync()
+    for pass in 1...2 {
+      await web.store.refresh(web.c)
+      let copy = note.deletingPathExtension().path + "_cloud.md"
+      let images = try fm.contentsOfDirectory(atPath: web.target.appendingPathComponent("assets").path).filter {
+        $0.hasSuffix(".png")
+      }
+      expect(
+        web.videos(web.target) == [hevc] && web.library.parkedItems.isEmpty && images.count == 2,
+        "the added original is placed, pass \(pass): \(web.videos(web.target).map(\.count)) \(images)")
+      expect(try String(contentsOf: note, encoding: .utf8) == own, "the edited note is not touched")
+      expect((try? String(contentsOfFile: copy, encoding: .utf8))?.contains("[![Video") == true, "the copy links it")
+    }
+  }
+  finish("PASS: a video added to a note edited by hand is placed next to its image and linked from the cloud copy")
+
+  // Leftovers in the outbox.
+  try await inCloud("move", mapped: false) { web in
+    try web.item("a.png", hevc, cloud: standard, ms: 60_501)
+    try web.library.enqueue(
+      Draft(images: ["a.png"], comment: "", title: "Move", topic: web.topic), root: web.shots, folders: [web.topic],
+      filesStay: true)
+    await web.library.sync()
+    for _ in 1...2 { await web.store.refresh(web.c) }
+    expect(web.library.videoJobs().first?.1.heldVideos == [1], "an unfinished folder move keeps its marker")
+    try web.store.setFolder(web.store.topics[0], path: web.target.path)
+    await web.store.refresh(web.c)
+    expect(web.library.videoJobs().count == 1, "the marker stays with the session")
+    web.order = []
+    for _ in 1...2 { await web.store.refresh(web.c) }
+    expect(web.library.videoJobs().isEmpty, "and leaves with it")
+  }
+  try await inCloud("unreadablejob") { web in
+    try web.item("a.png", hevc, cloud: standard, ms: 60_501)
+    try await web.save(["a.png"], "Unreadable")
+    let directory = web.library.videoJobs()[0].0
+    try Data("{".utf8).write(to: directory.appendingPathComponent("job.json"))
+    await web.store.refresh(web.c)
+    expect(
+      web.library.legacyPendingCount == 1 && web.videos(directory) == [hevc], "an unreadable job is counted and kept")
+  }
+  try await inCloud("crash") { web in
+    try web.item("a.png", hevc, cloud: standard)
+    try await web.save(["a.png"], "Crash")
+    let directory = web.library.videoJobs()[0].0
+    let before = web.root.appendingPathComponent("before")
+    try fm.copyItem(at: directory, to: before)
+    // Left by a crash while copying, and somebody else's hidden folder.
+    let assets = web.target.appendingPathComponent("assets")
+    let ours = assets.appendingPathComponent(".\(directory.lastPathComponent)-1/x.mp4")
+    let foreign = assets.appendingPathComponent(".\(UUID().uuidString)/y")
+    for file in [ours, foreign] {
+      try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try Data([1]).write(to: file)
+    }
+    await web.store.refresh(web.c)
+    expect(
+      !fm.fileExists(atPath: ours.path) && fm.fileExists(atPath: foreign.path),
+      "only the app's own unfinished copy goes")
+    // A crash after placing, before the job was cleaned up.
+    try fm.moveItem(at: before, to: directory)
+    try web.library.updateVideoJob(directory) { $0.originals = .onDisk }
+    await web.store.refresh(web.c)
+    expect(
+      web.videos(web.library.queue).isEmpty && web.videos(web.target) == [hevc], "a placed original is not kept twice")
+  }
+  try await inCloud("volume") { web in
+    try web.item("a.png", hevc, cloud: standard, ms: 60_501)
+    await web.store.refresh(web.c)
+    try cloudFixturePNG(0.95).write(to: web.shots.appendingPathComponent("p.png"))
+    try await web.save(["p.png"], "First")
+    await web.store.refresh(web.c)
+    try await web.save(["a.png"], "Waiting")
+    try fm.moveItem(at: web.target, to: web.root.appendingPathComponent("away"))
+    await web.store.refresh(web.c)
+    expect(web.library.waitingOriginals == 1, "an original waiting for its folder is shown")
+    try fm.moveItem(at: web.root.appendingPathComponent("away"), to: web.target)
+    await web.store.refresh(web.c)
+    expect(web.library.waitingOriginals == 0 && web.videos(web.target) == [hevc], "until it is placed")
+  }
+  finish(
+    "PASS: markers survive an unfinished folder move, unreadable video jobs are counted, a crash leaves no second copy and a waiting original is shown"
+  )
+
+  try await keptRecordingTests(root: root.appendingPathComponent("kept"), small: small, expect: expect)
+  finish(
+    "PASS: a recording that cannot be added to a note is kept and shown; quitting waits for it; what a crash left becomes an unsaved note"
+  )
+
   try await recordingFailureTests(root: root, expect: expect)
   finish(
     "PASS: a failed writer stops the recording with a message and keeps the playable video; a crash leaves a readable original; the last frame of the cloud version is not lost"
   )
+}
+
+@MainActor private func keptRecordingTests(root: URL, small: RecordingResult, expect: (Bool, String) -> Void)
+  async throws
+{
+  let hevc = try Data(contentsOf: small.video)
+  let app = AppDelegate()
+  let recordings = root.appendingPathComponent("recordings")
+  try fm.createDirectory(at: recordings, withIntermediateDirectories: true)
+  var shown: [URL] = []
+  func deliver(_ storage: URL) throws {
+    var result = small
+    result.cloud = nil
+    result.video = recordings.appendingPathComponent(UUID().uuidString + ".mp4")
+    try fm.copyItem(at: small.video, to: result.video)
+    shown = []
+    app.deliverRecording(.success(result), storage: storage, recordings: recordings) { video, _ in shown.append(video) }
+  }
+  func kept(_ what: String) {
+    expect(shown.count == 1 && (try? Data(contentsOf: shown[0])) == hevc, "\(what): the video is kept and shown")
+  }
+  let broken = root.appendingPathComponent("broken")
+  let missing = root.appendingPathComponent("missing")
+  for folder in [broken, missing] { try fm.createDirectory(at: folder, withIntermediateDirectories: true) }
+  try Data("{".utf8).write(to: broken.appendingPathComponent("draft.json"))
+  try stage(Draft(images: ["gone.png"], comment: ""), root: missing)
+  try deliver(broken)
+  kept("unreadable draft")
+  try deliver(missing)
+  kept("missing image")
+  let open = root.appendingPathComponent("open")
+  try fm.createDirectory(at: open, withIntermediateDirectories: true)
+  app.composer = Composer(draft: Draft(images: [], comment: ""), root: open)
+  try fm.setAttributes([.posixPermissions: 0o500], ofItemAtPath: open.path)
+  try deliver(broken)
+  try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: open.path)
+  app.composer = nil
+  kept("folder that cannot be written")
+
+  // Quitting: the recording is finished and delivered first.
+  var replies: [Bool] = []
+  app.replyToQuit = { replies.append($0) }
+  app.recording.state = .finishing
+  expect(app.applicationShouldTerminate(NSApplication.shared) == .terminateLater, "quitting waits for the recording")
+  app.recording.state = .idle
+  try deliver(broken)
+  kept("quitting")
+  expect(replies == [true], "and goes on after the delivery: \(replies)")
+  try deliver(broken)
+  expect(replies.count == 1, "only once")
+
+  // Leftovers on the next launch: a failed delivery, a crash while recording and a broken file.
+  let left = root.appendingPathComponent("left")
+  let unsaved = root.appendingPathComponent("unsaved")
+  try fm.createDirectory(at: left, withIntermediateDirectories: true)
+  try fm.moveItem(at: shown[0].deletingLastPathComponent(), to: left.appendingPathComponent("holding"))
+  let crashed = try await syntheticRecorder(
+    root.appendingPathComponent("live.mp4"), cloud: root.appendingPathComponent("live.cloud.mp4"), width: 640,
+    height: 400, frames: 100, rate: 4)
+  try await Task.sleep(nanoseconds: 300_000_000)
+  for name in ["live.mp4", "live.cloud.mp4"] {
+    try fm.copyItem(at: root.appendingPathComponent(name), to: left.appendingPathComponent(name))
+  }
+  _ = try await crashed.finish()
+  let live = try Data(contentsOf: left.appendingPathComponent("live.mp4"))
+  try Data([0, 0, 0, 8]).write(to: left.appendingPathComponent("bad.mp4"))
+  var trashed: [String] = []
+  let found = app.recoverRecordings(from: left, into: unsaved) {
+    trashed.append($0.lastPathComponent)
+    try fm.removeItem(at: $0)
+  }
+  let notes = app.unsavedQuickSessions(in: unsaved)
+  let videos = notes.flatMap { note in
+    note.draft.images.compactMap { image -> Data? in
+      let sides = videoSidecars(note.root.appendingPathComponent(image))
+      return readVideoInfo(sides[1]) == nil ? nil : try? Data(contentsOf: sides[0])
+    }
+  }
+  expect(
+    found.notes == 2 && videos.count == 2 && videos.contains(hevc) && videos.contains(live),
+    "leftovers become unsaved notes: \(found) \(videos.map(\.count))")
+  expect(found.unreadable == 1 && trashed == ["bad.mp4"], "a file that cannot be played goes to the Trash: \(trashed)")
+  expect((try? fm.contentsOfDirectory(atPath: left.path)) == [], "and nothing is offered twice")
 }
 
 @MainActor private func recordingFailureTests(root: URL, expect: (Bool, String) -> Void) async throws {

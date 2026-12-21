@@ -339,13 +339,15 @@ extension CloudLibrary {
     guard manifest.fitsRequest else {
       throw CloudFailure(L("cloud.sessionTextExceedsCloud"))
     }
+    let sends = attachments.contains { $0.kind == "video" }
     let held = fm.fileExists(atPath: staging.appendingPathComponent("local").path)
     let job = CloudJob(
       schemaVersion: held || !localVideos.isEmpty ? 2 : 1, endpoint: c.endpoint, ownerID: owner, sessionID: id,
       manifest: manifest,
       base: base != nil && original?.captions.count == base?.count ? original : nil,
       attachments: attachments.isEmpty ? nil : attachments, pendingVideos: pendingVideos.isEmpty ? nil : pendingVideos,
-      originals: held || !localVideos.isEmpty ? originals : nil, heldVideos: localVideos.isEmpty ? nil : localVideos)
+      originals: held || sends || !localVideos.isEmpty ? originals : nil,
+      heldVideos: localVideos.isEmpty ? nil : localVideos)
     let final = queue.appendingPathComponent(id.uuidString.lowercased(), isDirectory: true)
     if fm.fileExists(atPath: final.path) {
       guard let existing = readJob(final), existing.ownerID == owner, existing.endpoint == c.endpoint,
@@ -434,14 +436,19 @@ extension CloudLibrary {
         digest: state.manifest_digest)
     ).write(to: receipt, options: .atomic)
     // Attachments only after the commit and receipt; a temporary error leaves the job in the queue, a retry sends again, the server only confirms the same hash.
-    let videoRejected = try await uploadAttachments(directory, job, endpoint: endpoint, token: c.token)
-    // A rejected video is the only copy of the recording; the job is parked instead of deleted.
-    if let videoRejected {
-      parkJobOrHold(directory, job, reason: videoRejected, report: false)
-      return nil
+    let rejected = try await uploadAttachments(directory, job, endpoint: endpoint, token: c.token)
+    // A rejected video stays on this Mac next to its note; without a place there the job holds the only copy and is parked.
+    for (index, reason) in rejected.sorted(by: { $0.key < $1.key }) {
+      guard try job.originals == .onDisk || (job.originals == .keep && keepRejected(index, of: job, in: directory))
+      else {
+        parkJobOrHold(directory, job, reason: reason, report: false)
+        return nil
+      }
+      job.heldVideos = (job.heldVideos ?? []) + [index]
     }
+    for index in rejected.keys.sorted() { onVideoStaysLocal(index, job.manifest.title) }
     // New session without a title (AI folder): the AI title is awaited before download, alongside other jobs.
-    if job.originals != nil {
+    if job.heldVideos != nil || fm.fileExists(atPath: jobVideo(directory, 1).deletingLastPathComponent().path) {
       try setVideosAside(directory, job)
     } else {
       try fm.removeItem(at: directory)
@@ -450,12 +457,17 @@ extension CloudLibrary {
     let id = job.sessionID
     return Task { @MainActor in await self.requestAITitle(id, endpoint: endpoint, token: c.token) }
   }
-  /// Sends the job's attachments; returns the message of a rejected video.
+  /// The original of a rejected video waits in the job for its folder; one that needed no cloud version is the attachment.
+  private func keepRejected(_ index: Int, of job: CloudJob, in directory: URL) throws -> Bool {
+    let poster = jobVideo(directory, index)
+    return try fm.fileExists(atPath: videoSidecars(poster)[0].path)
+      || exportVideo(index, of: job, in: directory, to: poster)
+  }
+  /// Sends the job's attachments; returns the messages of rejected videos by item index.
   @MainActor func uploadAttachments(_ directory: URL, _ job: CloudJob, endpoint: CloudEndpoint, token: String)
-    async throws -> String?
+    async throws -> [Int: String]
   {
-    var videoRejected: String? = nil
-    var rejectedVideos = Set<Int>()
+    var rejected: [Int: String] = [:]
     for item in job.attachments ?? [] {
       let file = directory.appendingPathComponent(item.filename)
       guard CloudAttachment.validKind(item.kind),
@@ -463,7 +475,7 @@ extension CloudLibrary {
         item.kind != "elements" || cloudElementsAllowed(folder: job.manifest.folder_id)
       else { continue }
       // The server does not accept frames of a rejected video (409); the job is parked right away.
-      if item.kind.hasPrefix("frame-") || item.kind == "elements", rejectedVideos.contains(item.index) { continue }
+      if item.kind.hasPrefix("frame-") || item.kind == "elements", rejected[item.index] != nil { continue }
       guard let data = try? Data(contentsOf: file, options: .mappedIfSafe), data.count == item.bytes,
         data.count <= item.sizeLimit, sessionFingerprint(data) == item.sha256
       else { continue }
@@ -489,13 +501,10 @@ extension CloudLibrary {
           item.isContext
           ? LF("cloud.uploads.contextScreenshotNotUploaded", item.index, failure.message)
           : LF("cloud.uploads.videoItemNotUploaded", item.index, failure.message)
-        if item.kind == "video" {
-          videoRejected = lastError
-          rejectedVideos.insert(item.index)
-        }
+        if item.kind == "video" { rejected[item.index] = lastError }
       }
     }
-    return videoRejected
+    return rejected
   }
   /// The server tries the AI title right away; after 15 s or on error the default title stays and the worker supplies it later.
   @MainActor private func requestAITitle(_ id: UUID, endpoint: CloudEndpoint, token: String) async {
@@ -589,7 +598,7 @@ extension CloudLibrary {
         at: directory.appendingPathComponent("\(image.index).png"), to: staging.appendingPathComponent("\(index).png"))
       images.append(.init(index: index, bytes: image.bytes, sha256: image.sha256))
       // Attachments go with the new screenshot index.
-      for item in (job.attachments ?? []) where item.index == image.index {
+      for item in (job.sent ?? []) + (job.attachments ?? []) where item.index == image.index {
         let moved = CloudAttachment(
           index: index, kind: item.kind, bytes: item.bytes, sha256: item.sha256, timestampMs: item.timestampMs,
           video: item.video, durationMs: item.durationMs, width: item.width, height: item.height,

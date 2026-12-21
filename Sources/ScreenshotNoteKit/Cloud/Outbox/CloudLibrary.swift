@@ -22,6 +22,10 @@ struct CloudJob: Codable {
   var originals: Original? = nil
   // Indexes of videos the web did not take (length, size, encoding): sent once it publishes its limits (ADR 0009).
   var heldVideos: [Int]? = nil
+  // Attachments already in the cloud; their files stay until the job ends, so that Save Locally returns everything.
+  var sent: [CloudAttachment]? = nil
+  // The session was seen in the session index; only then does its absence there end the marker.
+  var indexed: Bool? = nil
 }
 struct RemoteSession: Decodable {
   struct Image: Decodable {
@@ -130,7 +134,13 @@ final class CloudLibrary {
     jobs().count + edits().count + tagEdits().count + removals().count
       + videoJobs().filter { belongs($0.1.endpoint, $0.1.ownerID) && $0.1.pendingVideos?.isEmpty == false }.count
   }
-  var legacyPendingCount: Int { entries().filter { readJob($0) == nil }.count }
+  /// Originals waiting for the directory of their folder (download, missing volume, failed copy).
+  var waitingOriginals: Int {
+    videoJobs().filter { $0.1.originals == .keep && belongs($0.1.endpoint, $0.1.ownerID) }.count
+  }
+  var legacyPendingCount: Int {
+    entries().filter { readJob($0) == nil }.count + videoEntries().filter { readJob($0, strict: false) == nil }.count
+  }
   func readJob(_ directory: URL, strict: Bool = true) -> CloudJob? {
     guard let handle = try? FileHandle(forReadingFrom: directory.appendingPathComponent("job.json")) else { return nil }
     defer { try? handle.close() }

@@ -322,12 +322,12 @@ extension CloudFolders {
           && !assetContextFiles(folderAssets, links[position - 1]).contains { fm.fileExists(atPath: $0.path) }
       }
       fresh = fresh.filter { videoFree($0.key) }
-      // A video only on this Mac is linked from the copy too.
+      // A video that already lies next to its image is linked from the copy too.
       for (position, side) in contexts where fresh[position] == nil && links[position - 1] == names[position - 1] {
-        let mp4 = "assets/" + assetVideoFiles(folderAssets, names[position - 1])[0].lastPathComponent
-        if saved.files[mp4] == nil, side["video.keep"] != nil {
-          fresh[position] = side.filter { $0.key.hasPrefix("video.") }
-        }
+        guard let json = side["video.json"],
+          fm.fileExists(atPath: assetVideoFiles(folderAssets, names[position - 1])[0].path)
+        else { continue }
+        fresh[position] = ["video.keep": Data(), "video.json": json]
       }
       let sides = try writeContextAttachments(fresh, names: links, assets: folderAssets)
       let copy = markdown.deletingLastPathComponent().appendingPathComponent(stem + "_cloud.md")
@@ -345,6 +345,12 @@ extension CloudFolders {
       kept.revision = stamp?.revision?.value
       kept.updated = stamp?.updated_at ?? item.updated_at
       kept.shas = shas
+      // Images added on the web or from another draft lie in assets/ under these names; the note keeps its own ones.
+      for i in links.indices.dropFirst(saved.images.count) {
+        kept.images.append(links[i])
+        kept.notes[links[i]] = note.captions[i]
+        kept.files["assets/" + links[i]] = shas[i]
+      }
       kept.cloudCopy = sessionFingerprint(text)
       kept.render = cloudRenderVersion
       kept.files.merge(sides) { _, b in b }

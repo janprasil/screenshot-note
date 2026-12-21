@@ -262,4 +262,9 @@ PASS: a waiting video that cannot be encoded is parked after three attempts with
 PASS: an unreadable or partly copied original is neither deleted nor taken for done
 PASS: a video the web did not take leaves a marker with its session and item until the session is gone
 PASS: an older app refuses an outbox job with originals and leaves it alone; purging a session takes its original along
+PASS: Save Locally returns all videos and page context of a job, also those already sent; otherwise the job stays
+PASS: a video rejected by the web ends the same way whenever it was encoded: next to its note, with a marker and a message
+PASS: a video added to a note edited by hand is placed next to its image and linked from the cloud copy
+PASS: markers survive an unfinished folder move, unreadable video jobs are counted, a crash leaves no second copy and a waiting original is shown
+PASS: a recording that cannot be added to a note is kept and shown; quitting waits for it; what a crash left becomes an unsaved note
 PASS: a failed writer stops the recording with a message and keeps the playable video; a crash leaves a readable original; the last frame of the cloud version is not lost

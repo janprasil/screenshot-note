@@ -64,6 +64,14 @@ func notifyLater(_ message: String) { DispatchQueue.main.async { showError(messa
 /// Unsaved sessions from "save now"; outside temporary files so the system does not delete them.
 let unsavedQuickRoot = draftRoot.deletingLastPathComponent().appendingPathComponent("Unsaved", isDirectory: true)
 
+/// Recordings until a note has them; also outside temporary files, for `recoverRecordings` after a crash.
+let recordingsRoot = draftRoot.deletingLastPathComponent().appendingPathComponent("Recordings", isDirectory: true)
+/// A recording that did not get into a note: the user is told why and gets the file.
+func showKeptRecording(_ video: URL, _ error: Error) {
+  NSWorkspace.shared.activateFileViewerSelecting([video])
+  showError(LF("capture.recording.keptAsFile", error.localizedDescription, video.path))
+}
+
 extension AppDelegate {
   /// Folder from the Shortcuts action, only one with a local directory.
   func requestedTopic(_ request: CaptureRequest?) -> Topic? {

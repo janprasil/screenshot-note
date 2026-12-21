@@ -70,6 +70,7 @@
 "app.backNote" = "Zpět k poznámce";
 "app.draftNoteCannotSaved" = "Rozpracovanou poznámku nejde uložit.";
 "app.quitAnyway" = "Přesto ukončit";
+"app.recordingPreviousRunUnreadable" = "Záznam z minulého spuštění se nepodařilo otevřít. Je v koši.";
 "app.unsavedNotePreviousRun" = "Neuložená poznámka z minulého spuštění byla obnovena. Otevřeš ji v menu Neuložené relace.";
 
 /* app.about: About.swift */
@@ -192,7 +193,7 @@
 "capture.recording.record" = "Nahrát";
 "capture.recording.recordEntireScreen" = "Nahrát celou obrazovku";
 "capture.recording.recordSelectedArea" = "Nahrát vybranou oblast";
-"capture.recording.keptAsFile" = "Záznam se nepodařilo přidat do poznámky (%1$@). Video je v dočasné složce, přesuň ho na bezpečné místo: %2$@";
+"capture.recording.keptAsFile" = "Záznam se nepodařilo přidat do poznámky (%1$@). Video zůstává tady: %2$@";
 "capture.recording.recordingContainsNoFrames" = "Záznam neobsahuje žádný snímek.";
 "capture.recording.recordingStartsS" = "Záznam začne za %d s";
 "capture.recording.s" = "%d s";
@@ -327,6 +328,7 @@
 "cloud.library.removingPageContextSession" = "Odebrání kontextu stránky z relace „%@“ opakovaně selhalo: %@";
 "cloud.library.roleDoesntAllowUploading" = "Do cloudové složky „%@“ nemáš oprávnění tuto změnu nahrát. Poznámka zůstala odložená a automaticky se neopakuje.";
 "cloud.library.savedConnectionNotLoaded" = "Uložené připojení nelze načíst. Zkontroluj Keychain; lokální data se nemění.";
+"cloud.library.savedIncomplete" = "Některé soubory relace „%@“ se nepodařilo uložit. Zbytek je uložený a položka zůstává mezi odloženými.";
 "cloud.library.serverRefusedRemovePage" = "Server odmítl odebrat kontext stránky z relace „%@“: %@";
 "cloud.library.serverRejectedEditSession" = "Server odmítl úpravu relace „%@“: %@";
 "cloud.library.sessionAlreadyExistsCloud" = "Jedna relace už v cloudu existuje v jiné podobě. Místní kopie zůstala odložená ve frontě.";
@@ -363,6 +365,7 @@
 "cloud.settings.olderUnreadableQueuedItems" = "Starší nebo nečitelné položky fronty zůstávají lokálně; automaticky se neodesílají.";
 "cloud.settings.queuedNotesWaitUntil" = "Poznámky ve frontě počkají, dokud Mac znovu nepřipojíš.";
 "cloud.settings.reconnectingKeepsMacsCloud" = "Připojit znovu zachová cloudové složky i frontu tohoto Macu.";
+"cloud.settings.recordingsWaitingFolder" = "Záznamy čekající na svou složku na tomto Macu: %ld";
 "cloud.settings.saveAccountCloudFolders" = "Cloudové složky z účtu (%ld) uložit do";
 "cloud.settings.setAsideEllipsis" = "Odložené…";
 "cloud.settings.setAsideItemsResolve" = "Odložené položky: %ld. Vyřeš je tlačítkem Odložené…";

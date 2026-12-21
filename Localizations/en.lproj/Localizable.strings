@@ -70,6 +70,7 @@
 "app.backNote" = "Back to Note";
 "app.draftNoteCannotSaved" = "The draft note cannot be saved.";
 "app.quitAnyway" = "Quit Anyway";
+"app.recordingPreviousRunUnreadable" = "A recording from the previous run could not be opened. It was moved to the Trash.";
 "app.unsavedNotePreviousRun" = "An unsaved note from the previous run was restored. Open it from the Unsaved sessions menu.";
 
 /* app.about: About.swift */
@@ -192,7 +193,7 @@
 "capture.recording.record" = "Record";
 "capture.recording.recordEntireScreen" = "Record the entire screen";
 "capture.recording.recordSelectedArea" = "Record a selected area";
-"capture.recording.keptAsFile" = "The recording could not be added to a note (%1$@). The video is in a temporary folder, move it somewhere safe: %2$@";
+"capture.recording.keptAsFile" = "The recording could not be added to a note (%1$@). The video stays here: %2$@";
 "capture.recording.recordingContainsNoFrames" = "The recording contains no frames.";
 "capture.recording.recordingStartsS" = "Recording starts in %d s";
 "capture.recording.s" = "%d s";
@@ -327,6 +328,7 @@
 "cloud.library.removingPageContextSession" = "Removing the page context from the session “%@” failed repeatedly: %@";
 "cloud.library.roleDoesntAllowUploading" = "Your role doesn’t allow uploading this change to the cloud folder “%@”. The note was set aside and isn’t retried automatically.";
 "cloud.library.savedConnectionNotLoaded" = "The saved connection could not be loaded. Check Keychain; local data is unchanged.";
+"cloud.library.savedIncomplete" = "Some files of the session “%@” could not be saved. The rest was saved and the item stays in Set Aside.";
 "cloud.library.serverRefusedRemovePage" = "The server refused to remove the page context from the session “%@”: %@";
 "cloud.library.serverRejectedEditSession" = "The server rejected the edit of the session “%@”: %@";
 "cloud.library.sessionAlreadyExistsCloud" = "A session already exists in the cloud in a different form. The local copy was set aside in the queue.";
@@ -363,6 +365,7 @@
 "cloud.settings.olderUnreadableQueuedItems" = "Older or unreadable queued items remain local and are not uploaded automatically.";
 "cloud.settings.queuedNotesWaitUntil" = "Queued notes will wait until you reconnect this Mac.";
 "cloud.settings.reconnectingKeepsMacsCloud" = "Reconnecting keeps this Mac’s cloud folders and queue.";
+"cloud.settings.recordingsWaitingFolder" = "Recordings waiting for their folder on this Mac: %ld";
 "cloud.settings.saveAccountCloudFolders" = "Save account cloud folders (%ld) to";
 "cloud.settings.setAsideEllipsis" = "Set Aside…";
 "cloud.settings.setAsideItemsResolve" = "Set-aside items: %ld. Resolve them with Set Aside…";

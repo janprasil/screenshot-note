@@ -54,8 +54,10 @@ Each environment has its own socket, so a local, staging and production build in
 
 Changes against older versions: a second launch with no CLI action still captures an area, but the launching process now waits until the selection ends; `--fullscreen` without `--capture` and any unknown argument now exit with 64 instead of capturing.
 
-To tell whether an installed app has the CLI, read `CFBundleShortVersionString` from its `Info.plist`; never run it to find out (older versions treat any second launch as an area capture).
+To tell whether an installed app has the CLI, read `CFBundleShortVersionString` from its `Info.plist`; never run it to find out (older versions treat any second launch as an area capture). The first release with the CLI is 4.10.0. Local and staging builds carry a fixed version in `Info.plist`, so callers do not check it for them.
 
 ## Security
 
-Any process of the same user can use the CLI, as it can run the app or a user's shortcut. Compared with Shortcuts it needs no shortcut set up by the user. `--save-now` and `--record --immediate` work without a dialog, as in Shortcuts; the menu bar and the system show a running recording. Processes of other users and sandboxed apps cannot reach the socket.
+Any process of the same user can use the CLI, as it can run the app or a user's shortcut. Compared with Shortcuts it needs no shortcut set up by the user. `--save-now` and `--record --immediate` work without a dialog, as in Shortcuts; the menu bar and the system show a running recording. Processes of other users and sandboxed apps cannot reach the socket. Title and note are command-line arguments, so `ps` shows them while the client runs (and for the app's whole run when you start it with `open -a … --args`); do not pass secrets in them.
+
+`RecordingLength` in `Sources/ScreenshotNote/Intents.swift` (Shortcuts) must list the same values as `RecordingLimits.lengths`; App Intents need literal enum cases, and `AppActions.record` refuses any other length.

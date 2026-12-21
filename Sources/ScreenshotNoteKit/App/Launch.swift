@@ -60,8 +60,13 @@ public enum ScreenshotNoteApp {
       exit(0)
     }
     // A CLI action started outside LaunchServices (Raycast, a shell) only forwards it: capturing in this process would
-    // make macOS ask for screen recording permission for the parent app. LaunchServices starts apps from launchd.
-    if case .command = parsed, !running.isEmpty || getppid() != 1 {
+    // make macOS ask for screen recording permission for the parent app. LaunchServices starts apps from launchd with
+    // their own XPC service name; a child of Raycast or a shell inherits its parent's, also when orphaned.
+    let launchServices =
+      getppid() == 1
+      && ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"]?.hasPrefix(
+        "application.\(AppEnvironment.current.bundleID).") == true
+    if case .command = parsed, !running.isEmpty || !launchServices {
       exit(CLIClient.run(arguments, launch: running.isEmpty))
     }
     // Any other second launch captures an area, as before.

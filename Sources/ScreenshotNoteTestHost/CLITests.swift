@@ -53,6 +53,15 @@ func cliTests() {
   assert(CaptureRequest(note: String(repeating: "x", count: 4000)).withinLimits)
   assert(!CaptureRequest(title: String(repeating: "x", count: 201)).withinLimits)
   assert(CLICommand.Outcome.allCases.map(\.exitCode) == [0, 1, 2, 3, 4, 5, 64, 69])
+  // What the app answers for each AppActions failure.
+  MainActor.assumeIsolated {
+    let mapped: [(AppActions.Failure, CLICommand.Outcome)] = [
+      (.notReady, .notReady), (.unknownFolder, .unknownFolder), (.busy, .busy), (.cancelled, .cancelled),
+      (.recordingCancelled, .cancelled), (.captureFailed, .failed), (.recordingFailed, .failed),
+      (.textTooLong, .invalid), (.lengthNotAllowed, .invalid),
+    ]
+    for (failure, outcome) in mapped { assert(CLICommand.Outcome(failure) == outcome, "\(failure)") }
+  }
   print("PASS: CLI parser accepts valid actions and old switches, refuses unknown, repeated and invalid arguments")
 
   // Request shape: only the exact keys and version, string arguments.

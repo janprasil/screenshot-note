@@ -279,6 +279,7 @@ PASS: a failed writer stops the recording with a message and keeps the playable 
 PASS: an unreadable annotation layer is reported and kept, never replaced by one without its annotations
 PASS: a damaged, cut or different clean recording never replaces the playable video of an old annotated item
 PASS: links, folder and cloud keep the annotation layer; unfinished and unsendable annotations are refused
+PASS: Save Locally of a parked video brings its clean original with the annotation layer and its link
 PASS: a transferred folder takes the annotation layer along
 PASS: page data that could not be removed is reported with its file
 PASS: the video player reads annotations to VoiceOver and asks before closing stops an export

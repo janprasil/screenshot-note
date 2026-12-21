@@ -101,11 +101,11 @@ import AppKit
 
   // The parked clean recording replaces the playable video only when it really is that recording.
   let cut = root.appendingPathComponent("cut.mp4")
-  let export = AVAssetExportSession(asset: AVURLAsset(url: small.video), presetName: AVAssetExportPresetPassthrough)!
-  export.outputURL = cut
-  export.outputFileType = .mp4
-  export.timeRange = CMTimeRange(start: .zero, duration: CMTime(value: 2, timescale: 10))
-  await export.export()
+  let cutter = AVAssetExportSession(asset: AVURLAsset(url: small.video), presetName: AVAssetExportPresetPassthrough)!
+  cutter.outputURL = cut
+  cutter.outputFileType = .mp4
+  cutter.timeRange = CMTimeRange(start: .zero, duration: CMTime(value: 2, timescale: 10))
+  await cutter.export()
   for (name, parked) in [
     ("empty", Data()), ("half", mp4.prefix(mp4.count / 2)), ("size", try Data(contentsOf: recorded.cloud!)),
     ("short", try Data(contentsOf: cut)),
@@ -237,6 +237,32 @@ import AppKit
   let known = web.store.knownFiles(try Topics.checkedDestination(web.target.path))
   expect(layer.allSatisfy { known.contains(SessionIndex.key($0)) }, "stopping sync knows the layer")
   report("PASS: links, folder and cloud keep the annotation layer; unfinished and unsendable annotations are refused")
+
+  // Save Locally of a parked item.
+  let parkedWeb = try await VideoCloud(root: root.appendingPathComponent("parked"))
+  try item(parkedWeb.shots, "k.png", tint: 0.6, annotated: true)
+  let kept = videoLayer(parkedWeb.shots.appendingPathComponent("k.png")).all.map(data)
+  let trashedID = try await parkedWeb.save(["k.png"], "Kept")
+  parkedWeb.trashed = [trashedID]
+  await parkedWeb.store.refresh(parkedWeb.c)
+  let export = root.appendingPathComponent("saved-locally")
+  if let parked = parkedWeb.parked("Kept") {
+    try parkedWeb.library.saveParkedLocally(parked, to: export)
+  } else {
+    expect(false, "the trashed session is parked")
+  }
+  parkedWeb.restore()
+  let saves = (fm.enumerator(at: export, includingPropertiesForKeys: nil)?.allObjects as? [URL]) ?? []
+  func content(_ suffix: String) -> [Data?] { saves.filter { $0.path.hasSuffix(suffix) }.map(data) }
+  expect(content(".mp4") == [mp4], "the clean original")
+  expect(
+    videoLayerExtensions.map { content("." + $0) } == kept.map { [$0] } && !kept.contains(nil),
+    "its layer: \(saves.map(\.lastPathComponent))")
+  expect(
+    content(".md").compactMap { $0.map { String(decoding: $0, as: UTF8.self) } }.contains {
+      $0.contains(".video-annotations.json>)")
+    }, "the Markdown links the annotations")
+  report("PASS: Save Locally of a parked video brings its clean original with the annotation layer and its link")
 
   // Moving a local folder to the cloud takes the layer along.
   let local = folder("transfer")

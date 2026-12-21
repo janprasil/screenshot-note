@@ -15,11 +15,10 @@ import VideoToolbox
   assert([500, 59499, 59500, 60500, 0].map(videoDuration) == ["0:01", "0:59", "1:00", "1:01", "0:00"])
   assert(
     RecordingLimits.fps == 20 && RecordingLimits.maxSide == 1920 && RecordingLimits.bitrate == 1_750_000
-      && RecordingLimits.maxDuration == 60 && RecordingLimits.maxFrames == 12)
-  // 60 s at the target bitrate and cap fits in the cloud's 16 MiB limit.
-  assert(Double(RecordingLimits.bitrate) * RecordingLimits.maxDuration / 8 < Double(CloudAttachment.videoLimit) * 0.8)
-  assert(
-    Double(RecordingLimits.peakBytesPerSecond) * RecordingLimits.maxDuration < Double(CloudAttachment.videoLimit) * 0.9)
+      && RecordingLimits.maxDuration == 600 && RecordingLimits.maxFrames == 30)
+  // 60 s of an iPhone recording at the target bitrate and cap fits in the cloud's 16 MiB limit.
+  assert(Double(RecordingLimits.bitrate) * 60 / 8 < Double(CloudAttachment.videoLimit) * 0.8)
+  assert(Double(RecordingLimits.peakBytesPerSecond) * 60 < Double(CloudAttachment.videoLimit) * 0.9)
   // Countdown: 3 s by default, only 3/5/10.
   let savedCountdown = UserDefaults.standard.object(forKey: "recordingCountdown")
   UserDefaults.standard.removeObject(forKey: "recordingCountdown")
@@ -49,8 +48,8 @@ import VideoToolbox
       && (settings[AVVideoMaxKeyFrameIntervalKey] as? Int) == 60)
   let probe = fm.temporaryDirectory.appendingPathComponent("recorder-\(UUID().uuidString).mp4")
   defer { try? fm.removeItem(at: probe) }
-  // Duration from the Shortcuts action: a shorter one applies, a longer or zero one is clamped to 1…60 s.
-  let limits = try [nil, 15, 500, 0].map { (seconds: TimeInterval?) in
+  // Duration from the Shortcuts action: a shorter one applies, a longer or zero one is clamped to 1…600 s.
+  let limits = try [nil, 15, 5000, 0].map { (seconds: TimeInterval?) in
     try seconds.map { try ScreenRecorder(output: probe, width: 1920, height: 1200, limit: $0) }
       ?? ScreenRecorder(output: probe, width: 1920, height: 1200)
   }.map(\.limit)
@@ -181,7 +180,7 @@ import VideoToolbox
   removeAnnotatedImage(copy)
   assert(!videoSidecars(copy).contains { fm.fileExists(atPath: $0.path) })
   // Invalid metadata: the item stays an image.
-  try Data("{\"durationMs\":99999,\"width\":1,\"height\":1,\"frames\":[]}".utf8).write(
+  try Data("{\"durationMs\":600501,\"width\":1,\"height\":1,\"frames\":[]}".utf8).write(
     to: sides[1].appendingPathComponent("video.json"))
   assert(readVideoInfo(sides[1]) == nil)
   // Assets/: render by the files next to the poster.
@@ -251,8 +250,8 @@ import VideoToolbox
     CloudAttachment(index: 1, kind: "har", bytes: 1, sha256: "").filename == "1.har"
       && CloudAttachment(index: 1, kind: "context", bytes: 1, sha256: "").contentType == "application/json")
   assert(
-    ["context", "har", "video", "frame-1", "frame-12"].allSatisfy(CloudAttachment.validKind)
-      && !["frame-13", "frame-0", "poster", "mp4"].contains(where: CloudAttachment.validKind))
+    ["context", "har", "video", "frame-1", "frame-12", "frame-30"].allSatisfy(CloudAttachment.validKind)
+      && !["frame-31", "frame-0", "poster", "mp4"].contains(where: CloudAttachment.validKind))
   // An older job without the new fields loads unchanged.
   let sized = CloudAttachment(
     index: 1, kind: "video", bytes: 1, sha256: "a", durationMs: 4200, width: 640, height: 360,
@@ -393,11 +392,15 @@ import VideoToolbox
   assert(
     pixel(sides[0], x: 16, y: 11).r > 150 && framePixel(sides[1].appendingPathComponent("1.png")) > 150
       && readVideoInfo(sides[1]) != nil)
+  // The cloud version shows the video before the edit; it goes away and is computed again.
+  let cloud = videoCloudVersion(item)
+  try fm.createDirectory(at: cloud.deletingLastPathComponent(), withIntermediateDirectories: true)
+  try Data([1]).write(to: cloud)
   // A further edit starts from the original recording, not the already burned one.
   try apply(item, overlay)
   assert(
     data(originals.appendingPathComponent("video.mp4")) == raw
-      && data(originals.appendingPathComponent("1.png")) == rawFrame)
+      && data(originals.appendingPathComponent("1.png")) == rawFrame && !fm.fileExists(atPath: cloud.path))
   try apply(item, nil)
   assert(
     data(sides[0]) == raw && data(sides[1].appendingPathComponent("1.png")) == rawFrame

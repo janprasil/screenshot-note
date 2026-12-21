@@ -466,7 +466,8 @@
 "cloud.uploads.sessionNotUploaded" = "Relace „%@“ se nenahrála: %@";
 "cloud.uploads.videoItemNotPrepared" = "Video položky %ld se nepodařilo připravit k nahrání. Ulož ho do místní složky.";
 "cloud.uploads.videoItemNotUploaded" = "Video položky %ld se do cloudu nenahrálo: %@";
-"cloud.uploads.videoTooLarge" = "Video položky %ld je větší než 16 MB a do cloudu ho nelze nahrát. Ulož ho do místní složky nebo nahraj kratší záznam.";
+"cloud.uploads.videoStaysLocal" = "Video položky %1$ld v relaci „%2$@“ zůstává jen na tomto Macu; cloud zatím nepřijme video delší než minuta nebo větší než 16 MB. Relace se nahraje s prvním snímkem videa.";
+"cloud.uploads.videoTooLarge" = "Video položky %ld je delší než minuta nebo větší než 16 MB a do cloudu ho nelze nahrát. Ulož ho do místní složky nebo nahraj kratší záznam.";
 
 /* common: AnnotationDialogs.swift, AnnotationEditor.swift, CommentPanel.swift and 49 more */
 "common.about" = "O aplikaci";
@@ -1092,7 +1093,7 @@
 "Opens the folder’s local directory in Finder." = "Otevře místní adresář složky ve Finderu.";
 "Record video" = "Nahrát video";
 "Recording length" = "Délka záznamu";
-"Records the screen. Without a length you stop the recording yourself, at most after 60 seconds. Start immediately skips the setup and uses the last choice (screen or area, countdown)." = "Nahraje obrazovku. Bez délky záznam ukončíš sám, nejdéle po 60 sekundách. Spustit hned přeskočí nastavení a použije poslední volbu (obrazovka nebo oblast, odpočet).";
+"Records the screen. Without a length you stop the recording yourself, at most after 10 minutes. Start immediately skips the setup and uses the last choice (screen or area, countdown)." = "Nahraje obrazovku. Bez délky záznam ukončíš sám, nejdéle po 10 minutách. Spustit hned přeskočí nastavení a použije poslední volbu (obrazovka nebo oblast, odpočet).";
 "Save right away as a new session" = "Hned uložit jako novou relaci";
 "Screenshot note" = "Poznámka ke snímku";
 "Selects an area of the screen and adds the screenshot to the current session, or saves it right away as a new session. The folder applies only to a new session, the heading only to a session without one." = "Vybere oblast obrazovky a přidá snímek do rozpracované relace, nebo ho hned uloží jako novou relaci. Složka platí jen pro novou relaci, nadpis jen pro relaci bez nadpisu.";

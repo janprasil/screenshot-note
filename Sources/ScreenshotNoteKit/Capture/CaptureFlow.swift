@@ -29,6 +29,7 @@ extension AppDelegate {
     recording.startElementTrack = { [weak self] target in
       VideoElementRecording.start(folder: self?.recordingFolder(request), browser: browser, target: target)
     }
+    recording.makesCloudVersion = { [weak self] in self?.recordingFolder(request)?.cloudFolderID != nil }
     recording.start(
       output: fm.temporaryDirectory.appendingPathComponent("ScreenshotNote-\(UUID().uuidString).mp4"),
       maxDuration: maxDuration, immediate: immediate, started: started)
@@ -151,7 +152,7 @@ extension AppDelegate {
       try fm.createDirectory(at: holding, withIntermediateDirectories: true)
       try storeRecording(recorded, poster: poster)
     } catch {
-      try? fm.removeItem(at: recorded.video)
+      for file in [recorded.video, recorded.cloud].compactMap({ $0 }) { try? fm.removeItem(at: file) }
       try? fm.removeItem(at: holding)
       composer?.expandCompact()
       showError(error.localizedDescription)

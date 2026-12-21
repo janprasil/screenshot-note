@@ -96,6 +96,56 @@ extension CloudFolders {
     }
     return result
   }
+  private func keptVideos(_ id: UUID) -> URL {
+    keptVideosDirectory(besides: file).appendingPathComponent(id.uuidString.lowercased(), isDirectory: true)
+  }
+  /// Originals recorded on this Mac wait for the session's images; the session is then rendered again.
+  func hasKeptVideos(_ id: UUID) -> Bool {
+    !unplacedVideos.contains(id) && fm.fileExists(atPath: keptVideos(id).path)
+  }
+  /// Places kept originals (ADR 0009) next to their images, over an earlier download of the cloud version too, and takes
+  /// them out of `files`: sync then never overwrites or deletes them. A video that exists only on this Mac is added to
+  /// `contexts` for rendering. Images are matched by index and hash, after a change of order by hash.
+  func placeKeptVideos(
+    _ id: UUID, shas: [String], names: [String], assets: URL, files: inout [String: String],
+    contexts: inout [Int: [String: Data]]
+  ) throws {
+    let folder = keptVideos(id)
+    var kept = Set(
+      ((try? fm.contentsOfDirectory(atPath: folder.path)) ?? []).filter { $0.hasSuffix(".png.mp4") }.map {
+        String($0.dropLast(4))
+      })
+    for (position, (name, sha)) in zip(names, shas).enumerated() {
+      let targets = assetVideoFiles(assets, name)
+      let keys = targets.map { "assets/" + $0.lastPathComponent }
+      if let poster = kept.contains("\(position + 1)-\(sha).png")
+        ? "\(position + 1)-\(sha).png" : kept.sorted().first(where: { $0.hasSuffix("-\(sha).png") })
+      {
+        kept.remove(poster)
+        let sources = videoSidecars(folder.appendingPathComponent(poster))
+        // A file sync did not write stays (a moved local folder still has its original).
+        if fm.fileExists(atPath: targets[0].path), files[keys[0]] == nil || files[keys[0]] != fileHash(targets[0]) {
+          for source in sources where fm.fileExists(atPath: source.path) { try fm.removeItem(at: source) }
+        } else {
+          // The MP4 last: after an interruption the next pass places it again.
+          for (source, target, key) in zip(zip(sources, targets), keys).map({ ($0.0, $0.1, $1) }).reversed()
+          where fm.fileExists(atPath: source.path) {
+            if fm.fileExists(atPath: target.path) { try fm.removeItem(at: target) }
+            try fm.moveItem(at: source, to: target)
+            files[key] = nil
+          }
+        }
+      }
+      let side = contexts[position + 1] ?? [:]
+      if side["video"] == nil, side["video.keep"] == nil, files[keys[0]] == nil,
+        fm.fileExists(atPath: targets[0].path), let info = readVideoInfo(targets[1])
+      {
+        contexts[position + 1, default: [:]]["video.keep"] = Data()
+        contexts[position + 1]?["video.json"] = try JSONEncoder().encode(info)
+      }
+    }
+    if !kept.isEmpty { unplacedVideos.insert(id) } else { try? fm.removeItem(at: folder) }
+  }
   /// Writes attachments next to the images in assets/ (`<name>.context.json`, `<name>.har`, `<name>.elements.json`)
   /// and returns their hashes for the session index.
   func writeContextAttachments(
@@ -111,7 +161,7 @@ extension CloudFolders {
         let key = prefix + target.lastPathComponent
         let current = fileHash(target)
         // Like the MP4: a locally changed or foreign attachment (another hash than at the last download) is neither overwritten nor deleted.
-        let edited = fm.fileExists(atPath: target.path) && current != previous[key]
+        let edited = fm.fileExists(atPath: target.path) && (previous[key] == nil || current != previous[key])
         if let data = contexts[position + 1]?[kind] {
           if current == sessionFingerprint(data) {
             try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: target.path)
@@ -131,7 +181,9 @@ extension CloudFolders {
       let video = assetVideoFiles(assets, name)
       let key = prefix + video[0].lastPathComponent
       // A locally changed MP4 (another hash than at the last download) is neither overwritten nor deleted.
-      let edited = fm.fileExists(atPath: video[0].path) && fileHash(video[0]) != previous[key]
+      // A file too large to hash (`fileHash` nil) without a record is foreign too.
+      let edited =
+        fm.fileExists(atPath: video[0].path) && (previous[key] == nil || fileHash(video[0]) != previous[key])
       // A foreign MP4 without an index record is not taken over (sync never overwrites or deletes it).
       if edited {
         if let hash = previous[key] { files[key] = hash }

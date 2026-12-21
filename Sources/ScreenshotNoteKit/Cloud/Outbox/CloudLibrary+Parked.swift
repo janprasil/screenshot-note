@@ -57,8 +57,9 @@ extension CloudLibrary {
       }
     }
     // The queue of another account (or after disconnecting) is not uploaded, but must not disappear from view.
-    for directory in entries() {
-      if let job = readJob(directory), !belongs(job.endpoint, job.ownerID) {
+    let videos = videoJobs().filter { $0.1.originals == .nowhere }.map(\.0)
+    for directory in entries() + videos {
+      if let job = readJob(directory, strict: false), !belongs(job.endpoint, job.ownerID) {
         result.append(
           ParkedItem(
             url: directory, kind: job.manifest.base_images == nil ? .upload : .addition, sessionID: job.sessionID,
@@ -210,7 +211,12 @@ extension CloudLibrary {
       if !caption.isEmpty { draft.imageNotes?[name] = caption }
       // Video from the job (MP4 and frames) goes back next to the poster, otherwise it would be lost.
       let items = (job.attachments ?? []).filter { $0.index == image.index }
-      if let video = items.first(where: { $0.kind == "video" }), let duration = video.durationMs,
+      let original = jobVideo(item.url, image.index)
+      if fm.fileExists(atPath: videoSidecars(original)[0].path) {
+        try copyVideo(
+          original, elements: try? Data(contentsOf: videoElementsSidecar(original)),
+          to: work.appendingPathComponent(name))
+      } else if let video = items.first(where: { $0.kind == "video" }), let duration = video.durationMs,
         let width = video.width, let height = video.height,
         fm.fileExists(atPath: item.url.appendingPathComponent(video.filename).path)
       {

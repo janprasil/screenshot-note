@@ -14,6 +14,12 @@ struct CloudJob: Codable {
   var base: CloudLibrary.CloudEdit.Fields? = nil
   // Context attachments of the new screenshots with hashes; uploaded after the session commit.
   var attachments: [CloudAttachment]? = nil
+  // Indexes of videos whose cloud version is still computed from `local/` (ADR 0009).
+  var pendingVideos: [Int]? = nil
+  // Set when the job holds originals in `local/`.
+  var originals: Original? = nil
+  // The session is committed and its originals were put aside for the download.
+  var videosKept: Bool? = nil
 }
 struct RemoteSession: Decodable {
   struct Image: Decodable {
@@ -111,6 +117,14 @@ final class CloudLibrary {
     } catch { lastError = L("cloud.library.savedConnectionNotLoaded") }
   }
   var lastForcedVerify: Date?
+  // Cloud versions computed in the background and failed encodings by job; three per launch.
+  var videoTask: Task<Void, Never>?
+  var encodingAttempts: [String: Int] = [:]
+  var encodingPaused: @Sendable () -> Bool = { backgroundEncodingPaused() }
+  /// The cloud does not take the video of this item; the session goes with its poster.
+  var onVideoStaysLocal: (_ index: Int, _ title: String) -> Void = { index, title in
+    CloudFolders.shared.notify(LF("cloud.uploads.videoStaysLocal", index, title))
+  }
   var pendingCount: Int { jobs().count + edits().count + tagEdits().count + removals().count }
   var legacyPendingCount: Int { entries().filter { readJob($0) == nil }.count }
   func readJob(_ directory: URL, strict: Bool = true) -> CloudJob? {
@@ -314,6 +328,7 @@ final class CloudLibrary {
       syncAgain = false
       await syncPass()
     } while syncAgain && pendingCount > 0
+    sendPendingVideos()
     // Waiting callers continue only after the last pass, so they do not download sessions before the AI title.
     let waiting = syncWaiters
     syncWaiters = []

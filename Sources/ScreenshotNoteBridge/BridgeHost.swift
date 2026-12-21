@@ -54,7 +54,9 @@ final class BridgeRelay: @unchecked Sendable {
   }
 
   private func forward(_ data: Data) {
-    guard let type = BridgeWire.messageType(data) else {
+    // A long message (element track, page context) goes on as it is; the app parses it and drops an invalid one.
+    let type = data.count > BridgeWire.browserOutputLimit ? "" : BridgeWire.messageType(data)
+    guard let type else {
       log("invalid message from browser, dropped")
       return
     }

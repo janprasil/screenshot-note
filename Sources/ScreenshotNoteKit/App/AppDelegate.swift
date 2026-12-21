@@ -200,6 +200,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       if library.needsRepair { return }
       // A running pass may still wait for an AI title; the download waits for it to finish.
       if library.syncing || library.pendingCount > 0 { await library.sync() }
+      library.sendPendingVideos()
       // A full download also covers folders changed by uploads; the next save does not download them again.
       _ = library.takeChangedFolders()
       await FolderTransfers.shared.resume()

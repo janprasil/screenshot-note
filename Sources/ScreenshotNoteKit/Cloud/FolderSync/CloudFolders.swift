@@ -123,6 +123,8 @@ final class CloudFolders {
   var resolvedSubfolders: [String: [UUID: URL]] = [:]
   // A move from Finder waits for the server; downloading does not bring the session back in this pass.
   var localMoves = Set<String>()
+  // Sessions with a kept original that matched no screenshot; not downloaded again for it until the next launch.
+  var unplacedVideos = Set<UUID>()
   var lastError: String?
   // Notices from trash sync, each only once per session.
   private(set) var messages: [String] = []

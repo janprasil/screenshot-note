@@ -1,0 +1,183 @@
+{
+ "format": "screenshot-note-elements",
+ "version": 1,
+ "video": {
+  "width": 1920,
+  "height": 1246,
+  "durationMs": 4000
+ },
+ "intervalMs": 300,
+ "segments": [
+  {
+   "index": 0,
+   "t": 0
+  },
+  {
+   "index": 1,
+   "t": 2000
+  },
+  {
+   "index": 2,
+   "t": 3000
+  }
+ ],
+ "elements": {
+  "e1": {
+   "selector": "header.top",
+   "tag": "header",
+   "role": "banner",
+   "name": "Top bar"
+  },
+  "e2": {
+   "selector": "#save",
+   "tag": "button",
+   "name": "Save",
+   "text": "Save"
+  },
+  "e3": {
+   "selector": "div.toast",
+   "tag": "div",
+   "text": "Saved"
+  },
+  "e4": {
+   "selector": "hr",
+   "tag": "hr"
+  }
+ },
+ "frames": [
+  {
+   "t": 0,
+   "segment": 0,
+   "set": {
+    "e1": [
+     0,
+     0,
+     1920,
+     76
+    ],
+    "e2": [
+     190,
+     381,
+     212,
+     48
+    ]
+   }
+  },
+  {
+   "t": 300,
+   "segment": 0,
+   "set": {
+    "e2": [
+     229,
+     419,
+     211,
+     48
+    ],
+    "e3": [
+     1524,
+     1079,
+     381,
+     126
+    ]
+   }
+  },
+  {
+   "t": 600,
+   "segment": 0,
+   "set": {
+    "e2": [
+     267,
+     457,
+     211,
+     48
+    ]
+   },
+   "gone": [
+    "e3"
+   ]
+  },
+  {
+   "t": 750,
+   "segment": 0,
+   "set": {},
+   "gone": [
+    "e1"
+   ]
+  },
+  {
+   "t": 1500,
+   "segment": 0,
+   "set": {
+    "e1": [
+     0,
+     0,
+     1920,
+     77
+    ]
+   }
+  },
+  {
+   "t": 2000,
+   "segment": 1,
+   "set": {
+    "e4": [
+     63,
+     63,
+     635,
+     2
+    ]
+   }
+  },
+  {
+   "t": 2150,
+   "segment": 1,
+   "set": {
+    "e4": [
+     63,
+     82,
+     635,
+     2
+    ]
+   }
+  },
+  {
+   "t": 3000,
+   "segment": 2,
+   "set": {
+    "e1": [
+     0,
+     0,
+     1920,
+     76
+    ],
+    "e2": [
+     381,
+     571,
+     211,
+     48
+    ]
+   }
+  },
+  {
+   "t": 3300,
+   "segment": 2,
+   "set": {
+    "e2": [
+     381,
+     609,
+     211,
+     48
+    ]
+   }
+  },
+  {
+   "t": 3450,
+   "segment": 2,
+   "set": {},
+   "gone": [
+    "e1",
+    "e2"
+   ]
+  }
+ ]
+}

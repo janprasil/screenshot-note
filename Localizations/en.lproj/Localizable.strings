@@ -466,7 +466,8 @@
 "cloud.uploads.sessionNotUploaded" = "The session “%@” was not uploaded: %@";
 "cloud.uploads.videoItemNotPrepared" = "The video of item %ld could not be prepared for upload. Save it to a local folder.";
 "cloud.uploads.videoItemNotUploaded" = "The video of item %ld was not uploaded to the cloud: %@";
-"cloud.uploads.videoTooLarge" = "The video of item %ld is larger than 16 MB and cannot be uploaded to the cloud. Save it to a local folder or record a shorter clip.";
+"cloud.uploads.videoStaysLocal" = "The video of item %1$ld in “%2$@” stays only on this Mac; the cloud does not take videos over a minute or 16 MB yet. The note is uploaded with its first frame.";
+"cloud.uploads.videoTooLarge" = "The video of item %ld is longer than a minute or larger than 16 MB and cannot be uploaded to the cloud. Save it to a local folder or record a shorter clip.";
 
 /* common: AnnotationDialogs.swift, AnnotationEditor.swift, CommentPanel.swift and 49 more */
 "common.about" = "About";
@@ -1092,7 +1093,7 @@
 "Opens the folder’s local directory in Finder." = "Opens the folder’s local directory in Finder.";
 "Record video" = "Record video";
 "Recording length" = "Recording length";
-"Records the screen. Without a length you stop the recording yourself, at most after 60 seconds. Start immediately skips the setup and uses the last choice (screen or area, countdown)." = "Records the screen. Without a length you stop the recording yourself, at most after 60 seconds. Start immediately skips the setup and uses the last choice (screen or area, countdown).";
+"Records the screen. Without a length you stop the recording yourself, at most after 10 minutes. Start immediately skips the setup and uses the last choice (screen or area, countdown)." = "Records the screen. Without a length you stop the recording yourself, at most after 10 minutes. Start immediately skips the setup and uses the last choice (screen or area, countdown).";
 "Save right away as a new session" = "Save right away as a new session";
 "Screenshot note" = "Screenshot note";
 "Selects an area of the screen and adds the screenshot to the current session, or saves it right away as a new session. The folder applies only to a new session, the heading only to a session without one." = "Selects an area of the screen and adds the screenshot to the current session, or saves it right away as a new session. The folder applies only to a new session, the heading only to a session without one.";

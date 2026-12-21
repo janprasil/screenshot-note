@@ -56,7 +56,7 @@ Podmínky běhu (zjištěno ve spiku):
 - **Kontext z prohlížeče u videa** se připojí jen tehdy, když video skončí ve složce, podle jejíchž
   pravidel se sbíral (zahozený koncept nebo změna složky ho zahodí).
 - **Délka videa:** výběr 5 / 10 / 15 / 30 / 45 / 60 s, bez výběru ukončí uživatel, nejdéle po
-  `RecordingLimits.maxDuration`. Limit hlídá časovač i zápis videa (`ScreenRecorder.limit`).
+  `RecordingLimits.maxDuration` (10 min). Limit hlídá časovač i zápis videa (`ScreenRecorder.limit`).
 - **Spustit hned:** bez okna nastavení podle `RecordingPreferences.remembered()`: uložená oblast,
   pokud leží na připojeném displeji, jinak celá obrazovka pod kurzorem; odpočet podle nastavení.
 - Akce snímku čekají na výsledek a hlásí obsazeno, zrušeno a selhání. Záznam čeká na skutečný

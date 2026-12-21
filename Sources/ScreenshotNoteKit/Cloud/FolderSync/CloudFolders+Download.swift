@@ -144,7 +144,7 @@ extension CloudFolders {
       guard let f = r.fallback else { return !r.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
       return f.isEmpty || f == DefaultTitle.resolve(topic)
     }
-    if let saved = record, let updated = item.updated_at, saved.updated == updated,
+    if !hasKeptVideos(id), let saved = record, let updated = item.updated_at, saved.updated == updated,
       item.revision == nil || item.revision?.value == saved.revision,
       renderUpToDate(saved.render, title: saved.title, combined: false), fallbackCurrent(saved), present(saved)
     {
@@ -156,7 +156,7 @@ extension CloudFolders {
       record = migrateSeparate(
         id, note: note, created: created, topic: topic, base: base, endpoint: endpoint, owner: owner)
     }
-    if var saved = record, saved.digest == digest, Self.renderCurrent(saved, note, combined: false),
+    if !hasKeptVideos(id), var saved = record, saved.digest == digest, Self.renderCurrent(saved, note, combined: false),
       fallbackCurrent(saved), present(saved)
     {
       saved.updated = stamp?.updated_at ?? item.updated_at
@@ -168,7 +168,7 @@ extension CloudFolders {
     }
     let data = try await images(note, topic: topic, endpoint: endpoint, token: token)
     let shas = data.map(sessionFingerprint)
-    let contexts = try await contextAttachments(note, topic: topic, endpoint: endpoint, token: token)
+    var contexts = try await contextAttachments(note, topic: topic, endpoint: endpoint, token: token)
     func sidecar(_ key: String) -> Bool {
       key.hasSuffix(".context.json") || key.hasSuffix(".har") || key.hasSuffix(".mp4")
         || key.hasSuffix("." + videoElementsExtension)
@@ -196,13 +196,16 @@ extension CloudFolders {
       next.location = item.location_revision?.value ?? record?.location
       return next
     }
-    if let saved = record, !isRoot(saved, base), fm.fileExists(atPath: saved.directory.path),
+    if var saved = record, !isRoot(saved, base), fm.fileExists(atPath: saved.directory.path),
       directoryUnmodified(saved.directory, saved.files)
     {
       // An older untouched subfolder is updated in place; it is flattened on the next sync.
       let directory = saved.directory
       let markdown = URL(fileURLWithPath: saved.file).lastPathComponent
       let names = note.images.map { "\($0.index).png" }
+      try placeKeptVideos(
+        id, shas: shas, names: names, assets: directory.appendingPathComponent("assets"), files: &saved.files,
+        contexts: &contexts)
       let body = cloudSessionBody(
         note, images: names, contexts: contexts, assets: directory.appendingPathComponent("assets"),
         fallbackTitle: DefaultTitle.resolve(topic))
@@ -224,7 +227,7 @@ extension CloudFolders {
       writeSessionTag(directory.appendingPathComponent(markdown), lower)
       return
     }
-    if let saved = record, exists(saved) {
+    if var saved = record, exists(saved) {
       let flat = isRoot(saved, base)
       let markdown = URL(fileURLWithPath: saved.file)
       let stem = markdown.deletingPathExtension().lastPathComponent
@@ -240,6 +243,12 @@ extension CloudFolders {
             : (flat
               ? uniqueName(stem + "-\(i+1)") { assetStemTaken(folderAssets, $0) || names.contains($0 + ".png") }
                 + ".png" : "\(i+1).png"))
+      }
+      // An edited copy gets new names below; its originals are placed there.
+      if saved.files.allSatisfy({ fileHash(fileURL(saved, $0.key, base: base)) == $0.value }) {
+        try fm.createDirectory(at: folderAssets, withIntermediateDirectories: true)
+        try placeKeptVideos(
+          id, shas: shas, names: names, assets: folderAssets, files: &saved.files, contexts: &contexts)
       }
       let unmodified =
         !saved.files.isEmpty && saved.files.allSatisfy { fileHash(fileURL(saved, $0.key, base: base)) == $0.value }
@@ -321,10 +330,13 @@ extension CloudFolders {
           && !assetContextFiles(folderAssets, links[position - 1]).contains { fm.fileExists(atPath: $0.path) }
       }
       fresh = fresh.filter { videoFree($0.key) }
+      try placeKeptVideos(id, shas: shas, names: links, assets: folderAssets, files: &saved.files, contexts: &fresh)
       let sides = try writeContextAttachments(fresh, names: links, assets: folderAssets)
       let copy = markdown.deletingLastPathComponent().appendingPathComponent(stem + "_cloud.md")
       let text = Data(
-        cloudSessionBody(note, images: links, contexts: fresh, fallbackTitle: DefaultTitle.resolve(topic)).utf8)
+        cloudSessionBody(
+          note, images: links, contexts: fresh, assets: folderAssets, fallbackTitle: DefaultTitle.resolve(topic)
+        ).utf8)
       if !fm.fileExists(atPath: copy.path) || fileHash(copy) == saved.cloudCopy {
         try text.write(to: copy, options: .atomic)
       }
@@ -354,14 +366,16 @@ extension CloudFolders {
       names.append(
         uniqueName(stem + "-\(i+1)") { assetStemTaken(homeAssets, $0) || names.contains($0 + ".png") } + ".png")
     }
-    let body = cloudSessionBody(
-      note, images: names, contexts: contexts, assets: homeAssets, fallbackTitle: DefaultTitle.resolve(topic))
     let markdown = home.appendingPathComponent(stem + ".md")
-    var files = [markdown.lastPathComponent: sessionFingerprint(Data(body.utf8))]
+    var files: [String: String] = [:]
     for (name, bytes) in zip(names, data) {
       try bytes.write(to: homeAssets.appendingPathComponent(name), options: .withoutOverwriting)
       files["assets/" + name] = sessionFingerprint(bytes)
     }
+    try placeKeptVideos(id, shas: shas, names: names, assets: homeAssets, files: &files, contexts: &contexts)
+    let body = cloudSessionBody(
+      note, images: names, contexts: contexts, assets: homeAssets, fallbackTitle: DefaultTitle.resolve(topic))
+    files[markdown.lastPathComponent] = sessionFingerprint(Data(body.utf8))
     try Data(body.utf8).write(to: markdown, options: .withoutOverwriting)
     files.merge(try writeContextAttachments(contexts, names: names, assets: homeAssets)) { a, _ in a }
     index.put(finished(markdown, body, names, files))

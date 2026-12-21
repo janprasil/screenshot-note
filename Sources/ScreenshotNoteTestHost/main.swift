@@ -94,6 +94,7 @@ runSuite("--context-self-test", "Capture context test") { @MainActor in
   try await videoElementUploadTests()
   print("Capture context self-test passed")
 }
+runSuite("--video-self-test", "Video quality test", timeout: 90) { @MainActor in try await videoQualityTests() }
 runSuite("--cloud-self-test", "Native REST integration") { @MainActor in try await cloudIntegrationTest() }
 
 if CommandLine.arguments.contains("--self-test") {

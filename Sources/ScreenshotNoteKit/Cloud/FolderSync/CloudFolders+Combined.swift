@@ -58,7 +58,8 @@ extension CloudFolders {
           record = saved
         }
       }
-      if var saved = record, let updated = item.updated_at, saved.updated == updated,
+      let keptVideos = hasKeptVideos(item.id)
+      if !keptVideos, var saved = record, let updated = item.updated_at, saved.updated == updated,
         item.revision == nil || item.revision?.value == saved.revision,
         renderUpToDate(saved.render, title: saved.title, combined: true), present(saved)
       {
@@ -79,7 +80,9 @@ extension CloudFolders {
       if record == nil {
         record = migrateCombined(item.id, created: created, topic: topic, base: base, endpoint: endpoint, owner: owner)
       }
-      if var saved = record, saved.digest == digest, Self.renderCurrent(saved, note, combined: true), present(saved) {
+      if !keptVideos, var saved = record, saved.digest == digest, Self.renderCurrent(saved, note, combined: true),
+        present(saved)
+      {
         saved.updated = stamp?.updated_at ?? item.updated_at
         saved.created = saved.created ?? created
         saved.revision = stamp?.revision?.value ?? saved.revision
@@ -90,7 +93,7 @@ extension CloudFolders {
         continue
       }
       let data: [Data]
-      let contexts: [Int: [String: Data]]
+      var contexts: [Int: [String: Data]]
       do {
         data = try await images(note, topic: topic, endpoint: endpoint, token: token)
         contexts = try await contextAttachments(note, topic: topic, endpoint: endpoint, token: token)
@@ -132,7 +135,11 @@ extension CloudFolders {
         files["assets/" + names[i]] = sessionFingerprint(bytes)
       }
       // Context attachments in the combined file too; the session index carries their hashes.
-      let sides = try writeContextAttachments(contexts, names: names, assets: assets, previous: record?.files ?? [:])
+      var previous = record?.files ?? [:]
+      try placeKeptVideos(
+        item.id, shas: data.map(sessionFingerprint), names: names, assets: assets, files: &previous, contexts: &contexts
+      )
+      let sides = try writeContextAttachments(contexts, names: names, assets: assets, previous: previous)
       files = files.filter {
         !$0.key.hasSuffix(".context.json") && !$0.key.hasSuffix(".har") && !$0.key.hasSuffix(".mp4")
           && !$0.key.hasSuffix("." + videoElementsExtension)
@@ -178,7 +185,7 @@ extension CloudFolders {
       index.put(next)
       markFallback(&next)
       sections.append((next, order))
-      if !same { refreshed.insert(next.id) }
+      if !same || keptVideos { refreshed.insert(next.id) }
     }
     // A session in neither list that the check did not delete or move (unknown 404 reason, 404 without envelope, check limit): the block stays.
     let listed = Set((items + trashed).map { $0.id.uuidString.lowercased() })

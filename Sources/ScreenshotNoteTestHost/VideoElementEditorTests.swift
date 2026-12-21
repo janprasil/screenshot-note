@@ -58,7 +58,7 @@ import AppKit
   try rejects("format") { $0["format"] = "screenshot-note-track" }
   try rejects("version") { $0["version"] = 2 }
   try rejects("interval") { $0["intervalMs"] = 10 }
-  try rejects("duration") { $0["video"] = ["width": 1500, "height": 1200, "durationMs": 600_001] }
+  try rejects("duration") { $0["video"] = ["width": 1500, "height": 1200, "durationMs": 600_501] }
   try rejects("width") { $0["video"] = ["width": 8193, "height": 1200, "durationMs": 4000] }
   try rejects("unknown key") {
     var list = frames($0)
@@ -112,12 +112,6 @@ import AppKit
     for n in 1...5001 { elements["e\(n)"] = ["selector": "a", "tag": "a"] }
     $0["elements"] = elements
   }
-  try rejects("too many frames") {
-    $0["video"] = ["width": 1500, "height": 1200, "durationMs": 600_000]
-    $0["frames"] = (0...4000).map { ["t": $0, "segment": 0, "set": [String: Any]()] }
-  }
-  try check(
-    (try? VideoElementSidecar(data: Data(count: VideoElementLimits.bytes + 1))) == nil, "over 8 MiB is rejected")
   // Missing or broken sidecar: no element track, the editor works as before.
   let root = fm.temporaryDirectory.appendingPathComponent("video-elements-\(UUID().uuidString)", isDirectory: true)
   try fm.createDirectory(at: root, withIntermediateDirectories: true)

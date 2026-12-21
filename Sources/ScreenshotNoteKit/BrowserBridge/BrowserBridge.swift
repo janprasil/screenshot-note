@@ -19,6 +19,13 @@ struct BrowserBridgeError: LocalizedError {
   var errorDescription: String? { message }
 }
 
+/// Parsed answer of the extension; `bytes` is the size of the received message. The object is handed over as it is:
+/// JSONSerialization writes decimals up to 2.5 times longer (123.4 as 123.40000000000001) and takes long on a big track.
+struct BridgeReply: @unchecked Sendable {
+  let body: [String: Any]
+  let bytes: Int
+}
+
 final class BrowserBridge: @unchecked Sendable {
   static let shared = BrowserBridge(socketPath: BridgeWire.defaultSocketPath)
   static let maxClients = 16
@@ -39,6 +46,8 @@ final class BrowserBridge: @unchecked Sendable {
   private final class Connection: @unchecked Sendable {
     let fd: Int32
     var info: BrowserClientInfo
+    /// A message is being read or handled; guarded by the bridge's lock.
+    var receiving = false
     private let writeLock = NSLock()
     private var closed = false
     init(fd: Int32, id: Int) {
@@ -68,9 +77,9 @@ final class BrowserBridge: @unchecked Sendable {
   }
   private final class Pending {
     var waiting: Set<Int>
-    let accept: ((Data) -> Bool)?
-    let finish: (Data?) -> Void
-    init(_ waiting: Set<Int>, _ accept: ((Data) -> Bool)?, _ finish: @escaping (Data?) -> Void) {
+    let accept: (([String: Any]) -> Bool)?
+    let finish: (BridgeReply?) -> Void
+    init(_ waiting: Set<Int>, _ accept: (([String: Any]) -> Bool)?, _ finish: @escaping (BridgeReply?) -> Void) {
       self.waiting = waiting
       self.accept = accept
       self.finish = finish
@@ -195,8 +204,14 @@ final class BrowserBridge: @unchecked Sendable {
   }
 
   private func read(_ connection: Connection) {
+    func receiving(_ value: Bool) {
+      lock.lock()
+      connection.receiving = value
+      lock.unlock()
+    }
     loop: while true {
-      switch BridgeWire.readFrame(connection.fd, limit: BridgeWire.inputLimit) {
+      defer { receiving(false) }
+      switch BridgeWire.readFrame(connection.fd, limit: BridgeWire.inputLimit, started: { receiving(true) }) {
       case .message(let data): handle(data, from: connection)
       case .tooLarge(let length):
         NSLog("Browser bridge: message too large (%ld B), dropped", length)
@@ -254,17 +269,15 @@ final class BrowserBridge: @unchecked Sendable {
         if let message = BridgeWire.sessionMessage(id, open: true) { connection.send(message) }
       }
       lock.unlock()
-    case "pong": if let id { resolve(id, Data()) }
+    case "pong": if let id { resolve(id, BridgeReply(body: [:], bytes: data.count)) }
     case "capture.result", "record.result":
       guard let id else { return }
       // A reply the caller does not accept (another window) counts as this client's refusal.
       lock.lock()
       let accept = pending[id]?.accept
       lock.unlock()
-      if let bundle = message[type == "capture.result" ? "bundle" : "track"] as? [String: Any],
-        let data = try? JSONSerialization.data(withJSONObject: bundle), accept?(data) ?? true
-      {
-        resolve(id, data)
+      if let body = message[type == "capture.result" ? "bundle" : "track"] as? [String: Any], accept?(body) ?? true {
+        resolve(id, BridgeReply(body: body, bytes: data.count))
       } else {
         fail(id, client: connection.info.id)
       }
@@ -280,11 +293,11 @@ final class BrowserBridge: @unchecked Sendable {
     }
   }
 
-  private func resolve(_ id: String, _ data: Data?) {
+  private func resolve(_ id: String, _ reply: BridgeReply?) {
     lock.lock()
     let item = pending.removeValue(forKey: id)
     lock.unlock()
-    item?.finish(data)
+    item?.finish(reply)
   }
   // A request ends without a result once all addressed clients refuse.
   private func fail(_ id: String, client: Int) {
@@ -303,14 +316,24 @@ final class BrowserBridge: @unchecked Sendable {
     item.finish(nil)
   }
 
+  /// Ends the wait at the deadline; a reply already on its way gets up to `grace` seconds more.
+  private func expire(_ id: String, after timeout: TimeInterval, grace: TimeInterval) {
+    queue.asyncAfter(deadline: .now() + timeout) { [weak self] in
+      guard let self else { return }
+      self.lock.lock()
+      let arriving = self.pending[id]?.waiting.contains { self.connections[$0]?.receiving == true } ?? false
+      self.lock.unlock()
+      if arriving && grace > 0 { self.expire(id, after: 0.1, grace: grace - 0.1) } else { self.resolve(id, nil) }
+    }
+  }
   private func ask(
     _ message: [String: Any], timeout: TimeInterval, id: String = UUID().uuidString, only clients: Set<Int>? = nil,
-    accept: ((Data) -> Bool)? = nil
-  ) async -> Data? {
+    grace: TimeInterval = 0, accept: (([String: Any]) -> Bool)? = nil
+  ) async -> BridgeReply? {
     var message = message
     message["id"] = id
     guard let payload = try? JSONSerialization.data(withJSONObject: message) else { return nil }
-    return await withCheckedContinuation { (continuation: CheckedContinuation<Data?, Never>) in
+    return await withCheckedContinuation { (continuation: CheckedContinuation<BridgeReply?, Never>) in
       lock.lock()
       let targets = connections.values.filter {
         $0.info.helloAt != nil && $0.info.protocolVersion == BridgeWire.protocolVersion
@@ -324,7 +347,7 @@ final class BrowserBridge: @unchecked Sendable {
       pending[id] = Pending(Set(targets.map(\.info.id)), accept) { continuation.resume(returning: $0) }
       lock.unlock()
       // The deadline runs from the start and writes happen off the caller's thread.
-      queue.asyncAfter(deadline: .now() + timeout) { [weak self] in self?.resolve(id, nil) }
+      expire(id, after: timeout, grace: grace)
       for target in targets { DispatchQueue.global(qos: .userInitiated).async { target.send(payload) } }
     }
   }
@@ -352,12 +375,14 @@ final class BrowserBridge: @unchecked Sendable {
   /// Asks the connected browsers for context. Returns the bundle JSON from the first reply received, or nil.
   func request(
     policy: [String: Any]? = nil, target: [String: Any]? = nil, timeout: TimeInterval = 1,
-    accept: ((Data) -> Bool)? = nil
+    accept: (([String: Any]) -> Bool)? = nil
   ) async -> Data? {
     var message: [String: Any] = ["type": "capture.request"]
     if let policy { message["policy"] = policy }
     if let target { message["target"] = target }
-    return await ask(message, timeout: timeout, accept: accept)
+    return await ask(message, timeout: timeout, accept: accept).flatMap {
+      try? JSONSerialization.data(withJSONObject: $0.body)
+    }
   }
 
   /// Starts the element track (ADR 0007) in every browser whose extension announced `record`; nil when none did,
@@ -386,12 +411,15 @@ final class BrowserBridge: @unchecked Sendable {
     defer { lock.unlock() }
     return recordings.removeValue(forKey: id) ?? []
   }
-  /// Stops the element track and returns the track JSON of the first accepted `record.result`, or nil (error, timeout,
-  /// disconnect). `accept` refuses a track from another window, as for `request`.
-  func stopRecord(_ id: String, timeout: TimeInterval = 2, accept: ((Data) -> Bool)? = nil) async -> Data? {
+  /// Stops the element track and returns the track of the first accepted `record.result`, or nil (error, timeout,
+  /// disconnect). `accept` refuses a track from another window, as for `request`. A long track that is already arriving
+  /// at the deadline gets up to 3 s more; a browser that sends nothing does not prolong the wait.
+  func stopRecord(_ id: String, timeout: TimeInterval = 2, accept: (([String: Any]) -> Bool)? = nil) async
+    -> BridgeReply?
+  {
     let clients = takeRecording(id)
     guard !clients.isEmpty else { return nil }
-    return await ask(["type": "record.stop"], timeout: timeout, id: id, only: clients, accept: accept)
+    return await ask(["type": "record.stop"], timeout: timeout, id: id, only: clients, grace: 3, accept: accept)
   }
 
   // Self-test only.

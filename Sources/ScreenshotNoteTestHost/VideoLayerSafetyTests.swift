@@ -329,7 +329,7 @@ import AppKit
   let note = app.unsavedQuickSessions(in: unsaved).first
   let recoveredLayer = note.flatMap { layerFiles($0.root.appendingPathComponent($0.draft.images[0])) }
   expect(
-    recovered == (1, 0) && recoveredLayer?.overlay != nil
+    recovered == (1, 0, 0) && recoveredLayer?.overlay != nil
       && recoveredLayer?.annotations?.annotations.map(\.comment) == ["first"],
     "a recovered video has its layer: \(recovered)")
   expect(recoveredLayer?.annotations?.annotations.contains { $0.element != nil } == false, "without page data")

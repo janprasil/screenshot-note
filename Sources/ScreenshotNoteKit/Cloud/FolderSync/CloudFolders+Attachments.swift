@@ -235,7 +235,11 @@ extension CloudFolders {
       } else if let mp4 = contexts[position + 1]?["video"], let json = contexts[position + 1]?["video.json"],
         let info = try? JSONDecoder().decode(VideoInfo.self, from: json)
       {
-        if fileHash(video[0]) != sessionFingerprint(mp4) { try replaceFile(video[0], with: mp4, in: assets) }
+        if fileHash(video[0]) != sessionFingerprint(mp4) {
+          // A layer left by a deleted original does not belong to the video from the web (annotations burned in).
+          for file in video[3...] where fm.fileExists(atPath: file.path) { try fm.removeItem(at: file) }
+          try replaceFile(video[0], with: mp4, in: assets)
+        }
         // Frames are compared by content too; the same time and name do not mean the same image.
         let current = info.frames.allSatisfy { frame in
           (try? Data(contentsOf: video[1].appendingPathComponent(frame.file)))

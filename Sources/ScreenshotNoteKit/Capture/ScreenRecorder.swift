@@ -390,15 +390,16 @@ struct VideoInfo: Codable, Equatable {
   /// Recording start (epoch ms); older videos do not have it.
   var startedAtMs: Int64? = nil
 }
-/// An item's video lies next to its poster: `<poster>.mp4`, the folder `<poster>.frames/` with PNG frames and video.json
-/// and the optional element track `<poster>.elements.json` (ADR 0007).
+/// An item's video lies next to its poster: `<poster>.mp4`, the folder `<poster>.frames/` with PNG frames and video.json,
+/// the optional element track `<poster>.elements.json` (ADR 0007) and annotation layer (`videoLayerExtensions`, ADR 0009).
 func videoSidecars(_ image: URL) -> [URL] {
   [image.appendingPathExtension("mp4"), image.appendingPathExtension("frames"), videoElementsSidecar(image)]
+    + videoLayerExtensions.map { image.appendingPathExtension($0) }
 }
 /// Cloud version of a recording next to its key frames (ADR 0009); it belongs to the current MP4 and is not exported.
 func videoCloudVersion(_ image: URL) -> URL { videoSidecars(image)[1].appendingPathComponent("cloud/video.mp4") }
-/// Key frames and video.json without what stays in the draft: the recording without annotations (`original/`; annotations
-/// may cover something up), the cloud version (`cloud/`) and temporary files.
+/// Key frames and video.json without what stays in the draft: what the item had before its annotations (`original/`; they
+/// may cover something up in the key frames), the cloud version (`cloud/`) and temporary files.
 func copyVideoFrames(_ source: URL, to target: URL) throws {
   try fm.createDirectory(at: target, withIntermediateDirectories: false)
   for name in try fm.contentsOfDirectory(atPath: source.path)
@@ -412,13 +413,13 @@ func videoElementsSidecar(_ image: URL) -> URL { image.appendingPathExtension(vi
 func assetElementsFile(_ assets: URL, _ image: String) -> URL {
   assets.appendingPathComponent((image as NSString).deletingPathExtension + "." + videoElementsExtension)
 }
-/// The same files in assets/: `<name>.mp4`, `<name>.frames/` and `<name>.elements.json` next to `<name>.png`.
+/// The same files in assets/: `<name>.mp4`, `<name>.frames/`, `<name>.elements.json` and the layer next to `<name>.png`.
 func assetVideoFiles(_ assets: URL, _ image: String) -> [URL] {
   let base = (image as NSString).deletingPathExtension
   return [
     assets.appendingPathComponent(base + ".mp4"), assets.appendingPathComponent(base + ".frames", isDirectory: true),
     assetElementsFile(assets, image),
-  ]
+  ] + videoLayerExtensions.map { assets.appendingPathComponent(base + "." + $0) }
 }
 /// Video metadata from the frames directory; invalid data = nil (the item then stays an image).
 func readVideoInfo(_ frames: URL) -> VideoInfo? {
@@ -515,8 +516,9 @@ func remoteVideoInfo(_ attachments: [RemoteNote.Image.Attachment], downloaded: S
   }.sorted { $0.ms < $1.ms }
   return VideoInfo(durationMs: duration, width: width, height: height, frames: frames, startedAtMs: video.started_at_ms)
 }
-/// Files that travel with an image in assets/ as `<name>.<ext>`: page context, HAR, video, key frames, element positions.
-let assetSidecarExtensions = ["context.json", "har", "mp4", "frames", videoElementsExtension]
+/// Files that travel with an image in assets/ as `<name>.<ext>`: page context, HAR, video, key frames, element positions,
+/// annotation layer.
+let assetSidecarExtensions = ["context.json", "har", "mp4", "frames", videoElementsExtension] + videoLayerExtensions
 /// A name in assets/ is taken by an image (`ext`) or by any file that travels with one (`assetSidecarExtensions`).
 func assetStemTaken(_ assets: URL, _ stem: String, ext: String = "png") -> Bool {
   ([ext] + assetSidecarExtensions).contains {

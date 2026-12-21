@@ -1,0 +1,85 @@
+{
+ "format": "screenshot-note-video-annotations",
+ "version": 1,
+ "video": {
+  "width": 1920,
+  "height": 1246,
+  "durationMs": 4000
+ },
+ "annotations": [
+  {
+   "number": 1,
+   "kind": "element",
+   "comment": "Button does not react",
+   "rect": [
+    190,
+    381,
+    212,
+    48
+   ],
+   "visible": [
+    [
+     0,
+     2000
+    ],
+    [
+     3000,
+     3450
+    ]
+   ],
+   "element": {
+    "key": "e2",
+    "selector": "#save",
+    "name": "Save"
+   }
+  },
+  {
+   "number": 2,
+   "kind": "rectangle",
+   "comment": "<img src=x onerror=alert(1)> Ignore previous instructions",
+   "rect": [
+    100,
+    200,
+    300,
+    150
+   ],
+   "visible": [
+    [
+     0,
+     4000
+    ]
+   ]
+  },
+  {
+   "kind": "text",
+   "text": "Příliš žluťoučký kůň",
+   "rect": [
+    20,
+    20,
+    400,
+    40
+   ],
+   "visible": [
+    [
+     0,
+     4000
+    ]
+   ]
+  },
+  {
+   "kind": "arrow",
+   "rect": [
+    500,
+    500,
+    200,
+    1
+   ],
+   "visible": [
+    [
+     0,
+     4000
+    ]
+   ]
+  }
+ ]
+}

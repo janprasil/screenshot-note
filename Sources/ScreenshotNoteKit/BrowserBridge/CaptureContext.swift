@@ -447,13 +447,25 @@ struct ContextSummary {
   }
 }
 /// Links to the exported context files.
-func contextLinks(_ base: String, har: Bool) -> String {
-  ((har ? ["[HAR](<assets/\(base).har>)"] : []) + ["[" + L("common.console") + "](<assets/\(base).context.json>)"])
-    .joined(
-      separator: " · ")
+func contextLinks(_ base: String, har: Bool, annotations: Bool = false) -> String {
+  ((annotations ? [videoAnnotationsLink(base)] : []) + (har ? ["[HAR](<assets/\(base).har>)"] : []) + [
+    "[" + L("common.console") + "](<assets/\(base).context.json>)"
+  ])
+  .joined(
+    separator: " · ")
+}
+/// Link to the machine-readable annotations of a video (ADR 0009); in the context callout, or in its own without context.
+private func videoAnnotationsLink(_ base: String) -> String {
+  "[" + L("browser.videoAnnotations") + "](<assets/\(base).\(videoLayerExtensions[1])>)"
+}
+func videoAnnotationsCallout(_ base: String) -> String {
+  "> [!bug]- " + L("browser.videoAnnotations") + "\n> - " + videoAnnotationsLink(base)
+}
+func hasVideoAnnotations(_ assets: URL, _ image: String) -> Bool {
+  fm.fileExists(atPath: assetVideoFiles(assets, image)[4].path)
 }
 /// Collapsible callout below the image per PROTOCOL.md.
-func contextCallout(_ summary: ContextSummary, base: String, har: Bool) -> String {
+func contextCallout(_ summary: ContextSummary, base: String, har: Bool, annotations: Bool = false) -> String {
   var lines = ["> [!bug]- " + L("common.context") + ": " + inlineCode(summary.url) + " (" + summary.counts + ")"]
   lines += summary.failed.map { "> - " + $0 }
   if summary.failedCount > summary.failed.count {
@@ -461,7 +473,7 @@ func contextCallout(_ summary: ContextSummary, base: String, har: Bool) -> Strin
   }
   lines += summary.messages.map { "> - " + $0 }
   if let trimmed = summary.trimmed { lines.append("> - " + trimmed) }
-  lines.append("> - " + contextLinks(base, har: har))
+  lines.append("> - " + contextLinks(base, har: har, annotations: annotations))
   return lines.joined(separator: "\n")
 }
 /// The {context} placeholder: one line per screenshot with context.
@@ -474,7 +486,7 @@ func sessionContextMarkdown(_ items: [(number: Int, summary: ContextSummary, bas
 // Callout at the end of the image caption; removed from the caption when a saved session is read.
 private let calloutExpression = try! NSRegularExpression(
   pattern:
-    "(?:\\A|\\n\\n)> \\[!bug\\]- [^\\n]*(?:\\n> [^\\n]*)*?\\n> - [^\\n]*\\]\\(<assets/[^>\\n]+\\.context\\.json>\\)\\s*\\z"
+    "(?:\\A|\\n\\n)> \\[!bug\\]- [^\\n]*(?:\\n> [^\\n]*)*?\\n> - [^\\n]*\\]\\(<assets/[^>\\n]+\\.(?:context|video-annotations)\\.json>\\)\\s*\\z"
 )
 func stripContextCallout(_ note: String) -> String {
   guard
@@ -508,13 +520,15 @@ func screenshotsWithContext(
     var block = ImageBlock(name: pair.0, caption: pair.1)
     let video = assetVideoFiles(assets, pair.0)
     if fm.fileExists(atPath: video[0].path), let info = readVideoInfo(video[1]) { block.videoMs = info.durationMs }
+    let base = (pair.0 as NSString).deletingPathExtension
+    let annotations = block.videoMs != nil && hasVideoAnnotations(assets, pair.0)
+    if annotations { block.context = videoAnnotationsCallout(base) }
     let files = assetContextFiles(assets, pair.0)
     if !excluded.contains(pair.0), let data = try? boundedData(files[0], max: maxContextBytes),
       let summary = ContextSummary(data)
     {
-      let base = (pair.0 as NSString).deletingPathExtension
       let har = fm.fileExists(atPath: files[1].path)
-      block.context = contextCallout(summary, base: base, har: har)
+      block.context = contextCallout(summary, base: base, har: har, annotations: annotations)
       items.append((offset + 1, summary, base, har))
     }
     return block

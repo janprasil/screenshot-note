@@ -59,6 +59,8 @@
 "annotations.note.expandMultiLineMarkdown" = "Expand to multi-line Markdown";
 
 /* annotations.video: VideoAnnotations.swift */
+"annotations.video.cancelExport" = "Cancel Export";
+"annotations.video.exportEllipsis" = "Export with Annotations…";
 "annotations.video.notAddAnnotationsVideo" = "Could not add the annotations to the video.";
 "annotations.video.playPauseVideo" = "Play or pause the video";
 "annotations.video.video" = "Video";
@@ -129,6 +131,7 @@
 "browser.noErrors" = "no errors";
 "browser.notSaveBrowserContext" = "Could not save the browser context.";
 "browser.trimmedFitSizeLimit" = "Trimmed to fit the size limit";
+"browser.videoAnnotations" = "Video annotations";
 "browser.withoutBodies" = "without bodies";
 
 /* capture: CaptureFlow.swift, QuickCapture.swift */

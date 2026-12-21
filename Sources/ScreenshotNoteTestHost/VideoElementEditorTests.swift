@@ -177,18 +177,18 @@ import AppKit
 
   // Editor: hover targets at the current time, a click binds the annotation to the key, it follows and hides.
   let (width, height) = (320, 240)
-  let small = try VideoElementSidecar(
-    data: JSONSerialization.data(withJSONObject: [
-      "format": "screenshot-note-elements", "version": 1,
-      "video": ["width": width, "height": height, "durationMs": 1000], "intervalMs": 500,
-      "segments": [["index": 0, "t": 0]],
-      "elements": ["e1": ["selector": "#save", "tag": "button", "name": "Save"]],
-      "frames": [
-        ["t": 0, "segment": 0, "set": ["e1": [40, 40, 60, 40]]],
-        ["t": 500, "segment": 0, "set": ["e1": [200, 40, 60, 40]]],
-        ["t": 800, "segment": 0, "set": [String: Any](), "gone": ["e1"]],
-      ],
-    ]))
+  let trackData = try JSONSerialization.data(withJSONObject: [
+    "format": "screenshot-note-elements", "version": 1,
+    "video": ["width": width, "height": height, "durationMs": 1000], "intervalMs": 500,
+    "segments": [["index": 0, "t": 0]],
+    "elements": ["e1": ["selector": "#save", "tag": "button", "name": "Save"]],
+    "frames": [
+      ["t": 0, "segment": 0, "set": ["e1": [40, 40, 60, 40]]],
+      ["t": 500, "segment": 0, "set": ["e1": [200, 40, 60, 40]]],
+      ["t": 800, "segment": 0, "set": [String: Any](), "gone": ["e1"]],
+    ],
+  ])
+  let small = try VideoElementSidecar(data: trackData)
   let canvas = DrawingView(
     image: NSImage(size: NSSize(width: width, height: height)), frame: NSRect(x: 0, y: 0, width: 320, height: 240))
   canvas.videoElements = small
@@ -209,13 +209,8 @@ import AppKit
   canvas.videoTime = 900
   try check(canvas.placed(canvas.marks[0]) == nil && canvas.hit(NSPoint(x: 200, y: 180)) == nil, "hidden when gone")
   try check(canvas.videoBoundMarks()?.marks.count == 1, "bound marks for the burn")
-  // The static overlay leaves bound annotations out; the burn draws them per frame.
-  var pixels = [UInt8](repeating: 0, count: width * height * 4)
-  CGContext(
-    data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
-    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!.draw(
-      canvas.overlay()!, in: CGRect(x: 0, y: 0, width: width, height: height))
-  try check(pixels.enumerated().allSatisfy { $0.offset % 4 != 3 || $0.element == 0 }, "overlay without bound marks")
+  // There is no picture for bound annotations only; the player and the export draw them by the track.
+  try check(try canvas.overlay(size: CGSize(width: width, height: height)) == nil, "overlay without bound marks")
   print(
     "PASS: video Element tool picks elements at the current time, bound annotations follow, hide and stay out of the static overlay"
   )
@@ -251,28 +246,18 @@ import AppKit
   done.wait()
   try check(writer.status == .completed, "source video")
   let bound = canvas.videoBoundMarks()!
-  let overlay = canvas.overlay()!
   let burned = root.appendingPathComponent("burned.mp4")
   // Off the main thread like in the editor.
   var failure: Error?
   let finished = DispatchSemaphore(value: 0)
   DispatchQueue.global().async {
-    do { try burnVideoOverlay(overlay, bound: bound, source: source, to: burned) } catch {
+    do { try burnVideoOverlay(VideoLayer(overlay: nil, bound: bound), source: source, to: burned) } catch {
       failure = error
     }
     finished.signal()
   }
   finished.wait()
   if let failure { throw failure }
-  func red(_ image: CGImage, x: Int, y: Int) -> Bool {
-    var data = [UInt8](repeating: 0, count: width * height * 4)
-    CGContext(
-      data: &data, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
-      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!.draw(
-        image, in: CGRect(x: 0, y: 0, width: width, height: height))
-    let i = (y * width + x) * 4
-    return data[i] > 150 && data[i + 1] < 90
-  }
   let generator = AVAssetImageGenerator(asset: AVURLAsset(url: burned))
   generator.requestedTimeToleranceBefore = .zero
   generator.requestedTimeToleranceAfter = .zero
@@ -284,10 +269,10 @@ import AppKit
   let at200 = try frame(200)
   let at500 = try frame(500)
   let at900 = try frame(900)
-  try check(red(at0, x: 32, y: 40) && !red(at0, x: 192, y: 40), "t=0 at the first rect")
-  try check(red(at200, x: 96, y: 40) && !red(at200, x: 32, y: 40), "t=200 interpolated (x 104)")
-  try check(red(at500, x: 192, y: 40) && !red(at500, x: 32, y: 40), "t=500 at the second rect")
-  try check(!red(at900, x: 192, y: 40) && !red(at900, x: 32, y: 40), "t=900 hidden")
+  try check(redPixel(at0, x: 32, y: 40) && !redPixel(at0, x: 192, y: 40), "t=0 at the first rect")
+  try check(redPixel(at200, x: 96, y: 40) && !redPixel(at200, x: 32, y: 40), "t=200 interpolated (x 104)")
+  try check(redPixel(at500, x: 192, y: 40) && !redPixel(at500, x: 32, y: 40), "t=500 at the second rect")
+  try check(!redPixel(at900, x: 192, y: 40) && !redPixel(at900, x: 32, y: 40), "t=900 hidden")
   // Key frames get the bound annotation at their own time.
   let item = root.appendingPathComponent("item.png")
   let sides = videoSidecars(item)
@@ -305,15 +290,66 @@ import AppKit
       durationMs: 1000, width: width, height: height,
       frames: [.init(file: "1.png", ms: 0), .init(file: "2.png", ms: 900)])
   ).write(to: sides[1].appendingPathComponent("video.json"))
-  let prepared = try prepareVideoAnnotations(poster: item, overlay: overlay, bound: bound)!
-  defer { try? fm.removeItem(at: prepared) }
+  let annotations = canvas.videoAnnotations(.init(width: width, height: height, durationMs: 1000))
+  try commitVideoAnnotations(
+    poster: item,
+    prepared: prepareVideoAnnotations(
+      poster: item, annotations: annotations, layer: VideoLayer(overlay: nil, bound: bound)))
   func png(_ name: String) -> CGImage {
-    NSBitmapImageRep(data: try! Data(contentsOf: prepared.appendingPathComponent(name)))!.cgImage!
+    NSBitmapImageRep(data: try! Data(contentsOf: sides[1].appendingPathComponent(name)))!.cgImage!
   }
   try check(
-    red(png("1.png"), x: 32, y: 40) && !red(png("2.png"), x: 192, y: 40) && !red(png("2.png"), x: 32, y: 40),
+    redPixel(png("1.png"), x: 32, y: 40) && !redPixel(png("2.png"), x: 192, y: 40)
+      && !redPixel(png("2.png"), x: 32, y: 40),
     "key frames at their time")
   print(
     "PASS: burn draws bound annotations per frame at the interpolated rect, hides them when gone, key frames at their time"
   )
+
+  // The JSON: place at creation in video pixels, element and its visible intervals; no picture. The player draws it by
+  // the track, also from the exported files without the editable document.
+  try check(
+    annotations == [
+      .init(
+        number: 1, kind: .element, rect: [120, 40, 60, 40], visible: [[0, 800]],
+        element: .init(key: "e1", selector: "#save", name: "Save"))
+    ], "annotations: \(annotations)")
+  try check(!fm.fileExists(atPath: sides[3].path) && fm.fileExists(atPath: sides[4].path), "layer files")
+  try trackData.write(to: sides[2])
+  func shown(_ layer: VideoLayer, _ ms: Double) throws -> CGImage {
+    let size = CGSize(width: width, height: height)
+    return try drawnLayer(size) { layer.draw(in: $0, size: size, at: ms) }
+  }
+  let player = VideoLayer(poster: item)!
+  try check(
+    try redPixel(shown(player, 0), x: 32, y: 40) && redPixel(shown(player, 500), x: 192, y: 40)
+      && !redPixel(shown(player, 900), x: 192, y: 40), "player follows the element")
+  // Without the track it goes into the picture for the whole video, without page data as a plain rectangle.
+  let files = VideoLayerFiles(poster: item)!
+  let flat = try files.outgoing(item, pageData: false, names: false, track: false)
+  let flatPicture = NSBitmapImageRep(data: flat.overlay!)!.cgImage!
+  try check(
+    redPixel(flatPicture, x: 112, y: 40) && flatPicture.width == width
+      && flat.annotations?.annotations == [
+        .init(number: 1, kind: .rectangle, rect: [120, 40, 60, 40], visible: [[0, 1000]])
+      ], "without the track")
+  try check(
+    try files.outgoing(item, pageData: true, names: false, track: true).annotations?.annotations[0].element
+      == .init(key: "e1", selector: "#save"), "without element texts")
+  try check((try? VideoAnnotations(data: flat.annotations!.data())) == flat.annotations, "valid after the change")
+  print(
+    "PASS: bound annotations are in the JSON with place and visible times, follow the element in the player and become part of the picture without the track"
+  )
+}
+
+/// A mostly red pixel (from the top left).
+func redPixel(_ image: CGImage, x: Int, y: Int) -> Bool {
+  let (width, height) = (image.width, image.height)
+  var data = [UInt8](repeating: 0, count: width * height * 4)
+  CGContext(
+    data: &data, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!.draw(
+      image, in: CGRect(x: 0, y: 0, width: width, height: height))
+  let i = (y * width + x) * 4
+  return data[i] > 150 && data[i + 1] < 90
 }

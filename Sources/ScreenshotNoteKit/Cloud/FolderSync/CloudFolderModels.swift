@@ -194,10 +194,13 @@ func cloudSessionBody(
     {
       block.videoMs = info.durationMs
     }
+    let base = (pair.0 as NSString).deletingPathExtension
+    // The layer of a recording from this Mac; the web does not have it yet.
+    let annotations = block.videoMs != nil && assets.map { hasVideoAnnotations($0, pair.0) } == true
+    if annotations { block.context = videoAnnotationsCallout(base) }
     if let side = contexts[offset + 1], let data = side["context"], let summary = ContextSummary(data) {
-      let base = (pair.0 as NSString).deletingPathExtension
       let har = side["har"] != nil
-      block.context = contextCallout(summary, base: base, har: har)
+      block.context = contextCallout(summary, base: base, har: har, annotations: annotations)
       items.append((offset + 1, summary, base, har))
     }
     return block

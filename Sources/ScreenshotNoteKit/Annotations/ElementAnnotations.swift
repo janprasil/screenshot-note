@@ -165,25 +165,7 @@ private func safeNote(_ value: String) -> String {
 /// Hidden position of the annotation in the exported image: fractions of width and height, origin top left.
 /// Markdown does not show an HTML comment; the web uses it to highlight the spot on the image.
 func areaMarker(_ mark: Mark, crop: NSRect) -> String {
-  var rect = mark.bounds
-  if mark.rotation != 0 {
-    let c = NSPoint(x: rect.midX, y: rect.midY)
-    let cosine = cos(mark.rotation)
-    let sine = sin(mark.rotation)
-    func turn(_ p: NSPoint) -> NSPoint {
-      let dx = p.x - c.x
-      let dy = p.y - c.y
-      return NSPoint(x: c.x + dx * cosine - dy * sine, y: c.y + dx * sine + dy * cosine)
-    }
-    let corners: [NSPoint] = [
-      turn(NSPoint(x: rect.minX, y: rect.minY)), turn(NSPoint(x: rect.maxX, y: rect.minY)),
-      turn(NSPoint(x: rect.minX, y: rect.maxY)), turn(NSPoint(x: rect.maxX, y: rect.maxY)),
-    ]
-    let xs = corners.map { $0.x }
-    let ys = corners.map { $0.y }
-    rect = NSRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
-  }
-  rect = rect.intersection(crop)
+  let rect = mark.rotatedBounds.intersection(crop)
   guard !rect.isNull, crop.width > 0, crop.height > 0 else { return "" }
   return String(
     format: " <!-- sn:area %.4f,%.4f,%.4f,%.4f -->", (rect.minX - crop.minX) / crop.width,
@@ -234,12 +216,15 @@ func elementMarkdownLines(
     return (info.number, line)
   }.sorted { $0.0 < $1.0 }.map { $0.1 }.joined(separator: "\n")
 }
+/// Editable annotations of a working-copy image; empty without them.
+func annotationMarks(_ image: URL) -> [Mark] {
+  (try? Data(contentsOf: annotationSidecar(image))).flatMap {
+    try? JSONDecoder().decode(ElementSidecar.self, from: $0)
+  }?.marks ?? []
+}
 /// Annotation notes of a working-copy image (shape comments and texts), for session search.
 func annotationNotes(_ image: URL) -> String {
-  guard let data = try? Data(contentsOf: annotationSidecar(image)),
-    let document = try? JSONDecoder().decode(ElementSidecar.self, from: data)
-  else { return "" }
-  return document.marks.flatMap { [$0.comment ?? "", $0.text] }.filter { !$0.isEmpty }.joined(separator: "\n")
+  annotationMarks(image).flatMap { [$0.comment ?? "", $0.text] }.filter { !$0.isEmpty }.joined(separator: "\n")
 }
 /// Image caption with the Element annotation lines from the working copy of the annotations.
 /// Without `pageData` it leaves out the selector and the page text.
@@ -610,7 +595,7 @@ extension DrawingView: NSTextFieldDelegate {
   }
 }
 
-// Drawing shared by the canvas and the video burn, which runs off the main thread.
+// Drawing shared by the canvas and the video layer, which may run off the main thread.
 
 /// Dashed rectangle and number badge; both stay inside the crop.
 func drawElementMark(_ mark: Mark, viewport: NSRect) {
@@ -621,7 +606,8 @@ func drawElementMark(_ mark: Mark, viewport: NSRect) {
   path.setLineDash([mark.width * 3, mark.width * 2], count: 2, phase: 0)
   mark.color.setStroke()
   path.stroke()
-  guard let number = mark.element?.number else { return }
+  // 0 = a video annotation without a number (its JSON may leave it out).
+  guard let number = mark.element?.number, number > 0 else { return }
   drawBadge(number, at: NSPoint(x: rect.minX, y: rect.maxY), mark: mark, viewport: viewport)
 }
 func badgeDiameter(_ mark: Mark, viewport: NSRect) -> CGFloat {

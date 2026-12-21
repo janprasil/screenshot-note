@@ -135,7 +135,17 @@ extension Composer {
   }
   @objc func playVideo(_ sender: NSButton) {
     guard draft.images.indices.contains(sender.tag) else { return }
-    NSWorkspace.shared.open(videoSidecars(root.appendingPathComponent(draft.images[sender.tag]))[0])
+    let poster = root.appendingPathComponent(draft.images[sender.tag])
+    let video = videoSidecars(poster)
+    // The system player would show the MP4 without its annotation layer.
+    guard let layer = VideoLayer(poster: poster), let info = readVideoInfo(video[1]) else {
+      NSWorkspace.shared.open(video[0])
+      return
+    }
+    childEditorOpen = true
+    defer { childEditorClosed() }
+    AnnotatedVideoDialog().run(poster: poster, layer: layer, info: info)
+    window.makeKeyAndOrderFront(nil)
   }
   /// Browser context badge: just "Context", error counts in the tooltip, a click opens a menu with removal.
   private func contextBadge(_ image: String, index: Int, maxWidth: CGFloat = 188) -> AppButton {
@@ -193,6 +203,18 @@ extension Composer {
     let elements = videoElementsSidecar(root.appendingPathComponent(image))
     if fm.fileExists(atPath: elements.path),
       !bestEffort("element sidecar removal", { try fm.removeItem(at: elements) })
+    {
+      return false
+    }
+    // Without the track the annotation layer has everything in its picture and no page data in its JSON.
+    let poster = root.appendingPathComponent(image)
+    if let layer = VideoLayerFiles(poster: poster),
+      !bestEffort(
+        "video layer without page data",
+        {
+          try layer.outgoing(poster, pageData: false, names: false, track: false)
+            .write(to: Array(videoSidecars(poster)[3...]))
+        })
     {
       return false
     }

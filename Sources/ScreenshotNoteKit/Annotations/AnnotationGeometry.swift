@@ -45,6 +45,13 @@ extension Mark {
       NSPoint(x: r.minX, y: r.maxY),
     ]
   }
+  /// Smallest upright rectangle around the rotated annotation.
+  var rotatedBounds: NSRect {
+    guard rotation != 0 else { return bounds }
+    let xs = corners.map { rotatedPoint($0).x }
+    let ys = corners.map { rotatedPoint($0).y }
+    return NSRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
+  }
   func rotatedPoint(_ point: NSPoint, angle: CGFloat) -> NSPoint {
     let r = bounds
     let dx = point.x - r.midX

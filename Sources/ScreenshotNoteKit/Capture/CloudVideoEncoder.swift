@@ -154,8 +154,9 @@ final class CloudVideoEncoder {
 
 /// Computes the cloud version from a finished video; started over after an error or a quit. `paused` is asked before
 /// the start and about once a second of video, so the user's Mac is left alone when it needs its power elsewhere.
+/// `layer` = annotations drawn into it.
 func encodeCloudVideo(
-  _ source: URL, to output: URL, paused: () -> Bool = { backgroundEncodingPaused() },
+  _ source: URL, layer: VideoLayer? = nil, to output: URL, paused: () -> Bool = { backgroundEncodingPaused() },
   pauseCheck: UInt64 = 5_000_000_000
 ) async throws {
   func waitWhilePaused() async throws { while paused() { try await Task.sleep(nanoseconds: pauseCheck) } }
@@ -166,9 +167,11 @@ func encodeCloudVideo(
   let frames = AVAssetReaderTrackOutput(
     track: track,
     outputSettings: [
-      kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+      kCVPixelBufferPixelFormatTypeKey as String: layer == nil
+        ? kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange : kCVPixelFormatType_32BGRA
     ])
-  frames.alwaysCopiesSampleData = false
+  // A frame that is drawn into must not share the decoder's buffer.
+  frames.alwaysCopiesSampleData = layer != nil
   guard reader.canAdd(frames) else { throw CocoaError(.fileReadCorruptFile) }
   reader.add(frames)
   let encoder = try CloudVideoEncoder(
@@ -176,10 +179,16 @@ func encodeCloudVideo(
   do {
     guard reader.startReading() else { throw reader.error ?? CocoaError(.fileReadCorruptFile) }
     var count = 0
+    var start: CMTime?
     while let sample = autoreleasepool(invoking: { frames.copyNextSampleBuffer() }) {
       guard let pixels = sample.imageBuffer else { continue }
       while try !encoder.isReady() { try await Task.sleep(nanoseconds: 2_000_000) }
-      try autoreleasepool { try encoder.append(pixels, at: sample.presentationTimeStamp) }
+      let time = sample.presentationTimeStamp
+      start = start ?? time
+      try autoreleasepool {
+        try layer?.draw(into: pixels, at: (time - (start ?? time)).seconds * 1000)
+        try encoder.append(pixels, at: time)
+      }
       count += 1
       if count % 30 == 0 { try await waitWhilePaused() }
     }

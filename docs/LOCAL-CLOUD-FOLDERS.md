@@ -189,12 +189,16 @@ This source change does not deploy or activate the backend.
 
 ADR 0009 in the project repo. A recording is stored in full size in HEVC (`<poster>.mp4`); when its folder syncs to the
 cloud, the recorder makes an H.264 cloud version (up to 1920 px, 30 fps) from the same frames in
-`<poster>.frames/cloud/video.mp4`. It is not copied to `assets/`; an annotation edit deletes it.
+`<poster>.frames/cloud/video.mp4`. It is not copied to `assets/`. Annotations are a layer next to the video
+(docs/BROWSER-CONTEXT.md), so an edit encodes neither version again. A video annotated by an older version has them burned
+in and its clean recording in `<poster>.frames/original/`; the next edit moves that one back.
 
 - Until the upload in parts, only a cloud version up to 60.5 s and 16 MiB is sent, with at most 12 key frames. A longer
   or larger video stays on this Mac with a message and the session goes with its poster. In a folder without a directory
   on this Mac saving is refused instead; a video that fits is kept there only in its cloud version (up to 1920 px),
   without a message, because no folder holds the original.
+- Until the web takes the layer, an annotated video is sent as a cloud version with the annotations burned in, computed
+  in the background like a missing one (`layerToBurn`).
 - A job with originals of videos has `schemaVersion` 2: an older version of the app leaves it alone and counts it among
   the unreadable queued items instead of uploading the note and deleting the originals.
 - After the commit such a job moves to `Cloud Outbox/.videos/`, so it holds neither the session nor its edits. A missing

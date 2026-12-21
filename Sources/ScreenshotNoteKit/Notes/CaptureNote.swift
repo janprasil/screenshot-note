@@ -164,6 +164,8 @@ func finish(_ draft: Draft, root: URL, dest: URL, combinedFile: String? = nil, p
   var imageNames: [String] = []
   // Context removed from a reused image; deleted from assets/ only after the Markdown is written.
   var removedContext: [String: [URL]] = [:]
+  // Its annotation layer without page data, written over the old one then too.
+  var cleanedLayers: [String: VideoLayerFiles] = [:]
   let importedOriginals = Set(previous?.imported.values.map { $0 } ?? [])
   for original in draft.removedContexts ?? [] where importedOriginals.contains(original) && !original.contains("/") {
     // The element sidecar goes with the context it was removed with.
@@ -198,6 +200,21 @@ func finish(_ draft: Draft, root: URL, dest: URL, combinedFile: String? = nil, p
       copied.append(targets[1])
       try copyVideoFrames(sources[1], to: targets[1])
     }
+    // The annotation layer without the page data the policy keeps back.
+    func outgoingLayer(_ image: String) throws -> VideoLayerFiles? {
+      let poster = root.appendingPathComponent(image)
+      let policy = draft.topic?.effectiveContextPolicy
+      return try VideoLayerFiles(poster: poster)?.outgoing(
+        poster, policy: policy, track: outgoingElements(videoElementsSidecar(poster), policy: policy) != nil)
+    }
+    func layerFiles(_ filename: String) -> [URL] { Array(assetVideoFiles(assets, filename)[3...]) }
+    func copyLayer(_ image: String, as filename: String) throws {
+      let targets = layerFiles(filename)
+      guard !targets.contains(where: { fm.fileExists(atPath: $0.path) }), let layer = try outgoingLayer(image)
+      else { return }
+      copied += targets
+      try layer.write(to: targets)
+    }
     // Element positions carry selectors and page texts: the same rule as the upload (`outgoingElements`).
     func copyElements(_ image: String, as filename: String) throws {
       let target = assetElementsFile(assets, filename)
@@ -214,11 +231,17 @@ func finish(_ draft: Draft, root: URL, dest: URL, combinedFile: String? = nil, p
     for (index, image) in draft.images.enumerated() {
       if let originalName = previous?.imported[image], !originalName.contains("/"),
         let old = try? Data(contentsOf: assets.appendingPathComponent(originalName)),
-        old == (try? Data(contentsOf: root.appendingPathComponent(image)))
+        old == (try? Data(contentsOf: root.appendingPathComponent(image))),
+        // An annotation that the poster does not show changes only the layer. With a removed context it is replaced below.
+        draft.removedContexts?.contains(originalName) == true
+          || VideoLayerFiles(layerFiles(originalName)) == VideoLayerFiles(poster: root.appendingPathComponent(image))
       {
         try copyContext(image, as: originalName)
         try copyVideo(image, as: originalName)
         try copyElements(image, as: originalName)
+        if draft.removedContexts?.contains(originalName) == true {
+          cleanedLayers[originalName] = try outgoingLayer(image)
+        }
         imageNames.append(originalName)
         continue
       }
@@ -231,6 +254,7 @@ func finish(_ draft: Draft, root: URL, dest: URL, combinedFile: String? = nil, p
       try copyContext(image, as: filename)
       try copyVideo(image, as: filename)
       try copyElements(image, as: filename)
+      try copyLayer(image, as: filename)
       imageNames.append(filename)
     }
     // Element annotations are written under the image caption and stay in it for re-rendering.
@@ -330,6 +354,17 @@ func finish(_ draft: Draft, root: URL, dest: URL, combinedFile: String? = nil, p
   } catch {
     for file in copied { try? fm.removeItem(at: file) }
     throw error
+  }
+  for original in draft.removedContexts ?? [] where importedOriginals.contains(original) && !original.contains("/") {
+    let layer = Array(assetVideoFiles(assets, original)[3...])
+    bestEffort("video layer without page data") {
+      if let cleaned = cleanedLayers[original] {
+        try cleaned.write(to: layer)
+      } else if fm.fileExists(atPath: layer[1].path) {
+        // The item went out under a new name; the old JSON still has the selectors.
+        try fm.removeItem(at: layer[1])
+      }
+    }
   }
   for file in removedContext.values.joined() {
     do { try fm.removeItem(at: file) } catch {

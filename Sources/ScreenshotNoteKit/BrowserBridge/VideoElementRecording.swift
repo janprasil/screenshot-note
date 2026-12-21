@@ -37,7 +37,7 @@ private func integer(_ value: Any?) -> Int? {
   return Int(value)
 }
 /// Cut to `limit` UTF-16 units (the web counts JavaScript string length) without splitting a character.
-private func clip(_ text: String, _ limit: Int) -> String {
+func clip(_ text: String, _ limit: Int) -> String {
   var result = String(text.prefix(limit))
   while result.utf16.count > limit { result.removeLast() }
   return result

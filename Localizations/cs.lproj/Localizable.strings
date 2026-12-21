@@ -59,6 +59,8 @@
 "annotations.note.expandMultiLineMarkdown" = "Rozbalit na víceřádkový Markdown";
 
 /* annotations.video: VideoAnnotations.swift */
+"annotations.video.cancelExport" = "Zrušit export";
+"annotations.video.exportEllipsis" = "Exportovat s anotacemi…";
 "annotations.video.notAddAnnotationsVideo" = "Anotace se do videa nepodařilo vložit.";
 "annotations.video.playPauseVideo" = "Přehrát nebo pozastavit video";
 "annotations.video.video" = "Video";
@@ -129,6 +131,7 @@
 "browser.noErrors" = "bez chyb";
 "browser.notSaveBrowserContext" = "Kontext z prohlížeče se nepodařilo uložit.";
 "browser.trimmedFitSizeLimit" = "Zmenšeno kvůli velikosti";
+"browser.videoAnnotations" = "Anotace videa";
 "browser.withoutBodies" = "bez těl";
 
 /* capture: CaptureFlow.swift, QuickCapture.swift */

@@ -559,20 +559,18 @@ final class DrawingView: NSView, NSTextViewDelegate {
     needsDisplay = true
     changed?()
   }
-  /// Only the annotations on a transparent background at the image size; nil without annotations.
-  /// Bound video annotations are left out: the burn draws them per frame (`videoBoundMarks`).
-  func overlay() -> CGImage? {
-    guard !marks.isEmpty,
-      let rep = NSBitmapImageRep(
-        bitmapDataPlanes: nil, pixelsWide: Int(image.size.width), pixelsHigh: Int(image.size.height), bitsPerSample: 8,
-        samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
-      )
-    else { return nil }
-    NSGraphicsContext.saveGraphicsState()
-    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-    for mark in marks where !isBound(mark) { paint(mark) }
-    NSGraphicsContext.restoreGraphicsState()
-    return rep.cgImage
+  /// Only the static annotations on a transparent background of `size` pixels; nil without them.
+  /// Bound video annotations are left out: they are drawn by the element track (`videoBoundMarks`).
+  func overlay(size: CGSize) throws -> CGImage? {
+    let fixed = marks.filter { !isBound($0) }
+    if fixed.isEmpty { return nil }
+    return try drawnLayer(size) { context in
+      context.scaleBy(x: size.width / image.size.width, y: size.height / image.size.height)
+      NSGraphicsContext.saveGraphicsState()
+      NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+      for mark in fixed { paint(mark) }
+      NSGraphicsContext.restoreGraphicsState()
+    }
   }
   func png() -> Data? {
     let rep = NSBitmapImageRep(

@@ -246,3 +246,5 @@ PASS: elements sidecar downloads to assets/<name>.elements.json and goes away wi
 PASS: elements sidecar exports to assets/ by folder policy with or without page context, without texts, and goes with removed context
 PASS: an element sidecar without page context has the context badge that removes it
 PASS: a failed element sidecar removal keeps the context, sn:track only when the sidecar goes out, every file next to an image takes its asset name
+PASS: CLI parser accepts valid actions and old switches, refuses unknown, repeated and invalid arguments
+PASS: CLI socket is private, answers one request, refuses bad requests and cancels on disconnect

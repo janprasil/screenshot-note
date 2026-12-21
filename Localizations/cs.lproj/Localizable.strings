@@ -83,12 +83,14 @@
 "app.about.version" = "Verze %@";
 
 /* app.actions: AppActions.swift */
+"app.actions.recordingLengthNotAllowed" = "Tuto délku nahrávání nelze použít.";
 "app.actions.screenRecordingCancelled" = "Záznam obrazovky byl zrušen.";
 "app.actions.screenRecordingNotStart" = "Záznam obrazovky se nepodařilo spustit.";
 "app.actions.screenshotCancelled" = "Snímek byl zrušen.";
 "app.actions.screenshotNotTaken" = "Snímek se nepodařilo pořídit.";
 "app.actions.screenshotNoteAlreadyCapturing" = "Screenshot Note právě snímá, nahrává nebo vybírá relaci.";
 "app.actions.screenshotNoteStartingTry" = "Screenshot Note se ještě spouští, zkus to znovu.";
+"app.actions.titleNoteTooLong" = "Nadpis může mít nejvýš %1$ld znaků a poznámka nejvýš %2$ld.";
 
 /* app.link: CaptureLink.swift */
 "app.link.cantAddScreenshotsSession" = "Do této relace nemůžeš přidávat snímky.";

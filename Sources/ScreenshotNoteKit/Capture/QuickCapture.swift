@@ -13,6 +13,10 @@ public struct CaptureRequest: Equatable {
     self.note = Self.text(note)
     self.saveNow = saveNow
   }
+  /// Shared by Shortcuts and the CLI; counted after trimming, longer texts are refused, not cut.
+  public static let titleLimit = 200
+  public static let noteLimit = 4000
+  public var withinLimits: Bool { (title?.count ?? 0) <= Self.titleLimit && (note?.count ?? 0) <= Self.noteLimit }
   private static func text(_ value: String?) -> String? {
     value.flatMap {
       let trimmed = $0.trimmingCharacters(in: .whitespacesAndNewlines)

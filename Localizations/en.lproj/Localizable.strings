@@ -83,12 +83,14 @@
 "app.about.version" = "Version %@";
 
 /* app.actions: AppActions.swift */
+"app.actions.recordingLengthNotAllowed" = "This recording length is not allowed.";
 "app.actions.screenRecordingCancelled" = "Screen recording was cancelled.";
 "app.actions.screenRecordingNotStart" = "Screen recording could not start.";
 "app.actions.screenshotCancelled" = "The screenshot was cancelled.";
 "app.actions.screenshotNotTaken" = "The screenshot could not be taken.";
 "app.actions.screenshotNoteAlreadyCapturing" = "Screenshot Note is already capturing, recording or choosing a session.";
 "app.actions.screenshotNoteStartingTry" = "Screenshot Note is still starting, try again.";
+"app.actions.titleNoteTooLong" = "The title can have at most %1$ld characters and the note at most %2$ld.";
 
 /* app.link: CaptureLink.swift */
 "app.link.cantAddScreenshotsSession" = "You can’t add screenshots to this session.";

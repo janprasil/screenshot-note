@@ -1,9 +1,6 @@
 import AppKit
 import BridgeWire
 
-/// Capture request from a second running copy of the same environment; other environments do not get it.
-let captureNotification = NSNotification.Name(AppEnvironment.current.identifier("capture"))
-
 /// App start; called by the thin executable.
 public enum ScreenshotNoteApp {
   public static func main() throws {
@@ -16,6 +13,12 @@ public enum ScreenshotNoteApp {
       fputs("Tests run from \(AppEnvironment.current.appName) Tests.app built by build.sh.\n", stderr)
       exit(64)
     }
+
+    let arguments = Array(CommandLine.arguments.dropFirst())
+    let parsed = CLICommand.parse(arguments)
+    if case .invalid(let message) = parsed { exit(CLIClient.fail(.invalid, message)) }
+    // Before the instance check: prints JSON and exits, never starts the app.
+    if parsed == .command(.listFolders) { exit(CLIClient.listFolders()) }
 
     // Tests and previews work with their own temporary index.
     if CommandLine.arguments.contains(where: {
@@ -44,6 +47,9 @@ public enum ScreenshotNoteApp {
     if let other = running.first(where: { environment($0.bundleURL) != environment(Bundle.main.bundleURL) }),
       !CommandLine.arguments.contains("--preview-test")
     {
+      if parsed != .none {
+        exit(CLIClient.fail(.unavailable, "another build is running: \(environment(other.bundleURL) ?? "?")"))
+      }
       _ = NSApplication.shared
       NSApp.setActivationPolicy(.accessory)
       NSApp.activate(ignoringOtherApps: true)
@@ -53,11 +59,19 @@ public enum ScreenshotNoteApp {
       alert.runModal()
       exit(0)
     }
+    // A CLI action started outside LaunchServices (Raycast, a shell) only forwards it: capturing in this process would
+    // make macOS ask for screen recording permission for the parent app. LaunchServices starts apps from launchd with
+    // their own XPC service name; a child of Raycast or a shell inherits its parent's, also when orphaned.
+    let launchServices =
+      getppid() == 1
+      && ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"]?.hasPrefix(
+        "application.\(AppEnvironment.current.bundleID).") == true
+    if case .command = parsed, !running.isEmpty || !launchServices {
+      exit(CLIClient.run(arguments, launch: running.isEmpty))
+    }
+    // Any other second launch captures an area, as before.
     if !running.isEmpty && !CommandLine.arguments.contains("--preview-test") {
-      DistributedNotificationCenter.default().postNotificationName(
-        captureNotification, object: CommandLine.arguments.contains("--fullscreen") ? "full" : "area", userInfo: nil,
-        deliverImmediately: true)
-      exit(0)
+      exit(CLIClient.run(["--capture"], launch: false))
     }
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)

@@ -12,7 +12,8 @@ enum CaptureOutcome { case captured, cancelled, busy, failed }
 /// App actions for App Intents (executable target); the same paths as the menu and the hotkeys.
 @MainActor public enum AppActions {
   public enum Failure: Error, CustomLocalizedStringResourceConvertible {
-    case notReady, unknownFolder, busy, cancelled, captureFailed, recordingFailed, recordingCancelled
+    case notReady, unknownFolder, busy, cancelled, captureFailed, recordingFailed, recordingCancelled, textTooLong
+    case lengthNotAllowed
     public var localizedStringResource: LocalizedStringResource {
       switch self {
       case .busy:
@@ -25,6 +26,11 @@ enum CaptureOutcome { case captured, cancelled, busy, failed }
         return LocalizedStringResource(stringLiteral: L("app.actions.screenshotNoteStartingTry"))
       case .unknownFolder:
         return LocalizedStringResource(stringLiteral: L("common.folderNoLongerExists"))
+      case .textTooLong:
+        return LocalizedStringResource(
+          stringLiteral: LF("app.actions.titleNoteTooLong", CaptureRequest.titleLimit, CaptureRequest.noteLimit))
+      case .lengthNotAllowed:
+        return LocalizedStringResource(stringLiteral: L("app.actions.recordingLengthNotAllowed"))
       }
     }
   }
@@ -35,6 +41,7 @@ enum CaptureOutcome { case captured, cancelled, busy, failed }
 
   public static func capture(full: Bool, request: CaptureRequest) async throws {
     let app = try delegate()
+    guard request.withinLimits else { throw Failure.textTooLong }
     if let folderID = request.folderID { _ = try topic(folderID) }
     try Task.checkCancellation()
     // A stopped shortcut closes the region selection; a screenshot already taken is still delivered.
@@ -55,6 +62,8 @@ enum CaptureOutcome { case captured, cancelled, busy, failed }
   /// Waits for the recording to start (after setup or countdown), not for it to end; a cancelled shortcut stops a pending recording.
   public static func record(request: CaptureRequest, maxSeconds: Int?, immediate: Bool) async throws {
     let app = try delegate()
+    guard request.withinLimits else { throw Failure.textTooLong }
+    guard maxSeconds.map(RecordingLimits.lengths.contains) ?? true else { throw Failure.lengthNotAllowed }
     guard !app.isBusy else { throw Failure.busy }
     if let folderID = request.folderID { _ = try topic(folderID) }
     try Task.checkCancellation()

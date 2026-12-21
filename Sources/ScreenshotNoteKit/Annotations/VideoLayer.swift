@@ -62,11 +62,11 @@ struct VideoAnnotations: Codable, Equatable {
   var video: Video
   var annotations: [Item]
 
-  /// Over the limits the rest is left out; a number used twice stays only with the first annotation.
+  /// A number out of the limits or used twice is left out; it stays with the first annotation.
   init(video: Video, annotations: [Item]) {
     self.video = video
     var used = Set<Int>()
-    self.annotations = annotations.prefix(Self.items).map { item in
+    self.annotations = annotations.map { item in
       var item = item
       if let number = item.number, !Self.numbers.contains(number) || !used.insert(number).inserted { item.number = nil }
       return item
@@ -112,9 +112,10 @@ struct VideoAnnotations: Codable, Equatable {
       }
     }
   }
-  /// Texts are cut to their limit, and shorter still until the file fits. Throws when it does not fit even without them:
-  /// nobody could read the file.
+  /// Texts are cut to their limit, and shorter still until the file fits. Throws when it does not fit even without them
+  /// or has too many annotations: nobody could read the file.
   func data() throws -> Data {
+    if annotations.count > Self.items { throw videoFailure(LF("annotations.video.tooManyAnnotations", Self.items)) }
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
     func cut(_ text: String, _ limit: Int) -> String {

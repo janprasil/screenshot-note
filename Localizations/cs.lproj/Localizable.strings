@@ -72,6 +72,7 @@
 "annotations.video.saveInterrupted" = "Ukládání anotací videa v položce %d se přerušilo. Otevři jeho anotace a ulož je znovu.";
 "annotations.video.stopExportInfo" = "Nedokončené video se neuloží.";
 "annotations.video.stopExportQuestion" = "Zastavit export?";
+"annotations.video.tooManyAnnotations" = "Video může mít nejvýš %d anotací. Některé odeber a ulož znovu.";
 "annotations.video.video" = "Video";
 "annotations.video.videoPosition" = "Posun ve videu";
 

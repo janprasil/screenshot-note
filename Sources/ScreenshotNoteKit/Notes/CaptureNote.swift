@@ -232,9 +232,11 @@ func finish(_ draft: Draft, root: URL, dest: URL, combinedFile: String? = nil, p
       if let originalName = previous?.imported[image], !originalName.contains("/"),
         let old = try? Data(contentsOf: assets.appendingPathComponent(originalName)),
         old == (try? Data(contentsOf: root.appendingPathComponent(image))),
-        // An annotation that the poster does not show changes only the layer. With a removed context it is replaced below.
-        draft.removedContexts?.contains(originalName) == true
-          || assetVideoLayer(assets, originalName).same(as: videoLayer(root.appendingPathComponent(image)))
+        // An annotation that the poster does not show changes only the layer and the key frames; under a new name both go.
+        // What only the removed context changed in the layer is written below.
+        try !videoLayerChanged(
+          root.appendingPathComponent(image), from: assetVideoLayer(assets, originalName),
+          contextRemoved: draft.removedContexts?.contains(originalName) == true)
       {
         try copyContext(image, as: originalName)
         try copyVideo(image, as: originalName)
@@ -390,10 +392,15 @@ func hasNewVideoAnnotations(_ draft: Draft, _ image: String, root: URL) throws -
   guard let origin = draft.imageOrigins[image].map({ URL(fileURLWithPath: $0) }), fm.fileExists(atPath: origin.path),
     (layer.all + [annotationSidecar(poster)]).contains(where: { fm.fileExists(atPath: $0.path) })
   else { return false }
-  let saved = assetVideoLayer(origin.deletingLastPathComponent(), origin.lastPathComponent)
+  return try videoLayerChanged(
+    poster, from: assetVideoLayer(origin.deletingLastPathComponent(), origin.lastPathComponent),
+    contextRemoved: draft.removedContexts?.contains(origin.lastPathComponent) == true)
+}
+/// Whether the layer of `poster` differs from the saved one by more than what removing the context did to it.
+private func videoLayerChanged(_ poster: URL, from saved: VideoLayerURLs, contextRemoved: Bool) throws -> Bool {
+  let layer = videoLayer(poster)
   if layer.same(as: saved) { return false }
-  guard draft.removedContexts?.contains(origin.lastPathComponent) == true else { return true }
-  // Removing the context changed the layer too.
+  guard contextRemoved else { return true }
   let without = try VideoLayerFiles.read(saved)?.outgoing(poster, pageData: false, names: false, track: false)
   return try VideoLayerFiles.read(layer)?.annotations != without?.annotations
 }

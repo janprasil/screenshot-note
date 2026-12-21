@@ -52,7 +52,7 @@ import AppKit
   // What this Mac writes stays within the limits.
   let long = VideoAnnotations(
     video: valid.video,
-    annotations: (0..<600).map {
+    annotations: (0..<500).map {
       .init(
         number: $0 == 1 ? 1 : $0, kind: .text, text: String(repeating: "ž", count: 60_000), rect: [0, 0, 1, 1],
         visible: [])

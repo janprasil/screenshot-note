@@ -283,6 +283,42 @@ import AppKit
   expect(localFiles.all.map(data) == moved, "and leaves the local files")
   report("PASS: a transferred folder takes the annotation layer along")
 
+  // A new annotation that the poster does not show, saved together with a removed context: the key frames have it too.
+  let hidden = folder("hidden")
+  try item(shots, "h.png", annotated: true)
+  try finishSession(Draft(images: ["h.png"], comment: "", title: "T", topic: hidden), root: shots, folders: [hidden])
+  let hiddenWork = root.appendingPathComponent("hidden-work")
+  try fm.createDirectory(at: hiddenWork, withIntermediateDirectories: true)
+  var again = try workingDraft(from: previousSessions(for: hidden)[0], topic: hidden, root: hiddenWork)
+  let hiddenPoster = hiddenWork.appendingPathComponent(again.images[0])
+  let blue = try drawnLayer(size) {
+    $0.setFillColor(CGColor(red: 0, green: 0, blue: 1, alpha: 1))
+    $0.fill(CGRect(x: 320, y: 0, width: 320, height: 200))
+  }
+  try commitVideoAnnotations(
+    poster: hiddenPoster,
+    prepared: prepareVideoAnnotations(
+      poster: hiddenPoster, annotations: [mark(2, "second")], layer: VideoLayer(overlay: blue)))
+  again.removedContexts = try [previousSessions(for: hidden)[0].images[0]]
+  let frame = data(videoSidecars(hiddenPoster)[1].appendingPathComponent("1.png"))
+  try finishSession(again, root: hiddenWork, folders: [hidden])
+  let hiddenAssets = URL(fileURLWithPath: hidden.folder).appendingPathComponent("assets")
+  let hiddenImage = try previousSessions(for: hidden)[0].images[0]
+  expect(
+    try VideoLayerFiles.read(assetVideoLayer(hiddenAssets, hiddenImage))?.annotations?.annotations.count == 2,
+    "both annotations are saved")
+  expect(
+    frame != nil && data(assetVideoFiles(hiddenAssets, hiddenImage)[1].appendingPathComponent("1.png")) == frame,
+    "the key frame has the new annotation")
+  // Over the limit nothing is left out: the save is refused and the item stays.
+  let full = try item(shots, "full.png", annotated: true)
+  let fullLayer = videoLayer(full).all.map(data)
+  let many = (2...501).map { mark($0, "") }
+  expect(fails { try annotate(full, many) }, "501 annotations are refused")
+  expect(videoLayer(full).all.map(data) == fullLayer, "and the saved ones stay")
+  expect(!fails { try annotate(full, Array(many.dropLast())) }, "500 are saved")
+  report("PASS: key frames get an annotation saved with a removed context; over 500 annotations are refused, not cut")
+
   // The user learns that the page data they removed is still on disk.
   let page = folder("page")
   try item(shots, "p.png", annotated: true)

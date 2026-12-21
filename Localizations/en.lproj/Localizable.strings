@@ -72,6 +72,7 @@
 "annotations.video.saveInterrupted" = "Saving the annotations of the video in item %d was interrupted. Open its annotations and save them again.";
 "annotations.video.stopExportInfo" = "The unfinished video will not be saved.";
 "annotations.video.stopExportQuestion" = "Stop the export?";
+"annotations.video.tooManyAnnotations" = "A video can have at most %d annotations. Remove some of them and save again.";
 "annotations.video.video" = "Video";
 "annotations.video.videoPosition" = "Video position";
 

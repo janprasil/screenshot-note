@@ -6,12 +6,30 @@ private struct FolderTransfer: Codable {
     let key: String
     let id: UUID
     var local: String? = nil
+    // Cloud subfolder the session was sent to; nil = the root.
+    var subfolder: UUID? = nil
+  }
+  /// Cloud subfolder of a local directory; the ID is saved before the request, so a repeated one creates nothing twice.
+  struct Folder: Codable {
+    let path: String
+    var id: UUID
+    let inode: String?
   }
   let source: Topic
   let target: Topic
   let owner: UUID
   let origin: String
   var entries: [Entry] = []
+  // Missing in a plan of an older version.
+  var folders: [Folder]? = nil
+  // Problems the user agreed to leave out.
+  var accepted: [String]? = nil
+}
+/// The transfer cannot go on without the user: something would be left out that they have not agreed to.
+struct TransferNeedsDecision: LocalizedError {
+  let folder: String
+  let problems: [TransferProblem]
+  var errorDescription: String? { LF("cloud.transfers.waitingForDecision", folder) }
 }
 final class FolderTransfers {
   static let shared = FolderTransfers()
@@ -41,28 +59,120 @@ final class FolderTransfers {
     }
     return sessionFingerprint(Data(value.utf8))
   }
-  /// Sessions to upload; when returning to an earlier cloud folder, only those that were never in it.
-  private func uploadable(_ source: Topic, target: Topic) throws -> [PreviousSession] {
-    // The folder's custom template helps recognize sessions without an index.
-    let sessions = try previousSessions(in: source.destination, template: source.markdownTemplate)
-    // All sessions are uploaded to another cloud folder.
-    guard let former = source.formerCloudFolderID?.uuidString.lowercased(),
-      source.formerCloudFolderID == target.cloudFolderID
-    else { return sessions }
-    let cloud = Set(SessionIndex.shared.all.filter { $0.isCloud && $0.folder == former }.map(\.id))
-    return sessions.filter { session in !(session.target.session.map { cloud.contains($0.lowercased()) } ?? false) }
+  /// Session IDs already in the cloud folder the source used to belong to.
+  private func cloudSessions(_ folder: UUID?) -> Set<String> {
+    guard let id = folder?.uuidString.lowercased() else { return [] }
+    return Set(SessionIndex.shared.all.filter { $0.isCloud && $0.folder == id }.map(\.id))
   }
+  /// What a transfer of the folder would leave out, before a target is chosen.
+  @MainActor func problems(_ source: Topic, folders: CloudFolders = .shared) throws -> [TransferProblem] {
+    try TransferScope(
+      source, former: cloudSessions(source.formerCloudFolderID), nested: folders.nestedRoots(source.destination)
+    ).problems
+  }
+  /// The folder's content without what the target does not accept, and the cloud subfolders the directories already have.
+  @MainActor private func scope(_ source: Topic, target: Topic, plan: FolderTransfer, folders: CloudFolders) throws
+    -> (TransferScope, [String: UUID])
+  {
+    // All sessions are uploaded to another cloud folder.
+    let former = source.formerCloudFolderID == target.cloudFolderID ? source.formerCloudFolderID : nil
+    var scope = try TransferScope(
+      source, former: cloudSessions(former), nested: folders.nestedRoots(source.destination))
+    let tree = target.subfolders ?? []
+    let links = SessionIndex.shared.subfolderLinks(base: try Topics.checkedDestination(source.folder))
+    var known: [String: UUID] = [:]
+    var used = Set<UUID>()
+    var free = maxSubfolders - tree.count
+    for directory in scope.directories {
+      // Its parent was left out together with it.
+      guard scope.directories.contains(where: { $0 === directory }) else { continue }
+      let above = directory.depth == 1 ? nil : (directory.path as NSString).deletingLastPathComponent
+      let parent = above.flatMap { known[$0] }
+      let inode = itemIdentity(directory.url)
+      // By directory identity first (it may have been renamed), then by name.
+      let siblings =
+        above != nil && parent == nil ? [] : tree.filter { $0.parent == parent && !used.contains($0.id) }
+      let found =
+        siblings.first { item in
+          plan.folders?.contains { $0.id == item.id && $0.inode != nil && $0.inode == inode } == true
+            || inode != nil && links[item.id]?.inode == inode
+        } ?? siblings.first { subfolderNameKey($0.name) == subfolderNameKey(directory.name) }
+      if let found {
+        known[directory.path] = found.id
+        used.insert(found.id)
+      } else if directory.wanted {
+        if !target.canManageCloudFolder {
+          scope.leaveOut(directory, .role)
+        } else if free <= 0 {
+          scope.leaveOut(directory, .limit)
+        } else {
+          free -= 1
+        }
+      }
+    }
+    return (scope, known)
+  }
+  /// Creates the missing cloud subfolders, parents first. The IDs are in the plan before the first request.
+  @MainActor private func createSubfolders(
+    _ scope: TransferScope, known: [String: UUID], plan: inout FolderTransfer, file: URL, target: Topic,
+    library: CloudLibrary, folders: CloudFolders
+  ) async throws -> [String: UUID] {
+    var ids = known
+    let missing = scope.directories.filter { $0.wanted && known[$0.path] == nil }
+    var planned = (plan.folders ?? []).filter { item in !missing.contains { $0.path == item.path } }
+    planned += missing.map { directory in
+      plan.folders?.first { $0.path == directory.path }
+        ?? .init(path: directory.path, id: UUID(), inode: itemIdentity(directory.url))
+    }
+    plan.folders = planned
+    try save(plan, to: file)
+    for directory in missing {
+      let parent = directory.depth == 1 ? nil : ids[(directory.path as NSString).deletingLastPathComponent]
+      guard directory.depth == 1 || parent != nil,
+        let i = plan.folders?.firstIndex(where: { $0.path == directory.path })
+      else { throw CloudFailure.invalid }
+      func create() async throws -> UUID {
+        try await folders.createSubfolder(target, name: directory.name, parent: parent, id: plan.folders![i].id).id
+      }
+      func existing() -> UUID? {
+        live(target, folders)?.subfolders?.first {
+          $0.parent == parent && subfolderNameKey($0.name) == subfolderNameKey(directory.name)
+        }?.id
+      }
+      do { ids[directory.path] = try await create() } catch let failure as CloudFailure
+        where failure.has(.subfolderConflict, .subfolderNameTaken)
+      {
+        // Somebody created or deleted the subfolder meanwhile: the existing one is used, a deleted one gets a new ID.
+        await folders.refresh(library.connection)
+        if let id = existing() {
+          ids[directory.path] = id
+        } else {
+          guard failure.has(.subfolderConflict) else { throw failure }
+          plan.folders![i].id = UUID()
+          try save(plan, to: file)
+          ids[directory.path] = try await create()
+        }
+      }
+    }
+    // Uploads silently fall back to the root for an unknown subfolder; that must not happen here.
+    let tree = Set((live(target, folders)?.subfolders ?? []).map(\.id))
+    guard ids.values.allSatisfy(tree.contains) else { throw CloudFailure.invalid }
+    return ids
+  }
+  private func live(_ target: Topic, _ folders: CloudFolders) -> Topic? {
+    folders.topics.first { $0.cloudFolderID == target.cloudFolderID && $0.cloudOwnerID == target.cloudOwnerID }
+  }
+  /// `ask`: may these items stay on this Mac only? Without it (in the background) such a transfer waits for the user.
   @MainActor @discardableResult func move(
-    _ source: Topic, to target: Topic, library: CloudLibrary = .shared, folders: CloudFolders = .shared
+    _ source: Topic, to requested: Topic, library: CloudLibrary = .shared, folders: CloudFolders = .shared,
+    ask: (([TransferProblem]) -> Bool)? = nil
   ) async throws -> Bool {
     guard !busy else {
       throw CloudFailure(L("cloud.transfers.folderMoveRunning"))
     }
+    // The current role and subfolders, not the state saved in the plan.
     guard let c = library.connection, let owner = c.ownerID, source.cloudFolderID == nil,
-      target.cloudOrigin == c.endpoint,
-      folders.topics.contains(where: {
-        $0.cloudFolderID == target.cloudFolderID && $0.cloudOwnerID == target.cloudOwnerID
-      })
+      requested.cloudOrigin == c.endpoint, let target = live(requested, folders)
     else { throw CloudFailure.invalid }
     busy = true
     defer {
@@ -81,26 +191,46 @@ final class FolderTransfers {
     } else {
       plan = FolderTransfer(source: source, target: target, owner: owner, origin: c.endpoint)
     }
-    let sessions = try uploadable(source, target: target)
-    var keys: [String] = []
-    func entry(_ session: PreviousSession, _ fingerprint: String) -> FolderTransfer.Entry? {
-      plan.entries.first { $0.local != nil && $0.local == session.target.session }
-        ?? plan.entries.first { $0.key == fingerprint }
+    func agree(_ problems: [TransferProblem]) throws {
+      let new = problems.filter { plan.accepted?.contains($0.key) != true }
+      guard !new.isEmpty else { return }
+      guard let ask else { throw TransferNeedsDecision(folder: source.displayName, problems: new) }
+      guard ask(new) else { throw CancellationError() }
+      plan.accepted = (plan.accepted ?? []) + new.map(\.key)
     }
-    for session in sessions {
-      let fingerprint = try key(session, source: source)
+    let (scope, known) = try scope(source, target: target, plan: plan, folders: folders)
+    try agree(scope.problems)
+    var keys: [String] = []
+    // Copies of one file share the session ID, so only the content tells them apart.
+    func entry(_ session: PreviousSession, _ fingerprint: String, among notes: [TransferScope.Note]) -> Int? {
+      let shared = notes.filter { $0.session.target.session == session.target.session }.count > 1
+      return
+        (shared
+        ? nil : plan.entries.firstIndex { $0.local != nil && $0.local == session.target.session })
+        ?? plan.entries.firstIndex { $0.key == fingerprint }
+    }
+    for note in scope.notes {
+      let fingerprint = try key(note.session, source: source)
       keys.append(fingerprint)
-      if entry(session, fingerprint) == nil {
-        plan.entries.append(.init(key: fingerprint, id: UUID(), local: session.target.session))
+      if entry(note.session, fingerprint, among: scope.notes) == nil {
+        plan.entries.append(.init(key: fingerprint, id: UUID(), local: note.session.target.session))
       }
     }
+    let ids = try await createSubfolders(
+      scope, known: known, plan: &plan, file: file, target: target, library: library, folders: folders)
+    func waiting(_ id: UUID) -> Bool { !library.isCommitted(id, folder: target.cloudFolderID) }
+    for (index, note) in scope.notes.enumerated() {
+      let i = entry(note.session, keys[index], among: scope.notes)!
+      if waiting(plan.entries[i].id) { plan.entries[i].subfolder = note.directory.flatMap { ids[$0.path] } }
+    }
     try save(plan, to: file)
-    for (index, session) in sessions.enumerated() {
+    for (index, note) in scope.notes.enumerated() {
+      let session = note.session
       guard library.connection?.ownerID == owner, library.connection?.endpoint == c.endpoint else {
         throw CloudFailure.invalid
       }
-      let entry = entry(session, keys[index])!
-      if library.isCommitted(entry.id, folder: target.cloudFolderID) { continue }
+      let entry = plan.entries[entry(session, keys[index], among: scope.notes)!]
+      if !waiting(entry.id) { continue }
       let root = fm.temporaryDirectory.appendingPathComponent("sn-folder-transfer-" + UUID().uuidString)
       try fm.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
       defer { try? fm.removeItem(at: root) }
@@ -112,6 +242,7 @@ final class FolderTransfers {
       frozen.defaultTitle = frozen.defaultTitle ?? source.defaultTitle
       draft.topic = frozen
       draft.previous = nil
+      draft.subfolder = entry.subfolder?.uuidString.lowercased()
       try library.enqueue(draft, root: root, sessionID: entry.id, folders: folders.topics)
       await Task.yield()
     }
@@ -119,19 +250,38 @@ final class FolderTransfers {
     guard library.connection?.ownerID == owner, library.connection?.endpoint == c.endpoint else {
       throw CloudFailure.invalid
     }
-    guard plan.entries.allSatisfy({ library.isCommitted($0.id, folder: target.cloudFolderID) }) else { return false }
-    // A new session added during the move must be uploaded first.
-    let current = try uploadable(source, target: target)
-    let matched = try current.map { session -> (PreviousSession, FolderTransfer.Entry, Bool) in
-      let fingerprint = try key(session, source: source)
-      guard let found = entry(session, fingerprint) else {
+    guard plan.entries.allSatisfy({ !waiting($0.id) }) else { return false }
+    // A new session or subfolder added during the move must be uploaded first.
+    let (current, paired) = try self.scope(
+      source, target: live(target, folders) ?? target, plan: plan, folders: folders)
+    try agree(current.problems)
+    guard current.directories.allSatisfy({ !$0.wanted || paired[$0.path] != nil }) else {
+      throw CloudFailure(L("cloud.transfers.localFolderChangedDuring"))
+    }
+    let matched = try current.notes.map { note -> (TransferScope.Note, FolderTransfer.Entry, Bool) in
+      let fingerprint = try key(note.session, source: source)
+      guard let i = entry(note.session, fingerprint, among: current.notes) else {
         throw CloudFailure(L("cloud.transfers.localFolderChangedDuring"))
       }
-      return (session, found, found.key != fingerprint)
+      return (note, plan.entries[i], plan.entries[i].key != fingerprint)
     }
     // Uploaded local files are taken over as a cloud session so they are not downloaded twice.
-    for (session, found, changed) in matched {
-      folders.adoptUpload(session, id: found.id, source: source, target: target, changed: changed)
+    for (note, found, changed) in matched {
+      folders.adoptUpload(
+        note.session, id: found.id, source: source, target: target, changed: changed, subfolder: found.subfolder,
+        ownDirectory: note.ownDirectory)
+    }
+    // The same for directories: sync finds them by identity and creates no second ones.
+    let base = try Topics.checkedDestination(source.folder)
+    let index = SessionIndex.shared
+    let directories = current.directories.compactMap { directory in paired[directory.path].map { ($0, directory.url) } }
+    index.batch {
+      for id in index.subfolderLinks(base: base).keys where !directories.contains(where: { $0.0 == id }) {
+        index.setSubfolderLink(base: base, id, nil)
+      }
+      for (id, url) in directories {
+        index.setSubfolderLink(base: base, id, SubfolderLink(path: SessionIndex.key(url), inode: itemIdentity(url)))
+      }
     }
     try folders.finishTransfer(source, to: target)
     return true
@@ -155,7 +305,15 @@ final class FolderTransfers {
         plan.origin == c.endpoint,
         Topics.local.contains(where: { $0 == plan.source })
       else { continue }
-      do { _ = try await move(plan.source, to: plan.target, library: library, folders: folders) } catch {
+      do {
+        if try await move(plan.source, to: plan.target, library: library, folders: folders) {
+          await FolderDialogs.adoptSettings(plan.source, target: plan.target, folders: folders)
+        }
+      } catch let error as TransferNeedsDecision {
+        // The next sync clears lastError; this message stays until the user decides.
+        let text = error.localizedDescription
+        if !folders.messages.contains(text) { folders.notify(text) }
+      } catch {
         folders.lastError = error.localizedDescription
       }
     }

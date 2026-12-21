@@ -110,6 +110,15 @@ enum FolderDialogs {
     for source in sources where Topics.local.contains(where: { $0.id == source.id }) {
       if let pairing, CloudLibrary.shared.connection?.id != pairing { return }
       do {
+        // Before the cloud folder is created; the transfer asks again only about something new.
+        var agreed: [TransferProblem] = []
+        func leaveOut(_ problems: [TransferProblem]) -> Bool {
+          let new = problems.filter { !agreed.contains($0) }
+          guard new.isEmpty || confirmLeftOut(source, new) else { return false }
+          agreed += new
+          return true
+        }
+        guard leaveOut(try FolderTransfers.shared.problems(source)) else { continue }
         guard let target = try await destination(source.name) else { continue }
         let different =
           try !target.folder.isEmpty
@@ -127,40 +136,65 @@ enum FolderDialogs {
           if policy.enabled { policy.enabled = confirmMovedContext(source) }
           CloudContextPolicies.set(policy, for: id)
         }
-        if !(try await FolderTransfers.shared.move(source, to: target)) {
+        if !(try await FolderTransfers.shared.move(source, to: target, ask: leaveOut)) {
           showError(
             L(
               "cloud.folderDialogs.moveWaitingAllNotes"
             ))
           continue
         }
-        // A new cloud folder takes over the local folder's settings.
-        if let moved = CloudFolders.shared.topics.first(where: { $0.cloudFolderID == target.cloudFolderID }),
-          moved.detail.isEmpty, !moved.combined, moved.markdownTemplate == nil, moved.combinedTemplate == nil
-        {
-          var settings = moved
-          settings.detail = source.detail
-          settings.combined = source.combined
-          settings.combinedFile = source.combinedFile
-          settings.markdownTemplate = source.markdownTemplate
-          settings.combinedTemplate = source.combinedTemplate
-          // Item templates only in place of inherited defaults; custom templates of the target folder stay.
-          if moved.commentTemplate == nil || moved.commentTemplate == TemplateDefaults.shared.comment {
-            settings.commentTemplate = source.commentTemplate
-          }
-          if moved.imageTemplate == nil || moved.imageTemplate == TemplateDefaults.shared.image {
-            settings.imageTemplate = source.imageTemplate
-          }
-          if settings != moved { _ = try? await CloudFolders.shared.update(settings) }
-        }
-        // The local folder's default title moves to the cloud one if it has none of its own.
-        if let title = source.defaultTitle,
-          let moved = CloudFolders.shared.topics.first(where: { $0.cloudFolderID == target.cloudFolderID }),
-          moved.defaultTitle == nil, moved.canManageCloudFolder
-        {
-          _ = try? await CloudFolders.shared.setDefaultTitle(moved, title)
-        }
+        await adoptSettings(source, target: target)
+      } catch is CancellationError {
       } catch { showError(error.localizedDescription) }
+    }
+  }
+  /// Items a transfer cannot upload; true = the rest goes to the cloud and they stay on this Mac.
+  @MainActor static func confirmLeftOut(_ source: Topic, _ problems: [TransferProblem]) -> Bool {
+    NSApp.activate(ignoringOtherApps: true)
+    // Cancel is the default button.
+    let alert = makeAlert(
+      LF("cloud.folderDialogs.someItemsCannotMove", source.displayName), L("cloud.folderDialogs.leftOutItemsStay"),
+      buttons: [L("common.cancel"), L("cloud.folderDialogs.moveRest")])
+    // The whole list, however long.
+    let scroll = NSTextView.scrollableTextView()
+    scroll.frame = NSRect(x: 0, y: 0, width: 420, height: min(220, 36 * problems.count + 12))
+    scroll.borderType = .bezelBorder
+    if let text = scroll.documentView as? NSTextView {
+      text.isEditable = false
+      text.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+      text.textColor = .labelColor
+      text.string = problems.map { $0.path + "\n    " + $0.reason.text }.joined(separator: "\n")
+    }
+    alert.accessoryView = scroll
+    return alert.runModal() == .alertSecondButtonReturn
+  }
+  /// After a finished move the cloud folder takes over what the local one had set.
+  @MainActor static func adoptSettings(_ source: Topic, target: Topic, folders: CloudFolders = .shared) async {
+    // A new cloud folder takes over the local folder's settings.
+    if let moved = folders.topics.first(where: { $0.cloudFolderID == target.cloudFolderID }),
+      moved.detail.isEmpty, !moved.combined, moved.markdownTemplate == nil, moved.combinedTemplate == nil
+    {
+      var settings = moved
+      settings.detail = source.detail
+      settings.combined = source.combined
+      settings.combinedFile = source.combinedFile
+      settings.markdownTemplate = source.markdownTemplate
+      settings.combinedTemplate = source.combinedTemplate
+      // Item templates only in place of inherited defaults; custom templates of the target folder stay.
+      if moved.commentTemplate == nil || moved.commentTemplate == TemplateDefaults.shared.comment {
+        settings.commentTemplate = source.commentTemplate
+      }
+      if moved.imageTemplate == nil || moved.imageTemplate == TemplateDefaults.shared.image {
+        settings.imageTemplate = source.imageTemplate
+      }
+      if settings != moved { _ = try? await folders.update(settings) }
+    }
+    // The local folder's default title moves to the cloud one if it has none of its own.
+    if let title = source.defaultTitle,
+      let moved = folders.topics.first(where: { $0.cloudFolderID == target.cloudFolderID }),
+      moved.defaultTitle == nil, moved.canManageCloudFolder
+    {
+      _ = try? await folders.setDefaultTitle(moved, title)
     }
   }
   @MainActor private static func confirmMovedContext(_ source: Topic) -> Bool {
@@ -287,12 +321,14 @@ enum FolderDialogs {
         continue
       }
       do {
-        if !(try await folders.repair(topic)) {
+        if !(try await folders.repair(topic, ask: { confirmLeftOut(topic, $0) })) {
           showError(
             L(
               "cloud.folderDialogs.moveWaitingAllNotes"
             ))
         }
+      } catch is CancellationError {
+        rejected.insert(topic.id)
       } catch { showError(error.localizedDescription) }
     }
     UserDefaults.standard.set(Array(rejected), forKey: key)
@@ -646,12 +682,13 @@ enum FolderDialogs {
     defer { end([local.id]) }
     do {
       try folders.resumeStopped(local)
-      if !(try await folders.repair(local)) {
+      if !(try await folders.repair(local, ask: { confirmLeftOut(local, $0) })) {
         showError(
           L("cloud.folderDialogs.moveWaitingAllNotes"))
       }
     } catch {
       folders.restopStopped(local)
+      if error is CancellationError { return false }
       showError(error.localizedDescription)
       return false
     }

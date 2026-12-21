@@ -35,6 +35,12 @@ PASS: two cloud sessions with the same title and time download to separate files
 PASS: folder delete moves only indexed notes/images when the directory holds foreign files, whole directory otherwise
 PASS: folder PUT with revision and conflict reload, combined file with readable asset names, discovery and local-edit protection
 PASS: folder transfer stays pending without confirmed uploads, stable resumable IDs, conflict/foreign target rejection and idempotent finish
+PASS: folder transfer keeps two levels of subfolders (existing, empty, decomposed names) and equal titles, sync afterwards changes no file, a return uploads only new notes
+PASS: folder transfer interrupted after a subfolder and between uploads continues in a new run without duplicates, also from a plan of the previous version
+PASS: folder transfer keeps a note edited meanwhile and uploads a note added in a new subfolder
+PASS: folder transfer asks before the first request about a third level, refused names, missing role, the limit and an unreadable subfolder; the rest moves only with consent
+PASS: folder transfer reports unrecognized parts, missing screenshots and unreadable files instead of skipping them
+PASS: folder transfer raises no alarm for own text and images, a deleted block or a _cloud copy; copied files upload both notes
 PASS: heading fallback for edited and shifted blocks in shared Markdown, precise update keeps foreign text
 PASS: image transfers use a separate URLSession with a long resource timeout
 PASS: image-dependent editor dimensions and screen limits

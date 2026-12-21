@@ -79,27 +79,29 @@ struct SubfolderChoice: Equatable {
   let parent: String?
 }
 
+/// Directories inside a local folder, whatever their name: no hidden items, symlinks, images or video frames.
+func childDirectories(_ url: URL) throws -> [URL] {
+  try fm.contentsOfDirectory(
+    at: url, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey], options: [.skipsHiddenFiles]
+  ).filter { child in
+    let values = try child.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+    return values.isDirectory == true && values.isSymbolicLink != true
+      && child.lastPathComponent.lowercased() != "assets" && !child.lastPathComponent.hasSuffix(".frames")
+  }
+  .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+}
 /// Local subfolders up to depth 2 (without assets and hidden items).
 func localSubfolders(_ base: URL) -> [SubfolderChoice] {
-  func children(_ url: URL) -> [URL] {
-    let list =
-      (try? fm.contentsOfDirectory(
-        at: url, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey], options: [.skipsHiddenFiles])) ?? []
-    return list.filter { child in
-      let values = try? child.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
-      return values?.isDirectory == true && values?.isSymbolicLink != true
-        && validSubfolderName(child.lastPathComponent) && !child.lastPathComponent.hasSuffix(".frames")
-    }
-    .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+  // macOS returns names decomposed; keys and names are NFC like on the server.
+  func children(_ url: URL) -> [String] {
+    ((try? childDirectories(url)) ?? []).map { $0.lastPathComponent.precomposedStringWithCanonicalMapping }
+      .filter(validSubfolderName)
   }
   var result: [SubfolderChoice] = []
   for top in children(base).prefix(maxSubfolders) {
-    result.append(SubfolderChoice(key: top.lastPathComponent, name: top.lastPathComponent, depth: 0, parent: nil))
-    for child in children(top).prefix(maxSubfolders) {
-      result.append(
-        SubfolderChoice(
-          key: top.lastPathComponent + "/" + child.lastPathComponent, name: child.lastPathComponent, depth: 1,
-          parent: top.lastPathComponent))
+    result.append(SubfolderChoice(key: top, name: top, depth: 0, parent: nil))
+    for child in children(base.appendingPathComponent(top, isDirectory: true)).prefix(maxSubfolders) {
+      result.append(SubfolderChoice(key: top + "/" + child, name: child, depth: 1, parent: top))
     }
   }
   return Array(result.prefix(maxSubfolders))

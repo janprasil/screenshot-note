@@ -152,6 +152,8 @@ final class AcceptingUploadStub: URLProtocol {
   static var owner = UUID()
   static var manifests: [(UUID, [String: Any])] = []
   static var aiTitleCalls: [UUID] = []
+  /// Uploads accepted before the server starts answering 503; nil = all.
+  static var limit: Int? = nil
   override class func canInit(with request: URLRequest) -> Bool { true }
   override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
   override func startLoading() {
@@ -178,7 +180,18 @@ final class AcceptingUploadStub: URLProtocol {
       }
       let id = UUID(uuidString: String(path.split(separator: "/").last!))!
       let manifest = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
-      if !Self.manifests.contains(where: { $0.0 == id }) { Self.manifests.append((id, manifest)) }
+      if !Self.manifests.contains(where: { $0.0 == id }) {
+        if let limit = Self.limit, Self.manifests.count >= limit {
+          client?.urlProtocol(
+            self,
+            didReceive: HTTPURLResponse(url: request.url!, statusCode: 503, httpVersion: nil, headerFields: nil)!,
+            cacheStoragePolicy: .notAllowed)
+          client?.urlProtocol(self, didLoad: Data("{}".utf8))
+          client?.urlProtocolDidFinishLoading(self)
+          return
+        }
+        Self.manifests.append((id, manifest))
+      }
       let count = (manifest["images"] as? [Any])?.count ?? 1
       body = [
         "data": [

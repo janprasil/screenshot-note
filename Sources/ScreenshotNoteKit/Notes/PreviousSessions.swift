@@ -59,13 +59,106 @@ func boundedData(_ url: URL, max: Int) throws -> Data {
   return try Data(contentsOf: url, options: .mappedIfSafe)
 }
 func sessionFingerprint(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
-func previousSessions(in folder: URL, template fallback: String? = nil) throws -> [PreviousSession] {
+/// Part of a file that looks like a note but was not read as one (or a file that cannot be read).
+struct UnreadPart {
+  let file: URL
+  /// First heading of the part; nil for a whole file.
+  var heading: String? = nil
+  var session: String? = nil
+  let reason: TransferProblem.Reason
+}
+/// Cloud version the app wrote next to an edited file; it is not a note of its own.
+func isCloudCopy(_ file: URL) -> Bool {
+  guard file.deletingPathExtension().lastPathComponent.hasSuffix("_cloud"), let hash = fileHash(file) else {
+    return false
+  }
+  let index = SessionIndex.shared
+  return index.generated(file) == hash || index.all.contains { $0.cloudCopy == hash }
+}
+// Images named by the app: "2026-01-02 Title-1.png", "2026-01-02 Title-1 2.png" and older "<uuid>.png", "<uuid>/1.png".
+private let appImageName =
+  "^([0-9]{4}-[0-9]{2}-[0-9]{2} .*-[0-9]+( [0-9]+)?|[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}(/[0-9]{1,2})?)\\.png$"
+/// Traces of notes outside the recognized blocks. The user's own text and images do not count: only a link in the form
+/// or with a name the app writes, or the heading or an image of a session the index expects in the file.
+/// `all` are the recognized sessions of the whole directory; the user may link their screenshots from own text.
+private func unreadParts(_ file: URL, _ ns: NSString, among all: [PreviousSession], template: String?) -> [UnreadPart] {
+  let recognized = all.filter { $0.target.path == file.path }
+  let tagged = sessionTagIDs(file)
+  let ranges = recognized.map { NSRange(location: $0.target.start, length: $0.target.length) }
+  let used = Set(recognized.flatMap(\.images))
+  let linked = Set(all.flatMap(\.images))
+  let segments = sessionSegments(ns)
+  /// The section reads as a whole note, so it is a copy and not own text with a link.
+  func isNote(_ location: Int) -> Bool {
+    guard let segment = segments.first(where: { NSLocationInRange(location, $0) }) else { return false }
+    return [template, defaultMarkdownTemplate].compactMap { $0 }.contains {
+      fuzzyBlock($0, ns, segment: segment, anchor: nil) != nil
+    }
+  }
+  let known = Set(recognized.compactMap { $0.target.session?.lowercased() })
+  let expected = SessionIndex.shared.records(file: file).filter {
+    $0.trashed != true && !known.contains($0.id.lowercased())
+  }
+  let assets = file.deletingLastPathComponent().appendingPathComponent("assets")
+  func outside(_ location: Int) -> Bool { !ranges.contains { NSLocationInRange(location, $0) } }
+  var traces: [(location: Int, session: String?, missing: Bool)] = []
+  for match in imageLinks(ns as String) where outside(match.range.location) {
+    let name = linkName(match, in: ns)
+    guard !used.contains(name), !linked.contains(name) || isNote(match.range.location) else { continue }
+    let record = expected.first { $0.images.contains(name) }
+    let label = ns.substring(with: match.range)
+    guard
+      record != nil || match.range(at: 4).location != NSNotFound
+        || label.range(of: "^!\\[Screenshot [0-9]+\\]\\(<assets/", options: .regularExpression) != nil
+        || name.range(of: appImageName, options: .regularExpression) != nil
+    else { continue }
+    traces.append(
+      (match.range.location, record?.id, !fm.fileExists(atPath: assets.appendingPathComponent(name).path)))
+  }
+  for record in expected where !record.heading.isEmpty && !traces.contains(where: { $0.session == record.id }) {
+    var position = 0
+    while position < ns.length {
+      let found = ns.range(of: record.heading, range: NSRange(location: position, length: ns.length - position))
+      guard found.location != NSNotFound else { break }
+      position = NSMaxRange(found)
+      let line = ns.lineRange(for: found)
+      guard outside(found.location),
+        ns.substring(with: line).trimmingCharacters(in: .newlines) == record.heading
+      else { continue }
+      traces.append((found.location, record.id, false))
+      break
+    }
+  }
+  // One report per section; a missing screenshot explains the section best.
+  var result: [UnreadPart] = []
+  for segment in traces.isEmpty ? [] : segments {
+    let own = traces.filter { $0.location >= segment.location && $0.location <= NSMaxRange(segment) }
+    guard let first = own.map(\.location).min() else { continue }
+    let line = ns.lineRange(for: NSRange(location: first, length: 0))
+    let before = NSRange(location: segment.location, length: NSMaxRange(line) - segment.location)
+    let heading = ns.substring(with: before).components(separatedBy: "\n").last(where: {
+      $0.hasPrefix("# ") && $0 != "# Screenshots" && $0 != "# Description"
+    })
+    result.append(
+      UnreadPart(
+        file: file, heading: heading.map { String($0.dropFirst(2)) },
+        session: own.compactMap(\.session).first ?? (tagged.count == 1 ? tagged[0] : nil),
+        reason: own.contains(where: \.missing) ? .missingImage : .unrecognized))
+  }
+  return result
+}
+/// `unread` receives what looks like a note but is not in the result.
+func previousSessions(in folder: URL, template fallback: String? = nil, unread: ((UnreadPart) -> Void)? = nil) throws
+  -> [PreviousSession]
+{
   guard fm.fileExists(atPath: folder.path) else { return [] }
   let files = try fm.contentsOfDirectory(
     at: folder, includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey],
     options: [.skipsHiddenFiles]
   ).filter { $0.pathExtension.lowercased() == "md" }
   var result: [PreviousSession] = []
+  // Files to check for unread parts once all sessions of the directory are known.
+  var texts: [(URL, NSString)] = []
   let heading = try NSRegularExpression(pattern: "(?m)^# ([^\\n]+)\\n\\n## Screenshot\\n\\n")
   let metadataPattern = try NSRegularExpression(pattern: "<!-- screenshot-note:v1 ([A-Za-z0-9+/=]+) -->\\n?")
   let assets = folder.appendingPathComponent("assets")
@@ -75,7 +168,13 @@ func previousSessions(in folder: URL, template fallback: String? = nil) throws -
   }
   for file in files {
     guard let data = try? boundedData(file, max: markdownReadLimit), let text = String(data: data, encoding: .utf8)
-    else { continue }
+    else {
+      // A directory or a symlink named .md is not a note.
+      if let unread, (try? file.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile != false {
+        unread(UnreadPart(file: file, reason: .unreadable))
+      }
+      continue
+    }
     let ns = text as NSString
     let fingerprint = sessionFingerprint(data)
     var recognized: [NSRange] = []
@@ -191,6 +290,10 @@ func previousSessions(in folder: URL, template fallback: String? = nil) throws -
             fingerprint: fingerprint), title: title, comment: comment, images: imageNames, modified: date,
           section: i + 1))
     }
+    if unread != nil, !isCloudCopy(file) { texts.append((file, ns)) }
+  }
+  if let unread {
+    for (file, ns) in texts { unreadParts(file, ns, among: result, template: fallback).forEach(unread) }
   }
   return result.sorted {
     if $0.modified != $1.modified { return $0.modified > $1.modified }

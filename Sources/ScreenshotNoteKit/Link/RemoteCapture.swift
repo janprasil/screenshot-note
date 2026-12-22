@@ -905,6 +905,8 @@ final class RemoteCaptureService {
   }
 
   var stagedBytes: Int64 { series.values.reduce(0) { $0 + $1.bytes } + orphans.values.reduce(0, +) }
+  /// Folders still being deleted in the background; `stagedBytes` drops when they are gone.
+  var pendingRemovals: Int { removing.count }
 
   /// Deletes a file or folder; what cannot be deleted stays in the budget and cleanup retries it.
   func discard(_ url: URL, bytes: Int64 = 0) {

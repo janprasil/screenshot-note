@@ -267,29 +267,47 @@ func captionWithElements(
 private func coveredAreas(_ marks: [Mark]) -> [NSRect] {
   marks.filter(\.filled).map { $0.rotatedBounds.insetBy(dx: -$0.width / 2, dy: -$0.width / 2) }
 }
-/// The context without the names and texts of page elements that the saved image does not show: under a filled shape or
-/// cut off by the crop. An element whose place is not known loses them too. Nil when the file cannot be cleaned.
+/// Pixels of an encoded image.
+private func pixelBounds(_ image: Data) -> NSRect? {
+  guard let source = CGImageSourceCreateWithData(image as CFData, nil),
+    let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+    let width = properties[kCGImagePropertyPixelWidth] as? CGFloat,
+    let height = properties[kCGImagePropertyPixelHeight] as? CGFloat
+  else { return nil }
+  return NSRect(x: 0, y: 0, width: width, height: height)
+}
+/// The context without the names and texts of page elements that the saved image does not show whole: touched by a filled
+/// shape or cut by the crop. An element whose place is not known loses them too. Nil when the file cannot be cleaned.
 /// `data` still has the `capture` of the whole image (before `adjustContextCapture`).
 func withoutHiddenElementText(_ data: Data, annotations: URL) -> Data? {
   guard fm.fileExists(atPath: annotations.path) else { return data }
-  guard let document = try? JSONDecoder().decode(ElementSidecar.self, from: Data(contentsOf: annotations)),
+  guard let document = try? JSONDecoder().decode(AnnotationDocument.self, from: Data(contentsOf: annotations)),
     var object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
   else {
     contextLog.error("context left out, its annotations or data cannot be read")
     return nil
   }
-  guard let elements = object["elements"] as? [[String: Any]], !elements.isEmpty else { return data }
+  guard let stored = object["elements"] else { return data }
   let capture = CaptureGeometry(json: object["capture"])
-  let covers = coveredAreas(document.marks)
-  let full = capture.map {
+  let captured = capture.map {
     NSRect(x: 0, y: 0, width: $0.rect.width * $0.imageScale, height: $0.rect.height * $0.imageScale)
   }
-  let cropped = full.map { !document.crop.insetBy(dx: -0.5, dy: -0.5).contains($0) } ?? false
-  guard cropped || !covers.isEmpty else { return data }
-  let shown = capture.map { elementTargets(mapElements(object, capture: $0), imageHeight: full!.height) } ?? []
+  let covers = coveredAreas(document.marks)
+  let full = pixelBounds(document.base) ?? captured
+  let kept = document.crop.insetBy(dx: -0.5, dy: -0.5)
+  if covers.isEmpty, let full, kept.contains(full) { return data }
+  guard let elements = stored as? [[String: Any]] else {
+    contextLog.error("context left out, its elements cannot be read")
+    return nil
+  }
+  // Like the editor: the geometry of an image of another size says nothing about this one.
+  let placed =
+    if let capture, let captured, let full, abs(full.width - captured.width) <= 1,
+      abs(full.height - captured.height) <= 1
+    { elementTargets(mapElements(object, capture: capture), imageHeight: full.height) } else { [ElementTarget]() }
   let readable = Set(
-    shown.filter { element in
-      element.rect.intersects(document.crop) && !covers.contains { $0.intersects(element.rect) }
+    placed.filter { element in
+      kept.contains(element.rect) && !covers.contains { $0.intersects(element.rect) }
     }.map(\.index))
   object["elements"] = elements.enumerated().map { index, element in
     readable.contains(index) ? element : element.filter { $0.key != "name" && $0.key != "text" }

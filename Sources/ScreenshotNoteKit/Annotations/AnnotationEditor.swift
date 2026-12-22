@@ -511,6 +511,19 @@ final class AnnotationEditor: ModalDialog {
     canvas.filled.toggle()
     canvas.updateSelected()
     sync()
+    // A fill looks like a redaction, but the recording itself keeps what is under it.
+    if isVideo, canvas.filled, let fill {
+      let note = NSTextField(labelWithString: L("annotations.video.fileWithoutAnnotations"))
+      note.sizeToFit()
+      note.setFrameOrigin(NSPoint(x: 12, y: 10))
+      let popover = NSPopover()
+      popover.behavior = .transient
+      popover.contentViewController = NSViewController()
+      popover.contentViewController!.view = NSView(
+        frame: NSRect(x: 0, y: 0, width: note.frame.width + 24, height: note.frame.height + 20))
+      popover.contentViewController!.view.addSubview(note)
+      popover.show(relativeTo: fill.bounds, of: fill, preferredEdge: .minY)
+    }
   }
   @objc func sizeMenu() {
     if let value = AnnotationValuePicker().run(

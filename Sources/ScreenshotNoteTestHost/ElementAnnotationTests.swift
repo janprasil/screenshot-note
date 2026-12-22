@@ -408,8 +408,8 @@ import AppKit
     mark.filled = filled
     return mark
   }
-  func texts(_ marks: [Mark], crop: NSRect, _ data: Data? = nil) throws -> Set<String> {
-    try JSONEncoder().encode(AnnotationDocument(base: Data(), marks: marks, crop: crop))
+  func texts(_ marks: [Mark], crop: NSRect, _ data: Data? = nil, base: Data = Data()) throws -> Set<String> {
+    try JSONEncoder().encode(AnnotationDocument(base: base, marks: marks, crop: crop))
       .write(to: annotationSidecar(image))
     let output = String(
       decoding: withoutHiddenElementText(data ?? context, annotations: annotationSidecar(image))!, as: UTF8.self)
@@ -429,20 +429,35 @@ import AppKit
   try check(try texts([shape(cover, filled: true)], crop: whole) == ["clear", "cut"], "covered texts left out")
   let upper = NSRect(x: 0, y: place("cut").maxY + 10, width: 2880, height: 1800 - place("cut").maxY - 10)
   try check(try texts([], crop: upper) == ["covered", "touched", "clear"], "cropped texts left out")
-  // Without the place of the page nothing proves that a text is not under the shape.
+  let half = NSRect(x: 0, y: place("cut").midY, width: 2880, height: 1800 - place("cut").midY)
+  try check(try texts([], crop: half) == ["covered", "touched", "clear"], "a half cropped text left out")
+  // Without the place of the page nothing proves that a text is in the picture.
   var unplaced = stored
   unplaced["capture"] = nil
   let unplacedData = try JSONSerialization.data(withJSONObject: unplaced)
-  try check(try texts([shape(cover, filled: true)], crop: whole, unplacedData).isEmpty, "unknown places lose texts")
+  let base = blankPNG(width: 2880, height: 1800)
+  try check(
+    try texts([shape(cover, filled: true)], crop: whole, unplacedData, base: base).isEmpty, "unknown places lose texts")
+  try check(try texts([], crop: upper, unplacedData, base: base).isEmpty, "unknown places lose texts in a crop")
+  try check(try texts([], crop: whole, unplacedData, base: base) == everything, "unknown places, nothing hidden")
+  // The geometry belongs to another picture.
+  try check(
+    try texts([shape(cover, filled: true)], crop: whole, base: blankPNG(width: 2000, height: 1000)).isEmpty,
+    "places of another picture")
+  var damaged = stored
+  damaged["elements"] = (stored["elements"] as! [Any]) + ["x"]
+  try JSONEncoder().encode(AnnotationDocument(base: base, marks: [shape(cover, filled: true)], crop: whole))
+    .write(to: annotationSidecar(image))
+  try check(
+    withoutHiddenElementText(
+      try JSONSerialization.data(withJSONObject: damaged), annotations: annotationSidecar(image)) == nil,
+    "damaged elements")
   try Data("{".utf8).write(to: annotationSidecar(image))
   try check(
     withoutHiddenElementText(context, annotations: annotationSidecar(image)) == nil, "unreadable annotations")
   try fm.removeItem(at: annotationSidecar(image))
   try check(withoutHiddenElementText(context, annotations: annotationSidecar(image)) == context, "no annotations")
-  let canvas = NSBitmapImageRep(
-    bitmapDataPlanes: nil, pixelsWide: 40, pixelsHigh: 40, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
-    isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
-  try canvas.representation(using: .png, properties: [:])!.write(to: image)
+  try blankPNG(width: 40, height: 40).write(to: image)
   try context.write(to: contextSidecars(image)[0])
   try JSONEncoder().encode(
     AnnotationDocument(base: Data(), marks: [shape(cover, filled: true)], crop: whole)
@@ -487,4 +502,10 @@ import AppKit
     elementMarkdownLines([element, shape(cover, filled: true)], crop: nil) == "- **[1] Element** `#covered`",
     "covered element line")
   print("PASS: texts of page elements under a filled shape or outside the crop stay out of the context")
+}
+private func blankPNG(width: Int, height: Int) -> Data {
+  NSBitmapImageRep(
+    bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+    isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!.representation(
+      using: .png, properties: [:])!
 }

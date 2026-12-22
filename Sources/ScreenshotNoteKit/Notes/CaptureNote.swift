@@ -137,9 +137,11 @@ func filenameFromTitle(_ title: String?) -> String? {
   while safe.utf8.count > 180 { safe.removeLast() }
   return safe.isEmpty ? nil : safe
 }
-func finish(_ draft: Draft, root: URL, dest: URL, combinedFile: String? = nil, previous: PreviousSessionTarget? = nil)
-  throws
-{
+/// `keepsText`: the text in the contexts was read from exactly these images (a queued job), it is not read again.
+func finish(
+  _ draft: Draft, root: URL, dest: URL, combinedFile: String? = nil, previous: PreviousSessionTarget? = nil,
+  keepsText: Bool = false
+) throws {
   try requireFinishedVideoSaves(draft, root: root)
   guard !draft.images.isEmpty else {
     throw NSError(
@@ -187,10 +189,14 @@ func finish(_ draft: Draft, root: URL, dest: URL, combinedFile: String? = nil, p
       if fm.fileExists(atPath: sources[0].path), !fm.fileExists(atPath: targets[0].path) {
         // The text is read from the exported image; a video has none.
         let video = fm.fileExists(atPath: videoSidecars(root.appendingPathComponent(image))[0].path)
-        let exported = video ? nil : try Data(contentsOf: assets.appendingPathComponent(filename))
-        if let context = outgoingContext(
-          try Data(contentsOf: sources[0]), image: exported, policy: policy, deadline: textDeadline)
-        {
+        let context = try outgoingContext(try Data(contentsOf: sources[0]), policy: policy) { text in
+          if keepsText { return text }
+          return video
+            ? nil
+            : ImageText.shared.text(
+              of: try Data(contentsOf: assets.appendingPathComponent(filename)), by: textDeadline)
+        }
+        if let context {
           guard fm.createFile(atPath: targets[0].path, contents: context, attributes: [.posixPermissions: 0o600]) else {
             throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: targets[0].path])
           }

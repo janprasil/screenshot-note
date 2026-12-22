@@ -207,10 +207,12 @@ extension CloudLibrary {
     try fm.createDirectory(at: work, withIntermediateDirectories: true)
     defer { try? fm.removeItem(at: work) }
     // The page context went through the policy of its cloud folder when the job was made; the export adds no other limit.
-    // The text of the images is read again, so its switch still applies.
+    // The switches of the Mac parts apply again; a folder with the context off, also one without a policy, has them off.
     var policy = ContextPolicy()
     if let folder = job.manifest.folder_id {
-      policy.includeImageText = CloudContextPolicies.policy(folder).includeImageText
+      let current = CloudContextPolicies.policy(folder)
+      policy.includeApp = current.enabled && current.includeApp
+      policy.includeImageText = current.enabled && current.includeImageText
     }
     let topic = Topic(
       id: "", name: "", detail: "", folder: "", combined: false, combinedFile: "", contextPolicy: policy)
@@ -238,7 +240,7 @@ extension CloudLibrary {
         draft.contexts = (draft.contexts ?? [:]).merging([name: name + ".context.json"]) { $1 }
       }
     }
-    try finish(draft, root: work, dest: folder)
+    try finish(draft, root: work, dest: folder, keepsText: true)
     guard complete else { throw CloudFailure(LF("cloud.library.savedIncomplete", job.manifest.title)) }
     try discardParked(item, permanently: true)
     return folder

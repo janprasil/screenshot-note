@@ -8,6 +8,13 @@ func onScreenWindows() -> [[String: Any]] {
   (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]])
     ?? []
 }
+/// Windows of other apps that can be the captured one, front to back.
+private func foreignWindows(_ windows: [[String: Any]], own: pid_t) -> [(window: [String: Any], rect: CGRect)] {
+  largeWindows(windows).filter {
+    ($0.window[kCGWindowAlpha as String] as? NSNumber)?.doubleValue != 0
+      && windowNumber($0.window, kCGWindowOwnerPID).map { $0 != Int(own) } ?? false
+  }
+}
 /// The window the captured area shows (global points, origin top left), never one of this app.
 /// A region takes the topmost window under its center, so a window that only touches a corner is not described instead of
 /// the one the user selected. A whole display takes the frontmost app (`front`), then its topmost window.
@@ -15,18 +22,15 @@ func capturedWindow(
   _ windows: [[String: Any]], area: CGRect, region: Bool, front: pid_t? = nil,
   own: pid_t = ProcessInfo.processInfo.processIdentifier
 ) -> [String: Any]? {
-  func number(_ window: [String: Any], _ key: CFString) -> Double? { (window[key as String] as? NSNumber)?.doubleValue }
-  let candidates = windows.compactMap { window -> (window: [String: Any], rect: CGRect)? in
-    guard number(window, kCGWindowLayer) == 0, number(window, kCGWindowAlpha) != 0,
-      let pid = number(window, kCGWindowOwnerPID), pid != Double(own),
-      let bounds = window[kCGWindowBounds as String] as? NSDictionary,
-      let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary), rect.intersects(area)
-    else { return nil }
-    return (window, rect)
+  // Overlays of utilities are on other layers and often invisible; a panel counts only when the region was drawn inside it.
+  let panels = [NSWindow.Level.floating, .modalPanel].map(\.rawValue)
+  let candidates = foreignWindows(windows, own: own).filter { window, rect in
+    guard let layer = windowNumber(window, kCGWindowLayer) else { return false }
+    return layer == 0 ? rect.intersects(area) : region && panels.contains(layer) && rect.contains(area)
   }
   let center = CGPoint(x: area.midX, y: area.midY)
   let preferred = candidates.first {
-    region ? $0.rect.contains(center) : number($0.window, kCGWindowOwnerPID) == front.map(Double.init)
+    region ? $0.rect.contains(center) : windowNumber($0.window, kCGWindowOwnerPID) == front.map(Int.init)
   }
   return (preferred ?? candidates.first)?.window
 }
@@ -39,23 +43,27 @@ func clippedText(_ text: String, _ limit: Int) -> String {
 enum MacContext {
   static let maxChars = 300
   /// `app` and `system` for a captured area, a region or a whole display.
-  static func current(area: CGRect, region: Bool, windows: [[String: Any]] = onScreenWindows()) -> [String: Any] {
+  /// `front`: the frontmost app; nil while it is this one, with the note window open.
+  static func current(
+    area: CGRect, region: Bool, windows: [[String: Any]] = onScreenWindows(),
+    front: NSRunningApplication? = NSWorkspace.shared.frontmostApplication.flatMap {
+      $0.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : $0
+    }
+  ) -> [String: Any] {
     var result = ["system": system(area: area)]
     let own = ProcessInfo.processInfo.processIdentifier
-    // With the note window open this app is frontmost itself.
-    let front = NSWorkspace.shared.frontmostApplication.flatMap { $0.processIdentifier == own ? nil : $0 }
-    if let window = capturedWindow(windows, area: area, region: region, front: front?.processIdentifier) {
-      let pid = (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value
-      result["app"] = app(
-        pid.flatMap { NSRunningApplication(processIdentifier: $0) }, name: window[kCGWindowOwnerName as String],
-        window: window[kCGWindowName as String])
-    } else if !region, let front,
-      !windows.contains(where: {
-        ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == front.processIdentifier
+    if !region, let front,
+      !foreignWindows(windows, own: own).contains(where: {
+        windowNumber($0.window, kCGWindowLayer) == 0
+          && windowNumber($0.window, kCGWindowOwnerPID) == Int(front.processIdentifier)
       })
     {
-      // The frontmost app without any window, e.g. Finder over an empty desktop.
+      // The frontmost app without any window, e.g. Finder; the windows on the display belong to apps behind it.
       result["app"] = app(front, name: nil, window: nil)
+    } else if let window = capturedWindow(windows, area: area, region: region, front: front?.processIdentifier) {
+      result["app"] = app(
+        windowNumber(window, kCGWindowOwnerPID).flatMap { NSRunningApplication(processIdentifier: pid_t($0)) },
+        name: window[kCGWindowOwnerName as String], window: window[kCGWindowName as String])
     }
     return result.filter { !$0.value.isEmpty }
   }
@@ -105,37 +113,31 @@ func isMacOnlyContext(_ object: [String: Any]) -> Bool {
   object["format"] as? String == "screenshot-note-context"
     && Set(object.keys).isSubset(of: ["format", "version", "capturedAt", "mac"])
 }
-/// The context as it leaves the draft (export and upload alike): the Mac part by the folder policy, with the text read from
-/// `image`, the exact bytes that go out; nil image = a video. Text already in the file is never passed on, it may describe
-/// an earlier version of the image. Returns nil when a context without a browser has nothing left.
-func outgoingContext(_ data: Data, image: Data?, policy: ContextPolicy, deadline: DispatchTime) -> Data? {
-  guard var object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return data }
+/// The context as it goes out (export, upload and sending alike): the Mac part by the folder policy. `text` gets the text in
+/// the file and returns the one that goes out; it is called only while the switch is on. Text in a draft may describe an
+/// earlier version of the image, only a queued job has its own. Returns nil when nothing may go out: a context without a
+/// browser that has no part left, or a file that cannot be cleaned.
+func outgoingContext(_ data: Data, policy: ContextPolicy, text: (Any?) throws -> Any?) rethrows -> Data? {
+  guard var object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+    if policy.includeApp && policy.includeImageText { return data }
+    contextLog.error("unreadable context left out, a Mac part is switched off")
+    return nil
+  }
   let macOnly = isMacOnlyContext(object)
   let before = object["mac"] as? NSObject
-  var mac = object["mac"] as? [String: Any] ?? [:]
-  if !policy.includeApp {
-    mac["app"] = nil
-    mac["system"] = nil
-  }
+  var mac = (object["mac"] as? [String: Any] ?? [:]).filter { policy.allowsMac($0.key) }
   mac["text"] =
-    policy.includeImageText && object["format"] as? String == "screenshot-note-context"
-    ? image.flatMap { ImageText.shared.text(of: $0, by: deadline) } : nil
+    policy.allowsMac("text") && object["format"] as? String == "screenshot-note-context" ? try text(mac["text"]) : nil
   let after: NSObject? = mac.isEmpty ? nil : mac as NSDictionary
   object["mac"] = after
   if macOnly, after == nil { return nil }
   // Unchanged bytes keep their hash.
   if before == after { return data }
   // Never the original on failure: it may hold text that must not go out.
-  return try? JSONSerialization.data(
-    withJSONObject: object, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
-}
-/// The folder may have switched off a Mac part after the attachment was queued.
-func macContextAllowed(_ context: URL, policy: ContextPolicy) -> Bool {
-  if policy.includeApp && policy.includeImageText { return true }
-  guard let data = try? boundedData(context, max: CloudAttachment.limit),
-    let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-  else { return false }
-  let mac = object["mac"] as? [String: Any] ?? [:]
-  return (policy.includeApp || (mac["app"] == nil && mac["system"] == nil))
-    && (policy.includeImageText || mac["text"] == nil)
+  var options: JSONSerialization.WritingOptions = [.sortedKeys, .withoutEscapingSlashes]
+  // Raw line breaks are only in an indented file; a compact one must not grow over the upload limit.
+  if data.contains(UInt8(ascii: "\n")) { options.insert(.prettyPrinted) }
+  var result: Data?
+  bestEffort("outgoing context") { result = try JSONSerialization.data(withJSONObject: object, options: options) }
+  return result
 }

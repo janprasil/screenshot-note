@@ -17,6 +17,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   var settings: SettingsController!
   var composer: Composer? { didSet { syncBrowserSession() } }
   var capturing = false { didSet { syncBrowserSession() } }
+  /// "Save now" screenshots waiting for the text of their image, by its file.
+  var waitingQuickSaves: [URL: () -> Void] = [:]
   var browsingSavedSessions = false
   var session: URL?
   /// The app is quitting: remote series are parked without windows.
@@ -278,6 +280,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
   /// The open note is parked as unfinished.
   private func parkBeforeQuitting() -> NSApplication.TerminateReply {
+    let saves = waitingQuickSaves.values
+    waitingQuickSaves = [:]
+    for save in saves { save() }
     guard let composer, let root = session else { return .terminateNow }
     composer.snapshotFields()
     if composer.hasUnsavedWork?() ?? true {

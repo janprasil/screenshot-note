@@ -107,7 +107,7 @@ func cloudAttachmentAllowed(_ directory: URL, index: Int, folder: UUID?) -> Bool
   guard let folder else { return true }
   let policy = CloudContextPolicies.policy(folder)
   let context = directory.appendingPathComponent("\(index).context.json")
-  return policy.enabled && contextRedactionCovers(context, policy: policy) && macContextAllowed(context, policy: policy)
+  return policy.enabled && contextRedactionCovers(context, policy: policy)
 }
 /// Cloud attachment of an item: context (`.context.json`, `.har`), video (`.mp4`), its element positions (`.elements.json`),
 /// annotation layer (`.overlay.png`, `.video-annotations.json`) or key frame (`.frame-N.png`), file `<index>.<extension>` in the job folder.
@@ -288,8 +288,11 @@ extension CloudLibrary {
             let image = root.appendingPathComponent(filename)
             let video = fm.fileExists(atPath: videoSidecars(image)[0].path)
             guard
-              let context = outgoingContext(
-                raw, image: video ? nil : try Data(contentsOf: image), policy: policy, deadline: textDeadline)
+              let context = try outgoingContext(
+                raw, policy: policy,
+                text: { _ in
+                  video ? nil : ImageText.shared.text(of: try Data(contentsOf: image), by: textDeadline)
+                })
             else { continue }
             raw = context
           }
@@ -419,6 +422,7 @@ extension CloudLibrary {
       else { throw CloudFailure.invalid }
     }
     try validate(state)
+    let committedBefore = state.state == "committed"
     if job.manifestDigest == nil {
       job.manifestDigest = state.manifest_digest
       try JSONEncoder().encode(job).write(to: directory.appendingPathComponent("job.json"), options: .atomic)
@@ -452,7 +456,10 @@ extension CloudLibrary {
         digest: state.manifest_digest)
     ).write(to: receipt, options: .atomic)
     // Attachments only after the commit and receipt; a temporary error leaves the job in the queue, a retry sends again, the server only confirms the same hash.
-    let rejected = try await uploadAttachments(directory, job, endpoint: endpoint, token: c.token)
+    let contexts =
+      committedBefore ? try await sentContexts(job, endpoint: endpoint, token: c.token) : []
+    let rejected = try await uploadAttachments(
+      directory, job, endpoint: endpoint, token: c.token, sentContexts: contexts)
     // Only a job of an older app has a video among its attachments. A rejected one stays on this Mac next to its note;
     // without a place there the job holds the only copy and is parked.
     for (index, reason) in rejected.sorted(by: { $0.key < $1.key }) {
@@ -480,15 +487,30 @@ extension CloudLibrary {
     return try fm.fileExists(atPath: videoSidecars(poster)[0].path)
       || exportVideo(index, of: job, in: directory, to: poster)
   }
+  /// Items whose context the web took in an earlier attempt. A PUT replaces it, so after a switch changed in between another
+  /// version of an accepted context would go out.
+  @MainActor private func sentContexts(_ job: CloudJob, endpoint: CloudEndpoint, token: String) async throws -> Set<Int>
+  {
+    guard job.manifest.folder_id != nil, job.attachments?.contains(where: { $0.kind == "context" }) == true else {
+      return []
+    }
+    do {
+      let note = try APIEnvelope<RemoteNote>.decode(
+        await CloudTransport.shared.request(
+          endpoint, "/api/v1/sessions/" + job.sessionID.uuidString.lowercased(), token: token,
+          limit: CloudTransport.jsonLimit))
+      return Set(note.images.filter { $0.attachments?.contains { $0.kind == "context" } == true }.map(\.index))
+    } catch let failure as CloudFailure where failure.isConfirmedNotFound { return [] }
+  }
   /// Sends the job's attachments; returns the messages of rejected videos by item index. `position`: where the item is on
   /// the web now; `known`: what the web already has there.
   @MainActor func uploadAttachments(
     _ directory: URL, _ job: CloudJob, endpoint: CloudEndpoint, token: String, web: CloudVideoLimits = .old,
-    position: Int? = nil, known: [RemoteNote.Image.Attachment] = []
+    position: Int? = nil, known: [RemoteNote.Image.Attachment] = [], sentContexts: Set<Int> = []
   ) async throws -> [Int: String] {
     var rejected: [Int: String] = [:]
     for item in job.attachments ?? [] {
-      let file = directory.appendingPathComponent(item.filename)
+      var file = directory.appendingPathComponent(item.filename)
       guard CloudAttachment.validKind(item.kind),
         !item.isContext || cloudAttachmentAllowed(directory, index: item.index, folder: job.manifest.folder_id),
         item.kind != "elements" || cloudElementsAllowed(folder: job.manifest.folder_id)
@@ -499,7 +521,21 @@ extension CloudLibrary {
       guard let data = try? Data(contentsOf: file, options: .mappedIfSafe), data.count == item.bytes,
         data.count <= CloudAttachment.sizeLimit(item.kind, web), sessionFingerprint(data) == item.sha256
       else { continue }
-      var headers = ["Content-Type": item.contentType, "x-bytes": String(item.bytes), "x-sha256": item.sha256]
+      var (bytes, sha256) = (item.bytes, item.sha256)
+      if item.kind == "context", let folder = job.manifest.folder_id {
+        if sentContexts.contains(item.index) { continue }
+        // A Mac part may have been switched off after queueing. The queued file and its hash stay: what goes out is made
+        // from them for each attempt, so a relaunch has nothing to repair.
+        guard let allowed = outgoingContext(data, policy: CloudContextPolicies.policy(folder), text: { $0 }) else {
+          continue
+        }
+        if allowed != data {
+          file = directory.appendingPathComponent(".sending.context.json")
+          try allowed.write(to: file, options: .atomic)
+          (bytes, sha256) = (allowed.count, sessionFingerprint(allowed))
+        }
+      }
+      var headers = ["Content-Type": item.contentType, "x-bytes": String(bytes), "x-sha256": sha256]
       // Key frames and element positions belong to the active video; only frames have a time.
       if let video = item.video { headers["x-video-sha256"] = video }
       if let ms = item.timestampMs { headers["x-timestamp-ms"] = String(ms) }

@@ -23,11 +23,12 @@ final class ImageText: @unchecked Sendable {
     jobs.countLimit = 100
   }
 
-  private func job(_ image: Data) -> Job {
+  private func job(_ image: Data, starts: Bool = true) -> Job? {
     let key = sessionFingerprint(image) as NSString
     lock.lock()
     defer { lock.unlock() }
     if let known = jobs.object(forKey: key) { return known }
+    if !starts { return nil }
     let job = Job()
     job.done.enter()
     jobs.setObject(job, forKey: key)
@@ -37,10 +38,18 @@ final class ImageText: @unchecked Sendable {
     }
     return job
   }
+  /// Images whose text was not read in time since the app started.
+  private(set) var missed = 0
   /// `text` of the contract for exactly these bytes; nil without text or when it is not read by the deadline.
   func text(of image: Data, by deadline: DispatchTime) -> [String: Any]? {
-    let job = job(image)
-    return job.done.wait(timeout: deadline) == .success ? job.text : nil
+    // After the deadline nothing new is started: each waiting recognition would hold its whole image in memory.
+    if let job = job(image, starts: .now() < deadline), job.done.wait(timeout: deadline) == .success { return job.text }
+    lock.lock()
+    missed += 1
+    let count = missed
+    lock.unlock()
+    contextLog.notice("image text not ready in time, saved without it (\(count, privacy: .public) since launch)")
+    return nil
   }
   /// Reads the `wanted` images in the background, one in memory at a time; `then` runs on the main queue once, after `limit`
   /// at the latest.
@@ -58,7 +67,7 @@ final class ImageText: @unchecked Sendable {
     DispatchQueue.global(qos: .userInitiated).async {
       for image in images {
         autoreleasepool {
-          if wanted(image), let data = try? Data(contentsOf: image) { self.job(data).done.wait() }
+          if wanted(image), let data = try? Data(contentsOf: image) { self.job(data)?.done.wait() }
         }
       }
       DispatchQueue.main.async(execute: once)

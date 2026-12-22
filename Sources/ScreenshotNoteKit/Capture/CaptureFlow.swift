@@ -212,8 +212,9 @@ extension AppDelegate {
         // The context was collected under the rules of `folder`; another target (discarded draft, changed folder) does not get it.
         let attached =
           draft.topic?.id == folder?.id
-          ? CaptureContextFiles.combining(files, mac: mac, text: false).map { (try? $0.write(besides: poster)) != nil }
-            ?? false : false
+          ? CaptureContextFiles.combining(files, mac: mac, text: false).map { files in
+            bestEffort("recording context write") { try files.write(besides: poster) }
+          } ?? false : false
         // The element sidecar too: it was made under the policy of `folder`; another target does not take it along.
         let foreign = draft.topic?.id != folder?.id ? videoElementsSidecar(poster) : nil
         let target = root.appendingPathComponent(poster.lastPathComponent)
@@ -527,6 +528,7 @@ extension AppDelegate {
     var departed = false
     func finish(_ outcome: CaptureOutcome) {
       if quick && departed { open?.returnFromDock(expand: false) }
+      departed = false
       completion?(outcome)
     }
     // "Save now" goes around the open draft, which stays unchanged.
@@ -628,6 +630,8 @@ extension AppDelegate {
             return
           }
           CaptureSound.play()
+          // "Save now" saves on delivery: the text is read meanwhile, so that the save does not block the app.
+          let whenRead = quick && policy?.includeImageText == true ? self.quickSave(afterTextOf: file) : nil
           // After the screenshot, context is awaited for at most 1 s, then it continues without it.
           let deliver = { (files: CaptureContextFiles?) in
             self.capturing = false
@@ -640,8 +644,10 @@ extension AppDelegate {
                 }
             // Only elements visible in the screenshot stay in the context (for a region, only from the selected part).
             let attached =
-              CaptureContextFiles.combining(files, mac: mac, text: policy?.includeImageText == true).map {
-                (try? $0.restrictingElements(to: geometry).attaching(geometry).write(besides: file)) != nil
+              CaptureContextFiles.combining(files, mac: mac, text: policy?.includeImageText == true).map { files in
+                bestEffort("capture context write") {
+                  try files.restrictingElements(to: geometry).attaching(geometry).write(besides: file)
+                }
               } ?? false
             if attached, geometry != nil, ElementDebug.enabled {
               DispatchQueue.global(qos: .utility).async {
@@ -664,24 +670,22 @@ extension AppDelegate {
               if !active.childEditorOpen { active.returnFromDock(expand: true) }
             } else {
               restoreWindows()
-              guard
-                self.deliverCapture(
+              let save = {
+                let delivered = self.deliverCapture(
                   file.lastPathComponent, draft: draft, root: root, attached: attached, request: request, quick: quick
                 ).delivered
-              else {
-                finish(.failed)
-                return
+                finish(delivered ? .captured : .failed)
               }
+              guard let whenRead else { return save() }
+              // Another capture may hide the note window again before the save, so it returns now.
+              if departed { open?.returnFromDock(expand: false) }
+              departed = false
+              whenRead(save)
+              return
             }
             finish(.captured)
           }
-          let proceed = { if let context { context.wait(upTo: 1, deliver) } else { deliver(nil) } }
-          // "Save now" saves on delivery: the text is read before it, so that the save does not block the app.
-          if quick, policy?.includeImageText == true {
-            ImageText.shared.prepare([file], limit: 5, then: proceed)
-          } else {
-            proceed()
-          }
+          if let context { context.wait(upTo: 1, deliver) } else { deliver(nil) }
         }
       }
       process.terminationHandler = { p in handle(p.terminationStatus) }

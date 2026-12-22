@@ -67,7 +67,7 @@ func browserCaptureWindow() -> BrowserWindow? {
   }
   return target.map { BrowserWindow(pid: app.processIdentifier, target: $0) }
 }
-private func windowNumber(_ window: [String: Any], _ key: CFString) -> Int? {
+func windowNumber(_ window: [String: Any], _ key: CFString) -> Int? {
   (window[key as String] as? NSNumber)?.intValue
 }
 /// Displays in window coordinates (origin at the top left of the main display).
@@ -78,20 +78,26 @@ func displayBounds() -> [CGRect] {
   guard CGGetActiveDisplayList(count, &ids, &count) == .success else { return [] }
   return ids.prefix(Int(count)).map { CGDisplayBounds($0) }
 }
+func windowBounds(_ window: [String: Any]) -> CGRect? {
+  (window[kCGWindowBounds as String] as? NSDictionary).flatMap {
+    CGRect(dictionaryRepresentation: $0 as CFDictionary)
+  }
+}
+/// Windows worth describing, front to back: helper windows of apps are smaller.
+func largeWindows(_ windows: [[String: Any]]) -> [(window: [String: Any], rect: CGRect)] {
+  windows.compactMap { window in
+    windowBounds(window).flatMap { $0.width >= 100 && $0.height >= 100 ? (window, $0) : nil }
+  }
+}
 /// The process's topmost regular window (layer 0) in points with the origin at the top left.
 func captureTarget(windows: [[String: Any]], pid: pid_t, screens: [CGRect] = displayBounds()) -> [String: Any]? {
   let own = windows.filter { windowNumber($0, kCGWindowLayer) == 0 && windowNumber($0, kCGWindowOwnerPID) == Int(pid) }
-  func bounds(_ window: [String: Any]) -> CGRect? {
-    (window[kCGWindowBounds as String] as? NSDictionary).flatMap {
-      CGRect(dictionaryRepresentation: $0 as CFDictionary)
-    }
-  }
-  for window in own {
-    guard var rect = bounds(window), rect.width >= 100, rect.height >= 100 else { continue }
+  for (window, bounds) in largeWindows(own) {
+    var rect = bounds
     // Full screen: Chrome splits the window into strips that cover the display (the strip below the camera notch may be missing at the top); its window (chrome.windows, window.screenY) is the largest strip with content.
     // The content strip lies below the top strip and adjoins it; so two separate windows (a front one and a maximized one behind it) are not confused.
     if let screen = screens.first(where: { $0.contains(CGPoint(x: rect.midX, y: rect.midY)) }) {
-      let parts = own.compactMap(bounds).filter { screen.insetBy(dx: -1, dy: -1).contains($0) }
+      let parts = own.compactMap(windowBounds).filter { screen.insetBy(dx: -1, dy: -1).contains($0) }
       let union = parts.reduce(CGRect.null) { $0.union($1) }
       if rect.width >= screen.width - 1, parts.count > 1, union.minY - screen.minY <= 64, union.minY >= screen.minY - 1,
         abs(union.maxY - screen.maxY) <= 1, abs(union.width - screen.width) <= 1,
@@ -243,6 +249,14 @@ struct ContextPolicy: Codable, Equatable {
   var includeApp = true, includeImageText = true
   var redactHeaders: [String] = [], redactQueryParams: [String] = []
   init() {}
+  /// Which switch a key of the `mac` part belongs to; a key without one never leaves the draft.
+  func allowsMac(_ key: String) -> Bool {
+    switch key {
+    case "app", "system": includeApp
+    case "text": includeImageText
+    default: false
+    }
+  }
   /// Set when decoding policies of cloud folders: one stored before a Mac part existed must not start uploading it.
   static let cloudKey = CodingUserInfoKey(rawValue: "cloudContextPolicy")!
   // A missing or damaged field gets the default, so the whole folder list does not fail.

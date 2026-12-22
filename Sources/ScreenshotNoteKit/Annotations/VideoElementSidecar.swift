@@ -132,23 +132,39 @@ struct VideoElementSidecar {
     return n == 0 ? nil : n - 1
   }
   /// State of the key after frame `index`.
-  private func state(_ key: String, after index: Int) -> CGRect? {
-    guard let changes = history[key] else { return nil }
+  private func state(_ changes: [(frame: Int, rect: CGRect?)], after index: Int) -> CGRect? {
     let n = count(changes) { $0.frame <= index }
     return n == 0 ? nil : changes[n - 1].rect
   }
   /// Rect of the key at video time `ms` (video pixels, origin top left), nil while hidden. ADR 0007, point 5.
   func rect(_ key: String, at ms: Double) -> CGRect? { frame(at: ms).flatMap { rect(key, at: ms, frame: $0) } }
   private func rect(_ key: String, at ms: Double, frame i: Int) -> CGRect? {
-    guard let from = state(key, after: i) else { return nil }
+    history[key].flatMap { rect($0, at: ms, frame: i) }
+  }
+  private func rect(_ changes: [(frame: Int, rect: CGRect?)], at ms: Double, frame i: Int) -> CGRect? {
+    guard let from = state(changes, after: i) else { return nil }
     let j = i + 1
-    guard j < times.count, segments[j] == segments[i], let to = state(key, after: j),
+    guard j < times.count, segments[j] == segments[i], let to = state(changes, after: j),
       times[j] - times[i] <= 2 * intervalMs
     else { return from }
     let a = CGFloat((ms - Double(times[i])) / Double(times[j] - times[i]))
     return CGRect(
       x: from.minX + a * (to.minX - from.minX), y: from.minY + a * (to.minY - from.minY),
       width: from.width + a * (to.width - from.width), height: from.height + a * (to.height - from.height))
+  }
+  /// For each time the visible elements that `keep` takes, by its index. Goes through every element only once.
+  func rects(at times: [Double], where keep: (Int, String, CGRect) -> Bool) -> [[(key: String, rect: CGRect)]] {
+    let frames = times.map { frame(at: $0) }
+    var result = times.map { _ in [(key: String, rect: CGRect)]() }
+    for key in keys {
+      let changes = history[key]!
+      for (index, ms) in times.enumerated() {
+        if let frame = frames[index], let rect = rect(changes, at: ms, frame: frame), keep(index, key, rect) {
+          result[index].append((key, rect))
+        }
+      }
+    }
+    return result
   }
   /// Time of the first frame after which the key is visible (seek target on the web).
   func firstVisible(_ key: String) -> Int? {

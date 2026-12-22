@@ -109,6 +109,11 @@ final class AnnotationEditor: ModalDialog {
   var isVideo = false
   var videoPlayer: VideoAnnotationPlayer?
   private var underView: VideoLayerView?
+  /// Clicks of the recording; nil = the video has none and no switch.
+  var clicks: [VideoAnnotations.Click]?
+  var showsClicks = false
+  private var initialShowsClicks = false
+  private var ringsView: VideoLayerView?
   var saving = false
   let saveProgress = NSProgressIndicator()
   let colors = ModalColorWell()
@@ -154,7 +159,11 @@ final class AnnotationEditor: ModalDialog {
     // Annotations of a reopened session: they stay under the new ones.
     var under: VideoLayerFiles?
     if isVideo {
-      do { under = try VideoLayerFiles.under(url) } catch {
+      do {
+        under = try VideoLayerFiles.under(url)
+        clicks = try videoClicks(url)
+        showsClicks = try shownVideoClicks(url) != nil
+      } catch {
         showError(L("annotations.unableLoadEditableAnnotations") + error.localizedDescription)
         return false
       }
@@ -279,20 +288,44 @@ final class AnnotationEditor: ModalDialog {
       player.onTime = { [weak self] ms in
         self?.canvas.videoTime = ms
         self?.underView?.time = ms
+        self?.ringsView?.time = ms
       }
       videoPlayer = player
       canvas.drawsImage = false
       window.contentView!.addSubview(player.view, positioned: .below, relativeTo: canvas)
       if let under {
-        let view = VideoLayerView(VideoLayer(under, poster: url))
+        var layer = VideoLayer(under, poster: url)
+        layer.rings = nil
+        let view = VideoLayerView(layer)
         window.contentView!.addSubview(view, positioned: .below, relativeTo: canvas)
         underView = view
+      }
+      var layer = VideoLayer(overlay: nil)
+      layer.rings = clicks.flatMap {
+        VideoClickRings(VideoAnnotations(video: info.video, annotations: [], clicks: $0))
+      }
+      // The width left for the timeline.
+      var free = w - 420
+      if layer.rings != nil {
+        let view = VideoLayerView(layer)
+        view.setAccessibilityElement(false)
+        view.isHidden = !showsClicks
+        window.contentView!.addSubview(view, positioned: .above, relativeTo: canvas)
+        ringsView = view
+        let button = NSButton(
+          checkboxWithTitle: L("annotations.video.showClicks"), target: self, action: #selector(toggleClicks(_:)))
+        button.state = showsClicks ? .on : .off
+        let width = ceil(button.fittingSize.width)
+        button.frame = NSRect(x: w - 232 - width, y: 25, width: width, height: 20)
+        button.autoresizingMask = [.minXMargin]
+        window.contentView!.addSubview(button)
+        free -= width + 4
       }
       canvas.layoutChanged = { [weak self] in self?.layoutPlayer() }
       layoutPlayer()
       player.playButton.frame = NSRect(x: 132, y: 18, width: 36, height: 34)
       window.contentView!.addSubview(player.playButton)
-      player.timeline.frame = NSRect(x: 178, y: 24, width: max(40, w - 420), height: 22)
+      player.timeline.frame = NSRect(x: 178, y: 24, width: max(40, free), height: 22)
       player.timeline.autoresizingMask = [.width]
       window.contentView!.addSubview(player.timeline)
       saveProgress.style = .spinning
@@ -349,6 +382,11 @@ final class AnnotationEditor: ModalDialog {
     guard let player = videoPlayer, let content = window?.contentView else { return }
     player.view.frame = canvas.convert(canvas.imageRect, to: content)
     underView?.frame = player.view.frame
+    ringsView?.frame = player.view.frame
+  }
+  @objc private func toggleClicks(_ sender: NSButton) {
+    showsClicks = sender.state == .on
+    ringsView?.isHidden = !showsClicks
   }
   func encodedMarks() throws -> Data {
     let encoder = JSONEncoder()
@@ -358,8 +396,10 @@ final class AnnotationEditor: ModalDialog {
   func recordInitialState() {
     initialMarks = try? encodedMarks()
     initialCrop = canvas.viewport
+    initialShowsClicks = showsClicks
   }
-  var hasUnsavedChanges: Bool {
+  var hasUnsavedChanges: Bool { showsClicks != initialShowsClicks || hasChangedDrawing }
+  private var hasChangedDrawing: Bool {
     interrupted || initialMarks != (try? encodedMarks()) || initialCrop != canvas.viewport
   }
   func requestedCloseChoice(confirm: () -> AnnotationCloseChoice) -> AnnotationCloseChoice {
@@ -383,6 +423,18 @@ final class AnnotationEditor: ModalDialog {
       throw NSError(
         domain: "ScreenshotNote", code: 6, userInfo: [NSLocalizedDescriptionKey: L("annotations.notSaveAnnotations")])
     }
+    let switched = showsClicks != initialShowsClicks
+    if switched { try switchVideoClicks(showsClicks ? clicks : nil, poster: url) }
+    // The rings are neither in the poster nor in the key frames.
+    guard hasChangedDrawing else { return }
+    do { try saveDrawing(data, to: url) } catch {
+      if switched {
+        bestEffort("clicks rollback") { try switchVideoClicks(initialShowsClicks ? clicks : nil, poster: url) }
+      }
+      throw error
+    }
+  }
+  private func saveDrawing(_ data: Data, to url: URL) throws {
     let side = try JSONEncoder().encode(AnnotationDocument(base: baseData, marks: canvas.marks, crop: canvas.viewport))
     let old = try Data(contentsOf: url)
     let oldSide = try? Data(contentsOf: annotationSidecar(url))
@@ -393,8 +445,7 @@ final class AnnotationEditor: ModalDialog {
       let layer = VideoLayer(
         overlay: try canvas.overlay(size: CGSize(width: info.width, height: info.height)),
         bound: canvas.videoBoundMarks())
-      let annotations = canvas.videoAnnotations(
-        .init(width: info.width, height: info.height, durationMs: info.durationMs))
+      let annotations = canvas.videoAnnotations(info.video)
       prepared = try whileSaving {
         try prepareVideoAnnotations(poster: url, annotations: annotations, layer: layer)
       }

@@ -208,12 +208,16 @@ extension CloudLibrary {
     defer { try? fm.removeItem(at: work) }
     // The page context went through the policy of its cloud folder when the job was made; the export adds no other limit.
     // The switches of the Mac parts apply again; a folder with the context off, also one without a policy, has them off.
+    // So do the ones behind the names of clicked elements, on the steps only: the element positions stay whole.
     var policy = ContextPolicy()
     policy.includeBodies = true
+    var names = ContextPolicy()
     if let folder = job.manifest.folder_id {
       let current = CloudContextPolicies.policy(folder)
       policy.includeApp = current.enabled && current.includeApp
       policy.includeImageText = current.enabled && current.includeImageText
+      policy.includeSteps = current.enabled && current.includeSteps
+      names.includeElementText = current.enabled && current.includeTargetNames
     }
     let topic = Topic(
       id: "", name: "", detail: "", folder: "", combined: false, combinedFile: "", contextPolicy: policy)
@@ -237,7 +241,14 @@ extension CloudLibrary {
         }
         let target = contextSidecars(poster)[side.kind == "har" ? 1 : 0]
         guard !fm.fileExists(atPath: target.path) else { continue }
-        try fm.copyItem(at: file, to: target)
+        if side.kind == "har" {
+          try fm.copyItem(at: file, to: target)
+        } else {
+          guard let context = outgoingContext(try Data(contentsOf: file), policy: names, text: { $0 }) else { continue }
+          guard fm.createFile(atPath: target.path, contents: context, attributes: [.posixPermissions: 0o600]) else {
+            throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: target.path])
+          }
+        }
         draft.contexts = (draft.contexts ?? [:]).merging([name: name + ".context.json"]) { $1 }
       }
     }

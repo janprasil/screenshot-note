@@ -125,7 +125,7 @@ extension CloudLibrary {
       } != false
   }
   private func burnsLayer(_ poster: URL, _ web: CloudVideoLimits) -> Bool {
-    !web.chunked && videoLayer(poster).all.contains { fm.fileExists(atPath: $0.path) }
+    !web.chunked && hasDrawnAnnotations(videoLayer(poster))
   }
 
   // MARK: Results
@@ -300,7 +300,9 @@ extension CloudLibrary {
     let source = videoSidecars(poster)[0]
     let output = queue.appendingPathComponent(".encoding.mp4")
     let paused = encodingPaused
-    let layer = burn ? try VideoLayer(poster: poster) : nil
+    var layer = burn ? try VideoLayer(poster: poster) : nil
+    // Only annotations go into the video, never the rings.
+    layer?.rings = nil
     defer { try? fm.removeItem(at: output) }
     try await Task.detached(priority: .background) {
       try await encodeCloudVideo(source, layer: layer, to: output, paused: paused)
@@ -527,8 +529,9 @@ extension CloudLibrary {
       }
       if let elements { try add("elements", elements) }
       guard web.chunked, let files = try VideoLayerFiles.read(poster: poster) else { return result }
-      let layer = try files.outgoing(poster, pageData: pageData, names: names, track: elements != nil).scaled(
+      var layer = try files.outgoing(poster, pageData: pageData, names: names, track: elements != nil).scaled(
         to: (video.width, video.height), track: elements.flatMap { try? VideoElementSidecar(data: $0) })
+      if !web.clicks { layer = layer.withoutClicks }
       if let overlay = layer.overlay { try add("overlay", overlay) }
       if let annotations = try layer.annotations?.data() { try add("annotations", annotations) }
       return result

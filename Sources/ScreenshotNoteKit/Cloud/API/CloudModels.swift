@@ -48,12 +48,19 @@ struct CloudVideoLimits: Equatable {
   /// Other keys of the object may hold anything.
   private struct FlexibleNumber: Decodable {
     var value: Int?
-    init(from decoder: Decoder) throws { value = try? decoder.singleValueContainer().decode(Int.self) }
+    var flag: Bool?
+    init(from decoder: Decoder) throws {
+      let container = try decoder.singleValueContainer()
+      value = try? container.decode(Int.self)
+      flag = try? container.decode(Bool.self)
+    }
   }
   var maxBytes: Int, partBytes: Int, maxDurationMs: Int, maxSide: Int, maxFrames: Int
   var elementsMaxBytes: Int, elementsMaxFrames: Int
   /// The web takes the video in parts, the annotation layer and a thinned sidecar; false = one PUT.
   var chunked = true
+  /// The web takes `clicks` in the annotation layer (ADR 0010); an older one refuses the whole file.
+  var clicks = false
 
   /// A web before ADR 0009.
   static let old = CloudVideoLimits(
@@ -81,7 +88,7 @@ extension CloudVideoLimits {
     else { return nil }
     self.init(
       maxBytes: bytes, partBytes: part, maxDurationMs: duration, maxSide: side, maxFrames: frames,
-      elementsMaxBytes: elementBytes, elementsMaxFrames: elementFrames)
+      elementsMaxBytes: elementBytes, elementsMaxFrames: elementFrames, clicks: values["clicks"]?.flag == true)
   }
 }
 

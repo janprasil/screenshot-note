@@ -147,7 +147,8 @@ extension CloudFolders {
         }.value
         guard
           try await placeOriginal(
-            poster, Array(videoSidecars(poster).prefix(2) + videoSidecars(outgoing).dropFirst(2)), at: targets,
+            poster,
+            videoSidecars(poster).prefix(2) + videoSidecars(outgoing)[2..<5] + [videoClicksFile(poster)], at: targets,
             downloaded: found.files[keys[0]],
             staging: assets.appendingPathComponent(".\(directory.lastPathComponent)-\(image.index)", isDirectory: true))
         else {
@@ -189,7 +190,7 @@ extension CloudFolders {
       return try await Task.detached {
         var changed: [(source: URL, target: URL)] = []
         var versions: [[URL]] = []
-        for n in 2..<targets.count where !fm.contentsEqual(atPath: sources[n].path, andPath: targets[n].path) {
+        for n in 2..<5 where !fm.contentsEqual(atPath: sources[n].path, andPath: targets[n].path) {
           let isLayer = n > 2
           let expected = fm.fileExists(atPath: sources[n].path)
           guard fm.fileExists(atPath: targets[n].path) else {
@@ -224,6 +225,8 @@ extension CloudFolders {
             try fm.moveItem(at: copy, to: target)
           }
         }
+        // The clicks stay on this Mac whatever the folder policy.
+        try copyVideoClicks(sources[5], to: targets[5])
         return true
       }.value
     }
@@ -303,8 +306,8 @@ extension CloudFolders {
         let info = try? JSONDecoder().decode(VideoInfo.self, from: json)
       {
         if fileHash(video[0]) != sessionFingerprint(mp4) {
-          // A layer left by a deleted original does not belong to the video from the web.
-          for file in assetVideoLayer(assets, name).all
+          // A layer or clicks left by a deleted original do not belong to the video from the web.
+          for file in assetVideoLayer(assets, name).all + [assetClicksFile(assets, name)]
           where fm.fileExists(atPath: file.path) && previous[prefix + file.lastPathComponent] == nil {
             try recycle(file)
           }

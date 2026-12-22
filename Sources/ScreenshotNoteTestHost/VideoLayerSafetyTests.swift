@@ -51,6 +51,11 @@ import AppKit
     }
     return poster
   }
+  func addClicks(_ poster: URL) throws {
+    try writeVideoClicks(
+      [.init(t: 1, x: 2, y: 3, button: .left)], .init(width: 640, height: 400, durationMs: small.durationMs),
+      poster: poster)
+  }
   func addKey(_ file: URL) throws {
     var object = json(try Data(contentsOf: file))
     object["reviewed"] = true
@@ -218,13 +223,13 @@ import AppKit
 
   // The same MP4 already lies in the folder, its layer does not: the layer is placed too.
   let placed = web.target.appendingPathComponent("assets")
-  try item(web.shots, "b.png", tint: 0.7, annotated: true)
+  try addClicks(item(web.shots, "b.png", tint: 0.7, annotated: true))
   web.gate.paused = true
   let other = try await web.save(["b.png"], "Layer")
   await web.store.refresh(web.c)
   let record = SessionIndex.shared.cloud(UUID(uuidString: other)!, base: try Topics.checkedDestination(web.target.path))
   let layer = Array(assetVideoFiles(placed, record?.images[0] ?? "")[3...])
-  expect(layer.allSatisfy { fm.fileExists(atPath: $0.path) }, "the layer is placed with its video")
+  expect(layer.allSatisfy { fm.fileExists(atPath: $0.path) }, "the layer and the clicks are placed with their video")
   if let (directory, _) = web.library.videoJobs().first(where: { $0.1.sessionID.uuidString.lowercased() == other }) {
     try web.library.updateVideoJob(directory) { $0.originals = .keep }
     for file in layer { try? fm.removeItem(at: file) }
@@ -240,7 +245,7 @@ import AppKit
 
   // Save Locally of a parked item.
   let parkedWeb = try await VideoCloud(root: root.appendingPathComponent("parked"))
-  try item(parkedWeb.shots, "k.png", tint: 0.6, annotated: true)
+  try addClicks(item(parkedWeb.shots, "k.png", tint: 0.6, annotated: true))
   let kept = videoLayer(parkedWeb.shots.appendingPathComponent("k.png")).all.map(data)
   let trashedID = try await parkedWeb.save(["k.png"], "Kept")
   parkedWeb.trashed = [trashedID]
@@ -258,6 +263,7 @@ import AppKit
   expect(
     videoLayerExtensions.map { content("." + $0) } == kept.map { [$0] } && !kept.contains(nil),
     "its layer: \(saves.map(\.lastPathComponent))")
+  expect(content(".clicks.json").count == 1, "its recorded clicks")
   expect(
     content(".md").compactMap { $0.map { String(decoding: $0, as: UTF8.self) } }.contains {
       $0.contains(".video-annotations.json>)")

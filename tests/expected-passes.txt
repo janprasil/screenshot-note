@@ -312,3 +312,14 @@ PASS: page context or element texts turned off after saving reduce the positions
 PASS: a web that refuses the reduced positions or annotations gets them in the picture, also after an error in between; whole ones are not touched
 PASS: reduced positions move exactly like the whole ones, before and after the rescale to the cloud version
 PASS: a local folder without page elements keeps bound annotations moving in the player, the export and the editor, without page data; one without element texts keeps the selector; removed context makes them static
+PASS: clicks are recorded in video pixels and time for a region and a display; those outside the area or the video are dropped
+PASS: steps have the active apps without this one and the clicked elements, looked up in the background without waiting
+PASS: a clicked element comes from the track at its time or from Accessibility; only controls have a name, never a field, a window title or typed text
+PASS: rings have the contract's place, size, opacity and color over time, for both buttons
+PASS: clicks in the annotations JSON follow the contract's limits, scale with the video and wait for the web's capability
+PASS: steps follow their folder switch on every way out, names of elements the one of element texts; a stored cloud policy has them off
+PASS: the context callout of a video lists its first 10 steps as inline code and survives reopening
+PASS: a new recording has its rings on, only in the layer; export with annotations differs only while a ring is visible
+PASS: the rings are switched per video without touching the video, poster, key frames or annotations, and never lost
+PASS: a layer with only clicks is saved, reopened, switched off and on in a session, with and without context, and recovered after a crash
+PASS: clicks reach only a web that announces them, the switch never sends the video again, and steps switched off after queueing stay here

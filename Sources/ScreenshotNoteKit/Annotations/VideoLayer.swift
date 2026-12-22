@@ -62,17 +62,26 @@ struct VideoAnnotations: Codable, Equatable {
       self.element = nil
     }
   }
-  static let bytes = 2 << 20, items = 500, textBytes = 100_000, numbers = 1...9999
+  /// Position in pixels of `video`, origin top left.
+  struct Click: Codable, Equatable {
+    enum Button: String, Codable { case left, right }
+    var t: Int, x: Int, y: Int
+    var button: Button
+  }
+  static let bytes = 2 << 20, items = 500, clicks = 2_000, textBytes = 100_000, numbers = 1...9999
   /// Most intervals of one annotation.
   static let spans = 200
   var format = "screenshot-note-video-annotations"
   var version = 1
   var video: Video
   var annotations: [Item]
+  /// Rings that are shown (ADR 0010); nil = none or switched off, never empty.
+  var clicks: [Click]?
 
   /// A number out of the limits or used twice is left out; it stays with the first annotation.
-  init(video: Video, annotations: [Item]) {
+  init(video: Video, annotations: [Item], clicks: [Click]? = nil) {
     self.video = video
+    self.clicks = clicks
     var used = Set<Int>()
     self.annotations = annotations.map { item in
       var item = item
@@ -119,6 +128,14 @@ struct VideoAnnotations: Codable, Equatable {
         try require(span.count == 2 && span[0] > last && span[1] > span[0] && span[1] <= video.durationMs, "visible")
         last = span[1]
       }
+    }
+    if let clicks {
+      try require((1...Self.clicks).contains(clicks.count), "click count")
+      try require(
+        clicks.allSatisfy {
+          (0...video.durationMs).contains($0.t) && (0..<video.width).contains($0.x)
+            && (0..<video.height).contains($0.y)
+        } && zip(clicks, clicks.dropFirst()).allSatisfy { $0.t <= $1.t }, "clicks")
     }
   }
   /// Texts are cut to their limit, and shorter still until the file fits. Throws when it does not fit even without them
@@ -307,6 +324,12 @@ struct VideoLayerFiles: Equatable {
       if let key = item.element?.key, let track { item.visible = track.visible(key) }
       return item
     }
+    result.annotations?.clicks = annotations.clicks?.map {
+      var click = $0
+      click.x = scaledEdges($0.x, 1, source.width, target.width)[0]
+      click.y = scaledEdges($0.y, 1, source.height, target.height)[0]
+      return click
+    }
     return result
   }
   /// Writes the layer; a part that it does not have is deleted.
@@ -383,12 +406,13 @@ extension VideoBoundMarks {
   }
 }
 
-/// What is drawn over a clean video: the picture and above it the annotations bound to elements.
+/// What is drawn over a clean video: the picture, above it the annotations bound to elements and the rings of clicks.
 struct VideoLayer {
   var overlay: CGImage?
   var bound: VideoBoundMarks?
   /// For VoiceOver.
   var annotations: VideoAnnotations?
+  var rings: VideoClickRings?
 
   init(overlay: CGImage?, bound: VideoBoundMarks? = nil, annotations: VideoAnnotations? = nil) {
     self.annotations = annotations
@@ -399,6 +423,7 @@ struct VideoLayer {
   init(_ files: VideoLayerFiles, poster: URL) {
     overlay = files.overlay.flatMap(NSBitmapImageRep.init(data:))?.cgImage
     annotations = files.annotations
+    rings = files.annotations.flatMap(VideoClickRings.init)
     bound = files.annotations.flatMap {
       VideoBoundMarks($0, track: VideoElementSidecar.load(poster: poster), poster: poster)
     }
@@ -409,11 +434,12 @@ struct VideoLayer {
     self.init(files, poster: poster)
   }
   /// The MP4 next to the layer does not have what the player shows.
-  var hasAnnotations: Bool { overlay != nil || annotations?.annotations.isEmpty == false }
+  var hasAnnotations: Bool { rings != nil || overlay != nil || annotations?.annotations.isEmpty == false }
   /// Safe off the main thread.
   func draw(in context: CGContext, size: CGSize, at ms: Double) {
     if let overlay { context.draw(overlay, in: CGRect(origin: .zero, size: size)) }
     bound?.draw(in: context, size: size, at: ms)
+    rings?.draw(in: context, size: size, at: ms)
   }
   /// Draws into a decoded BGRA frame.
   func draw(into pixels: CVPixelBuffer, at ms: Double) throws {
@@ -436,17 +462,19 @@ final class VideoLayerView: NSView {
   /// Redrawn with every change of time; the picture under it is not.
   private final class Bound: NSView {
     var marks: VideoBoundMarks?
+    var rings: VideoClickRings?
     var time = 0.0 { didSet { needsDisplay = true } }
     override func draw(_ dirtyRect: NSRect) {
       guard let context = NSGraphicsContext.current?.cgContext else { return }
       marks?.draw(in: context, size: bounds.size, at: time)
+      rings?.draw(in: context, size: bounds.size, at: time)
     }
   }
   private let bound = Bound()
   private let annotations: VideoAnnotations?
   var time: Double {
     get { bound.time }
-    set { if bound.marks != nil { bound.time = newValue } }
+    set { if bound.marks != nil || bound.rings != nil { bound.time = newValue } }
   }
   init(_ layer: VideoLayer) {
     annotations = layer.annotations
@@ -458,6 +486,7 @@ final class VideoLayerView: NSView {
     picture.imageScaling = .scaleAxesIndependently
     picture.image = layer.overlay.map { NSImage(cgImage: $0, size: .zero) }
     bound.marks = layer.bound
+    bound.rings = layer.rings
     for view in [picture, bound] {
       view.frame = bounds
       view.autoresizingMask = [.width, .height]

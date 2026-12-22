@@ -4,7 +4,7 @@ import Foundation
 // the caption go there again, the video does not.
 extension CloudLibrary {
   /// Positions among the first `count` images whose video annotations changed. An old web has them burned into the
-  /// video, so there a change is refused and the draft stays.
+  /// video, so there a change is refused and the draft stays. Rings never go there; their switch alone is left out.
   func changedVideoLayers(_ draft: Draft, root: URL, count: Int) throws -> [Int] {
     let images = draft.images.prefix(count)
     guard webVideo?.chunked == false else {
@@ -45,9 +45,8 @@ extension CloudLibrary {
       let layer = try VideoLayerFiles.read(poster: poster)?.outgoing(poster, policy: policy, track: elements != nil)
       try copyVideo(poster, elements: elements, layer: layer ?? VideoLayerFiles(), to: target, upload: true)
       let origin = URL(fileURLWithPath: draft.imageOrigins[draft.images[position]]!)
-      edits[position + 1] = assetVideoLayer(origin.deletingLastPathComponent(), origin.lastPathComponent).all.contains {
-        fm.fileExists(atPath: $0.path)
-      }
+      edits[position + 1] = hasDrawnAnnotations(
+        assetVideoLayer(origin.deletingLastPathComponent(), origin.lastPathComponent))
       for (directory, job) in older {
         guard let waiting = index(job, position) else { continue }
         if let edit = job.layerEdits?[waiting] { edits[position + 1] = edit }
@@ -111,6 +110,9 @@ func saveVideoLayers(_ positions: [Int], of draft: Draft, root: URL, sessionID: 
     if draft.removedContexts?.contains(origin.lastPathComponent) == true, fm.fileExists(atPath: targets[2].path) {
       try fm.removeItem(at: targets[2])
     }
+    // A downloaded video whose rings were switched off has its clicks only here.
+    try copyVideoClicks(
+      videoClicksFile(poster), to: assetClicksFile(origin.deletingLastPathComponent(), origin.lastPathComponent))
     // The layer last: until it is there the draft still counts as changed.
     try (layer ?? VideoLayerFiles()).write(
       to: assetVideoLayer(origin.deletingLastPathComponent(), origin.lastPathComponent))

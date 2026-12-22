@@ -245,8 +245,8 @@ struct CaptureContextFiles {
 struct ContextPolicy: Codable, Equatable {
   var enabled = true, includeConsole = true, includeNetwork = true, includeElements = true, includeElementText = true,
     includeBodies = false
-  /// Parts from the Mac: the captured app with system info, and the text read from the image.
-  var includeApp = true, includeImageText = true
+  /// Parts from the Mac: the captured app with system info, the text read from the image, and the steps of a recording.
+  var includeApp = true, includeImageText = true, includeSteps = true
   var redactHeaders: [String] = [], redactQueryParams: [String] = []
   init() {}
   /// Which switch a key of the `mac` part belongs to; a key without one never leaves the draft.
@@ -254,9 +254,12 @@ struct ContextPolicy: Codable, Equatable {
     switch key {
     case "app", "system": includeApp
     case "text": includeImageText
+    case "steps": includeSteps
     default: false
     }
   }
+  /// Names of clicked elements are element texts like those of the page.
+  var includeTargetNames: Bool { includeElements && includeElementText }
   /// Set when decoding policies of cloud folders: one stored before a Mac part existed must not start uploading it.
   static let cloudKey = CodingUserInfoKey(rawValue: "cloudContextPolicy")!
   // A missing or damaged field gets the default, so the whole folder list does not fail.
@@ -264,6 +267,7 @@ struct ContextPolicy: Codable, Equatable {
     let addsMac = decoder.userInfo[Self.cloudKey] == nil
     includeApp = addsMac
     includeImageText = addsMac
+    includeSteps = addsMac
     // A shape other than an object (older or newer version) means the default policy.
     guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
     let d = ContextPolicy()
@@ -281,6 +285,7 @@ struct ContextPolicy: Codable, Equatable {
     includeBodies = flag(.includeBodies, d.includeBodies)
     includeApp = flag(.includeApp, addsMac)
     includeImageText = flag(.includeImageText, addsMac)
+    includeSteps = flag(.includeSteps, addsMac)
     redactHeaders = list(.redactHeaders)
     redactQueryParams = list(.redactQueryParams)
   }
@@ -442,16 +447,20 @@ struct ContextSummary {
   var trimmed: String?
   /// App name and version (or what else is known) of a context without a browser; nil with a browser bundle.
   var mac: String?
+  /// First steps of a recording.
+  var steps: [String] = []
   init?(_ data: Data) {
     guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
       object["format"] as? String == "screenshot-note-context"
     else { return nil }
+    steps = Self.steps((object["mac"] as? [String: Any])?["steps"])
     if isMacOnlyContext(object) {
       let part = object["mac"] as? [String: Any]
       let app = part?["app"] as? [String: Any]
       let system = (part?["system"] as? [String: Any])?["macos"] as? String
       let name = [app?["name"], app?["version"]].compactMap { $0 as? String }.joined(separator: " ")
-      mac = name.isEmpty ? system.map { "macOS " + $0 } ?? L("browser.imageText") : name
+      mac =
+        name.isEmpty ? system.map { "macOS " + $0 } ?? L(steps.isEmpty ? "browser.imageText" : "browser.steps") : name
       return
     }
     func int(_ value: Any?) -> Int { max(0, (value as? NSNumber)?.intValue ?? 0) }
@@ -492,6 +501,22 @@ struct ContextSummary {
           LF("browser.elements", int(cut["elements"])))
       }
       trimmed = L("browser.trimmedFitSizeLimit") + (parts.isEmpty ? "" : ": " + parts.joined(separator: ", "))
+    }
+  }
+  private static func steps(_ value: Any?) -> [String] {
+    let items = (value as? [String: Any])?["items"] as? [[String: Any]] ?? []
+    return items.prefix(10).map { item in
+      let seconds = max(0, (item["t"] as? NSNumber)?.intValue ?? 0) / 1000
+      let app = (item["app"] as? String).map { inlineCode($0) }
+      if item["kind"] as? String == "app" {
+        return LF("browser.stepApp", videoDuration(seconds * 1000), app ?? "`?`")
+      }
+      let target = item["target"] as? [String: Any]
+      let words = ["role", "name"].compactMap { (target?[$0] as? String).map { inlineCode($0) } }
+      let right = item["button"] as? String == "right"
+      return
+        ([LF(right ? "browser.stepRightClick" : "browser.stepClick", videoDuration(seconds * 1000))] + words
+        + (app.map { ["(\($0))"] } ?? [])).joined(separator: " ")
     }
   }
   /// Page address with the error counts, or the captured app.
@@ -536,6 +561,7 @@ func contextCallout(_ summary: ContextSummary, base: String, har: Bool, annotati
     lines.append("> - " + LF("browser.moreFailedRequests", summary.failedCount - summary.failed.count))
   }
   lines += summary.messages.map { "> - " + $0 }
+  lines += summary.steps.map { "> - " + $0 }
   if let trimmed = summary.trimmed { lines.append("> - " + trimmed) }
   lines.append("> - " + contextLinks(base, har: har, mac: summary.mac != nil, annotations: annotations))
   return lines.joined(separator: "\n")

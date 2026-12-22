@@ -37,7 +37,7 @@ func writeOutgoingSides(_ poster: URL, pageData: Bool, names: Bool, to target: U
 }
 
 extension CloudLibrary {
-  /// Copies the original with key frames, the outgoing element positions and the annotation layer (nil = as it is next
+  /// Copies the original with key frames, the outgoing element positions, the clicks and the annotation layer (nil = as it is next
   /// to `poster`); on APFS a clone without extra space. `upload`: also what only the upload needs, the cloud version and
   /// the look of the annotations.
   func copyVideo(
@@ -62,6 +62,7 @@ extension CloudLibrary {
         try fm.copyItem(at: source, to: copy)
       }
     }
+    try copyVideoClicks(videoClicksFile(poster), to: videoClicksFile(target))
     if upload {
       for (source, copy) in [
         (videoCloudVersion(poster).deletingLastPathComponent(), videoCloudVersion(target).deletingLastPathComponent()),

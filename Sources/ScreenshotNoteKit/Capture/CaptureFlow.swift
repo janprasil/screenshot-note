@@ -34,6 +34,9 @@ extension AppDelegate {
       VideoElementRecording.start(folder: self?.recordingFolder(request), browser: browser, target: target)
     }
     recording.makesCloudVersion = { [weak self] in self?.recordingFolder(request)?.cloudFolderID != nil }
+    recording.recordsSteps = { [weak self] in
+      self?.recordingFolder(request)?.effectiveContextPolicy?.includeSteps == true
+    }
     bestEffort("recordings folder") { try fm.createDirectory(at: recordingsRoot, withIntermediateDirectories: true) }
     recording.start(
       output: recordingsRoot.appendingPathComponent(UUID().uuidString + ".mp4"),
@@ -128,9 +131,18 @@ extension AppDelegate {
     // Delivery in progress: keeps the extension's session open and blocks another capture meanwhile.
     deliveringRecording = true
     track.finish(recorded, folder: { self.recordingFolder(self.recordingRequest) }) { elements in
-      self.deliveringRecording = false
       recorded.elements = elements
-      self.deliverRecording(.success(recorded))
+      let found = recorded
+      // A long track takes a while to read.
+      DispatchQueue.global(qos: .userInitiated).async {
+        let steps = found.steps.resolved(elements)
+        DispatchQueue.main.async {
+          var recorded = found
+          recorded.steps = steps
+          self.deliveringRecording = false
+          self.deliverRecording(.success(recorded))
+        }
+      }
     }
   }
   /// The poster as the item's image, video, frames and element track next to it, browser context for the whole duration.
@@ -183,7 +195,10 @@ extension AppDelegate {
     let browser = recordingBrowser
     recordingBrowser = nil
     let context = PendingCaptureContext.start(topic: folder, windowMs: window, target: { browser })
-    let mac = folder?.effectiveContextPolicy?.includeApp == true ? recordingMac : [:]
+    let policy = folder?.effectiveContextPolicy
+    let app = policy?.includeApp == true ? recordingMac : [:]
+    var mac = app
+    if let policy, policy.includeSteps { mac["steps"] = macSteps(recorded.steps, names: policy.includeTargetNames) }
     recordingMac = [:]
     deliveringRecording = true
     let deliver = { (files: CaptureContextFiles?) in
@@ -212,7 +227,11 @@ extension AppDelegate {
         // The context was collected under the rules of `folder`; another target (discarded draft, changed folder) does not get it.
         let attached =
           draft.topic?.id == folder?.id
-          ? CaptureContextFiles.combining(files, mac: mac, text: false).map { files in
+          ? CaptureContextFiles.combining(files, mac: mac, text: false).flatMap {
+            // A full browser bundle is worth more than the steps.
+            $0.context.count <= maxContextBytes
+              ? $0 : CaptureContextFiles.combining(files, mac: app, text: false)
+          }.map { files in
             bestEffort("recording context write") { try files.write(besides: poster) }
           } ?? false : false
         // The element sidecar too: it was made under the policy of `folder`; another target does not take it along.
@@ -305,6 +324,7 @@ extension AppDelegate {
             for (source, target) in zip([poster] + videoSidecars(poster).prefix(2), [image] + videoSidecars(image)) {
               try fm.copyItem(at: source, to: target)
             }
+            try copyVideoClicks(videoClicksFile(poster), to: videoClicksFile(image))
           } else if var recorded = recordingFromFile(video) {
             recorded.video = root.appendingPathComponent("recording.mp4")
             try fm.copyItem(at: video, to: recorded.video)

@@ -503,7 +503,7 @@ private func textLines(_ context: [String: Any]) -> [String]? {
   print("PASS: Mac parts switched off after queueing are left out, the browser part and the HAR still go")
 
   // Saved locally from the queue: the text of the job belongs to its images and is not read again.
-  func parked(_ policy: ContextPolicy?) throws -> [String: Any]? {
+  func parked(_ policy: ContextPolicy?, steps: Bool = false) throws -> [String: Any]? {
     let library = sending("parked-" + UUID().uuidString)
     let id = try queued(library, "h.png", ContextPolicy())
     let (directory, job) = library.jobs().first { $0.1.sessionID.uuidString.lowercased() == id }!
@@ -511,6 +511,11 @@ private func textLines(_ context: [String: Any]) -> [String]? {
     var context = json(try Data(contentsOf: file))
     var mac = context["mac"] as? [String: Any] ?? [:]
     mac["text"] = ["lines": [["text": "Text of the job", "rect": [1, 1, 1, 1]]]]
+    if steps {
+      let button = ClickTarget(role: "button", name: "Clicked")
+      mac["steps"] = macSteps(
+        [RecordedStep(t: 1, app: "A", click: .init(t: 1, x: 1, y: 1, button: .left), target: button)], names: true)
+    }
     context["mac"] = mac
     try JSONSerialization.data(withJSONObject: context).write(to: file)
     if let policy {
@@ -535,6 +540,20 @@ private func textLines(_ context: [String: Any]) -> [String]? {
     "parked upload lost its text: \(whole ?? [:])")
   try check(parts(try parked(noApp)) == ["text"], "parked upload saved with the app switched off")
   try check(parts(try parked(noText)) == ["app", "system"], "parked upload saved with the text switched off")
+  func targets(_ context: [String: Any]?) -> [[String: String]] {
+    let steps = (context?["mac"] as? [String: Any])?["steps"] as? [String: Any]
+    return (steps?["items"] as? [[String: Any]] ?? []).compactMap { $0["target"] as? [String: String] }
+  }
+  try check(
+    targets(try parked(ContextPolicy(), steps: true)) == [["role": "button", "name": "Clicked"]], "parked steps")
+  for off in [\ContextPolicy.includeElements, \.includeElementText] {
+    var policy = ContextPolicy()
+    policy[keyPath: off] = false
+    let context = try parked(policy, steps: true)
+    try check(
+      targets(context) == [["role": "button"]] && textLines(context ?? [:]) == ["Text of the job"],
+      "parked upload saved with names of clicked elements: \(targets(context))")
+  }
   var disabled = ContextPolicy()
   disabled.enabled = false
   for policy in [disabled, nil] {

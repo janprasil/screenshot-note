@@ -71,6 +71,7 @@
 "annotations.video.notAddAnnotationsVideo" = "Could not add the annotations to the video.";
 "annotations.video.playPauseVideo" = "Play or pause the video";
 "annotations.video.saveInterrupted" = "Saving the annotations of the video in item %d was interrupted. Open its annotations and save them again.";
+"annotations.video.showClicks" = "Show clicks";
 "annotations.video.stopExportInfo" = "The unfinished video will not be saved.";
 "annotations.video.stopExportQuestion" = "Stop the export?";
 "annotations.video.tooManyAnnotations" = "A video can have at most %d annotations. Remove some of them and save again.";
@@ -142,6 +143,10 @@
 "browser.moreFailedRequests" = "… more failed requests: %ld";
 "browser.noErrors" = "no errors";
 "browser.notSaveBrowserContext" = "Could not save the browser context.";
+"browser.steps" = "Steps";
+"browser.stepApp" = "%1$@ App %2$@";
+"browser.stepClick" = "%@ Click";
+"browser.stepRightClick" = "%@ Right click";
 "browser.trimmedFitSizeLimit" = "Trimmed to fit the size limit";
 "browser.videoAnnotations" = "Video annotations";
 "browser.withoutBodies" = "without bodies";
@@ -527,7 +532,7 @@
 "common.deleteAll" = "Delete all";
 "common.discard" = "Discard";
 "common.done" = "Done";
-"common.eachChromeScreenshotUploads" = "Each screenshot uploads, as configured, the captured app with its window title, information about this Mac and the text recognized in the image. A Chrome screenshot adds the page address and title, the console, the request list (HAR) and the element map with texts. Cookies and authorization headers are always hidden. All folder members can see the attachments on the web and in MCP.";
+"common.eachChromeScreenshotUploads" = "Each screenshot uploads, as configured, the captured app with its window title, information about this Mac and the text recognized in the image. A recording uploads the clicked elements and the apps used. A Chrome screenshot adds the page address and title, the console, the request list (HAR) and the element map with texts. Cookies and authorization headers are always hidden. All folder members can see the attachments on the web and in MCP.";
 "common.eachCloudFolderStored" = "Each cloud folder is stored in its own directory on this Mac. These folders don’t have one yet:";
 "common.eachSeparatelyEllipsis" = "Each separately…";
 "common.editAnotherMembersTeam" = "Your edit of another member’s team session stays in the local file only.";
@@ -672,8 +677,8 @@
 "folders.settings.context.appAndSystem" = "App and system info";
 "folders.settings.context.browserScreenshotsSavedWithout" = "Screenshots are saved without context.";
 "folders.settings.context.consolePageErrors" = "Console and page errors";
-"folders.settings.context.consoleRequestsElementMapChrome" = "App and system info and the text from the image, for a Chrome page also the console, requests and element map, saved next to the screenshot.";
-"folders.settings.context.consoleRequestsElementMapUploaded" = "App and system info, the text from the image, and the console, requests and element map of a Chrome page are uploaded to the cloud as screenshot attachments. This setting applies to this Mac only.";
+"folders.settings.context.consoleRequestsElementMapChrome" = "App and system info, the text from the image and the steps of a recording, for a Chrome page also the console, requests and element map, saved next to the screenshot.";
+"folders.settings.context.consoleRequestsElementMapUploaded" = "App and system info, the text from the image, the steps of a recording, and the console, requests and element map of a Chrome page are uploaded to the cloud as screenshot attachments. This setting applies to this Mac only.";
 "folders.settings.context.cookiesTokensAlwaysHidden" = "cookies and tokens always hidden";
 "folders.settings.context.defaultSensitiveHeadersParameters" = "Default sensitive headers and parameters are always hidden. Separate entries with commas.";
 "folders.settings.context.defaultTitle" = "Default title: %@";
@@ -690,7 +695,10 @@
 "folders.settings.context.onlyWhenBodyRecording" = "Only when body recording is on in the extension. Sensitive keys are hidden.";
 "folders.settings.context.pageAddressOnly" = "Page address only";
 "folders.settings.context.pageElementMap" = "Page element map";
+"folders.settings.context.recordingSteps" = "Steps of a recording (clicks and app switches)";
+"folders.settings.context.recordingStepsHelp" = "What was clicked in a video and in which app. Names of the clicked elements follow the element text setting. Text typed into fields is never read.";
 "folders.settings.context.requestResponseBodies" = "Request and response bodies";
+"folders.settings.context.steps" = "recording steps";
 "folders.settings.context.suggestsTitleAiNew" = "Suggests a title with AI for new sessions without one. A title you type always wins.";
 "folders.settings.context.teamOwnerAdminChanges" = "The team owner or an admin changes the default title of a team folder.";
 "folders.settings.context.textFromImage" = "Text from the image (recognized on this Mac)";

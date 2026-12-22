@@ -81,6 +81,7 @@ runSuite("--link-self-test", "iPhone link test", timeout: 60) {
 }
 runSuite("--context-self-test", "Capture context test") { @MainActor in
   try await captureContextTests()
+  try await macContextTests()
   try bridgeContractTests()
   try elementMappingTests()
   try videoElementTrackTests()

@@ -296,3 +296,12 @@ PASS: a 200 MB video is read by parts from the disk; a large download goes throu
 PASS: videos an old web did not take are sent once the web takes them; a marker ends with its session; a moved local folder does the same
 PASS: changed annotations of a cloud video send the layer and key frames, not the video; removed ones are deleted, burned ones replaced by a clean video
 PASS: a Mac without the original downloads the cloud version with its layer, checked by hash, and follows changes
+PASS: the captured app is the window under a region or the frontmost one of a display, never this app
+PASS: a cloud folder policy stored before the Mac switches reads them as off, a local one as on
+PASS: image text has pixel positions, reading order and the contract's limits
+PASS: a quick save waits for the text without holding the app and is not lost by quitting
+PASS: exported image text always describes the exported image, by folder switches, never for a video
+PASS: a context without a browser shows the app in Markdown, survives reopening and goes with removed context
+PASS: uploaded Mac context follows the folder switches, custom redaction and stored policies
+PASS: Mac parts switched off after queueing are left out, the browser part and the HAR still go
+PASS: a parked upload saved locally keeps the text of its images, within the folder switches

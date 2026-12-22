@@ -318,6 +318,8 @@ final class RecordingController {
   var elementTrack: VideoElementRecording?
   /// Starts the element track once the target is chosen, before the countdown (set by CaptureFlow).
   var startElementTrack: ((RecordingTarget) -> VideoElementRecording?)?
+  /// The recorded area (global points, origin top left) and whether it is a region, once the target is chosen, before the countdown (set by CaptureFlow).
+  var onTarget: ((CGRect, Bool) -> Void)?
   /// Whether the recording needs a cloud version (its folder syncs to the cloud); asked once the target is chosen.
   var makesCloudVersion: () -> Bool = { false }
   /// Finished video: the result, or an error (cancelled = nil).
@@ -370,6 +372,7 @@ final class RecordingController {
         self.onFinish?(nil)
         return
       }
+      self.onTarget?(quartzRect(choice.region ?? choice.screen.frame), choice.region != nil)
       self.elementTrack = self.startElementTrack?(choice.target)
       self.countdownSeconds = choice.countdown
       self.state = .counting

@@ -237,6 +237,7 @@ func recordingBackupTests(root: URL) throws {
     let video = recordings.appendingPathComponent(UUID().uuidString + ".mp4")
     try Data([1]).write(to: video)
     try fm.setAttributes([.posixPermissions: writable ? 0o700 : 0o500], ofItemAtPath: backups.path)
+    app.recordingMac = ["app": ["name": "Recorded"]]
     app.deliverRecording(
       .success(RecordingResult(video: video, durationMs: 1000, width: 8, height: 8, poster: image, frames: [])),
       storage: note, recordings: recordings
@@ -244,6 +245,11 @@ func recordingBackupTests(root: URL) throws {
     try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: backups.path)
     let held = try fm.contentsOfDirectory(atPath: recordings.path)
     assert(composer.draft.images.count == 1, "the note gets the recording")
+    // Without a browser the context has the recorded app.
+    let context = note.appendingPathComponent(composer.draft.contexts?.values.first ?? "missing")
+    let mac = json((try? Data(contentsOf: context)) ?? Data())["mac"] as? [String: [String: String]]
+    assert(
+      mac == ["app": ["name": "Recorded"]] && app.recordingMac.isEmpty, "recording context: \(String(describing: mac))")
     assert(held.count == (writable ? 0 : 1), "holding goes only after a backup, written \(writable): \(held)")
     try fm.removeItem(at: recordings)
   }

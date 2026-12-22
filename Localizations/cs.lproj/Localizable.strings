@@ -137,6 +137,7 @@
 "app.menu.unsavedSessionsEllipsis" = "Neuložené relace…";
 
 /* browser: CaptureContext.swift */
+"browser.imageText" = "Text z obrázku";
 "browser.moreFailedRequests" = "… a další selhané requesty: %ld";
 "browser.noErrors" = "bez chyb";
 "browser.notSaveBrowserContext" = "Kontext z prohlížeče se nepodařilo uložit.";
@@ -257,7 +258,7 @@
 "cloud.folderDialogs.downloadAgain" = "Stáhnout znovu";
 "cloud.folderDialogs.downloadSessionsAgain" = "Znovu stáhnout";
 "cloud.folderDialogs.existingCloudDirectoryKept" = "Stávající cloudový adresář zůstane zachovaný. Původní místní soubory se nesmažou.";
-"cloud.folderDialogs.folderAttachesBrowserContext" = "Složka %@ přikládá kontext z prohlížeče.";
+"cloud.folderDialogs.folderAttachesBrowserContext" = "Složka %@ přikládá kontext.";
 "cloud.folderDialogs.folderDeletedCloudKeep" = "Složka %@ byla smazána v cloudu. Zachovat ji jako lokální, nebo smazat?";
 "cloud.folderDialogs.folderNoLocalDirectory" = "Složka %@ nemá místní adresář.";
 "cloud.folderDialogs.folderStaysMacOnly" = "Složka zůstává jen na tomto Macu. Tarif nebo zkušební období aktivuješ na webu.";
@@ -525,7 +526,7 @@
 "common.deleteAll" = "Smazat vše";
 "common.discard" = "Zahodit";
 "common.done" = "Hotovo";
-"common.eachChromeScreenshotUploads" = "Ke každému snímku z Chromu se nahraje adresa a titulek stránky, konzole, seznam requestů (HAR) a mapa prvků s texty podle nastavení. Cookies a autorizační hlavičky se skrývají vždy. Přílohy uvidí všichni členové složky na webu a v MCP.";
+"common.eachChromeScreenshotUploads" = "Ke každému snímku se podle nastavení nahraje snímaná aplikace s titulkem okna, údaje o tomto Macu a text rozpoznaný z obrázku. Snímek z Chromu přidá adresu a titulek stránky, konzoli, seznam requestů (HAR) a mapu prvků s texty. Cookies a autorizační hlavičky se skrývají vždy. Přílohy uvidí všichni členové složky na webu a v MCP.";
 "common.eachCloudFolderStored" = "Každá cloudová složka se na tomto Macu ukládá do vlastního adresáře. Chybí u těchto složek:";
 "common.eachSeparatelyEllipsis" = "Každou zvlášť…";
 "common.editAnotherMembersTeam" = "Úprava cizí relace v týmové složce zůstala jen v místním souboru.";
@@ -585,7 +586,7 @@
 "common.undo" = "Zpět";
 "common.untitled" = "Bez názvu";
 "common.untitledSession" = "Relace bez názvu";
-"common.uploadBrowserContextCloud" = "Nahrávat kontext z prohlížeče do cloudu?";
+"common.uploadBrowserContextCloud" = "Nahrávat kontext do cloudu?";
 "common.useMacosShortcuts" = "Nahradit zkratky macOS";
 "common.videoRecordingStartStop" = "Záznam videa (start/stop)";
 "common.waitingConfirmation" = "Čekám na potvrzení";
@@ -604,7 +605,7 @@
 "folders.settings.allSessionsOneMarkdown" = "Všechny relace v jednom Markdownu";
 "folders.settings.apply" = "Použít";
 "folders.settings.askBeforeDeletingCloud" = "Ptát se před smazáním v cloudu";
-"folders.settings.attachBrowserContext" = "Přikládat kontext z prohlížeče";
+"folders.settings.attachBrowserContext" = "Přikládat kontext";
 "folders.settings.chooseEllipsis" = "Vybrat…";
 "folders.settings.chooseLocalDirectory" = "Vyber místní adresář";
 "folders.settings.chooseWhereHowSessions" = "Určete, kam a jak se budou relace ukládat.";
@@ -666,10 +667,12 @@
 "folders.settings.context.additionalSensitiveQueryParameters" = "Další citlivé query parametry";
 "folders.settings.context.aiTitlesSetTeam" = "AI názvy nastavuje vlastník nebo správce týmu.";
 "folders.settings.context.always" = "Vždy zapnuto";
-"folders.settings.context.browserScreenshotsSavedWithout" = "Snímky z prohlížeče se uloží bez kontextu.";
+"folders.settings.context.app" = "aplikace a systém";
+"folders.settings.context.appAndSystem" = "Údaje o aplikaci a systému";
+"folders.settings.context.browserScreenshotsSavedWithout" = "Snímky se uloží bez kontextu.";
 "folders.settings.context.consolePageErrors" = "Konzole a chyby stránky";
-"folders.settings.context.consoleRequestsElementMapChrome" = "Konzole, requesty a mapa prvků ze stránky v Chromu vedle snímku.";
-"folders.settings.context.consoleRequestsElementMapUploaded" = "Konzole, requesty a mapa prvků se nahrají do cloudu jako přílohy snímku. Nastavení platí jen na tomto Macu.";
+"folders.settings.context.consoleRequestsElementMapChrome" = "Údaje o aplikaci a systému a text z obrázku, u stránky v Chromu i konzole, requesty a mapa prvků, uložené vedle snímku.";
+"folders.settings.context.consoleRequestsElementMapUploaded" = "Údaje o aplikaci a systému, text z obrázku a u stránky v Chromu konzole, requesty a mapa prvků se nahrají do cloudu jako přílohy snímku. Nastavení platí jen na tomto Macu.";
 "folders.settings.context.cookiesTokensAlwaysHidden" = "cookies a tokeny vždy skryté";
 "folders.settings.context.defaultSensitiveHeadersParameters" = "Výchozí citlivé hlavičky a parametry se skryjí vždy. Seznamy oddělte čárkou.";
 "folders.settings.context.defaultTitle" = "Výchozí název: %@";
@@ -678,6 +681,7 @@
 "folders.settings.context.extensionAlwaysHides" = "Rozšíření to skryje vždy.";
 "folders.settings.context.hideAuthorizationHeadersTokens" = "Skrýt autorizační hlavičky a tokeny";
 "folders.settings.context.hideCookieValues" = "Skrýt hodnoty cookies";
+"folders.settings.context.imageText" = "text z obrázku";
 "folders.settings.context.includingElementText" = "Včetně textů prvků";
 "folders.settings.context.network" = "network";
 "folders.settings.context.networkBodies" = "network s těly";
@@ -688,6 +692,7 @@
 "folders.settings.context.requestResponseBodies" = "Těla requestů a odpovědí";
 "folders.settings.context.suggestsTitleAiNew" = "U nových relací bez názvu navrhne název AI. Ruční název má vždy přednost.";
 "folders.settings.context.teamOwnerAdminChanges" = "Výchozí název týmové složky mění vlastník nebo správce týmu.";
+"folders.settings.context.textFromImage" = "Text z obrázku (rozpozná se na tomto Macu)";
 "folders.settings.context.uploadedCloud" = "Nahrává se do cloudu: %@";
 "folders.settings.context.usedWhenSessionNo" = "Použije se, když relace nemá název. Prázdná hodnota převezme globální výchozí název.";
 

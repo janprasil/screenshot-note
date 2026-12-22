@@ -137,6 +137,7 @@
 "app.menu.unsavedSessionsEllipsis" = "Unsaved sessions…";
 
 /* browser: CaptureContext.swift */
+"browser.imageText" = "Text from the image";
 "browser.moreFailedRequests" = "… more failed requests: %ld";
 "browser.noErrors" = "no errors";
 "browser.notSaveBrowserContext" = "Could not save the browser context.";
@@ -257,7 +258,7 @@
 "cloud.folderDialogs.downloadAgain" = "Download again";
 "cloud.folderDialogs.downloadSessionsAgain" = "Download again";
 "cloud.folderDialogs.existingCloudDirectoryKept" = "The existing cloud directory is kept. Original local files are not deleted.";
-"cloud.folderDialogs.folderAttachesBrowserContext" = "Folder %@ attaches browser context.";
+"cloud.folderDialogs.folderAttachesBrowserContext" = "Folder %@ attaches context.";
 "cloud.folderDialogs.folderDeletedCloudKeep" = "Folder %@ was deleted in the cloud. Keep it as a local folder, or delete it?";
 "cloud.folderDialogs.folderNoLocalDirectory" = "Folder %@ has no local directory.";
 "cloud.folderDialogs.folderStaysMacOnly" = "The folder stays on this Mac only. Activate a plan or trial on the web.";
@@ -525,7 +526,7 @@
 "common.deleteAll" = "Delete all";
 "common.discard" = "Discard";
 "common.done" = "Done";
-"common.eachChromeScreenshotUploads" = "Each Chrome screenshot uploads the page address and title, the console, the request list (HAR) and the element map with texts as configured. Cookies and authorization headers are always hidden. All folder members can see the attachments on the web and in MCP.";
+"common.eachChromeScreenshotUploads" = "Each screenshot uploads, as configured, the captured app with its window title, information about this Mac and the text recognized in the image. A Chrome screenshot adds the page address and title, the console, the request list (HAR) and the element map with texts. Cookies and authorization headers are always hidden. All folder members can see the attachments on the web and in MCP.";
 "common.eachCloudFolderStored" = "Each cloud folder is stored in its own directory on this Mac. These folders don’t have one yet:";
 "common.eachSeparatelyEllipsis" = "Each separately…";
 "common.editAnotherMembersTeam" = "Your edit of another member’s team session stays in the local file only.";
@@ -585,7 +586,7 @@
 "common.undo" = "Undo";
 "common.untitled" = "Untitled";
 "common.untitledSession" = "Untitled session";
-"common.uploadBrowserContextCloud" = "Upload browser context to the cloud?";
+"common.uploadBrowserContextCloud" = "Upload context to the cloud?";
 "common.useMacosShortcuts" = "Use macOS shortcuts";
 "common.videoRecordingStartStop" = "Video recording (start/stop)";
 "common.waitingConfirmation" = "Waiting for confirmation";
@@ -604,7 +605,7 @@
 "folders.settings.allSessionsOneMarkdown" = "All sessions in one Markdown file";
 "folders.settings.apply" = "Apply";
 "folders.settings.askBeforeDeletingCloud" = "Ask before deleting in the cloud";
-"folders.settings.attachBrowserContext" = "Attach browser context";
+"folders.settings.attachBrowserContext" = "Attach context";
 "folders.settings.chooseEllipsis" = "Choose…";
 "folders.settings.chooseLocalDirectory" = "Choose a local directory";
 "folders.settings.chooseWhereHowSessions" = "Choose where and how sessions are saved.";
@@ -666,10 +667,12 @@
 "folders.settings.context.additionalSensitiveQueryParameters" = "Additional sensitive query parameters";
 "folders.settings.context.aiTitlesSetTeam" = "AI titles are set by the team owner or an admin.";
 "folders.settings.context.always" = "Always on";
-"folders.settings.context.browserScreenshotsSavedWithout" = "Browser screenshots are saved without context.";
+"folders.settings.context.app" = "app and system";
+"folders.settings.context.appAndSystem" = "App and system info";
+"folders.settings.context.browserScreenshotsSavedWithout" = "Screenshots are saved without context.";
 "folders.settings.context.consolePageErrors" = "Console and page errors";
-"folders.settings.context.consoleRequestsElementMapChrome" = "Console, requests and the element map of the Chrome page, saved next to the screenshot.";
-"folders.settings.context.consoleRequestsElementMapUploaded" = "Console, requests and the element map are uploaded to the cloud as screenshot attachments. This setting applies to this Mac only.";
+"folders.settings.context.consoleRequestsElementMapChrome" = "App and system info and the text from the image, for a Chrome page also the console, requests and element map, saved next to the screenshot.";
+"folders.settings.context.consoleRequestsElementMapUploaded" = "App and system info, the text from the image, and the console, requests and element map of a Chrome page are uploaded to the cloud as screenshot attachments. This setting applies to this Mac only.";
 "folders.settings.context.cookiesTokensAlwaysHidden" = "cookies and tokens always hidden";
 "folders.settings.context.defaultSensitiveHeadersParameters" = "Default sensitive headers and parameters are always hidden. Separate entries with commas.";
 "folders.settings.context.defaultTitle" = "Default title: %@";
@@ -678,6 +681,7 @@
 "folders.settings.context.extensionAlwaysHides" = "The extension always hides this.";
 "folders.settings.context.hideAuthorizationHeadersTokens" = "Hide authorization headers and tokens";
 "folders.settings.context.hideCookieValues" = "Hide cookie values";
+"folders.settings.context.imageText" = "text from the image";
 "folders.settings.context.includingElementText" = "Including element text";
 "folders.settings.context.network" = "network";
 "folders.settings.context.networkBodies" = "network with bodies";
@@ -688,6 +692,7 @@
 "folders.settings.context.requestResponseBodies" = "Request and response bodies";
 "folders.settings.context.suggestsTitleAiNew" = "Suggests a title with AI for new sessions without one. A title you type always wins.";
 "folders.settings.context.teamOwnerAdminChanges" = "The team owner or an admin changes the default title of a team folder.";
+"folders.settings.context.textFromImage" = "Text from the image (recognized on this Mac)";
 "folders.settings.context.uploadedCloud" = "Uploaded to the cloud: %@";
 "folders.settings.context.usedWhenSessionNo" = "Used when a session has no title. Leave it empty to use the global default title.";
 

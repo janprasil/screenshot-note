@@ -65,6 +65,8 @@ extension Composer {
     addShotButton.isEnabled = true
     updatePreviousAvailability()
     updateShotArrows()
+    // Called after every change of the images, edits included.
+    draft.prepareImageText(root: root)
   }
   /// Arrows only when the screenshots do not fit; the left one is off at the start, the right one at the end.
   @objc func updateShotArrows() {
@@ -149,7 +151,7 @@ extension Composer {
     AnnotatedVideoDialog().run(poster: poster, layer: layer, info: info)
     window.makeKeyAndOrderFront(nil)
   }
-  /// Browser context badge: just "Context", error counts in the tooltip, a click opens a menu with removal.
+  /// Context badge: just "Context", error counts in the tooltip, a click opens a menu with removal.
   private func contextBadge(_ image: String, index: Int, maxWidth: CGFloat = 188) -> AppButton {
     if contextSummaries[image] == nil {
       contextSummaries[image] =
@@ -166,7 +168,9 @@ extension Composer {
       title, symbol: "ladybug", frame: NSRect(x: CGFloat(index) * 238 + 8, y: 194, width: width, height: 24),
       target: self, action: #selector(showContextMenu(_:)))
     badge.tag = index
-    badge.toolTip = L("common.browserContext") + (summary.map { ": " + $0.counts } ?? "")
+    badge.toolTip =
+      summary?.mac.map { L("common.context") + ": " + $0 }
+      ?? L("common.browserContext") + (summary.map { ": " + $0.counts } ?? "")
     badge.setAccessibilityLabel(badge.toolTip)
     return badge
   }
@@ -176,9 +180,10 @@ extension Composer {
     menu.autoenablesItems = false
     if let summary = contextSummaries[draft.images[sender.tag]] ?? nil {
       let info = NSMenuItem(
-        title: (summary.url.isEmpty ? L("common.browserContext") : summary.url), action: nil, keyEquivalent: "")
+        title: summary.mac ?? (summary.url.isEmpty ? L("common.browserContext") : summary.url), action: nil,
+        keyEquivalent: "")
       info.isEnabled = false
-      info.toolTip = summary.counts
+      if summary.mac == nil { info.toolTip = summary.counts }
       menu.addItem(info)
       menu.addItem(.separator())
     }

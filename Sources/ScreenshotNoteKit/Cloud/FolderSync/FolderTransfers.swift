@@ -268,6 +268,10 @@ final class FolderTransfers {
       draft.topic = frozen
       draft.previous = nil
       draft.subfolder = entry.subfolder?.uuidString.lowercased()
+      // Awaited here so that enqueue does not block the app for every note.
+      await withCheckedContinuation { done in
+        draft.prepareImageText(root: root, limit: 30) { done.resume() }
+      }
       try library.enqueue(draft, root: root, sessionID: entry.id, folders: folders.topics, filesStay: true)
       await Task.yield()
     }

@@ -67,7 +67,7 @@ func browserCaptureWindow() -> BrowserWindow? {
   }
   return target.map { BrowserWindow(pid: app.processIdentifier, target: $0) }
 }
-private func windowNumber(_ window: [String: Any], _ key: CFString) -> Int? {
+func windowNumber(_ window: [String: Any], _ key: CFString) -> Int? {
   (window[key as String] as? NSNumber)?.intValue
 }
 /// Displays in window coordinates (origin at the top left of the main display).
@@ -78,20 +78,26 @@ func displayBounds() -> [CGRect] {
   guard CGGetActiveDisplayList(count, &ids, &count) == .success else { return [] }
   return ids.prefix(Int(count)).map { CGDisplayBounds($0) }
 }
+func windowBounds(_ window: [String: Any]) -> CGRect? {
+  (window[kCGWindowBounds as String] as? NSDictionary).flatMap {
+    CGRect(dictionaryRepresentation: $0 as CFDictionary)
+  }
+}
+/// Windows worth describing, front to back: helper windows of apps are smaller.
+func largeWindows(_ windows: [[String: Any]]) -> [(window: [String: Any], rect: CGRect)] {
+  windows.compactMap { window in
+    windowBounds(window).flatMap { $0.width >= 100 && $0.height >= 100 ? (window, $0) : nil }
+  }
+}
 /// The process's topmost regular window (layer 0) in points with the origin at the top left.
 func captureTarget(windows: [[String: Any]], pid: pid_t, screens: [CGRect] = displayBounds()) -> [String: Any]? {
   let own = windows.filter { windowNumber($0, kCGWindowLayer) == 0 && windowNumber($0, kCGWindowOwnerPID) == Int(pid) }
-  func bounds(_ window: [String: Any]) -> CGRect? {
-    (window[kCGWindowBounds as String] as? NSDictionary).flatMap {
-      CGRect(dictionaryRepresentation: $0 as CFDictionary)
-    }
-  }
-  for window in own {
-    guard var rect = bounds(window), rect.width >= 100, rect.height >= 100 else { continue }
+  for (window, bounds) in largeWindows(own) {
+    var rect = bounds
     // Full screen: Chrome splits the window into strips that cover the display (the strip below the camera notch may be missing at the top); its window (chrome.windows, window.screenY) is the largest strip with content.
     // The content strip lies below the top strip and adjoins it; so two separate windows (a front one and a maximized one behind it) are not confused.
     if let screen = screens.first(where: { $0.contains(CGPoint(x: rect.midX, y: rect.midY)) }) {
-      let parts = own.compactMap(bounds).filter { screen.insetBy(dx: -1, dy: -1).contains($0) }
+      let parts = own.compactMap(windowBounds).filter { screen.insetBy(dx: -1, dy: -1).contains($0) }
       let union = parts.reduce(CGRect.null) { $0.union($1) }
       if rect.width >= screen.width - 1, parts.count > 1, union.minY - screen.minY <= 64, union.minY >= screen.minY - 1,
         abs(union.maxY - screen.maxY) <= 1, abs(union.width - screen.width) <= 1,
@@ -151,9 +157,10 @@ struct CaptureContextFiles {
       object["format"] as? String == "screenshot-note-context", (object["version"] as? NSNumber)?.intValue == 1
     else { return nil }
     let har = object.removeValue(forKey: "har") as? [String: Any]
-    // Only the Mac adds the region geometry, not the extension.
+    // Only the Mac adds the region geometry and its own part, not the extension.
     object.removeValue(forKey: "capture")
     object.removeValue(forKey: "elementsOutsideCapture")
+    object.removeValue(forKey: "mac")
     guard
       let context = try? JSONSerialization.data(
         withJSONObject: object, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
@@ -164,6 +171,23 @@ struct CaptureContextFiles {
   private init(context: Data, har: Data?) {
     self.context = context
     self.har = har
+  }
+  /// The browser bundle, or a context without one, with the Mac part. nil when there is nothing to keep: `text` says that
+  /// the text of the image will be added on the way out (`outgoingContext`), so the file is needed even without `mac`.
+  static func combining(_ bundle: CaptureContextFiles?, mac: [String: Any], text: Bool) -> CaptureContextFiles? {
+    let extra = mac.isEmpty ? [:] : ["mac": mac]
+    if let bundle { return bundle.inserting(extra) }
+    guard text || !mac.isEmpty else { return nil }
+    let time = ISO8601DateFormatter()
+    time.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    let object: [String: Any] = [
+      "format": "screenshot-note-context", "version": 1, "capturedAt": time.string(from: Date()),
+    ]
+    return
+      (try? JSONSerialization.data(
+        withJSONObject: object.merging(extra) { a, _ in a },
+        options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]))
+      .map { CaptureContextFiles(context: $0, har: nil) }
   }
   /// Only elements visible in the region (mapped by geometry); unchanged without geometry or a map.
   /// The order stays, so the index in annotations matches the new list.
@@ -185,12 +209,16 @@ struct CaptureContextFiles {
     else { return self }
     return CaptureContextFiles(context: data, har: har)
   }
-  /// Context with the region geometry under the `capture` key. A large object is not parsed again, the key is inserted at the start.
+  /// Context with the region geometry under the `capture` key.
   func attaching(_ capture: CaptureGeometry?) -> CaptureContextFiles {
+    capture.map { inserting(["capture": $0.json]) } ?? self
+  }
+  /// A large object is not parsed again, the keys are inserted at the start.
+  private func inserting(_ keys: [String: Any]) -> CaptureContextFiles {
     // An empty object would end with a comma after the insert.
-    guard let capture, context.first == UInt8(ascii: "{"),
+    guard !keys.isEmpty, context.first == UInt8(ascii: "{"),
       let body = context.dropFirst().first(where: { !" \n\r\t".utf8.contains($0) }), body != UInt8(ascii: "}"),
-      let extra = try? JSONSerialization.data(withJSONObject: ["capture": capture.json], options: [.sortedKeys])
+      let extra = try? JSONSerialization.data(withJSONObject: keys, options: [.sortedKeys])
     else { return self }
     return CaptureContextFiles(context: extra.dropLast() + Data(",".utf8) + context.dropFirst(), har: har)
   }
@@ -217,10 +245,25 @@ struct CaptureContextFiles {
 struct ContextPolicy: Codable, Equatable {
   var enabled = true, includeConsole = true, includeNetwork = true, includeElements = true, includeElementText = true,
     includeBodies = false
+  /// Parts from the Mac: the captured app with system info, and the text read from the image.
+  var includeApp = true, includeImageText = true
   var redactHeaders: [String] = [], redactQueryParams: [String] = []
   init() {}
+  /// Which switch a key of the `mac` part belongs to; a key without one never leaves the draft.
+  func allowsMac(_ key: String) -> Bool {
+    switch key {
+    case "app", "system": includeApp
+    case "text": includeImageText
+    default: false
+    }
+  }
+  /// Set when decoding policies of cloud folders: one stored before a Mac part existed must not start uploading it.
+  static let cloudKey = CodingUserInfoKey(rawValue: "cloudContextPolicy")!
   // A missing or damaged field gets the default, so the whole folder list does not fail.
   init(from decoder: Decoder) throws {
+    let addsMac = decoder.userInfo[Self.cloudKey] == nil
+    includeApp = addsMac
+    includeImageText = addsMac
     // A shape other than an object (older or newer version) means the default policy.
     guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
     let d = ContextPolicy()
@@ -236,6 +279,8 @@ struct ContextPolicy: Codable, Equatable {
     includeElements = flag(.includeElements, d.includeElements)
     includeElementText = flag(.includeElementText, d.includeElementText)
     includeBodies = flag(.includeBodies, d.includeBodies)
+    includeApp = flag(.includeApp, addsMac)
+    includeImageText = flag(.includeImageText, addsMac)
     redactHeaders = list(.redactHeaders)
     redactQueryParams = list(.redactQueryParams)
   }
@@ -272,7 +317,9 @@ enum CloudContextPolicies {
   static let key = "CloudContextPolicies"
   static var defaults = UserDefaults.standard
   private static func all() -> [String: ContextPolicy] {
-    defaults.data(forKey: key).flatMap { try? JSONDecoder().decode([String: ContextPolicy].self, from: $0) } ?? [:]
+    let decoder = JSONDecoder()
+    decoder.userInfo[ContextPolicy.cloudKey] = true
+    return defaults.data(forKey: key).flatMap { try? decoder.decode([String: ContextPolicy].self, from: $0) } ?? [:]
   }
   static func policy(_ folder: UUID) -> ContextPolicy {
     all()[folder.uuidString.lowercased()]
@@ -393,10 +440,20 @@ struct ContextSummary {
   var url = "", errors = 0, failedCount = 0
   var failed: [String] = [], messages: [String] = []
   var trimmed: String?
+  /// App name and version (or what else is known) of a context without a browser; nil with a browser bundle.
+  var mac: String?
   init?(_ data: Data) {
     guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
       object["format"] as? String == "screenshot-note-context"
     else { return nil }
+    if isMacOnlyContext(object) {
+      let part = object["mac"] as? [String: Any]
+      let app = part?["app"] as? [String: Any]
+      let system = (part?["system"] as? [String: Any])?["macos"] as? String
+      let name = [app?["name"], app?["version"]].compactMap { $0 as? String }.joined(separator: " ")
+      mac = name.isEmpty ? system.map { "macOS " + $0 } ?? L("browser.imageText") : name
+      return
+    }
     func int(_ value: Any?) -> Int { max(0, (value as? NSNumber)?.intValue ?? 0) }
     let summary = object["summary"] as? [String: Any] ?? [:]
     url = (object["page"] as? [String: Any])?["url"] as? String ?? ""
@@ -437,6 +494,8 @@ struct ContextSummary {
       trimmed = L("browser.trimmedFitSizeLimit") + (parts.isEmpty ? "" : ": " + parts.joined(separator: ", "))
     }
   }
+  /// Page address with the error counts, or the captured app.
+  var heading: String { mac.map { inlineCode($0) } ?? inlineCode(url) + " (" + counts + ")" }
   var counts: String {
     let parts = [
       errors > 0 ? LF("browser.errors", errors) : nil,
@@ -446,10 +505,10 @@ struct ContextSummary {
     return parts.isEmpty ? L("browser.noErrors") : parts.joined(separator: ", ")
   }
 }
-/// Links to the exported context files.
-func contextLinks(_ base: String, har: Bool, annotations: Bool = false) -> String {
+/// Links to the exported context files; without a browser (`mac`) there is no console.
+private func contextLinks(_ base: String, har: Bool, mac: Bool, annotations: Bool = false) -> String {
   ((annotations ? [videoAnnotationsLink(base)] : []) + (har ? ["[HAR](<assets/\(base).har>)"] : []) + [
-    "[" + L("common.console") + "](<assets/\(base).context.json>)"
+    "[" + L(mac ? "common.context" : "common.console") + "](<assets/\(base).context.json>)"
   ])
   .joined(
     separator: " · ")
@@ -471,21 +530,21 @@ func imageCallout(_ summary: ContextSummary?, base: String, har: Bool, annotatio
 }
 /// Collapsible callout below the image per PROTOCOL.md.
 func contextCallout(_ summary: ContextSummary, base: String, har: Bool, annotations: Bool = false) -> String {
-  var lines = ["> [!bug]- " + L("common.context") + ": " + inlineCode(summary.url) + " (" + summary.counts + ")"]
+  var lines = ["> [!bug]- " + L("common.context") + ": " + summary.heading]
   lines += summary.failed.map { "> - " + $0 }
   if summary.failedCount > summary.failed.count {
     lines.append("> - " + LF("browser.moreFailedRequests", summary.failedCount - summary.failed.count))
   }
   lines += summary.messages.map { "> - " + $0 }
   if let trimmed = summary.trimmed { lines.append("> - " + trimmed) }
-  lines.append("> - " + contextLinks(base, har: har, annotations: annotations))
+  lines.append("> - " + contextLinks(base, har: har, mac: summary.mac != nil, annotations: annotations))
   return lines.joined(separator: "\n")
 }
 /// The {context} placeholder: one line per screenshot with context.
 func sessionContextMarkdown(_ items: [(number: Int, summary: ContextSummary, base: String, har: Bool)]) -> String {
   items.map {
-    "- Screenshot \($0.number): " + inlineCode($0.summary.url) + " (" + $0.summary.counts + ") · "
-      + contextLinks($0.base, har: $0.har)
+    "- Screenshot \($0.number): " + $0.summary.heading + " · "
+      + contextLinks($0.base, har: $0.har, mac: $0.summary.mac != nil)
   }.joined(separator: "\n")
 }
 // Callout at the end of the image caption; removed from the caption when a saved session is read.

@@ -36,11 +36,21 @@ assets/
 
   A reduced bundle adds a line such as `Reduced for size: no bodies, N requests…`. Counts in the title come from `summary` (full data). When a saved session is read, the callout is removed from the image caption and generated again from the files in `assets/`.
 
+## Context from the Mac (ADR 0010)
+
+A capture into a folder with the context on gets the optional key `mac` in `context.json`, with or without a browser bundle: `app` (name, bundle ID, version, build, window title), `system` (macOS, architecture, display, appearance, language) and `text` (lines read from the image on this Mac, with their position in pixels of the final image). Without a browser the file has only `format`, `version`, `capturedAt` and `mac`. A `mac` key from the extension is dropped. Imported images and images from the iPhone get no context.
+
+- App: the topmost foreign window under the center of a region (else the topmost one the region touches), the frontmost foreign app for a whole display (also when it has no window). Windows under 100×100 pt do not count, and neither do other window layers, except a floating or modal panel with the whole region inside it. A recording takes it once its target is chosen, before the countdown.
+- Folder switches `includeApp` (app and system) and `includeImageText`. They are on by default; a stored policy of a cloud folder without them reads as off, so an update never starts uploading this data. Capture, export and upload apply them (`ContextPolicy.allowsMac`), and sending checks them again: parts switched off after queueing are left out of what is sent, the queued file, the browser part and the HAR stay as they are. A retry does not replace a context the web already has. A context without a browser that has nothing left is not written or sent.
+- Text (`ImageText`) is never stored in the draft. It lives in memory under the sha256 of the image bytes, and `outgoingContext` drops any `text` already in the file and adds the text of exactly the image that goes out. A changed image has another hash, so text covered by an annotation or cut off by a crop cannot come back, whatever was interrupted. Recognition starts in the background when the images of the note window change; a save waits at most 2 s for the rest and goes out without the text that is not ready (logged, category `context`). "Save now" saves once the text is read, after 5 s at the latest, with the app free meanwhile. The text in a queued upload was read from exactly its images, so saving it locally keeps it.
+- An unchanged image of a reopened session keeps its context file in `assets/`. A video has no `text`.
+- Markdown shows the app name and version instead of the page address and errors. The window title and the recognized text are only in the JSON.
+
 ## Cloud
 
 - A cloud folder's context policy applies only on this Mac (`CloudContextPolicies` in UserDefaults). It is off by default and switching it on shows a warning.
 - A queued job carries `attachments: [{index, kind: "context"|"har", bytes, sha256}]` only for new screenshots. The files `<index>.context.json` and `<index>.har` sit next to the PNG in the job. The attachment cap is 16 MiB.
-- Context captured for another folder is trimmed to the target folder's policy. If the bundle's `policy` lacks the folder's own `redactHeaders` and `redactQueryParams`, neither the context nor the HAR is uploaded.
+- Context captured for another folder is trimmed to the target folder's policy. If the bundle's `policy` lacks the folder's own `redactHeaders` and `redactQueryParams`, neither the context nor the HAR is uploaded. A context without a browser has nothing to redact and passes.
 - Upload: after the session commit, `PUT /api/v1/sessions/{id}/attachments/{index}/{kind}` (`x-bytes`, `x-sha256`). A retried job sends the attachments again; the server only confirms an identical hash.
 - Session detail lists `attachments: [{kind, bytes, sha256, path}]` per image. The Mac stores an empty list as nil, so fingerprints of older sessions do not change.
 - Folder sync writes attachments to `assets/<name>.context.json` and `.har` (0600) and their hashes into the session index. A removed attachment is deleted only when it came from the cloud.

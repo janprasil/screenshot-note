@@ -170,7 +170,8 @@ import AppKit
   snapshot.contextPolicy = disabled.contextPolicy
   try check(snapshot.effectiveContextPolicy == nil, "draft snapshot policy wins over the stored cloud policy")
   try check(
-    contextPolicySummary(ContextPolicy()) == "Konzole, network, prvky s texty · cookies a tokeny vždy skryté",
+    contextPolicySummary(ContextPolicy())
+      == "Konzole, network, prvky s texty, aplikace a systém, text z obrázku · cookies a tokeny vždy skryté",
     "policy summary: \(contextPolicySummary(ContextPolicy()))")
 
   // A response from another window is not accepted; page zoom changes the geometry scale.

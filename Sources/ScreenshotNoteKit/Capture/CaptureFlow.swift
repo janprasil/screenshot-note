@@ -22,6 +22,10 @@ extension AppDelegate {
     let browser = browserCaptureWindow()
     recordingBrowser = browser?.target
     recordingRequest = request
+    recordingMac = [:]
+    recording.onTarget = { [weak self] area, region in
+      self?.recordingMac = MacContext.current(area: area, region: region)
+    }
     // An extension in "only during a session" mode starts recording when the recording starts; the end is handled by updateRecordingState and recordingFinished.
     browserSessionStarting = true
     // Element track (ADR 0007) once the target is chosen, before the countdown, under the policy of the folder the video
@@ -179,6 +183,8 @@ extension AppDelegate {
     let browser = recordingBrowser
     recordingBrowser = nil
     let context = PendingCaptureContext.start(topic: folder, windowMs: window, target: { browser })
+    let mac = folder?.effectiveContextPolicy?.includeApp == true ? recordingMac : [:]
+    recordingMac = [:]
     deliveringRecording = true
     let deliver = { (files: CaptureContextFiles?) in
       self.deliveringRecording = false
@@ -205,7 +211,10 @@ extension AppDelegate {
         }
         // The context was collected under the rules of `folder`; another target (discarded draft, changed folder) does not get it.
         let attached =
-          draft.topic?.id == folder?.id ? files.map { (try? $0.write(besides: poster)) != nil } ?? false : false
+          draft.topic?.id == folder?.id
+          ? CaptureContextFiles.combining(files, mac: mac, text: false).map { files in
+            bestEffort("recording context write") { try files.write(besides: poster) }
+          } ?? false : false
         // The element sidecar too: it was made under the policy of `folder`; another target does not take it along.
         let foreign = draft.topic?.id != folder?.id ? videoElementsSidecar(poster) : nil
         let target = root.appendingPathComponent(poster.lastPathComponent)
@@ -519,6 +528,7 @@ extension AppDelegate {
     var departed = false
     func finish(_ outcome: CaptureOutcome) {
       if quick && departed { open?.returnFromDock(expand: false) }
+      departed = false
       completion?(outcome)
     }
     // "Save now" goes around the open draft, which stays unchanged.
@@ -576,6 +586,8 @@ extension AppDelegate {
       // Context from the frontmost browser is requested alongside the screenshot; without the extension it is nil right away.
       var browser: BrowserWindow?
       let folder = draft.topic.flatMap { saved in Topics.all.first { $0.id == saved.id } }
+      let policy = folder?.effectiveContextPolicy
+      var mac: [String: Any] = [:]
       // The session start goes to the extension before the context request; capturing keeps it open afterwards.
       browserSessionStarting = true
       let context = PendingCaptureContext.start(
@@ -618,6 +630,8 @@ extension AppDelegate {
             return
           }
           CaptureSound.play()
+          // "Save now" saves on delivery: the text is read meanwhile, so that the save does not block the app.
+          let whenRead = quick && policy?.includeImageText == true ? self.quickSave(afterTextOf: file) : nil
           // After the screenshot, context is awaited for at most 1 s, then it continues without it.
           let deliver = { (files: CaptureContextFiles?) in
             self.capturing = false
@@ -630,8 +644,11 @@ extension AppDelegate {
                 }
             // Only elements visible in the screenshot stay in the context (for a region, only from the selected part).
             let attached =
-              files.map { (try? $0.restrictingElements(to: geometry).attaching(geometry).write(besides: file)) != nil }
-              ?? false
+              CaptureContextFiles.combining(files, mac: mac, text: policy?.includeImageText == true).map { files in
+                bestEffort("capture context write") {
+                  try files.restrictingElements(to: geometry).attaching(geometry).write(besides: file)
+                }
+              } ?? false
             if attached, geometry != nil, ElementDebug.enabled {
               DispatchQueue.global(qos: .utility).async {
                 if let debug = ElementDebug.render(
@@ -653,14 +670,18 @@ extension AppDelegate {
               if !active.childEditorOpen { active.returnFromDock(expand: true) }
             } else {
               restoreWindows()
-              guard
-                self.deliverCapture(
+              let save = {
+                let delivered = self.deliverCapture(
                   file.lastPathComponent, draft: draft, root: root, attached: attached, request: request, quick: quick
                 ).delivered
-              else {
-                finish(.failed)
-                return
+                finish(delivered ? .captured : .failed)
               }
+              guard let whenRead else { return save() }
+              // Another capture may hide the note window again before the save, so it returns now.
+              if departed { open?.returnFromDock(expand: false) }
+              departed = false
+              whenRead(save)
+              return
             }
             finish(.captured)
           }
@@ -671,6 +692,9 @@ extension AppDelegate {
       // Give WindowServer a frame to remove our panels before taking the screenshot.
       let run = {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+          if let display, policy?.includeApp == true {
+            mac = MacContext.current(area: CGDisplayBounds(display.id), region: false)
+          }
           do { try process.run() } catch {
             self.capturing = false
             restoreWindows()
@@ -715,6 +739,8 @@ extension AppDelegate {
             guard !cancelled else { return }
             FrozenScreens.capture(screens) { frozen in
               guard !cancelled else { return }
+              // The windows of the frozen picture; they may change during the selection.
+              let windows = frozen != nil && policy?.includeApp == true ? onScreenWindows() : nil
               // From now on the selection overlay handles Esc itself.
               self.hotkeys.setEscape(false)
               selection = RegionSelector.choose(on: screens, minimum: 4, frozen: frozen) { rect in
@@ -731,6 +757,9 @@ extension AppDelegate {
                 // Whole points like the region from the frozen snapshot, so the element map fits to the pixel.
                 let whole = rect.integral
                 region = quartzRect(whole)
+                if policy?.includeApp == true {
+                  mac = MacContext.current(area: region!, region: true, windows: windows ?? onScreenWindows())
+                }
                 if let frozen {
                   // A failed write must not leave a partial PNG that would be taken as a screenshot.
                   if frozen.crop(whole, to: file) {

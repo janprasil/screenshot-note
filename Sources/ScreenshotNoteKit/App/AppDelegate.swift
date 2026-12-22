@@ -17,6 +17,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   var settings: SettingsController!
   var composer: Composer? { didSet { syncBrowserSession() } }
   var capturing = false { didSet { syncBrowserSession() } }
+  /// "Save now" screenshots waiting for the text of their image, by its file.
+  var waitingQuickSaves: [URL: () -> Void] = [:]
   var browsingSavedSessions = false
   var session: URL?
   /// The app is quitting: remote series are parked without windows.
@@ -39,6 +41,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   var recordEntry: NSMenuItem?
   /// Browser window in front when the recording starts; the context is requested from it after stop.
   var recordingBrowser: [String: Any]?
+  /// App and system info of the recorded target (`MacContext`).
+  var recordingMac: [String: Any] = [:]
   /// Shortcuts action request for a video (folder, texts, save right away).
   var recordingRequest: CaptureRequest?
   /// The finished video waits for its context and delivery into the draft; no screenshot or new recording yet.
@@ -276,6 +280,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
   /// The open note is parked as unfinished.
   private func parkBeforeQuitting() -> NSApplication.TerminateReply {
+    let saves = waitingQuickSaves.values
+    waitingQuickSaves = [:]
+    for save in saves { save() }
     guard let composer, let root = session else { return .terminateNow }
     composer.snapshotFields()
     if composer.hasUnsavedWork?() ?? true {

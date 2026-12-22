@@ -109,7 +109,8 @@ extension AppDelegate {
       (try? readDraft(draftRoot)).map { !$0.images.isEmpty || !$0.comment.isEmpty || !($0.title ?? "").isEmpty }
       ?? false
     let message = L("capture.unableSave") + error.localizedDescription
-    if composer == nil && !parked {
+    // Another capture or recording may have started while the text was being read; no window covers it.
+    if composer == nil && !parked && !isBusy {
       // A vanished or unusable folder is not offered again; the user confirms the target in the window.
       if let live = draft.topic.flatMap({ saved in
         Topics.all.first { $0.id == saved.id && !Topics.hasNoLocalDirectory($0) && !FolderDialogs.isMissing($0) }
@@ -148,6 +149,18 @@ extension AppDelegate {
       for file in contextSidecars(root.appendingPathComponent(image)) { try? fm.removeItem(at: file) }
     }
     draft.contexts = nil
+  }
+  /// Starts reading the text of a "save now" screenshot; the returned function runs the save once it is read, after `limit`
+  /// at the latest or before quitting. The app is free meanwhile.
+  func quickSave(afterTextOf image: URL, limit: TimeInterval = 5, reader: ImageText = .shared) -> (
+    @escaping () -> Void
+  ) -> Void {
+    var read = false
+    reader.prepare([image], limit: limit) {
+      read = true
+      self.waitingQuickSaves.removeValue(forKey: image)?()
+    }
+    return { save in if read { save() } else { self.waitingQuickSaves[image] = save } }
   }
   /// Working directory of a standalone session for "save now"; the draft in draftRoot is not used.
   func quickSessionRoot() throws -> URL {

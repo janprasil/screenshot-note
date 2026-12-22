@@ -333,8 +333,11 @@ extension CloudLibrary {
   }
   @MainActor private func sendVideo(_ index: Int, _ directory: URL) async throws -> Outcome {
     var second = false
+    var turnedOff = 0
     while true {
-      do { return try await sendVideoOnce(index, directory) } catch let failure as CloudFailure
+      do { return try await sendVideoOnce(index, directory) } catch is PageDataTurnedOff where turnedOff < 3 {
+        turnedOff += 1
+      } catch let failure as CloudFailure
         where !second && (failure.isConfirmedNotFound || failure.has(.jobConflict))
       {
         // The upload expired, the item moved or its video changed: once more from its current state.
@@ -371,19 +374,19 @@ extension CloudLibrary {
         !edit || known.contains(where: { $0.kind == "annotations" })
       {
         let video = SentVideo(sha256: there.sha256, width: width, height: height, durationMs: duration)
-        let sides = try await sideAttachments(index, poster, info, video, job, web: web, in: staging)
-        _ = try await upload(sides, staging, job, item, endpoint: endpoint, token: c.token, web: web)
-        // Bound to the video: an item that moved meanwhile answers with a conflict, or 404 past the end of the session,
-        // and is looked up again. A missing attachment is not an error.
-        // Annotations go last: without them a retry would take the video for one with annotations burned in.
-        for kind in ["overlay", "elements", "annotations"]
-        where known.contains(where: { $0.kind == kind }) && !sides.contains(where: { $0.kind == kind }) {
-          _ = try await CloudTransport.shared.request(
-            endpoint, path + kind, method: "DELETE", token: c.token, headers: ["x-video-sha256": video.sha256])
-        }
+        try await sendSides(
+          index, poster, info, video, job, item, endpoint: endpoint, token: c.token, web: web, edit: true, in: staging)
         return .sent
       }
-      // The web needs the whole video.
+      // The web needs the whole video. The layer it has is from before the edit (an unfinished upload) and goes first, while
+      // the job is still an edit: a plain upload leaves it there, it could be another Mac's.
+      if let there = known.first(where: { $0.kind == "video" }) {
+        for kind in ["overlay", "elements", "annotations"] where known.contains(where: { $0.kind == kind }) {
+          _ = try await CloudTransport.shared.request(
+            endpoint, path + kind, method: "DELETE", token: c.token, headers: ["x-video-sha256": there.sha256])
+          known.removeAll { $0.kind == kind }
+        }
+      }
       try updateVideoJob(directory) { $0.layerEdits?[index] = nil }
       if let refusal { return .refused(refusal, overLimits: true) }
     }
@@ -418,11 +421,60 @@ extension CloudLibrary {
       // A new video took the attachments of the previous one with it.
       known = known.filter { $0.kind == "context" || $0.kind == "har" }
     }
-    let sides = try await sideAttachments(index, poster, info, video, job, web: web, in: staging)
     var current = item
     current.attachments = known
-    _ = try await upload(sides, staging, job, current, endpoint: endpoint, token: c.token, web: web)
+    try await sendSides(
+      index, poster, info, video, job, current, endpoint: endpoint, token: c.token, web: web, in: staging)
     return .sent
+  }
+  /// Sends what is bound to the video. An `edit` of the annotations also deletes what the web has besides; an upload only
+  /// what this job must take back, the rest may come from another Mac. A web that refuses the element positions, or the
+  /// annotations bound to them by the key alone, gets those annotations in the picture.
+  @MainActor private func sendSides(
+    _ index: Int, _ poster: URL, _ info: VideoInfo, _ video: SentVideo, _ job: CloudJob, _ item: RemoteNote.Image,
+    endpoint: CloudEndpoint, token: String, web: CloudVideoLimits, edit: Bool = false, in staging: URL
+  ) async throws {
+    let layer = ["overlay", "elements", "annotations"]
+    var item = item
+    func known(_ kind: String) -> Bool { item.attachments?.contains { $0.kind == kind } == true }
+    /// The positions on the web are an earlier version of this job's, sent under another folder policy.
+    func ownElements() async -> Bool {
+      guard let there = item.attachments?.first(where: { $0.kind == "elements" })?.sha256 else { return false }
+      return await Task.detached {
+        pageDataVersions.contains { pageData, names in
+          outgoingElements(poster, pageData: pageData, names: names).flatMap {
+            cloudElements($0, from: (info.width, info.height), to: (video.width, video.height), limits: web)
+          }.map(sessionFingerprint) == there
+        }
+      }.value
+    }
+    // Bound to the video: an item that moved meanwhile answers with a conflict, or 404 past the end of the session,
+    // and is looked up again. A missing attachment is not an error.
+    func delete(_ kind: String) async throws {
+      _ = try await CloudTransport.shared.request(
+        endpoint, "/api/v1/sessions/\(job.sessionID.uuidString.lowercased())/attachments/\(item.index)/\(kind)",
+        method: "DELETE", token: token, headers: ["x-video-sha256": video.sha256])
+    }
+    var sides = try await sideAttachments(index, poster, info, video, job, web: web, in: staging)
+    do {
+      _ = try await upload(sides, staging, job, item, endpoint: endpoint, token: token, web: web)
+    } catch let refused as PositionsRefused {
+      // Sent just now or before, but nothing is bound to them any more.
+      var stale = refused.kind == "annotations" || (edit && known("elements"))
+      if !stale { stale = await ownElements() }
+      if stale { try await delete("elements") }
+      sides = try await sideAttachments(index, poster, info, video, job, web: web, positions: false, in: staging)
+      // The first try may have replaced the layer the web had, so all of it goes again; the key frames are there.
+      item.attachments?.removeAll { layer.contains($0.kind) }
+      _ = try await upload(
+        sides.filter { !$0.kind.hasPrefix("frame-") }, staging, job, item, endpoint: endpoint, token: token, web: web)
+    }
+    // Annotations go last: without them a retry would take the video for one with annotations burned in.
+    for kind in layer where known(kind) && !sides.contains(where: { $0.kind == kind }) {
+      var stale = edit || (kind == "overlay" && sides.contains { $0.kind == "annotations" })
+      if !stale, kind == "elements" { stale = await ownElements() }
+      if stale { try await delete(kind) }
+    }
   }
   /// Only what the web does not have yet; returns why it refused the video.
   @MainActor private func upload(
@@ -443,15 +495,15 @@ extension CloudLibrary {
     var width: Int, height: Int, durationMs: Int
   }
   /// Key frames, element positions and for a new web the annotation layer, in pixels of the video on the web. Written into
-  /// `staging`; computed again for each attempt, always the same.
+  /// `staging`; computed again for each attempt, always the same. Without `positions` the annotations bound to them are a
+  /// part of the picture.
   @MainActor private func sideAttachments(
     _ index: Int, _ poster: URL, _ info: VideoInfo, _ video: SentVideo, _ job: CloudJob, web: CloudVideoLimits,
-    in staging: URL
+    positions: Bool = true, in staging: URL
   ) async throws -> [CloudAttachment] {
     // By the current folder policy: the user may have turned page elements or their texts off meanwhile.
-    let policy = job.manifest.folder_id.map(CloudContextPolicies.policy)
     let pageData = cloudElementsAllowed(folder: job.manifest.folder_id)
-    let names = policy?.includeElementText ?? true
+    let names = cloudElementsAllowed(folder: job.manifest.folder_id, texts: true)
     return try await Task.detached {
       var result: [CloudAttachment] = []
       func add(_ kind: String, _ data: Data, ms: Int? = nil) throws {
@@ -470,8 +522,7 @@ extension CloudLibrary {
         try add("frame-\(offset + 1)", png, ms: min(frame.ms, video.durationMs))
       }
       // Element positions over the limit are left out; the annotations bound to them are then a part of the picture.
-      let raw = pageData ? try? boundedData(videoElementsSidecar(poster), max: .max) : nil
-      let elements = (names ? raw : raw.flatMap(elementsWithoutText)).flatMap {
+      let elements = (positions ? outgoingElements(poster, pageData: pageData, names: names) : nil).flatMap {
         cloudElements($0, from: (info.width, info.height), to: (video.width, video.height), limits: web)
       }
       if let elements { try add("elements", elements) }

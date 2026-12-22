@@ -797,6 +797,45 @@ import AppKit
         && !web.requests.contains { $0.contains("/video") },
       "all of the layer is gone: \(before) → \(left) \(web.requests) \(web.library.lastError ?? "")")
   }
+  // The first upload stopped before the annotations, then all of them are removed: what the web already has of the layer
+  // goes too, also when deleting it fails at first.
+  for (kind, fails) in [("elements", false), ("overlay", false), ("elements", true), ("overlay", true)] {
+    try await inCloud("edit-unfinished-\(kind)-\(fails)") { web in
+      let policies = CloudContextPolicies.defaults
+      CloudContextPolicies.defaults = UserDefaults(suiteName: "sn-test-" + UUID().uuidString)!
+      defer { CloudContextPolicies.defaults = policies }
+      CloudContextPolicies.set(ContextPolicy(), for: web.topic.cloudFolderID!)
+      if kind == "elements" {
+        web.media = ["duration_ms": 4000, "width": cloudSize.width, "height": cloudSize.height]
+        try bigItem(web, "a.png")
+      } else {
+        try web.item("a.png", hevc, cloud: standard)
+        try layer(["One"]).write(to: videoLayer(web.shots.appendingPathComponent("a.png")))
+      }
+      var failed = !fails
+      web.before = { method, path in
+        if method == "PUT", path.hasSuffix("/annotations") { return (503, "service_unavailable") }
+        guard method == "DELETE", !failed else { return nil }
+        failed = true
+        return (503, "service_unavailable")
+      }
+      let id = try await web.save(["a.png"], "Unfinished")
+      for _ in 1...2 { await web.store.refresh(web.c) }
+      let before = web.sent(id)
+      let (draft, work) = try reopen(web, "edit-unfinished")
+      let poster = work.appendingPathComponent(draft.images[0])
+      try VideoLayerFiles().write(to: videoLayer(poster))
+      try? fm.removeItem(at: videoElementsSidecar(poster))
+      try JSONEncoder().encode(AnnotationDocument(marks: [], crop: NSRect(x: 0, y: 0, width: 640, height: 400))).write(
+        to: annotationSidecar(poster))
+      try await edit(web, id, draft, work)
+      for _ in 1...2 { await web.tick(after: 4000) }
+      expect(
+        before.contains("1/" + kind) && !before.contains("1/annotations") && failed
+          && web.sent(id) == ["1/frame-1", "1/video"] && web.library.videoJobs().isEmpty,
+        "\(kind), a failed delete \(fails): \(before) → \(web.sent(id)) \(web.library.lastError ?? "")")
+    }
+  }
   // The page context removed: positions, selectors and names leave the web too.
   try await inCloud("edit-context") { web in
     let policies = CloudContextPolicies.defaults

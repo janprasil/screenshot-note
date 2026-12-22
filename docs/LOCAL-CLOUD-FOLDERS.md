@@ -199,8 +199,8 @@ in and its clean recording in `<poster>.frames/original/`; the next edit moves t
 - A web with the limits takes every video in parts (`VideoPartsUpload`): create or resume, up to 3 parts at a time read
   from the disk, complete. The web keeps the state, so after an error, a quit or sleep only the missing parts go. Key
   frames, element positions thinned to the web's number of frames (`cloudElements`) and the annotation layer in pixels of
-  the cloud version follow, bound to the video by its hash. Without positions (off, or too many even after thinning)
-  annotations of elements become a part of the picture. A layer picture over 4 MiB is sent coarser.
+  the cloud version follow, bound to the video by its hash. Without positions (removed, refused by the web, or too many even after
+  thinning) annotations of elements become a part of the picture. A layer picture over 4 MiB is sent coarser.
 - An older web takes one PUT up to 60.5 s and 16 MiB with at most 12 key frames and no layer: an annotated video is sent
   as a cloud version with the annotations burned in, computed in the background like a missing one. A longer or larger
   video stays on this Mac with a message and the session goes with its poster. In a folder without a directory on this

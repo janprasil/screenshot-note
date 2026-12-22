@@ -8,9 +8,10 @@ struct InvalidVideoElements: Error, CustomStringConvertible {
 }
 
 struct VideoElementSidecar {
+  /// Empty in a folder without page elements: only the positions are known.
   struct Element: Decodable, Equatable {
-    var selector: String
-    var tag: String
+    var selector: String?
+    var tag: String?
     var role: String?
     var name: String?
     var text: String?
@@ -69,8 +70,10 @@ struct VideoElementSidecar {
     for (key, element) in file.elements {
       try require(VideoElementLimits.isKey(key), "key \(key)")
       try require(
-        element.selector.utf16.count <= VideoElementLimits.selector
-          && element.tag.utf16.count <= VideoElementLimits.tag
+        element == Element() || (element.selector != nil && element.tag != nil), "incomplete element \(key)")
+      try require(
+        (element.selector?.utf16.count ?? 0) <= VideoElementLimits.selector
+          && (element.tag?.utf16.count ?? 0) <= VideoElementLimits.tag
           && [element.role, element.name, element.text].allSatisfy {
             ($0?.utf16.count ?? 0) <= VideoElementLimits.text
           }, "element \(key)")
@@ -187,7 +190,7 @@ struct VideoElementSidecar {
       else { return nil }
       // The sidecar has no depth; the parent is the next larger element around it.
       return ElementTarget(
-        index: index, selector: element.selector, tag: element.tag, name: element.name ?? "",
+        index: index, selector: element.selector ?? "", tag: element.tag ?? "", name: element.name ?? "",
         text: element.text ?? "", depth: 0, rect: rect, key: key)
     }
   }

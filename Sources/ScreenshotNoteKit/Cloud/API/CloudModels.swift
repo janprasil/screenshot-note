@@ -95,7 +95,7 @@ struct CloudManifest: Codable, Equatable {
   let comment: String
   let configuration: String
   let template: String
-  let captions: [String]
+  var captions: [String]
   let images: [Image]
   var folder_id: UUID? = nil
   // Number of images the server already has; nil means a new session.

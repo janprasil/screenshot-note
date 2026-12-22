@@ -39,6 +39,10 @@ import AppKit
   /// Answer instead of the web's own (`before`), or in place of the one it already acted on (`after`, a lost response).
   var before: (_ method: String, _ path: String) -> (Int, String)? = { _, _ in nil }
   var after: (_ method: String, _ path: String) -> (Int, String)? = { _, _ in nil }
+  /// The web takes the next manifest, but its answer is lost; from then on it refuses another one, like the real one.
+  var loseManifest = false
+  var strictManifests = false
+  var refusedManifests: [Data] = []
   /// How many times /complete answers that the check still runs.
   var verifying = 0
   /// Attachments the Mac downloaded, as "1/video".
@@ -135,6 +139,10 @@ import AppKit
       if method != "GET" { requests.append(method + " " + parts.dropFirst(5).joined(separator: "/")) }
       func refused(_ answer: (Int, String)) -> (Int, Any) { (answer.0, ["error": ["code": answer.1]]) }
       if let answer = before(method, path) { return refused(answer) }
+      if method == "PATCH", parts.count == 4 {
+        manifests[parts[3]]?.merge(json(body)) { $1 }
+        return (200, ["data": [:]])
+      }
       let result = parts.count >= 8 ? chunk(method, parts, body, ReviewStub.headers[path] ?? [:]) : nil
       let answer = result ?? attachment(method, path, parts, body)
       return after(method, path).map(refused) ?? answer
@@ -142,7 +150,16 @@ import AppKit
     guard parts.count >= 4, parts[2] == "uploads" else { return (404, ["error": ["code": "not_found"]]) }
     let id = parts[3]
     if parts.count == 4 && method == "PUT" {
+      if strictManifests, let there = manifests[id], there as NSDictionary != json(body) as NSDictionary {
+        refusedManifests.append(body)
+        return (409, ["error": ["code": "job_conflict"]])
+      }
       manifests[id] = json(body)
+      if loseManifest {
+        (loseManifest, strictManifests) = (false, true)
+        order.append(id)
+        return (503, ["error": ["code": "service_unavailable"]])
+      }
       if !order.contains(id) { order.append(id) }
     }
     if parts.count == 6 {
@@ -629,7 +646,9 @@ import AppKit
     let policies = CloudContextPolicies.defaults
     CloudContextPolicies.defaults = UserDefaults(suiteName: "sn-test-" + UUID().uuidString)!
     defer { CloudContextPolicies.defaults = policies }
-    CloudContextPolicies.set(ContextPolicy(), for: web.topic.cloudFolderID!)
+    var policy = ContextPolicy()
+    policy.includeBodies = true
+    CloudContextPolicies.set(policy, for: web.topic.cloudFolderID!)
     web.gate.paused = true
     try web.item("a.png", hevc, cloud: standard)
     try web.item("b.png", hevc)
@@ -637,7 +656,7 @@ import AppKit
       let sides = contextSidecars(web.shots.appendingPathComponent(name))
       try Data(#"{"format":"screenshot-note-context","version":1,"page":{"url":"https://app.test/x"}}"#.utf8).write(
         to: sides[0])
-      try Data(#"{"log":{"entries":[]}}"#.utf8).write(to: sides[1])
+      try Data(#"{"log":{"entries":[{"request":{"postData":{"text":"body"}}}]}}"#.utf8).write(to: sides[1])
     }
     let id = try await web.save(["a.png", "b.png"], "Left", synced: false)
     expect(web.sent(id).contains("1/video") && web.sent(id).contains("2/har"), "the ready video is sent")
@@ -654,7 +673,11 @@ import AppKit
     expect(
       web.videos(folder).count == 2 && web.videos(folder).contains(hevc)
         && names.filter { $0.hasSuffix(".context.json") }.count == 2
-        && names.filter { $0.hasSuffix(".har") }.count == 2,
+        && names.filter { name in
+          name.hasSuffix(".har")
+            && (try? String(contentsOf: folder.appendingPathComponent("assets/" + name), encoding: .utf8))?.contains(
+              "postData") == true
+        }.count == 2,
       "both videos and the page context are saved: \(names)")
     web.gate.paused = false
   }

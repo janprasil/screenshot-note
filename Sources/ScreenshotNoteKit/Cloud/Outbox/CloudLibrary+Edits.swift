@@ -19,6 +19,10 @@ extension CloudLibrary {
     var sending: TagChange? = nil
     /// Save order of the edit; a newer save during sending (PATCH) is detected and neither overwritten nor deleted.
     var generation: Int? = nil
+    /// Like `CloudJob.pageData`.
+    var pageData: [String]? = nil
+    /// Folder of the session when it was edited; the session index knows a later one. Missing in files of older apps.
+    var folder: UUID? = nil
     /// The whole waiting tag change (being sent and newer).
     var allTags: TagChange? {
       let all = (sending ?? TagChange(add: [], remove: [])).then(tags ?? TagChange(add: [], remove: []))
@@ -82,13 +86,15 @@ extension CloudLibrary {
     }
     var fields = Self.editFields(draft)
     let policy = draft.topic?.effectiveContextPolicy
+    var pageData: [String] = []
     for index in changedLayers {
       let image = root.appendingPathComponent(draft.images[index])
+      pageData += captionPageData(image)
       fields.captions[index] = captionWithElements(
         fields.captions[index], image: image,
         pageData: policy.map { $0.includeElements && $0.includeElementText } == true
           && fm.fileExists(atPath: contextSidecars(image)[0].path), areas: true,
-        track: outgoingElements(videoElementsSidecar(image), policy: policy) != nil)
+        track: hasOutgoingElements(image, policy: policy))
     }
     func valid(_ s: String, _ points: Int, _ bytes: Int) -> Bool {
       !s.contains("\0") && s.unicodeScalars.count <= points && s.utf8.count <= bytes
@@ -124,6 +130,9 @@ extension CloudLibrary {
       endpoint: c.endpoint, ownerID: owner, sessionID: sessionID, fields: next, revision: pending?.revision ?? revision,
       base: base)
     edit.generation = (pending?.generation ?? 0) + 1
+    pageData += pending?.pageData ?? []
+    edit.pageData = pageData.isEmpty ? nil : pageData
+    edit.folder = draft.topic?.cloudFolderID
     try JSONEncoder().encode(edit).write(to: file, options: .atomic)
     didChange?()
     return true
@@ -183,6 +192,10 @@ extension CloudLibrary {
           guard try await rebaseEdit(&edit, file: file, path: path, endpoint: endpoint, token: token) else { continue }
         }
         for _ in 0..<3 {
+          let folder = cloudRecord(edit.sessionID)?.folder.flatMap(UUID.init) ?? edit.folder
+          if let pageData = edit.pageData, !cloudElementsAllowed(folder: folder, texts: true) {
+            edit.fields.captions = edit.fields.captions.map { withoutPageData($0, pageData) }
+          }
           let body: [String: Any] = [
             "title": edit.fields.title, "comment": edit.fields.comment, "captions": edit.fields.captions,
             "revision": edit.revision ?? "",

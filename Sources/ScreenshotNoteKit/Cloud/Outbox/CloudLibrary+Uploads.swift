@@ -63,7 +63,8 @@ func restrictContextFile(_ url: URL, har: Bool, policy: ContextPolicy) -> Bool {
     }
   }
   guard changed else { return true }
-  guard let output = try? JSONSerialization.data(withJSONObject: object) else { return false }
+  // Sorted: trimmed again for another attempt it has the same hash.
+  guard let output = try? JSONSerialization.data(withJSONObject: object, options: .sortedKeys) else { return false }
   return (try? output.write(to: url, options: .atomic)) != nil
 }
 /// The target folder's custom headers and query parameters must already be in the policy the extension captured the context with.
@@ -87,20 +88,50 @@ func elementsWithoutText(_ data: Data) -> Data? {
     let elements = object["elements"] as? [String: [String: Any]]
   else { return nil }
   object["elements"] = elements.mapValues { $0.filter { $0.key != "name" && $0.key != "text" } }
-  return try? JSONSerialization.data(withJSONObject: object)
+  // Sorted: always the same file, so the job knows its own.
+  return try? JSONSerialization.data(withJSONObject: object, options: .sortedKeys)
 }
-/// The element sidecar as it leaves the draft (export and upload alike): only while the folder policy includes page
-/// elements, without element texts when they are off. It does not depend on the page context; removing the context deletes it.
-func outgoingElements(_ sidecar: URL, policy: ContextPolicy?) -> Data? {
-  guard let policy, policy.includeElements, let raw = try? boundedData(sidecar, max: .max)
-  else { return nil }
-  return policy.includeElementText ? raw : elementsWithoutText(raw)
+/// The element sidecar of a video as it leaves the draft (export and upload alike): whole while the folder policy includes
+/// page elements, without element texts when they are off. Otherwise only the positions its annotations are bound to.
+/// It does not depend on the page context; removing the context deletes it.
+func outgoingElements(_ poster: URL, policy: ContextPolicy?) -> Data? {
+  outgoingElements(
+    poster, pageData: policy?.includeElements == true, names: policy?.includeElementText == true)
 }
-/// Element positions are sent only while the target folder still allows page elements.
-func cloudElementsAllowed(folder: UUID?) -> Bool {
+func outgoingElements(_ poster: URL, pageData: Bool, names: Bool) -> Data? {
+  guard let raw = try? boundedData(videoElementsSidecar(poster), max: .max) else { return nil }
+  if pageData { return names ? raw : elementsWithoutText(raw) }
+  // An unreadable layer stops the save on its own.
+  let annotations = (try? VideoLayerFiles.read(poster: poster))?.annotations?.annotations ?? []
+  return elementPositions(raw, of: Set(annotations.compactMap { $0.element?.key }))
+}
+/// Whether `outgoingElements` has something to send; whole positions are not read for it.
+func hasOutgoingElements(_ poster: URL, policy: ContextPolicy?) -> Bool {
+  guard fm.fileExists(atPath: videoElementsSidecar(poster).path) else { return false }
+  return policy?.includeElements == true || outgoingElements(poster, policy: policy) != nil
+}
+/// Selectors, and with `texts` also element names and texts, are sent only while the target folder still allows them.
+func cloudElementsAllowed(folder: UUID?, texts: Bool = false) -> Bool {
   guard let folder else { return true }
   let policy = CloudContextPolicies.policy(folder)
-  return policy.enabled && policy.includeElements
+  return policy.enabled && policy.includeElements && (!texts || policy.includeElementText)
+}
+/// Whether the folder still allows everything an `elements` or `annotations` file tells about page elements.
+private func pageDataAllowed(_ file: URL, kind: String, folder: UUID?) -> Bool {
+  if cloudElementsAllowed(folder: folder, texts: true) { return true }
+  let selectors = cloudElementsAllowed(folder: folder)
+  guard let data = try? Data(contentsOf: file, options: .mappedIfSafe) else { return false }
+  if kind == "annotations" {
+    guard let file = try? VideoAnnotations(data: data) else { return false }
+    return file.annotations.compactMap(\.element).allSatisfy { $0.name == nil && (selectors || $0.selector == nil) }
+  }
+  let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+  guard let elements = object?["elements"] as? [String: [String: Any]] else { return false }
+  return elements.values.allSatisfy { selectors ? $0["name"] == nil && $0["text"] == nil : $0.isEmpty }
+}
+/// Whether an `annotations` file binds one by the key alone, which an older web does not know.
+private func hasBareKey(_ data: Data) -> Bool {
+  (try? VideoAnnotations(data: data))?.annotations.contains { $0.element != nil && $0.element?.selector == nil } == true
 }
 /// Checked again by the current folder policy before sending; the user may have turned context off or added redaction meanwhile.
 func cloudAttachmentAllowed(_ directory: URL, index: Int, folder: UUID?) -> Bool {
@@ -155,6 +186,10 @@ struct CloudAttachment: Codable, Equatable {
       ? "video/mp4" : isContext || ["elements", "annotations"].contains(kind) ? "application/json" : "image/png"
   }
 }
+/// The web does not take the element positions, or the annotations bound to them (`kind`).
+struct PositionsRefused: Error { let kind: String }
+/// The folder stopped allowing page data while a video was being sent; its files are made again.
+struct PageDataTurnedOff: Error {}
 private struct CommittedUpload: Codable {
   let owner: UUID
   let origin: String
@@ -211,8 +246,9 @@ extension CloudLibrary {
         draft.imageNotes?[$0] ?? "", image: root.appendingPathComponent($0),
         pageData: pageData && fm.fileExists(atPath: contextSidecars(root.appendingPathComponent($0))[0].path),
         areas: true,
-        track: outgoingElements(videoElementsSidecar(root.appendingPathComponent($0)), policy: policy) != nil)
+        track: hasOutgoingElements(root.appendingPathComponent($0), policy: policy))
     }
+    let captionData = pageData ? draft.images.flatMap { captionPageData(root.appendingPathComponent($0)) } : []
     func valid(_ s: String, _ points: Int, _ bytes: Int) -> Bool {
       !s.contains("\0") && s.unicodeScalars.count <= points && s.utf8.count <= bytes
     }
@@ -329,7 +365,7 @@ extension CloudLibrary {
       {
         throw CloudFailure(LF("cloud.uploads.videoTooLarge", index + 1))
       }
-      let elements = outgoingElements(videoElementsSidecar(poster), policy: policy)
+      let elements = outgoingElements(poster, policy: policy)
       let layer = try VideoLayerFiles.read(poster: poster)?.outgoing(poster, policy: policy, track: elements != nil)
       try copyVideo(poster, elements: elements, layer: layer, to: jobVideo(staging, index + 1), upload: true)
       pendingVideos.append(index + 1)
@@ -363,7 +399,7 @@ extension CloudLibrary {
       manifest: manifest,
       base: base != nil && original?.captions.count == base?.count ? original : nil,
       attachments: attachments.isEmpty ? nil : attachments, pendingVideos: pendingVideos.isEmpty ? nil : pendingVideos,
-      originals: pendingVideos.isEmpty ? nil : originals)
+      originals: pendingVideos.isEmpty ? nil : originals, pageData: captionData.isEmpty ? nil : captionData)
     let final = queue.appendingPathComponent(id.uuidString.lowercased(), isDirectory: true)
     if fm.fileExists(atPath: final.path) {
       guard let existing = readJob(final), existing.ownerID == owner, existing.endpoint == c.endpoint,
@@ -409,8 +445,31 @@ extension CloudLibrary {
   ) async throws -> Task<Void, Never>? {
     var job = original
     let path = "/api/v1/uploads/" + job.sessionID.uuidString.lowercased()
-    let created = try await CloudTransport.shared.request(
-      endpoint, path, method: "PUT", token: c.token, body: JSONEncoder().encode(job.manifest))
+    func send() async throws -> Data {
+      try await CloudTransport.shared.request(
+        endpoint, path, method: "PUT", token: c.token, body: JSONEncoder().encode(job.manifest))
+    }
+    let created: Data
+    // The web takes only one manifest of a session: after the first one the captions stay as they were sent.
+    if job.manifestDigest == nil, let pageData = job.pageData {
+      let whole = job.manifest.captions
+      let bare = whole.map { withoutPageData($0, pageData) }
+      let allowed = cloudElementsAllowed(folder: job.manifest.folder_id, texts: true)
+      if allowed, job.pageDataSent != true {
+        job.pageDataSent = true
+        try JSONEncoder().encode(job).write(to: directory.appendingPathComponent("job.json"), options: .atomic)
+      }
+      job.manifest.captions = allowed ? whole : bare
+      do { created = try await send() } catch let failure as CloudFailure
+        where failure.has(.jobConflict) && (allowed || job.pageDataSent == true)
+      {
+        // An earlier answer was lost and the policy changed since: the web has the other captions.
+        job.manifest.captions = allowed ? bare : whole
+        created = try await send()
+      }
+    } else {
+      created = try await send()
+    }
     var state = try APIEnvelope<UploadStatus>.decode(created)
     func validate(_ state: UploadStatus) throws {
       guard state.session_id == job.sessionID,
@@ -509,33 +568,49 @@ extension CloudLibrary {
     position: Int? = nil, known: [RemoteNote.Image.Attachment] = [], sentContexts: Set<Int> = []
   ) async throws -> [Int: String] {
     var rejected: [Int: String] = [:]
-    for item in job.attachments ?? [] {
+    let attachments = job.attachments ?? []
+    for listed in attachments {
+      var item = listed
       var file = directory.appendingPathComponent(item.filename)
+      // Of a page context trimmed again; the job keeps its own file.
+      let copy = directory.appendingPathComponent(".sending-" + item.filename)
+      defer { try? fm.removeItem(at: copy) }
       guard CloudAttachment.validKind(item.kind),
-        !item.isContext || cloudAttachmentAllowed(directory, index: item.index, folder: job.manifest.folder_id),
-        item.kind != "elements" || cloudElementsAllowed(folder: job.manifest.folder_id)
+        !item.isContext || cloudAttachmentAllowed(directory, index: item.index, folder: job.manifest.folder_id)
       else { continue }
+      if ["elements", "annotations"].contains(item.kind),
+        !pageDataAllowed(file, kind: item.kind, folder: job.manifest.folder_id)
+      {
+        // Only the video lane (`position`) can make the file again.
+        if position != nil { throw PageDataTurnedOff() }
+        continue
+      }
       if known.contains(where: { $0.kind == item.kind && $0.sha256 == item.sha256 }) { continue }
       // The server does not accept frames of a rejected video (409); the job is parked right away.
       if item.kind.hasPrefix("frame-") || item.kind == "elements", rejected[item.index] != nil { continue }
-      guard let data = try? Data(contentsOf: file, options: .mappedIfSafe), data.count == item.bytes,
-        data.count <= CloudAttachment.sizeLimit(item.kind, web), sessionFingerprint(data) == item.sha256
+      guard var data = try? Data(contentsOf: file, options: .mappedIfSafe), data.count == item.bytes,
+        sessionFingerprint(data) == item.sha256
       else { continue }
-      var (bytes, sha256) = (item.bytes, item.sha256)
-      if item.kind == "context", let folder = job.manifest.folder_id {
-        if sentContexts.contains(item.index) { continue }
-        // A Mac part may have been switched off after queueing. The queued file and its hash stay: what goes out is made
+      if item.isContext, let folder = job.manifest.folder_id {
+        if item.kind == "context", sentContexts.contains(item.index) { continue }
+        // A part may have been switched off after queueing. The queued file and its hash stay: what goes out is made
         // from them for each attempt, so a relaunch has nothing to repair.
-        guard let allowed = outgoingContext(data, policy: CloudContextPolicies.policy(folder), text: { $0 }) else {
+        let policy = CloudContextPolicies.policy(folder)
+        guard let allowed = item.kind == "har" ? data : outgoingContext(data, policy: policy, text: { $0 }) else {
           continue
         }
-        if allowed != data {
-          file = directory.appendingPathComponent(".sending.context.json")
-          try allowed.write(to: file, options: .atomic)
-          (bytes, sha256) = (allowed.count, sessionFingerprint(allowed))
+        try allowed.write(to: copy)
+        guard restrictContextFile(copy, har: item.kind == "har", policy: policy),
+          let trimmed = try? Data(contentsOf: copy)
+        else { continue }
+        if trimmed != data {
+          (data, file) = (trimmed, copy)
+          item = CloudAttachment(
+            index: item.index, kind: item.kind, bytes: data.count, sha256: sessionFingerprint(data))
         }
       }
-      var headers = ["Content-Type": item.contentType, "x-bytes": String(bytes), "x-sha256": sha256]
+      guard data.count <= CloudAttachment.sizeLimit(item.kind, web) else { continue }
+      var headers = ["Content-Type": item.contentType, "x-bytes": String(item.bytes), "x-sha256": item.sha256]
       // Key frames and element positions belong to the active video; only frames have a time.
       if let video = item.video { headers["x-video-sha256"] = video }
       if let ms = item.timestampMs { headers["x-timestamp-ms"] = String(ms) }
@@ -546,6 +621,13 @@ extension CloudLibrary {
           "/api/v1/sessions/\(job.sessionID.uuidString.lowercased())/attachments/\(position ?? item.index)/\(item.kind)",
           method: "PUT", token: token, file: file,
           headers: headers)
+      } catch let failure as CloudFailure
+        where web.chunked && attachments.contains(where: { $0.kind == "elements" })
+        && (item.kind == "elements"
+          ? OutboxPolicy.disposition(for: failure, operation: .elements) == .skip
+          : item.kind == "annotations" && failure.status == 400 && hasBareKey(data))
+      {
+        throw PositionsRefused(kind: item.kind)
       } catch let failure as CloudFailure
         // In the video lane the item may have moved meanwhile: it is looked up again. Element positions are skipped on
         // a 404 anyway: a web before ADR 0007 answers so for the kind, the next attempt sends them if they are missing.
@@ -695,7 +777,7 @@ extension CloudLibrary {
         manifest: manifest,
         base: theirs, attachments: attachments.isEmpty ? nil : attachments,
         pendingVideos: pendingVideos.isEmpty ? nil : pendingVideos, originals: job.originals,
-        heldVideos: heldVideos.isEmpty ? nil : heldVideos)
+        heldVideos: heldVideos.isEmpty ? nil : heldVideos, pageData: job.pageData)
     ).write(to: staging.appendingPathComponent("job.json"), options: .atomic)
     _ = try fm.replaceItemAt(directory, withItemAt: staging)
   }

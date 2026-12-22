@@ -65,20 +65,31 @@ extension CloudLibrary {
         L("cloud.onlyAddNewScreenshots"))
     }
     try requireFinishedVideoSaves(draft, root: root)
-    for (index, filename) in draft.images.enumerated() {
+    let changedLayers = try changedVideoLayers(draft, root: root, count: shas.count)
+    // The poster of a video whose annotations changed is redrawn in the draft; the one of the session stays.
+    for (index, filename) in draft.images.enumerated() where !changedLayers.contains(index) {
       let url = root.appendingPathComponent(filename)
       let raw = try boundedData(url, max: 52_428_800)
       guard
         sessionFingerprint(raw) == shas[index]
           || [true, false].contains(where: {
             (try? cloudImage(url, density: $0)).map(sessionFingerprint) == shas[index]
-          }), try !hasNewVideoAnnotations(draft, filename, root: root)
+          })
       else {
         throw CloudFailure(
           L("cloud.onlyAddNewScreenshots"))
       }
     }
-    let fields = Self.editFields(draft)
+    var fields = Self.editFields(draft)
+    let policy = draft.topic?.effectiveContextPolicy
+    for index in changedLayers {
+      let image = root.appendingPathComponent(draft.images[index])
+      fields.captions[index] = captionWithElements(
+        fields.captions[index], image: image,
+        pageData: policy.map { $0.includeElements && $0.includeElementText } == true
+          && fm.fileExists(atPath: contextSidecars(image)[0].path), areas: true,
+        track: outgoingElements(videoElementsSidecar(image), policy: policy) != nil)
+    }
     func valid(_ s: String, _ points: Int, _ bytes: Int) -> Bool {
       !s.contains("\0") && s.unicodeScalars.count <= points && s.utf8.count <= bytes
     }
@@ -91,8 +102,11 @@ extension CloudLibrary {
         "title": fields.title, "comment": fields.comment, "captions": fields.captions,
       ]).count) ?? .max) <= CloudManifest.requestLimit
     else { throw CloudFailure(L("cloud.sessionTextExceedsCloud")) }
+    let known = cloudRecord(sessionID)
+    try enqueueVideoLayers(
+      changedLayers, of: draft, root: root, sessionID: sessionID, base: shas, title: fields.title)
     // Deleting attachments only after the text is checked, so an invalid save deletes nothing.
-    try enqueueAttachmentRemoval(draft, sessionID: sessionID)
+    try enqueueAttachmentRemoval(draft, sessionID: sessionID, known: known, layers: changedLayers)
     let file = editsDirectory.appendingPathComponent(sessionID.uuidString.lowercased() + ".json")
     // An earlier waiting edit keeps the original base for the merge.
     let pending = readEdit(file).flatMap { $0.endpoint == c.endpoint && $0.ownerID == owner ? $0 : nil }
@@ -102,7 +116,7 @@ extension CloudLibrary {
     // Returning to the base while a PATCH is being sent: the server will have the sent text after it, so the return must be sent.
     guard next != base || editsInFlight.contains(sessionID) else {
       try? fm.removeItem(at: file)
-      return false
+      return !changedLayers.isEmpty
     }
     try fm.createDirectory(
       at: editsDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])

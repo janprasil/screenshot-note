@@ -194,30 +194,30 @@ func videoQualityFixture(_ name: String) throws -> Data {
   print(
     "PASS: a cloud version computed later from the file matches the live one, waits while paused, fails on a bad file")
 
-  // Element positions in cloud pixels: the same states as the contract at the times it keeps.
+  // Element positions in cloud pixels and thinned to the web's number of frames, exactly like the contract.
   let localSidecar = try videoQualityFixture("local-sidecar")
-  let scaled = cloudElements(localSidecar, from: (3024, 1964), to: (1920, 1246))!
-  func states(_ data: Data) -> [Int: [String: [Int]]] {
-    var result: [Int: [String: [Int]]] = [:]
-    var state: [String: [Int]] = [:]
-    var segment = -1
-    for frame in json(data)["frames"] as! [[String: Any]] {
-      if frame["segment"] as! Int != segment { state = [:] }
-      segment = frame["segment"] as! Int
-      state.merge(frame["set"] as! [String: [Int]]) { $1 }
-      for key in frame["gone"] as? [String] ?? [] { state[key] = nil }
-      result[frame["t"] as! Int] = state
-    }
-    return result
+  let cases = json(try videoQualityFixture("cases"))
+  func web(_ frames: Int, bytes: Int = CloudVideoLimits.standard.elementsMaxBytes) -> CloudVideoLimits {
+    var limits = CloudVideoLimits.standard
+    limits.elementsMaxFrames = frames
+    limits.elementsMaxBytes = bytes
+    return limits
   }
-  let ours = states(scaled)
-  let contract = states(try videoQualityFixture("cloud-sidecar"))
-  assert(contract.allSatisfy { ours[$0.key] == $0.value }, "\(ours)\n\(contract)")
+  let thinned = cloudElements(
+    localSidecar, from: (3024, 1964), to: (1920, 1246), limits: web(cases["maxFrames"] as! Int))
+  let contract = try videoQualityFixture("cloud-sidecar")
   assert(
-    (json(scaled)["video"] as? [String: Int]) == ["width": 1920, "height": 1246, "durationMs": 4000]
-      && (try? VideoElementSidecar(data: scaled)) != nil)
+    thinned.map { json($0) as NSDictionary } == json(contract) as NSDictionary,
+    String(decoding: thinned ?? Data(), as: UTF8.self))
+  assert(thinned.flatMap { try? VideoElementSidecar(data: $0) } != nil)
+  assert(cloudElements(localSidecar, from: (3024, 1964), to: (1920, 1246), limits: web(3)) == nil)
+  // The size alone can also ask for thinning.
+  let whole = cloudElements(localSidecar, from: (3024, 1964), to: (1920, 1246), limits: .standard)!
+  let lighter = cloudElements(
+    localSidecar, from: (3024, 1964), to: (1920, 1246), limits: web(8000, bytes: whole.count - 1))
+  assert(lighter.map { $0.count < whole.count } == true)
   let same = cloudElements(localSidecar, from: (1920, 1246), to: (1920, 1246))
-  let tooBig = cloudElements(Data(count: VideoElementLimits.bytes + 1), from: (10, 10), to: (10, 10))
+  let tooBig = cloudElements(Data(count: CloudVideoLimits.old.elementsMaxBytes + 1), from: (10, 10), to: (10, 10))
   let hostile = cloudElements(
     Data(
       #"{"video":{},"frames":[{"t":0,"segment":0,"set":{"e1":[9223372036854775807,0,9223372036854775807,1]}}]}"#.utf8),
@@ -228,12 +228,13 @@ func videoQualityFixture(_ name: String) throws -> Data {
     from: (20, 20), to: (10, 10))
   assert(same == localSidecar && tooBig == nil && hostile == nil && overflow == nil)
   print(
-    "PASS: element positions are rescaled to the cloud version like the ADR 0009 fixture and stay within the web's limits"
+    "PASS: element positions are rescaled and thinned for the cloud version exactly like the ADR 0009 fixtures, or left out"
   )
 
   try await videoQualityUploadTests(
     root: root.appendingPathComponent("upload"), recorded: recorded, small: alone)
   try await videoSafetyTests(root: root.appendingPathComponent("safety"), recorded: recorded, small: alone)
+  try await videoPartsTests(root: root.appendingPathComponent("parts"), recorded: recorded, small: alone)
   try await videoLayerSafetyTests(root: root.appendingPathComponent("layer"), recorded: recorded, small: alone)
 }
 
@@ -245,12 +246,13 @@ func videoQualityFixture(_ name: String) throws -> Data {
   defer { web.restore() }
   let (c, store, topic, target, shots, library) = (web.c, web.store!, web.topic!, web.target, web.shots, web.library!)
   var stayed: [String] = []
-  library.onVideoStaysLocal = { index, title in stayed.append(title + " \(index)") }
+  library.onVideoStaysLocal = { index, title, _ in stayed.append(title + " \(index)") }
   let gate = web.gate
   func save(_ names: [String], _ title: String, topic: Topic) async throws -> String {
     let id = try library.enqueue(
       Draft(images: names, comment: "", title: title, topic: topic), root: shots, folders: [topic])
     await library.sync()
+    await library.videoTask?.value
     assert(library.lastError == nil && library.jobs().isEmpty, "\(title): \(library.lastError ?? "")")
     return id.uuidString.lowercased()
   }
@@ -268,7 +270,7 @@ func videoQualityFixture(_ name: String) throws -> Data {
   // Too long or too large: the note goes with its poster and the user is told.
   try web.item("long.png", hevc, cloud: standard, ms: 60_501)
   let long = try await save(["long.png"], "Long", topic: topic)
-  try web.item("large.png", Data(count: CloudAttachment.videoLimit + 1))
+  try web.item("large.png", Data(count: CloudVideoLimits.old.maxBytes + 1))
   let large = try await save(["large.png"], "Large", topic: topic)
   assert(sent(long).isEmpty && sent(large).isEmpty && stayed == ["Long 1", "Large 1"], "\(stayed)")
   // Without a cloud version: the note goes right away; the video follows in the background.
@@ -291,7 +293,9 @@ func videoQualityFixture(_ name: String) throws -> Data {
   for pass in 1...2 {
     await store.refresh(c)
     assert(store.lastError == nil, "\(store.lastError ?? "")")
-    let expected = [(ready, hevc), (long, hevc), (large, Data(count: CloudAttachment.videoLimit + 1)), (later, hevc)]
+    let expected = [
+      (ready, hevc), (long, hevc), (large, Data(count: CloudVideoLimits.old.maxBytes + 1)), (later, hevc),
+    ]
     for (id, mp4) in expected {
       let got = placed(id)
       assert(
@@ -303,7 +307,7 @@ func videoQualityFixture(_ name: String) throws -> Data {
   }
   // Power is back: H.264 goes to the item, the original on this Mac stays also after the next download.
   gate.paused = false
-  await library.videoTask?.value
+  await web.finishVideos()
   assert(sent(later) == ["1/frame-1", "1/video"] && library.pendingCount == 0, "\(sent(later))")
   let check = root.appendingPathComponent("check.mp4")
   try web.attachments[later + "/1/video"]!.0.write(to: check)
@@ -316,7 +320,7 @@ func videoQualityFixture(_ name: String) throws -> Data {
   )
 
   // An annotated video: the web gets a cloud version with the annotations burned in, also when a clean one is ready;
-  // the clean original and its layer end in assets/ (until the upload of the layer, Mac PR c).
+  // the clean original and its layer end in assets/ (an old web, see VideoPartsTests for the new one).
   try web.item("annotated.png", hevc, cloud: standard)
   let annotatedPoster = web.shots.appendingPathComponent("annotated.png")
   let paint = try drawnLayer(CGSize(width: 640, height: 400)) {
@@ -329,7 +333,7 @@ func videoQualityFixture(_ name: String) throws -> Data {
     annotations: [.init(number: 1, kind: .rectangle, rect: [0, 0, 320, 200], visible: [[0, 1000]])]
   ).data().write(to: videoSidecars(annotatedPoster)[4])
   let annotated = try await web.save(["annotated.png"], "Annotated")
-  await web.library.videoTask?.value
+  await web.finishVideos()
   assert(web.sent(annotated) == ["1/frame-1", "1/video"], "\(web.sent(annotated))")
   let burned = root.appendingPathComponent("web.mp4")
   try web.attachments[annotated + "/1/video"]!.0.write(to: burned)

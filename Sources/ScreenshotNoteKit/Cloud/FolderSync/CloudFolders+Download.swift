@@ -168,12 +168,10 @@ extension CloudFolders {
     }
     let data = try await images(note, topic: topic, endpoint: endpoint, token: token)
     let shas = data.map(sessionFingerprint)
-    var contexts = try await contextAttachments(note, topic: topic, endpoint: endpoint, token: token)
+    var contexts = try await contextAttachments(
+      note, topic: topic, endpoint: endpoint, token: token, record: record, base: base, shas: shas)
     if let record { addLocalVideos(record, base: base, to: &contexts) }
-    func sidecar(_ key: String) -> Bool {
-      key.hasSuffix(".context.json") || key.hasSuffix(".har") || key.hasSuffix(".mp4")
-        || key.hasSuffix("." + videoElementsExtension)
-    }
+    func sidecar(_ key: String) -> Bool { assetSidecarExtensions.contains { key.hasSuffix("." + $0) } }
     guard try Topics.checkedDestination(topic.folder) == base, isCurrent(topic, token: token) else {
       throw CloudFailure.invalid
     }

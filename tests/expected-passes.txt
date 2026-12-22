@@ -259,7 +259,7 @@ PASS: a screen recording from iPhone becomes a Mac recording (20 fps, upright) a
 PASS: capture frame rate by Mac, size and cloud version, key frame count by length, background encoding pauses
 PASS: recording makes the HEVC original in full size and an H.264 High cloud version up to 1920 px and 30 fps with the index first; a failed cloud encoder keeps the original
 PASS: a cloud version computed later from the file matches the live one, waits while paused, fails on a bad file
-PASS: element positions are rescaled to the cloud version like the ADR 0009 fixture and stay within the web's limits
+PASS: element positions are rescaled and thinned for the cloud version exactly like the ADR 0009 fixtures, or left out
 PASS: only a cloud version within the web's limits is sent with up to 12 key frames; a long or large video stays local with a message, a missing cloud version does not hold the note
 PASS: originals are placed and linked by the download, survive the next ones and the cloud version sent later from the background
 PASS: the web gets an annotated video with the annotations burned in, the clean original with its layer stays on this Mac
@@ -286,3 +286,13 @@ PASS: a video recovered on launch keeps its annotation layer without page data
 PASS: key frames get an annotation saved with a removed context; over 500 annotations are refused, not cut
 PASS: page data that could not be removed is reported with its file
 PASS: the video player reads annotations to VoiceOver and asks before closing stops an export
+PASS: a video goes in parts, each once, with the clean cloud version, its annotation layer and key frames by length; the original stays on this Mac
+PASS: the annotation layer is sent in cloud pixels, bound to the thinned positions or drawn into the picture without them, at most 4 MiB
+PASS: every error of an upload in parts ends as the contract says: repeated part, lost parts, a new upload, back-off or a video left on this Mac with a reason
+PASS: an upload interrupted in any state goes on after a relaunch and sends only what the web does not have
+PASS: an item renumbered during the upload goes on under its new number; the video of a deleted one is kept
+PASS: the web's published limits apply; missing or absurd ones mean an old web
+PASS: a 200 MB video is read by parts from the disk; a large download goes through a file
+PASS: videos an old web did not take are sent once the web takes them; a marker ends with its session; a moved local folder does the same
+PASS: changed annotations of a cloud video send the layer and key frames, not the video; removed ones are deleted, burned ones replaced by a clean video
+PASS: a Mac without the original downloads the cloud version with its layer, checked by hash, and follows changes

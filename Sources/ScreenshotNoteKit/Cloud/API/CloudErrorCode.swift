@@ -109,6 +109,8 @@ enum CloudErrorCode: Hashable {
   case invalidImage
   /// The image is smaller than the minimum size.
   case imageTooSmall
+  /// The assembled video failed the content check (format, size, SHA-256 or limits); the upload was deleted.
+  case invalidVideo
   /// Too many requests; retry after Retry-After.
   case rateLimited
   /// The daily limit is reached; retry after Retry-After.
@@ -127,7 +129,7 @@ enum CloudErrorCode: Hashable {
   case folderCopyUnavailable
   case unknown(String)
   /// Digest of the web catalog this enum was generated from.
-  static let catalogDigest = "0384fb0f80ca12ff"
+  static let catalogDigest = "4234ab4cc743a781"
   static let known: [CloudErrorCode] = [
     .invalidParameters, .invalidSubfolderName, .invalidLabel, .templateActive, .folderRequired, .imageMismatch,
     .unauthorized, .planRequired, .billingUploadDenied, .deviceForbidden, .roleForbidden, .notFound, .timeout,
@@ -137,8 +139,8 @@ enum CloudErrorCode: Hashable {
     .sessionTrashed, .shareLinkLimit, .subfolderConflict, .subfolderDepthLimit, .subfolderLimit, .subfolderNameTaken,
     .subfolderNotEmpty, .subfolderNotFound, .tagLimit, .templatesConflict, .titleMismatch, .unsupported,
     .uploadIncomplete, .uploadOrder, .uploadExpired, .resourceLimit, .billingStorageLimit, .imageTooLarge,
-    .invalidImage, .imageTooSmall, .rateLimited, .dailyLimit, .downloadLimit, .serviceUnavailable, .foldersUnavailable,
-    .aiTitleUnavailable, .defaultTitleUnavailable, .folderCopyUnavailable,
+    .invalidImage, .imageTooSmall, .invalidVideo, .rateLimited, .dailyLimit, .downloadLimit, .serviceUnavailable,
+    .foldersUnavailable, .aiTitleUnavailable, .defaultTitleUnavailable, .folderCopyUnavailable,
   ]
   init(_ raw: String) {
     switch raw {
@@ -196,6 +198,7 @@ enum CloudErrorCode: Hashable {
     case "image_too_large": self = .imageTooLarge
     case "invalid_image": self = .invalidImage
     case "image_too_small": self = .imageTooSmall
+    case "invalid_video": self = .invalidVideo
     case "rate_limited": self = .rateLimited
     case "daily_limit": self = .dailyLimit
     case "download_limit": self = .downloadLimit
@@ -263,6 +266,7 @@ enum CloudErrorCode: Hashable {
     case .imageTooLarge: "image_too_large"
     case .invalidImage: "invalid_image"
     case .imageTooSmall: "image_too_small"
+    case .invalidVideo: "invalid_video"
     case .rateLimited: "rate_limited"
     case .dailyLimit: "daily_limit"
     case .downloadLimit: "download_limit"
@@ -293,6 +297,7 @@ enum CloudErrorCode: Hashable {
     case .uploadExpired: 410
     case .resourceLimit, .billingStorageLimit, .imageTooLarge: 413
     case .invalidImage, .imageTooSmall: 415
+    case .invalidVideo: 422
     case .rateLimited, .dailyLimit, .downloadLimit: 429
     case .serviceUnavailable, .foldersUnavailable, .aiTitleUnavailable, .defaultTitleUnavailable,
       .folderCopyUnavailable:

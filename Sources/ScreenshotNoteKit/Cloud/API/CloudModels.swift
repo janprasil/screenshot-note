@@ -32,6 +32,57 @@ struct CloudOwner: Decodable {
   let email: String?
   var libraries: [CloudLibraryRef]? = nil
   var cloud: CloudAccess? = nil
+  var video: CloudVideoLimits.Published? = nil
+}
+
+/// What the web takes of a video (ADR 0009, contract 1).
+struct CloudVideoLimits: Equatable {
+  /// `data.video` from /me. A value of another type is nil and must not make the rest of /me unreadable.
+  struct Published: Decodable {
+    var limits: CloudVideoLimits?
+    init(from decoder: Decoder) throws {
+      let values = try? decoder.singleValueContainer().decode([String: FlexibleNumber].self)
+      limits = values.flatMap(CloudVideoLimits.init)
+    }
+  }
+  /// Other keys of the object may hold anything.
+  private struct FlexibleNumber: Decodable {
+    var value: Int?
+    init(from decoder: Decoder) throws { value = try? decoder.singleValueContainer().decode(Int.self) }
+  }
+  var maxBytes: Int, partBytes: Int, maxDurationMs: Int, maxSide: Int, maxFrames: Int
+  var elementsMaxBytes: Int, elementsMaxFrames: Int
+  /// The web takes the video in parts, the annotation layer and a thinned sidecar; false = one PUT.
+  var chunked = true
+
+  /// A web before ADR 0009.
+  static let old = CloudVideoLimits(
+    maxBytes: 16 << 20, partBytes: 16 << 20, maxDurationMs: 60_500, maxSide: 1920, maxFrames: 12,
+    elementsMaxBytes: 8 << 20, elementsMaxFrames: 4_000, chunked: false)
+  /// The values of step 1; a download takes at least these, also before the first /me.
+  static let standard = CloudVideoLimits(
+    maxBytes: 320 << 20, partBytes: 8 << 20, maxDurationMs: 600_500, maxSide: 1920, maxFrames: 30,
+    elementsMaxBytes: 16 << 20, elementsMaxFrames: 8_000)
+}
+extension CloudVideoLimits {
+  /// nil when a value is missing or makes no sense: the web then counts as an old one.
+  private init?(_ values: [String: FlexibleNumber]) {
+    func number(_ key: String, _ range: ClosedRange<Int>) -> Int? {
+      values[key]?.value.flatMap { range.contains($0) ? $0 : nil }
+    }
+    // Lower bounds of size and length: at least what an old web takes; the upper ones keep a part in memory and a video
+    // on the disk.
+    guard let bytes = number("max_bytes", Self.old.maxBytes...(4 << 30)),
+      let part = number("part_bytes", (64 << 10)...(64 << 20)),
+      let duration = number("max_duration_ms", Self.old.maxDurationMs...86_400_000),
+      let side = number("max_side", 640...8192), number("max_fps", Int(CloudVideoEncoder.fps)...1000) != nil,
+      let frames = number("max_frames", 1...1000), let elementBytes = number("elements_max_bytes", 1024...(256 << 20)),
+      let elementFrames = number("elements_max_frames", 1...1_000_000)
+    else { return nil }
+    self.init(
+      maxBytes: bytes, partBytes: part, maxDurationMs: duration, maxSide: side, maxFrames: frames,
+      elementsMaxBytes: elementBytes, elementsMaxFrames: elementFrames)
+  }
 }
 
 struct CloudManifest: Codable, Equatable {

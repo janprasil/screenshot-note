@@ -260,8 +260,9 @@ extension CloudFolders {
       }
       for (old, new) in renamed {
         if let hash = next.files.removeValue(forKey: "assets/" + old) { next.files["assets/" + new] = hash }
-        for suffix in [".mp4", "." + videoElementsExtension] {
-          let video = { (name: String) -> String in "assets/" + (name as NSString).deletingPathExtension + suffix }
+        for suffix in assetSidecarExtensions {
+          let video = { (name: String) -> String in "assets/" + (name as NSString).deletingPathExtension + "." + suffix
+          }
           if let hash = next.files.removeValue(forKey: video(old)) { next.files[video(new)] = hash }
         }
       }

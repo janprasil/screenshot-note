@@ -14,6 +14,38 @@ import AppKit
   var trashed = Set<String>()
   /// Status the web answers instead of taking an attachment.
   var refuse: (_ path: String) -> Int? = { _ in nil }
+  /// `data.video` of /me; nil = a web before ADR 0009.
+  var limits: [String: Any]?
+  static let limits: [String: Any] = [
+    "max_bytes": 335_544_320, "part_bytes": 65_536, "max_duration_ms": 600_500, "max_side": 1920, "max_fps": 60,
+    "max_frames": 30, "elements_max_bytes": 16_777_216, "elements_max_frames": 8000,
+  ]
+  /// Uploads in parts: `web/lib/video-upload.ts` and `video_upload_command` of the web.
+  struct Upload {
+    let id = UUID().uuidString.lowercased()
+    var session: String, index: Int
+    var sha256: String, bytes: Int, partBytes: Int
+    var parts: [Int: Data] = [:]
+    var state = "receiving"
+    var count: Int { (bytes + partBytes - 1) / partBytes }
+    var json: [String: Any] {
+      [
+        "id": id, "state": state, "part_bytes": partBytes, "parts": count, "received": parts.keys.sorted(),
+        "expires_at": "2026-12-22T10:00:00Z",
+      ]
+    }
+  }
+  var uploads: [Upload] = []
+  /// Answer instead of the web's own (`before`), or in place of the one it already acted on (`after`, a lost response).
+  var before: (_ method: String, _ path: String) -> (Int, String)? = { _, _ in nil }
+  var after: (_ method: String, _ path: String) -> (Int, String)? = { _, _ in nil }
+  /// How many times /complete answers that the check still runs.
+  var verifying = 0
+  /// Attachments the Mac downloaded, as "1/video".
+  var downloads: [String] = []
+  /// Every request that changes something, as "PUT 1/video".
+  var requests: [String] = []
+  var media: [String: Any] = ["duration_ms": 1000, "width": 640, "height": 400]
   var offline = false
   var clock = Date()
   final class Gate: @unchecked Sendable { var paused = false }
@@ -49,7 +81,7 @@ import AppKit
     store = CloudFolders(
       file: root.appendingPathComponent("folders.json"), connection: { c }, localTopics: { [] },
       request: { [unowned self] _, path, _, _ in
-        if path == "/api/v1/me" { return try cloudFixtureMe(c.ownerID!) }
+        if path == "/api/v1/me" { return try self.me() }
         if path == "/api/v1/folders" {
           return try JSONSerialization.data(withJSONObject: [
             "data": [
@@ -84,17 +116,28 @@ import AppKit
       now: { [unowned self] in self.clock }, recycle: { try fm.removeItem(at: $0) })
     library.folderInfo = { [unowned self] in self.store.folderInfo($0) }
     library.isStopped = { [unowned self] in self.store.isStopped(folder: $0, session: $1) }
-    library.onVideoStaysLocal = { _, _ in }
+    library.onVideoStaysLocal = { _, _, _ in }
+    library.savedVideo = { [unowned self] in self.store.savedVideo($0, image: $1) }
+    library.videoWait = { _ in }
     library.encodingPaused = { [gate] in gate.paused }
     store.outbox = library
   }
   private func answer(_ method: String, _ path: String, _ body: Data) -> (Int, Any) {
     let parts = path.split(separator: "/").map(String.init)
-    if path == "/api/v1/me" { return (200, ["data": ["id": c.ownerID!.uuidString]]) }
-    if parts.count == 7, parts[2] == "sessions", parts[4] == "attachments", method == "PUT" {
-      if let status = refuse(path) { return (status, ["error": ["code": "internal"]]) }
-      attachments[parts[3] + "/" + parts[5] + "/" + parts[6]] = (body, ReviewStub.headers[path] ?? [:])
-      return (200, ["data": ["confirmed": true]])
+    if path == "/api/v1/me" { return (200, (try? me()) ?? Data()) }
+    if parts.count >= 4, parts[2] == "sessions" {
+      if method == "GET", parts.count != 9 {
+        do { return (200, try download(path)) } catch {
+          let failure = error as! CloudFailure
+          return (failure.status, ["error": ["code": failure.code?.rawValue ?? "service_unavailable"]])
+        }
+      }
+      if method != "GET" { requests.append(method + " " + parts.dropFirst(5).joined(separator: "/")) }
+      func refused(_ answer: (Int, String)) -> (Int, Any) { (answer.0, ["error": ["code": answer.1]]) }
+      if let answer = before(method, path) { return refused(answer) }
+      let result = parts.count >= 8 ? chunk(method, parts, body, ReviewStub.headers[path] ?? [:]) : nil
+      let answer = result ?? attachment(method, path, parts, body)
+      return after(method, path).map(refused) ?? answer
     }
     guard parts.count >= 4, parts[2] == "uploads" else { return (404, ["error": ["code": "not_found"]]) }
     let id = parts[3]
@@ -118,8 +161,141 @@ import AppKit
       ]
     )
   }
-  /// The version of a session changes with every attachment, like updated_at on the web.
-  private func version(_ id: String) -> String { "t\(attachments.keys.filter { $0.hasPrefix(id) }.count)" }
+  private func me() throws -> Data {
+    var me = json(try cloudFixtureMe(c.ownerID!))["data"] as! [String: Any]
+    if let limits { me["video"] = limits }
+    return try JSONSerialization.data(withJSONObject: ["data": me])
+  }
+  private func failure(_ status: Int, _ code: String) -> (Int, Any) { (status, ["error": ["code": code]]) }
+  private func attachment(_ method: String, _ path: String, _ parts: [String], _ body: Data) -> (Int, Any) {
+    let slot = parts[3] + "/" + parts[5] + "/", kind = parts[6], headers = ReviewStub.headers[path] ?? [:]
+    if method == "DELETE" {
+      return attachments.removeValue(forKey: slot + kind) == nil
+        ? failure(404, "not_found") : (200, ["data": ["deleted": true]])
+    }
+    if let status = refuse(path) { return failure(status, "internal") }
+    guard headers["x-bytes"] == String(body.count), headers["x-sha256"] == sessionFingerprint(body) else {
+      return failure(400, "invalid_parameters")
+    }
+    if !["context", "har", "video"].contains(kind) {
+      guard let bound = headers["x-video-sha256"] else { return failure(400, "invalid_parameters") }
+      guard let video = attachments[slot + "video"]?.0, sessionFingerprint(video) == bound else {
+        return failure(409, "job_conflict")
+      }
+    }
+    let size = [media["width"] as! Int, media["height"] as! Int]
+    if limits == nil, ["overlay", "annotations"].contains(kind) { return failure(404, "not_found") }
+    if kind == "overlay" {
+      guard body.count <= 4 << 20, let image = NSBitmapImageRep(data: body),
+        [image.pixelsWide, image.pixelsHigh] == size
+      else { return failure(400, "invalid_parameters") }
+    } else if kind == "annotations" {
+      guard let file = try? VideoAnnotations(data: body), [file.video.width, file.video.height] == size else {
+        return failure(400, "invalid_parameters")
+      }
+    } else if kind == "video" {
+      replaceVideo(slot, body, headers)
+      return (200, ["data": ["confirmed": true]])
+    }
+    attachments[slot + kind] = (body, headers)
+    return (200, ["data": ["confirmed": true]])
+  }
+  /// A new video takes everything bound to the previous one with it.
+  private func replaceVideo(_ slot: String, _ mp4: Data, _ headers: [String: String]) {
+    for key in attachments.keys where key.hasPrefix(slot) && !key.hasSuffix("/context") && !key.hasSuffix("/har") {
+      attachments[key] = nil
+    }
+    attachments[slot + "video"] = (mp4, headers)
+  }
+  private func chunk(_ method: String, _ parts: [String], _ body: Data, _ headers: [String: String]) -> (Int, Any) {
+    let session = parts[3], index = Int(parts[5])!, slot = "\(session)/\(index)/"
+    guard limits != nil, parts[6] == "video", parts[7] == "uploads", order.contains(session) else {
+      return failure(404, "not_found")
+    }
+    if parts.count == 8 {
+      let request = json(body)
+      guard let sha = request["sha256"] as? String, let bytes = request["bytes"] as? Int else {
+        return failure(400, "invalid_parameters")
+      }
+      if let video = attachments[slot + "video"]?.0, sessionFingerprint(video) == sha {
+        return (200, ["data": ["state": "confirmed"]])
+      }
+      if let open = uploads.first(where: {
+        $0.session == session && $0.index == index && $0.sha256 == sha && $0.bytes == bytes
+      }) {
+        return (200, ["data": open.json])
+      }
+      uploads.removeAll { $0.session == session && $0.index == index }
+      guard uploads.count < 3 else { return failure(429, "rate_limited") }
+      let upload = Upload(
+        session: session, index: index, sha256: sha, bytes: bytes, partBytes: limits!["part_bytes"] as! Int)
+      uploads.append(upload)
+      return (201, ["data": upload.json])
+    }
+    let found = uploads.firstIndex { $0.id == parts[8] && $0.session == session && $0.index == index }
+    if method == "DELETE" {
+      if let found { uploads.remove(at: found) }
+      return (200, ["data": ["cancelled": true]])
+    }
+    guard let found else { return failure(404, "not_found") }
+    if method == "GET" { return (200, ["data": uploads[found].json]) }
+    if parts.count == 11, let part = Int(parts[10]) {
+      let upload = uploads[found]
+      let size = part < upload.count ? upload.partBytes : upload.bytes - (upload.count - 1) * upload.partBytes
+      guard (1...upload.count).contains(part), headers["Content-Type"] == "application/octet-stream",
+        headers["x-bytes"] == String(size), body.count == size
+      else { return failure(400, "invalid_parameters") }
+      guard headers["x-sha256"] == sessionFingerprint(body), upload.parts[part].map({ $0 == body }) != false else {
+        return failure(409, "job_conflict")
+      }
+      uploads[found].parts[part] = body
+      return (upload.parts[part] == nil ? 201 : 200, ["data": ["received": true]])
+    }
+    let upload = uploads[found]
+    guard upload.parts.count == upload.count else { return failure(409, "upload_incomplete") }
+    if verifying > 0 {
+      verifying -= 1
+      uploads[found].state = "verifying"
+      return (202, ["data": uploads[found].json])
+    }
+    let mp4 = upload.parts.sorted { $0.key < $1.key }.reduce(into: Data()) { $0 += $1.value }
+    uploads.remove(at: found)
+    guard sessionFingerprint(mp4) == upload.sha256 else { return failure(422, "invalid_video") }
+    replaceVideo(slot, mp4, [:])
+    return (201, ["data": ["state": "confirmed"]])
+  }
+  /// Kind whose content arrives damaged.
+  var corrupt: String?
+  /// An image deleted on the web: the next ones move down with everything they have, also open uploads.
+  func deleteFirstImage() {
+    let id = order.last!
+    var manifest = manifests[id]!
+    manifest["images"] = Array((manifest["images"] as! [Any]).dropFirst())
+    manifest["captions"] = Array((manifest["captions"] as! [Any]).dropFirst())
+    manifests[id] = manifest
+    func moved(_ key: String) -> String? {
+      let parts = key.split(separator: "/").map(String.init)
+      guard parts[0] == id, let index = Int(parts[1]) else { return key }
+      return index == 1 ? nil : ([id, String(index - 1)] + parts.dropFirst(2)).joined(separator: "/")
+    }
+    images = Dictionary(uniqueKeysWithValues: images.compactMap { item in moved(item.key).map { ($0, item.value) } })
+    attachments = Dictionary(
+      uniqueKeysWithValues: attachments.compactMap { item in moved(item.key).map { ($0, item.value) } })
+    uploads = uploads.compactMap { upload in
+      guard upload.session == id else { return upload }
+      var upload = upload
+      upload.index -= 1
+      return upload.index == 0 ? nil : upload
+    }
+  }
+  /// The version of a session changes with every image and attachment, like updated_at on the web.
+  private func version(_ id: String) -> String {
+    "t\((manifests[id]?["images"] as? [Any])?.count ?? 0)"
+      + sessionFingerprint(
+        Data(
+          (attachments.filter { $0.key.hasPrefix(id) }.map { $0.key + sessionFingerprint($0.value.0) }.sorted()
+            + [manifests[id]?["comment"] as? String ?? ""]).joined().utf8))
+  }
   private func download(_ path: String) throws -> Data {
     if offline { throw CloudFailure("down", status: 503) }
     let parts = path.split(separator: "/").map(String.init)
@@ -139,14 +315,18 @@ import AppKit
       throw CloudFailure("gone", status: 404, code: .notFound)
     }
     if path.contains("/images/") { return images[id + "/" + parts[5]]! }
-    if path.contains("/attachments/") { return attachments[id + "/" + parts[5] + "/" + parts[6]]!.0 }
+    if let corrupt, path.hasSuffix("/" + corrupt) { return Data([9]) }
+    if path.contains("/attachments/") {
+      downloads.append(parts[5] + "/" + parts[6])
+      return attachments[id + "/" + parts[5] + "/" + parts[6]]!.0
+    }
     let base = "/api/v1/sessions/" + id
     func files(_ index: Int) -> [[String: Any]] {
       attachments.filter { $0.key.hasPrefix(id + "/\(index)/") }.map { key, value in
         let kind = String(key.split(separator: "/").last!)
         let media: [String: Any] =
           kind == "video"
-          ? ["duration_ms": 1000, "width": 640, "height": 400]
+          ? self.media
           : ["timestamp_ms": Int(value.1["x-timestamp-ms"] ?? "") ?? 0]
         return [
           "kind": kind, "bytes": value.0.count, "sha256": sessionFingerprint(value.0),
@@ -191,13 +371,19 @@ import AppKit
     let id = try library.enqueue(
       Draft(images: names, comment: "", title: title, topic: topic), root: shots, folders: [topic])
     await library.sync()
+    await library.videoTask?.value
     return id.uuidString.lowercased()
   }
   /// The periodic pass: waiting videos of the outbox to their end.
   func tick(after seconds: TimeInterval = 0) async {
     clock = clock.addingTimeInterval(seconds)
     await library.sync()
-    await library.videoTask?.value
+    library.sendPendingVideos()
+    await finishVideos()
+  }
+  /// Until nothing is being sent or computed; a paused encoder is not waited for.
+  func finishVideos() async {
+    while let task = library.videoTask ?? (gate.paused ? nil : library.encodeTask) { await task.value }
   }
   func sent(_ id: String) -> [String] {
     attachments.keys.filter { $0.hasPrefix(id) }.map { String($0.dropFirst(id.count + 1)) }.sorted()
@@ -282,8 +468,8 @@ import AppKit
     try web.item("good.png", hevc)
     let id = try await web.save(["bad.png", "good.png"], "Broken", synced: false)
     let (directory, _) = web.library.videoJobs()[0]
-    let bad = videoSidecars(jobVideo(directory, 1))[0]
-    try Data([0, 0, 0, 8]).write(to: bad)
+    // Its annotations cannot be drawn into the cloud version.
+    try Data([1, 2, 3]).write(to: videoSidecars(jobVideo(directory, 1))[3])
     web.gate.paused = false
     await web.tick()
     expect(web.sent(id).contains("2/video"), "a bad video does not block the other one: \(web.sent(id))")
@@ -291,6 +477,7 @@ import AppKit
     for _ in 1...3 { await web.tick(after: 4000) }
     let item = web.parked("Broken")
     expect(item?.reason != nil, "after three failures the job is parked with a reason")
+    if let item { try fm.removeItem(at: videoSidecars(jobVideo(item.url, 1))[3]) }
     expect(try web.exported(item).contains(hevc) == true, "its videos are saved from Parked")
   }
   try await inCloud("server") { web in
@@ -325,7 +512,9 @@ import AppKit
     await web.store.refresh(web.c)
     let record = SessionIndex.shared.cloud(UUID(uuidString: id)!, base: try Topics.checkedDestination(web.target.path))!
     let file = assetVideoFiles(web.target.appendingPathComponent("assets"), record.images[0])[0]
+    // As if the app had ended while copying: the job does not know that the original is placed.
     try hevc.prefix(hevc.count / 2).write(to: file)
+    try web.library.updateVideoJob(web.library.videoJobs()[0].0) { $0.originals = .keep }
     web.refuse = { _ in nil }
     await web.tick(after: 4000)
     await web.store.refresh(web.c)
@@ -450,7 +639,7 @@ import AppKit
     web.library.connection = nil
     let item = web.parked("Left")
     // One of its files is gone: the rest is saved and the job stays.
-    let lost = item!.url.appendingPathComponent("1.mp4")
+    let lost = item!.url.appendingPathComponent("local/1.png.mp4")
     try? fm.moveItem(at: lost, to: web.root.appendingPathComponent("lost"))
     expect((try? web.exported(item)) == nil && web.parked("Left") != nil, "an incomplete save keeps the job")
     try? fm.moveItem(at: web.root.appendingPathComponent("lost"), to: lost)
@@ -470,7 +659,7 @@ import AppKit
   // One outcome for a video the web rejects.
   try await inCloud("rejected") { web in
     var told: [String] = []
-    web.library.onVideoStaysLocal = { index, title in told.append("\(title) \(index)") }
+    web.library.onVideoStaysLocal = { index, title, _ in told.append("\(title) \(index)") }
     web.refuse = { $0.hasSuffix("/video") ? 400 : nil }
     try web.item("a.png", hevc, cloud: standard)
     try await web.save(["a.png"], "Live")
@@ -547,7 +736,7 @@ import AppKit
     try web.library.enqueue(
       Draft(images: ["a.png"], comment: "", title: "Move", topic: web.topic), root: web.shots, folders: [web.topic],
       filesStay: true)
-    await web.library.sync()
+    await web.tick()
     for _ in 1...2 { await web.store.refresh(web.c) }
     expect(web.library.videoJobs().first?.1.heldVideos == [1], "an unfinished folder move keeps its marker")
     try web.store.setFolder(web.store.topics[0], path: web.target.path)
@@ -573,7 +762,7 @@ import AppKit
       try finishSession(draft, root: web.shots, folders: [source])
     }
     var told: [String] = []
-    web.library.onVideoStaysLocal = { _, title in told.append(title) }
+    web.library.onVideoStaysLocal = { _, title, _ in told.append(title) }
     let transfers = FolderTransfers(directory: web.root.appendingPathComponent("plans"))
     let done = try await transfers.move(source, to: web.topic, library: web.library, folders: web.store)
     expect(done && web.subfolders.count == 2, "the folder moves with its subfolders: \(web.subfolders)")
@@ -604,7 +793,8 @@ import AppKit
     try Data("{".utf8).write(to: directory.appendingPathComponent("job.json"))
     await web.store.refresh(web.c)
     expect(
-      web.library.legacyPendingCount == 1 && web.videos(directory) == [hevc], "an unreadable job is counted and kept")
+      web.library.legacyPendingCount == 1 && web.videos(directory).contains(hevc),
+      "an unreadable job is counted and kept")
   }
   try await inCloud("crash") { web in
     try web.item("a.png", hevc, cloud: standard)

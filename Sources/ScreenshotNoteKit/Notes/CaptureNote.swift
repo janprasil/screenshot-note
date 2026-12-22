@@ -383,17 +383,25 @@ func finish(_ draft: Draft, root: URL, dest: URL, combinedFile: String? = nil, p
 /// The session is saved, only the page data the user removed is still on disk and the user has to delete it.
 var onPageDataLeft: (String) -> Void = { message in DispatchQueue.main.async { showError(message) } }
 
-/// The user annotated a video of a saved cloud session. The poster may not show it (an element that is not visible at the
-/// start), so the image alone looks unchanged; the cloud only takes new items.
-func hasNewVideoAnnotations(_ draft: Draft, _ image: String, root: URL) throws -> Bool {
+/// The annotations of a video of a saved cloud session changed. The poster may not show it (an element that is not visible
+/// at the start), so the image alone looks unchanged.
+func videoLayerChanged(_ draft: Draft, _ image: String, root: URL) -> Bool {
   let poster = root.appendingPathComponent(image)
   let layer = videoLayer(poster)
   // Neither a layer nor an edit: the folder may have got the original with its layer after opening.
   guard let origin = draft.imageOrigins[image].map({ URL(fileURLWithPath: $0) }), fm.fileExists(atPath: origin.path),
+    fm.fileExists(atPath: videoSidecars(poster)[0].path),
     (layer.all + [annotationSidecar(poster)]).contains(where: { fm.fileExists(atPath: $0.path) })
   else { return false }
+  return !layer.same(as: assetVideoLayer(origin.deletingLastPathComponent(), origin.lastPathComponent))
+}
+/// The user changed them, not only the removal of the page context.
+func hasNewVideoAnnotations(_ draft: Draft, _ image: String, root: URL) throws -> Bool {
+  guard videoLayerChanged(draft, image, root: root), let path = draft.imageOrigins[image] else { return false }
+  let origin = URL(fileURLWithPath: path)
   return try videoLayerChanged(
-    poster, from: assetVideoLayer(origin.deletingLastPathComponent(), origin.lastPathComponent),
+    root.appendingPathComponent(image),
+    from: assetVideoLayer(origin.deletingLastPathComponent(), origin.lastPathComponent),
     contextRemoved: draft.removedContexts?.contains(origin.lastPathComponent) == true)
 }
 /// Whether the layer of `poster` differs from the saved one by more than what removing the context did to it.

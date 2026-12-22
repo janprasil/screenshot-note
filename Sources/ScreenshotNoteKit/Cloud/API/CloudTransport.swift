@@ -95,6 +95,8 @@ final class CloudTransport: NSObject, URLSessionTaskDelegate {
   // Session list and detail: a session carries up to 30 captions of 1 MB; below imageLimit, otherwise the request is invalid.
   static let jsonLimit = 50_331_648
   static let imageLimit = 52_428_800
+  /// Attachments: a video up to the limit the web publishes.
+  static let attachmentLimit = 4 << 30
   private static func configuration(resource: TimeInterval) -> URLSessionConfiguration {
     let config = URLSessionConfiguration.ephemeral
     config.httpCookieStorage = nil
@@ -126,6 +128,7 @@ final class CloudTransport: NSObject, URLSessionTaskDelegate {
       return L(
         "cloud.transport.dailyCloudUploadLimit")
     case .tagLimit: return L("cloud.transport.sessionAlreadyManyTags")
+    case .invalidVideo: return L("cloud.transport.videoNotAccepted")
     // Other codes get a generic text by status; specific screens (folders, subfolders, AI, sharing) override it.
     case .invalidParameters, .invalidSubfolderName, .invalidLabel, .templateActive, .folderRequired, .imageMismatch,
       .unauthorized, .planRequired, .billingUploadDenied, .deviceForbidden, .notFound, .timeout,
@@ -163,16 +166,29 @@ final class CloudTransport: NSObject, URLSessionTaskDelegate {
     _ endpoint: CloudEndpoint, _ path: String, method: String = "GET", token: String? = nil,
     body: Data? = nil, file: URL? = nil, limit: Int = 524288, headers: [String: String] = [:]
   ) async throws -> Data {
-    guard path.hasPrefix("/api/v1/"), !path.contains("#"), !path.contains(".."), (1...Self.imageLimit).contains(limit)
+    try await response(
+      endpoint, path, method: method, token: token, body: body, file: file, limit: limit, headers: headers
+    ).0
+  }
+  /// `timeout`: how long the server may take to answer when it is longer than usual. An attachment is downloaded to a
+  /// file and returned mapped, so a long video does not stay in memory.
+  func response(
+    _ endpoint: CloudEndpoint, _ path: String, method: String = "GET", token: String? = nil,
+    body: Data? = nil, file: URL? = nil, limit: Int = 524288, headers: [String: String] = [:],
+    timeout: TimeInterval? = nil
+  ) async throws -> (Data, HTTPURLResponse) {
+    let attachment = method == "GET" && path.contains("/attachments/")
+    guard path.hasPrefix("/api/v1/"), !path.contains("#"), !path.contains(".."),
+      (1...(attachment ? Self.attachmentLimit + 1 : Self.imageLimit)).contains(limit)
     else { throw CloudFailure.invalid }
     // Large texts (manifest, edit, session detail) go through the long-limit session like images.
     let bulk =
-      file != nil || limit >= Self.imageLimit || (body?.count ?? 0) > 1_000_000
+      file != nil || timeout != nil || limit >= Self.imageLimit || (body?.count ?? 0) > 1_000_000
       || (limit >= Self.jsonLimit && method == "GET"
         && path.range(of: "^/api/v1/sessions/[0-9a-fA-F-]{36}$", options: .regularExpression) != nil)
     var req = URLRequest(url: endpoint.path(path))
     req.httpMethod = method
-    req.timeoutInterval = bulk ? 70 : limit > 524288 ? 30 : 15
+    req.timeoutInterval = timeout ?? (bulk ? 70 : limit > 524288 ? 30 : 15)
     if let token {
       guard CloudConnection.validToken(token) else { throw CloudFailure.invalid }
       req.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
@@ -191,9 +207,28 @@ final class CloudTransport: NSObject, URLSessionTaskDelegate {
     let (stream, response) = try await (bulk ? transferSession : session).bytes(for: req)
     guard let http = response as? HTTPURLResponse else { throw CloudFailure.invalid }
     var data = Data()
+    var received = 0
+    var spool: (url: URL, handle: FileHandle)?
+    defer {
+      if let spool {
+        try? spool.handle.close()
+        try? FileManager.default.removeItem(at: spool.url)
+      }
+    }
     for try await byte in stream {
-      if data.count >= limit { throw CloudFailure.invalid }
+      if received >= limit { throw CloudFailure.invalid }
+      received += 1
       data.append(byte)
+      if attachment, data.count >= 1 << 20 {
+        if spool == nil { spool = try Self.spoolFile() }
+        try spool?.handle.write(contentsOf: data)
+        data.removeAll(keepingCapacity: true)
+      }
+    }
+    if let spool {
+      try spool.handle.write(contentsOf: data)
+      // The mapping outlives the file, which is deleted right away.
+      data = try Data(contentsOf: spool.url, options: .alwaysMapped)
     }
     guard (200..<300).contains(http.statusCode) else {
       let retry = min(3600, max(0, Double(http.value(forHTTPHeaderField: "Retry-After") ?? "") ?? 0))
@@ -209,6 +244,13 @@ final class CloudTransport: NSObject, URLSessionTaskDelegate {
         reason: reason as? String, malformedReason: reason != nil && !(reason is String),
         details: error.flatMap { try? JSONSerialization.data(withJSONObject: $0) })
     }
-    return data
+    return (data, http)
+  }
+  private static func spoolFile() throws -> (URL, FileHandle) {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("sn-download-" + UUID().uuidString)
+    guard
+      FileManager.default.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600])
+    else { throw CocoaError(.fileWriteUnknown) }
+    return (url, try FileHandle(forWritingTo: url))
   }
 }

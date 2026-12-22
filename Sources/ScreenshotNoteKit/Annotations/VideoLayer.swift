@@ -258,6 +258,49 @@ struct VideoLayerFiles: Equatable {
       pageData: policy?.includeElements == true && (track || fm.fileExists(atPath: contextSidecars(poster)[0].path)),
       names: policy?.includeElementText == true, track: track)
   }
+  /// The layer in pixels of the cloud version (ADR 0009, contract 5 and 6): the picture has exactly its size and at most
+  /// 4 MiB, `track` is the sidecar sent with it. Always the same result for the same video.
+  func scaled(to target: (width: Int, height: Int), track: VideoElementSidecar?) throws -> VideoLayerFiles {
+    var result = self
+    if let overlay {
+      guard let image = NSBitmapImageRep(data: overlay)?.cgImage else { throw videoAnnotationFailure() }
+      if image.width != target.width || image.height != target.height || overlay.count > CloudAttachment.frameLimit {
+        // A picture that is still too large gets coarser until it fits.
+        result.overlay = nil
+        for step in [1, 2, 4, 8, 16] where result.overlay == nil {
+          func draw(_ image: CGImage, _ size: (width: Int, height: Int), _ quality: CGInterpolationQuality) throws
+            -> CGImage
+          {
+            let size = CGSize(width: size.width, height: size.height)
+            return try drawnLayer(size) {
+              $0.interpolationQuality = quality
+              $0.draw(image, in: CGRect(origin: .zero, size: size))
+            }
+          }
+          var picture = try draw(image, (max(1, target.width / step), max(1, target.height / step)), .high)
+          if step > 1 { picture = try draw(picture, target, .none) }
+          guard let png = NSBitmapImageRep(cgImage: picture).representation(using: .png, properties: [:]) else {
+            throw videoAnnotationFailure()
+          }
+          if png.count <= CloudAttachment.frameLimit { result.overlay = png }
+        }
+        if result.overlay == nil { throw videoAnnotationFailure() }
+      }
+    }
+    guard let annotations else { return result }
+    let source = annotations.video
+    result.annotations?.video.width = target.width
+    result.annotations?.video.height = target.height
+    result.annotations?.annotations = annotations.annotations.map { item in
+      var item = item
+      let x = scaledEdges(item.rect[0], item.rect[2], source.width, target.width)
+      let y = scaledEdges(item.rect[1], item.rect[3], source.height, target.height)
+      item.rect = [x[0], y[0], x[1], y[1]]
+      if let key = item.element?.key, let track { item.visible = track.visible(key) }
+      return item
+    }
+    return result
+  }
   /// Writes the layer; a part that it does not have is deleted.
   func write(to files: VideoLayerURLs) throws {
     for (file, data) in zip(files.all, [overlay, try annotations?.data()]) {

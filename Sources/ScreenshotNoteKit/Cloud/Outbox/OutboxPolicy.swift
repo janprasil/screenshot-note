@@ -14,6 +14,9 @@ enum OutboxOperation: Equatable {
   case attachment
   /// Element positions of a video (PUT /sessions/{id}/attachments/{index}/elements, ADR 0007); optional to the video.
   case elements
+  /// Annotation layer of a video (ADR 0009). The video itself does not show the annotations, so the layer is never skipped:
+  /// the video lane retries it, and a refusal of its content tells the user or parks the only copy.
+  case layer
 }
 
 /// Why an item goes to Parked; each queue has its own message for it.
@@ -99,7 +102,7 @@ enum OutboxPolicy {
       default: return .retry
       }
     // Attachments are decided at the start of the function.
-    case .attachment, .elements: return .retry
+    case .attachment, .elements, .layer: return .retry
     }
   }
 }

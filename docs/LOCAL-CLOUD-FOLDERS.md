@@ -192,23 +192,35 @@ cloud, the recorder makes an H.264 cloud version (up to 1920 px, 30 fps) from th
 `<poster>.frames/cloud/video.mp4`. It is not copied to `assets/`. Annotations are a layer next to the video
 (docs/BROWSER-CONTEXT.md), so an edit encodes neither version again. A video annotated by an older version has them burned
 in and its clean recording in `<poster>.frames/original/`; the next edit moves that one back if it is the same recording
-(readable, same size and length), otherwise the edit is refused. The cloud takes no annotations of its existing videos:
-saving them is refused.
+(readable, same size and length), otherwise the edit is refused.
 
-- Until the upload in parts, only a cloud version up to 60.5 s and 16 MiB is sent, with at most 12 key frames. A longer
-  or larger video stays on this Mac with a message and the session goes with its poster. In a folder without a directory
-  on this Mac saving is refused instead; a video that fits is kept there only in its cloud version (up to 1920 px),
-  without a message, because no folder holds the original.
-- Until the web takes the layer, an annotated video is sent as a cloud version with the annotations burned in, computed
-  in the background like a missing one (`layerToBurn`).
+- The web publishes its limits as `video` in `/api/v1/me`; the app follows them (`CloudVideoLimits`). A missing field, or
+  one with a missing or absurd value, means a web before ADR 0009. The limits are read before each pass of the outbox.
+- A web with the limits takes every video in parts (`VideoPartsUpload`): create or resume, up to 3 parts at a time read
+  from the disk, complete. The web keeps the state, so after an error, a quit or sleep only the missing parts go. Key
+  frames, element positions thinned to the web's number of frames (`cloudElements`) and the annotation layer in pixels of
+  the cloud version follow, bound to the video by its hash. Without positions (off, or too many even after thinning)
+  annotations of elements become a part of the picture. A layer picture over 4 MiB is sent coarser.
+- An older web takes one PUT up to 60.5 s and 16 MiB with at most 12 key frames and no layer: an annotated video is sent
+  as a cloud version with the annotations burned in, computed in the background like a missing one. A longer or larger
+  video stays on this Mac with a message and the session goes with its poster. In a folder without a directory on this
+  Mac saving is refused instead.
+- In a folder without a directory on this Mac a video the web took is kept only in its cloud version (up to 1920 px),
+  without a message, because no folder holds the original. One the web refuses, or whose layer it refuses, is parked.
+- Changed annotations of a video in the cloud go through a job of their own (`CloudLibrary+VideoLayers.swift`): the layer,
+  the key frames and the caption are sent, the video is not, unless the web still has one with burned annotations. The
+  poster on the web stays as it was. A web known to be older refuses the change and the draft stays.
+- Before sending, the item is looked up in the session by the sha256 of its image: deleting another image on the web
+  moves it down. A video whose item is gone is not sent.
 - A job with originals of videos has `schemaVersion` 2: an older version of the app leaves it alone and counts it among
   the unreadable queued items instead of uploading the note and deleting the originals.
 - After the commit such a job moves to `Cloud Outbox/.videos/`, so it holds neither the session nor its edits. A missing
-  cloud version is encoded there with background priority and sent. Encoding waits while a recording runs, in Low Power
-  Mode, on a hot Mac and on battery under 20 %. Each video has its own back-off; after three failed encodings or a
-  rejection by the web it is given up.
-- A video rejected by the web, before or after the commit, stays next to its note like one the web does not take: a
-  message and a marker. In a folder without a directory on this Mac the job holds the only copy and goes to Parked.
+  cloud version is encoded there with background priority; it does not hold up videos that are ready. Encoding waits
+  while a recording runs, in Low Power Mode, on a hot Mac and on battery under 20 %. Each video has its own back-off;
+  after three failed encodings or a rejection by the web (also `invalid_video`) it is given up. Network and server
+  errors never give it up.
+- A video rejected by the web stays next to its note with a message, on an older web also with a marker. In a folder
+  without a directory on this Mac the job holds the only copy and goes to Parked.
 - Attachments already sent stay in the job (`sent`) until it ends, so Save Locally returns every video, the page context
   and the element positions. When a file of the job is missing, the rest is saved and the job stays.
 - The original stays in the job until the download copies it to `assets/` next to its image (`placeOriginals`). It has no
@@ -216,10 +228,14 @@ saving them is refused.
   that a full pass could not place (session in the trash, folder disconnected, another file of that name) goes to Parked.
   One that waits for its directory (missing volume, failed copy) is counted in the cloud settings. The copy is prepared
   in `assets/.<job>-<item>/`; what a crash left there is removed by the next attempt.
-- A video the web did not take leaves `job.json` in `.videos/` as a marker: `heldVideos` are the item indexes, the
-  original is in the session's folder next to the image with the same sha256. The upload in parts starts from it; the
-  marker is removed once the session leaves the index; a session that has not arrived there yet (an unfinished folder
-  move) keeps it.
+- A video an older web did not take leaves `job.json` in `.videos/` as a marker: `heldVideos` are the item indexes, the
+  original is in the session's folder next to the image with the same sha256. Once the web publishes its limits, the
+  video is sent from there and the marker goes (`releaseHeldVideos`). It is also removed once the session leaves the
+  index; a session that has not arrived there yet (an unfinished folder move) keeps it until the web says it does not
+  exist.
+- A download takes a video, its positions and its layer up to the published limits (at least 320 MB), through a temporary
+  file and with a checked hash. The original on this Mac always wins: next to it neither the cloud version nor its
+  positions and layer are written, so annotations changed on another Mac do not show here.
 - When the writer fails while recording (full disk), the recording stops with a message and the cloud version, or the
   original up to its last ten-second fragment, becomes the item.
 - A recording lies in `Recordings/` in the app's support folder until a note has it. When it cannot be added, it stays

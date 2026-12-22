@@ -20,7 +20,7 @@ extension CloudFolders {
     if note.comments?.isEmpty == true { note.comments = nil }
     if note.issues?.isEmpty == true { note.issues = nil }
     if note.tags?.isEmpty == true { note.tags = nil }
-    note = Self.normalizedAttachments(note, path: path)
+    note = Self.normalizedAttachments(note, path: path, web: downloadLimits)
     let stamp = try? APIEnvelope<RemoteNoteStamp>.decode(data)
     guard note.id == id, (1...30).contains(note.images.count), note.captions.count == note.images.count,
       note.images.enumerated().allSatisfy({
@@ -38,13 +38,14 @@ extension CloudFolders {
       })
   }
   /// Valid context and video attachments; unknown or mismatched entries are dropped, an empty list is nil.
-  static func normalizedAttachments(_ source: RemoteNote, path: String) -> RemoteNote {
+  static func normalizedAttachments(_ source: RemoteNote, path: String, web: CloudVideoLimits = .standard) -> RemoteNote
+  {
     var note = source
     note.images = note.images.map { image in
       var copy = image
       let valid = (image.attachments ?? []).filter {
         CloudAttachment.validKind($0.kind)
-          && (1...CloudAttachment(index: 1, kind: $0.kind, bytes: 0, sha256: "").sizeLimit).contains($0.bytes)
+          && (1...CloudAttachment.sizeLimit($0.kind, web)).contains($0.bytes)
           && $0.sha256.range(of: "^[a-f0-9]{64}$", options: .regularExpression) != nil
           && $0.path == path + "/attachments/\(image.index)/\($0.kind)"
       }
@@ -58,19 +59,33 @@ extension CloudFolders {
     }
     return note
   }
+  /// What the web may have: its published limits, but never less than step 1 of ADR 0009, also before they are read.
+  var downloadLimits: CloudVideoLimits {
+    var limits = CloudVideoLimits.standard
+    if let web = outbox?.webVideo {
+      limits.maxBytes = max(limits.maxBytes, web.maxBytes)
+      limits.elementsMaxBytes = max(limits.elementsMaxBytes, web.elementsMaxBytes)
+    }
+    return limits
+  }
   /// Downloads context attachments and checks size and hash; the result is screenshot index → kind → data.
-  @MainActor func contextAttachments(_ note: RemoteNote, topic: Topic, endpoint: CloudEndpoint, token: String)
-    async throws -> [Int: [String: Data]]
-  {
+  /// `record`, `shas`: what is on disk and the images now; a video whose original lies here is not downloaded.
+  @MainActor func contextAttachments(
+    _ note: RemoteNote, topic: Topic, endpoint: CloudEndpoint, token: String, record: SessionRecord? = nil,
+    base: URL? = nil, shas: [String] = []
+  ) async throws -> [Int: [String: Data]] {
     var result: [Int: [String: Data]] = [:]
     for image in note.images {
-      for item in image.attachments ?? [] {
+      let original =
+        record.flatMap { localOriginal($0, base: base, shas: shas, position: image.index - 1) } == true
+        || waitingOriginal(note.id, sha: shas.indices.contains(image.index - 1) ? shas[image.index - 1] : nil)
+      for item in image.attachments ?? [] where !original || item.kind == "context" || item.kind == "har" {
         guard isCurrent(topic, token: token) else { throw CloudFailure.invalid }
         // A missing or damaged attachment does not block downloading the session; a temporary error retries it later.
         let data: Data
         do {
           data = try await request(
-            endpoint, item.path, token, CloudAttachment(index: 1, kind: item.kind, bytes: 0, sha256: "").sizeLimit + 1)
+            endpoint, item.path, token, CloudAttachment.sizeLimit(item.kind, downloadLimits) + 1)
         }  // Only a verified API 404 skips the attachment; a bare 404 is transient, the session download retries.
         catch let failure as CloudFailure where failure.isConfirmedNotFound { continue }
         guard data.count == item.bytes, sessionFingerprint(data) == item.sha256 else { continue }
@@ -177,7 +192,9 @@ extension CloudFolders {
     try await Task.detached {
       try fm.createDirectory(at: staging, withIntermediateDirectories: true)
       for (source, target) in zip(sources, targets) where fm.fileExists(atPath: source.path) {
-        try fm.copyItem(at: source, to: staging.appendingPathComponent(target.lastPathComponent))
+        let copy = staging.appendingPathComponent(target.lastPathComponent)
+        // Without the cloud version, which stays in the outbox.
+        if source == sources[1] { try copyVideoFrames(source, to: copy) } else { try fm.copyItem(at: source, to: copy) }
       }
     }.value
     guard free() else { return false }
@@ -189,6 +206,24 @@ extension CloudFolders {
       try fm.moveItem(at: copy, to: target)
     }
     return true
+  }
+  /// The original recording lies next to the same image as on the web; the web's version of it and everything bound to
+  /// it (key frames, positions, layer in its pixels) would only be downloaded and dropped.
+  func localOriginal(_ record: SessionRecord, base: URL?, shas: [String], position: Int) -> Bool {
+    guard let base, record.shas == shas, record.images.indices.contains(position) else { return false }
+    let assets = fileURL(record, "assets", base: base)
+    let video = assetVideoFiles(assets, record.images[position])[0]
+    return record.files["assets/" + video.lastPathComponent] == nil && fm.fileExists(atPath: video.path)
+      && fileHash(assets.appendingPathComponent(record.images[position])) == shas[position]
+  }
+  /// The original of an image is in the outbox, on its way next to the image (`placeOriginals`).
+  func waitingOriginal(_ id: UUID, sha: String?) -> Bool {
+    (outbox?.videoJobs() ?? []).contains { directory, job in
+      job.sessionID == id && job.originals == .keep
+        && job.manifest.images.contains {
+          $0.sha256 == sha && fm.fileExists(atPath: videoSidecars(jobVideo(directory, $0.index))[0].path)
+        }
+    }
   }
   /// A video the web does not have is rendered like a downloaded one while it lies next to its image.
   func addLocalVideos(_ record: SessionRecord, base: URL, to contexts: inout [Int: [String: Data]]) {
@@ -203,37 +238,14 @@ extension CloudFolders {
       contexts[position + 1]?["video.json"] = json
     }
   }
-  /// Writes attachments next to the images in assets/ (`<name>.context.json`, `<name>.har`, `<name>.elements.json`)
-  /// and returns their hashes for the session index.
+  /// Writes attachments next to the images in assets/ (`<name>.context.json`, `<name>.har`, `<name>.elements.json` and
+  /// the annotation layer) and returns their hashes for the session index.
   func writeContextAttachments(
     _ contexts: [Int: [String: Data]], names: [String], assets: URL, prefix: String = "assets/",
     previous: [String: String] = [:]
   ) throws -> [String: String] {
     var files: [String: String] = [:]
     for (position, name) in names.enumerated() {
-      for (kind, target) in zip(
-        ["context", "har", "elements"],
-        assetContextFiles(assets, name) + [assetElementsFile(assets, name)])
-      {
-        let key = prefix + target.lastPathComponent
-        let current = fileHash(target)
-        // Like the MP4: a locally changed or foreign attachment (another hash than at the last download) is neither overwritten nor deleted.
-        let edited = fm.fileExists(atPath: target.path) && (previous[key] == nil || current != previous[key])
-        if let data = contexts[position + 1]?[kind] {
-          if current == sessionFingerprint(data) {
-            try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: target.path)
-          } else if edited {
-            if let hash = previous[key] { files[key] = hash }
-            continue
-          } else {
-            try replaceFile(target, with: data, in: assets)
-          }
-          files[key] = sessionFingerprint(data)
-          // Delete only an unchanged attachment downloaded earlier from the cloud; a local file stays.
-        } else if previous[key] != nil, fm.fileExists(atPath: target.path), !edited {
-          try fm.removeItem(at: target)
-        }
-      }
       // Video: `<name>.mp4` and `<name>.frames/` (N.png + video.json) next to the poster.
       let video = assetVideoFiles(assets, name)
       let key = prefix + video[0].lastPathComponent
@@ -248,8 +260,11 @@ extension CloudFolders {
         let info = try? JSONDecoder().decode(VideoInfo.self, from: json)
       {
         if fileHash(video[0]) != sessionFingerprint(mp4) {
-          // A layer left by a deleted original does not belong to the video from the web (annotations burned in).
-          for file in assetVideoLayer(assets, name).all where fm.fileExists(atPath: file.path) { try recycle(file) }
+          // A layer left by a deleted original does not belong to the video from the web.
+          for file in assetVideoLayer(assets, name).all
+          where fm.fileExists(atPath: file.path) && previous[prefix + file.lastPathComponent] == nil {
+            try recycle(file)
+          }
           try replaceFile(video[0], with: mp4, in: assets)
         }
         // Frames are compared by content too; the same time and name do not mean the same image.
@@ -289,6 +304,33 @@ extension CloudFolders {
           if fm.fileExists(atPath: video[0].path) { files[key] = hash }
         } else {
           for url in video { try? fm.removeItem(at: url) }
+        }
+      }
+      for (kind, target) in zip(
+        ["context", "har", "elements", "overlay", "annotations"], assetContextFiles(assets, name) + video[2...])
+      {
+        let key = prefix + target.lastPathComponent
+        // Positions and annotations from the web are in pixels of its version of the video; a local original has its own.
+        if edited, video[2...].contains(target) {
+          if let hash = previous[key], fm.fileExists(atPath: target.path) { files[key] = hash }
+          continue
+        }
+        let current = fileHash(target)
+        // Like the MP4: a locally changed or foreign attachment (another hash than at the last download) is neither overwritten nor deleted.
+        let changed = fm.fileExists(atPath: target.path) && (previous[key] == nil || current != previous[key])
+        if let data = contexts[position + 1]?[kind] {
+          if current == sessionFingerprint(data) {
+            try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: target.path)
+          } else if changed {
+            if let hash = previous[key] { files[key] = hash }
+            continue
+          } else {
+            try replaceFile(target, with: data, in: assets)
+          }
+          files[key] = sessionFingerprint(data)
+          // Delete only an unchanged attachment downloaded earlier from the cloud; a local file stays.
+        } else if previous[key] != nil, fm.fileExists(atPath: target.path), !changed {
+          try fm.removeItem(at: target)
         }
       }
     }

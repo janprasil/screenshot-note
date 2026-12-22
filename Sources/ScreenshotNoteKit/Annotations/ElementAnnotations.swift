@@ -194,9 +194,12 @@ private func elementPageData(_ info: ElementInfo, names: Bool) -> String {
   return (selector.isEmpty ? "" : " " + codeSpan(selector))
     + (label.isEmpty ? "" : " „" + escapedMarkdown(label) + "“")
 }
-/// What the caption of an image has about page elements; `withoutPageData` takes it out again.
+/// What the caption of an image can have about page elements, with the name or without it (covered element, names not
+/// allowed); `withoutPageData` takes it out again.
 func captionPageData(_ image: URL) -> [String] {
-  annotationMarks(image).compactMap { $0.element.map { elementPageData($0, names: true) } }.filter { !$0.isEmpty }
+  annotationMarks(image).compactMap(\.element).flatMap { info in
+    [true, false].map { elementPageData(info, names: $0) }
+  }.filter { !$0.isEmpty }
 }
 /// A caption waiting in the outbox without the selectors and names of its Element lines; numbers, markers and comments stay.
 func withoutPageData(_ caption: String, _ pageData: [String]) -> String {
@@ -212,7 +215,8 @@ func withoutPageData(_ caption: String, _ pageData: [String]) -> String {
 func elementMarkdownLines(
   _ marks: [Mark], crop: NSRect?, pageData: Bool = true, names: Bool = true, areas: Bool = false, track: Bool = false
 ) -> String {
-  marks.compactMap { mark -> (Int, String)? in
+  let covers = coveredAreas(marks)
+  return marks.compactMap { mark -> (Int, String)? in
     if let crop, mark.bounds.intersection(crop).isNull { return nil }
     if mark.tool != .element, let number = mark.number {
       let note = safeNote(mark.comment ?? "")
@@ -224,10 +228,11 @@ func elementMarkdownLines(
       )
     }
     guard mark.tool == .element, let info = mark.element else { return nil }
+    let covered = covers.contains { $0.intersects(mark.bounds) }
     let note = safeNote(mark.text)
     let area = areas && crop != nil ? areaMarker(mark, crop: crop!) : ""
     var line = "- **[\(info.number)] Element**" + area + (area.isEmpty || !track ? "" : trackMarker(mark))
-    if pageData { line += elementPageData(info, names: names) }
+    if pageData { line += elementPageData(info, names: names && !covered) }
     if !note.isEmpty { line += ": " + note }
     return (info.number, line)
   }.sorted { $0.0 < $1.0 }.map { $0.1 }.joined(separator: "\n")
@@ -257,6 +262,43 @@ func captionWithElements(
   ].filter {
     !$0.isEmpty
   }.joined(separator: "\n\n")
+}
+/// What filled shapes hide, outline included.
+private func coveredAreas(_ marks: [Mark]) -> [NSRect] {
+  marks.filter(\.filled).map { $0.rotatedBounds.insetBy(dx: -$0.width / 2, dy: -$0.width / 2) }
+}
+/// The context without the names and texts of page elements that the saved image does not show: under a filled shape or
+/// cut off by the crop. An element whose place is not known loses them too. Nil when the file cannot be cleaned.
+/// `data` still has the `capture` of the whole image (before `adjustContextCapture`).
+func withoutHiddenElementText(_ data: Data, annotations: URL) -> Data? {
+  guard fm.fileExists(atPath: annotations.path) else { return data }
+  guard let document = try? JSONDecoder().decode(ElementSidecar.self, from: Data(contentsOf: annotations)),
+    var object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+  else {
+    contextLog.error("context left out, its annotations or data cannot be read")
+    return nil
+  }
+  guard let elements = object["elements"] as? [[String: Any]], !elements.isEmpty else { return data }
+  let capture = CaptureGeometry(json: object["capture"])
+  let covers = coveredAreas(document.marks)
+  let full = capture.map {
+    NSRect(x: 0, y: 0, width: $0.rect.width * $0.imageScale, height: $0.rect.height * $0.imageScale)
+  }
+  let cropped = full.map { !document.crop.insetBy(dx: -0.5, dy: -0.5).contains($0) } ?? false
+  guard cropped || !covers.isEmpty else { return data }
+  let shown = capture.map { elementTargets(mapElements(object, capture: $0), imageHeight: full!.height) } ?? []
+  let readable = Set(
+    shown.filter { element in
+      element.rect.intersects(document.crop) && !covers.contains { $0.intersects(element.rect) }
+    }.map(\.index))
+  object["elements"] = elements.enumerated().map { index, element in
+    readable.contains(index) ? element : element.filter { $0.key != "name" && $0.key != "text" }
+  }
+  var result: Data?
+  bestEffort("context without hidden texts") {
+    result = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes])
+  }
+  return result
 }
 /// After a crop in the editor, rewrites `capture` in the exported context to the cropped part.
 func adjustContextCapture(_ contextFile: URL, annotations: URL) {

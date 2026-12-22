@@ -158,6 +158,8 @@ import AppKit
     ((try fm.attributesOfItem(atPath: contextFile.path))[.posixPermissions] as? NSNumber)?.intValue == 0o600,
     "rewritten context stays private")
 
+  try hiddenElementTextTests(page: page, capture: capture, folder: folder)
+
   // Codable: a document from an older version without the element field loads, a new one roundtrips without loss.
   let old =
     #"{"base":"","crop":[[0,0],[10,10]],"marks":[{"tool":4,"points":[[1,2]],"rgba":[1,0,0,1],"width":4,"text":"Ahoj","bold":false,"italic":false,"underline":false,"fontSize":28}]}"#
@@ -379,4 +381,110 @@ import AppKit
   canvas.marks[0].fontSize = 14
   canvas.fitTextToImage(0)
   try check(canvas.marks[0].textWidth == nil, "short text keeps natural width")
+}
+
+/// Export and upload leave out the texts of elements that a filled shape covers or the crop cuts off.
+@MainActor private func hiddenElementTextTests(page: [String: Any], capture: CaptureGeometry, folder: URL) throws {
+  func check(_ condition: Bool, _ message: String) throws {
+    if !condition { throw BrowserBridgeError(message: message) }
+  }
+  let rects = ["covered": 20, "touched": 60, "clear": 200, "cut": 600]
+  var stored = page
+  stored["capture"] = capture.json
+  stored["elements"] = rects.sorted { $0.value < $1.value }.map { name, y in
+    [
+      "selector": "#" + name, "tag": "p", "name": "name " + name, "text": "text " + name, "depth": 1,
+      "rect": ["x": 10, "y": y, "width": 100, "height": 30],
+    ] as [String: Any]
+  }
+  let context = try JSONSerialization.data(withJSONObject: stored)
+  let places = elementTargets(mapElements(stored, capture: capture), imageHeight: 1800)
+  func place(_ name: String) -> NSRect { places.first { $0.selector == "#" + name }!.rect }
+  let image = folder.appendingPathComponent("hidden.png")
+  func shape(_ rect: NSRect, filled: Bool) -> Mark {
+    var mark = Mark(
+      tool: .rectangle, points: [rect.origin, NSPoint(x: rect.maxX, y: rect.maxY)], color: .black, width: 4, text: "",
+      bold: false, italic: false, underline: false, fontSize: 14)
+    mark.filled = filled
+    return mark
+  }
+  func texts(_ marks: [Mark], crop: NSRect, _ data: Data? = nil) throws -> Set<String> {
+    try JSONEncoder().encode(AnnotationDocument(base: Data(), marks: marks, crop: crop))
+      .write(to: annotationSidecar(image))
+    let output = String(
+      decoding: withoutHiddenElementText(data ?? context, annotations: annotationSidecar(image))!, as: UTF8.self)
+    for name in rects.keys {
+      try check(output.contains("name " + name) == output.contains("text " + name), "name and text go together")
+      try check(output.contains("#" + name), "the element itself stays")
+    }
+    return Set(rects.keys.filter { output.contains("text " + $0) })
+  }
+  let whole = NSRect(x: 0, y: 0, width: 2880, height: 1800)
+  let everything = Set(rects.keys)
+  // Over the first element and one pixel into the second.
+  let cover = place("covered").union(
+    NSRect(x: place("touched").minX, y: place("touched").maxY - 1, width: 10, height: 1))
+  try check(try texts([], crop: whole) == everything, "nothing hidden")
+  try check(try texts([shape(cover, filled: false)], crop: whole) == everything, "an outline hides nothing")
+  try check(try texts([shape(cover, filled: true)], crop: whole) == ["clear", "cut"], "covered texts left out")
+  let upper = NSRect(x: 0, y: place("cut").maxY + 10, width: 2880, height: 1800 - place("cut").maxY - 10)
+  try check(try texts([], crop: upper) == ["covered", "touched", "clear"], "cropped texts left out")
+  // Without the place of the page nothing proves that a text is not under the shape.
+  var unplaced = stored
+  unplaced["capture"] = nil
+  let unplacedData = try JSONSerialization.data(withJSONObject: unplaced)
+  try check(try texts([shape(cover, filled: true)], crop: whole, unplacedData).isEmpty, "unknown places lose texts")
+  try Data("{".utf8).write(to: annotationSidecar(image))
+  try check(
+    withoutHiddenElementText(context, annotations: annotationSidecar(image)) == nil, "unreadable annotations")
+  try fm.removeItem(at: annotationSidecar(image))
+  try check(withoutHiddenElementText(context, annotations: annotationSidecar(image)) == context, "no annotations")
+  let canvas = NSBitmapImageRep(
+    bitmapDataPlanes: nil, pixelsWide: 40, pixelsHigh: 40, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+    isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+  try canvas.representation(using: .png, properties: [:])!.write(to: image)
+  try context.write(to: contextSidecars(image)[0])
+  try JSONEncoder().encode(
+    AnnotationDocument(base: Data(), marks: [shape(cover, filled: true)], crop: whole)
+  ).write(to: annotationSidecar(image))
+  // The upload uses it.
+  var policy = ContextPolicy()
+  policy.includeImageText = false
+  let vault = CloudMemoryVault()
+  vault.value = cloudFixtureConnection()
+  let cloudFolder = UUID()
+  CloudContextPolicies.set(policy, for: cloudFolder)
+  let cloudTopic = Topic(
+    id: "cloud", name: "Cloud", detail: "", folder: "", combined: false, combinedFile: "N.md",
+    cloudFolderID: cloudFolder, cloudOwnerID: vault.value!.ownerID, cloudOrigin: vault.value!.endpoint)
+  let queue = folder.appendingPathComponent("queue")
+  let id = try CloudLibrary(queue: queue, vault: vault, endpoint: CloudEndpoint("https://fixture.invalid")!).enqueue(
+    Draft(images: ["hidden.png"], comment: "", title: "T", topic: cloudTopic), root: folder, folders: [cloudTopic])
+  let sent = try String(
+    contentsOf: queue.appendingPathComponent(id.uuidString.lowercased() + "/1.context.json"), encoding: .utf8)
+  try check(!sent.contains("text covered") && sent.contains("text clear"), "covered text uploaded")
+  // The export too; it cleans up the working files.
+  let target = folder.appendingPathComponent("export", isDirectory: true)
+  var topic = Topic(
+    id: "hidden", name: "Hidden", detail: "", folder: target.path, combined: false, combinedFile: "N.md")
+  topic.contextPolicy = policy
+  try finishSession(
+    Draft(
+      images: ["hidden.png"], comment: "", title: "Hidden", topic: topic,
+      contexts: ["hidden.png": "hidden.png.context.json"]), root: folder, folders: [topic])
+  let assets = target.appendingPathComponent("assets")
+  let name = try fm.contentsOfDirectory(atPath: assets.path).first { $0.hasSuffix(".context.json") }!
+  let exported = try String(contentsOf: assets.appendingPathComponent(name), encoding: .utf8)
+  try check(
+    !exported.contains("text covered") && !exported.contains("name covered") && exported.contains("text clear"),
+    "covered text exported")
+  // The line of an Element annotation under the shape keeps its number and selector only.
+  var element = shape(place("covered"), filled: false)
+  element.tool = .element
+  element.element = ElementInfo(number: 1, selector: "#covered", tag: "p", name: "name covered", text: "text covered")
+  try check(elementMarkdownLines([element], crop: nil).contains("name covered"), "element line")
+  try check(
+    elementMarkdownLines([element, shape(cover, filled: true)], crop: nil) == "- **[1] Element** `#covered`",
+    "covered element line")
+  print("PASS: texts of page elements under a filled shape or outside the crop stay out of the context")
 }

@@ -29,8 +29,10 @@ extension AppDelegate {
     recording.startElementTrack = { [weak self] target in
       VideoElementRecording.start(folder: self?.recordingFolder(request), browser: browser, target: target)
     }
+    recording.makesCloudVersion = { [weak self] in self?.recordingFolder(request)?.cloudFolderID != nil }
+    bestEffort("recordings folder") { try fm.createDirectory(at: recordingsRoot, withIntermediateDirectories: true) }
     recording.start(
-      output: fm.temporaryDirectory.appendingPathComponent("ScreenshotNote-\(UUID().uuidString).mp4"),
+      output: recordingsRoot.appendingPathComponent(UUID().uuidString + ".mp4"),
       maxDuration: maxDuration, immediate: immediate, started: started)
   }
   /// Session ID for the extension; the app has only one draft in progress.
@@ -106,7 +108,7 @@ extension AppDelegate {
         requested: requestedTopic(request), initial: Topics.initialTopic)
     return topic.flatMap { saved in Topics.all.first { $0.id == saved.id } }
   }
-  /// Finished recording: waits for the element track (at most 2 s) when one runs, then delivers the video.
+  /// Finished recording: waits for the element track when one runs (`VideoElementRecording.finish`), then delivers the video.
   func recordingFinished(_ result: Result<RecordingResult, Error>?) {
     let track = recording.elementTrack
     recording.elementTrack = nil
@@ -128,34 +130,46 @@ extension AppDelegate {
     }
   }
   /// The poster as the item's image, video, frames and element track next to it, browser context for the whole duration.
-  func deliverRecording(_ result: Result<RecordingResult, Error>?) {
+  /// `kept`: the recording could not be added to a note; the user is told where it is.
+  func deliverRecording(
+    _ result: Result<RecordingResult, Error>?, storage: URL = draftRoot, recordings: URL = recordingsRoot,
+    kept: @escaping (_ video: URL, _ error: Error) -> Void = showKeptRecording
+  ) {
     // Even a recording that never started (missing permission) ends the session; delivery holds it via deliveringRecording.
     defer { browserSessionStarting = false }
     guard let result else {
       composer?.expandCompact()
-      return
+      return recordingDelivered()
     }
     let recorded: RecordingResult
     switch result {
     case .failure(let error):
       composer?.expandCompact()
       showError(error.localizedDescription)
-      return
+      return recordingDelivered()
     case .success(let value): recorded = value
     }
-    // The recording waits in a temporary folder; it moves into the draft only on delivery, when the target is checked again.
-    let holding = fm.temporaryDirectory.appendingPathComponent(
-      "ScreenshotNote-recording-" + UUID().uuidString, isDirectory: true)
+    // The recording waits here until its note has it; the target is checked again on delivery.
+    let holding = recordings.appendingPathComponent(UUID().uuidString, isDirectory: true)
     let poster = holding.appendingPathComponent(UUID().uuidString + ".png")
     do {
       try fm.createDirectory(at: holding, withIntermediateDirectories: true)
       try storeRecording(recorded, poster: poster)
     } catch {
-      try? fm.removeItem(at: recorded.video)
-      try? fm.removeItem(at: holding)
       composer?.expandCompact()
-      showError(error.localizedDescription)
-      return
+      // Without a poster or metadata (full disk) there is no item, but the video is never deleted: the user gets the file.
+      guard
+        let video = [videoSidecars(poster)[0], recorded.video].first(where: { fm.fileExists(atPath: $0.path) })
+      else {
+        showError(error.localizedDescription)
+        return recordingDelivered()
+      }
+      kept(video, error)
+      return recordingDelivered()
+    }
+    // After the delivery, so that the message does not hold it up.
+    if let failure = recorded.failure {
+      DispatchQueue.main.async { showError(LF("capture.recording.endedEarly", failure.localizedDescription)) }
     }
     let request = recordingRequest
     recordingRequest = nil
@@ -168,8 +182,7 @@ extension AppDelegate {
     deliveringRecording = true
     let deliver = { (files: CaptureContextFiles?) in
       self.deliveringRecording = false
-      // "Save now" works directly in holding (the video is already there); success or parking clears it by itself.
-      defer { if !quick { try? fm.removeItem(at: holding) } }
+      defer { self.recordingDelivered() }
       do {
         let active = quick ? nil : self.composer
         var draft: Draft
@@ -182,10 +195,10 @@ extension AppDelegate {
         }
         // A chosen folder that vanished does not silently change the target: the session ends among the unsaved ones.
         else if quick {
-          root = holding
+          root = try self.quickSessionRoot()
           draft = Draft(images: [], comment: "", topic: try? self.quickTopic(request))
         } else {
-          let copy = try self.workingCopy()
+          let copy = try self.workingCopy(from: storage)
           draft = copy.0
           root = copy.1
           self.applyRequestedTopic(request?.folderID, to: &draft)
@@ -196,55 +209,132 @@ extension AppDelegate {
         // The element sidecar too: it was made under the policy of `folder`; another target does not take it along.
         let foreign = draft.topic?.id != folder?.id ? videoElementsSidecar(poster) : nil
         let target = root.appendingPathComponent(poster.lastPathComponent)
-        // Left in holding it goes away with it (it is not moved below); next to a poster that stays put it would go out.
-        if let foreign, fm.fileExists(atPath: foreign.path),
-          !bestEffort("foreign element sidecar removal", { try fm.removeItem(at: foreign) }), target == poster
-        {
-          throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: foreign.path])
+        // A copy (on APFS without extra space): until the note has the recording, nothing leaves holding.
+        do {
+          for (source, side) in zip(
+            [poster] + contextSidecars(poster) + videoSidecars(poster),
+            [target] + contextSidecars(target) + videoSidecars(target))
+          where source != foreign && fm.fileExists(atPath: source.path) { try fm.copyItem(at: source, to: side) }
+        } catch {
+          removeAnnotatedImage(target)
+          if active == nil { try? fm.removeItem(at: root) }
+          throw error
         }
-        if target != poster {
-          do {
-            for (source, side) in zip(
-              [poster] + contextSidecars(poster) + videoSidecars(poster),
-              [target] + contextSidecars(target) + videoSidecars(target))
-            where source != foreign && fm.fileExists(atPath: source.path) { try fm.moveItem(at: source, to: side) }
-          } catch {
-            removeAnnotatedImage(target)
-            if active == nil { try? fm.removeItem(at: root) }
-            throw error
-          }
-        }
+        var rejected: Error?
+        let stored: Bool
         if let active {
-          guard self.appendToComposer(active, target, root: root, attached: attached, request: request) else {
-            active.expandCompact()
-            return
-          }
+          let added: Bool
+          (added, stored) = self.appendToComposer(active, target, root: root, attached: attached, request: request)
           active.expandCompact()
-          active.window.makeKeyAndOrderFront(nil)
+          if added { active.window.makeKeyAndOrderFront(nil) } else { rejected = ShotRejected() }
         } else {
-          self.deliverCapture(
-            target.lastPathComponent, draft: draft, root: root, attached: attached, request: request, quick: quick)
+          stored =
+            self.deliverCapture(
+              target.lastPathComponent, draft: draft, root: root, attached: attached, request: request, quick: quick,
+              rejected: { rejected = $0 }
+            ).stored
         }
+        if let rejected { throw rejected }
+        // Without a backup the note is only in a temporary folder; the recording stays for the next launch.
+        if stored { try? fm.removeItem(at: holding) }
       } catch {
         if !quick { self.composer?.expandCompact() }
-        showError((quick ? L("capture.unableSave") : "") + error.localizedDescription)
+        kept(videoSidecars(poster)[0], error)
       }
     }
     if let context { context.wait(upTo: 1, deliver) } else { deliver(nil) }
   }
+  /// Recordings of the last run left by a crash or a failed delivery become unsaved notes. Called on launch, before a new
+  /// recording can start. One that cannot be played goes to the Trash; after another error it stays for the next launch.
+  /// Only files under the names the app gives are taken: Finder may have shown the folder to the user, who put others there.
+  func recoverRecordings(
+    from folder: URL = recordingsRoot, into unsaved: URL = unsavedQuickRoot,
+    recycle: (URL) throws -> Void = { try fm.trashItem(at: $0, resultingItemURL: nil) }
+  ) -> (notes: Int, unreadable: Int, failed: Int) {
+    var result = (notes: 0, unreadable: 0, failed: 0)
+    func files(_ directory: URL) -> [URL] {
+      (try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
+    }
+    func named(_ file: URL) -> Bool { UUID(uuidString: file.deletingPathExtension().lastPathComponent) != nil }
+    // Playable versions in order of preference and all files of each recording.
+    var left: [(videos: [URL], parts: [URL])] = []
+    for entry in files(folder) {
+      let base = entry.deletingPathExtension()
+      if entry.pathExtension.isEmpty, named(entry) {
+        for video in files(entry) where video.pathExtension == "mp4" {
+          let poster = video.deletingPathExtension()
+          guard poster.pathExtension == "png", named(poster) else { continue }
+          left.append(([video], [poster] + contextSidecars(poster) + videoSidecars(poster)))
+        }
+      } else if entry.pathExtension == "mp4", named(entry) {
+        let both = [entry, base.appendingPathExtension("cloud.mp4")]
+        left.append((both, both))
+      } else if entry.pathExtension == "mp4", base.pathExtension == "cloud", named(base),
+        !fm.fileExists(atPath: base.deletingPathExtension().appendingPathExtension("mp4").path)
+      {
+        left.append(([entry], [entry]))
+      }
+    }
+    for (videos, all) in left {
+      let parts = all.filter { fm.fileExists(atPath: $0.path) }
+      let root = unsaved.appendingPathComponent(UUID().uuidString, isDirectory: true)
+      let image = root.appendingPathComponent(UUID().uuidString + ".png")
+      let holding = videos[0].deletingLastPathComponent()
+      let restored = bestEffort("recording recovery") {
+        // Only an empty holding folder goes.
+        defer { if holding.path != folder.path { rmdir(holding.path) } }
+        guard let video = videos.first(where: { recordingFromFile($0) != nil }) else {
+          for file in parts { try recycle(file) }
+          result.unreadable += 1
+          return
+        }
+        do {
+          try fm.createDirectory(at: root, withIntermediateDirectories: true)
+          let poster = video.deletingPathExtension()
+          if fm.fileExists(atPath: poster.path), readVideoInfo(videoSidecars(poster)[1]) != nil {
+            // Context and element positions were made for the folder of the recording; an unsaved note may go elsewhere.
+            for (source, target) in zip([poster] + videoSidecars(poster).prefix(2), [image] + videoSidecars(image)) {
+              try fm.copyItem(at: source, to: target)
+            }
+          } else if var recorded = recordingFromFile(video) {
+            recorded.video = root.appendingPathComponent("recording.mp4")
+            try fm.copyItem(at: video, to: recorded.video)
+            try storeRecording(recorded, poster: image)
+          }
+          try stage(Draft(images: [image.lastPathComponent], comment: "", topic: Topics.initialTopic), root: root)
+        } catch {
+          try? fm.removeItem(at: root)
+          throw error
+        }
+        result.notes += 1
+        // An original that cannot be played, unlike its cloud version, may still be repaired.
+        for file in parts {
+          if file == videos[0], file != video { try recycle(file) } else { try fm.removeItem(at: file) }
+        }
+      }
+      if !restored, !fm.fileExists(atPath: root.path) { result.failed += 1 }
+    }
+    return result
+  }
   /// After each screenshot the draft is backed up outside the temporary directory; after a crash it is restored on launch.
-  func autosave(_ draft: Draft, root: URL) {
-    do { try persist(draft, root: root, to: recoveryRoot) } catch {
+  /// False = there is no backup of this state.
+  @discardableResult func autosave(_ draft: Draft, root: URL) -> Bool {
+    do {
+      try persist(draft, root: root, to: draftBackup)
+      return true
+    } catch {
       // A damaged previous backup is replaced only by a complete new one (a full disk keeps the old one).
-      let fresh = recoveryRoot.deletingLastPathComponent().appendingPathComponent(
-        recoveryRoot.lastPathComponent + " " + UUID().uuidString, isDirectory: true)
+      let fresh = draftBackup.deletingLastPathComponent().appendingPathComponent(
+        draftBackup.lastPathComponent + " " + UUID().uuidString, isDirectory: true)
       do {
         try persist(draft, root: root, to: fresh)
-        try? fm.removeItem(at: recoveryRoot)
-        try fm.moveItem(at: fresh, to: recoveryRoot)
+        try? fm.removeItem(at: draftBackup)
+        try fm.moveItem(at: fresh, to: draftBackup)
+        return true
       } catch {
         try? fm.removeItem(at: fresh)
         NSLog("Draft autosave failed: %@", error.localizedDescription)
+        return false
       }
     }
   }
@@ -272,8 +362,8 @@ extension AppDelegate {
     try fm.removeItem(at: recovery)
     return true
   }
-  func workingCopy() throws -> (Draft, URL) {
-    var draft = try readDraft(draftRoot)
+  func workingCopy(from storage: URL = draftRoot) throws -> (Draft, URL) {
+    var draft = try readDraft(storage)
     // A draft in progress tied to a saved session that was deleted or moved.
     switch resolveDraftTarget(draft) {
     case .current(let resolved):
@@ -363,20 +453,23 @@ extension AppDelegate {
 
   /// Screenshot or recording into the open note window: adds it and saves the draft; a rejected file is deleted.
   /// The caller restores the windows the way it hid them before the capture or recording (Dock, or the compact window).
-  func appendToComposer(_ active: Composer, _ file: URL, root: URL, attached: Bool, request: CaptureRequest?) -> Bool {
+  /// `stored`: the note has a copy that survives a crash.
+  func appendToComposer(_ active: Composer, _ file: URL, root: URL, attached: Bool, request: CaptureRequest?)
+    -> (added: Bool, stored: Bool)
+  {
     guard active.appendCapturedImage(file.lastPathComponent, context: attached, request: request) else {
       removeAnnotatedImage(file)
-      return false
+      return (false, false)
     }
     active.snapshotFields()
-    autosave(active.draft, root: root)
-    return true
+    return (true, autosave(active.draft, root: root))
   }
   /// Delivers a screenshot or recording without an open note window: "save now" saves a new session, otherwise the draft opens.
-  /// The quick-save target folder is checked only here, the same for screenshots and recordings. false = the screenshot was not added or the session stayed among the unsaved ones.
-  @discardableResult func deliverCapture(
-    _ name: String, draft before: Draft, root: URL, attached: Bool, request: CaptureRequest?, quick: Bool
-  ) -> Bool {
+  /// The quick-save target folder is checked only here, the same for screenshots and recordings. delivered false = the screenshot was not added or the session stayed among the unsaved ones; `stored` as in `appendToComposer`.
+  func deliverCapture(
+    _ name: String, draft before: Draft, root: URL, attached: Bool, request: CaptureRequest?, quick: Bool,
+    rejected: (Error) -> Void = { notifyLater($0.localizedDescription) }
+  ) -> (delivered: Bool, stored: Bool) {
     var draft = before
     do {
       try draft.appendShot(name, root: root, context: attached, request: request)
@@ -385,23 +478,22 @@ extension AppDelegate {
       removeAnnotatedImage(root.appendingPathComponent(name))
       if session == root { session = nil }
       try? fm.removeItem(at: root)
-      notifyLater(error.localizedDescription)
-      return false
+      rejected(error)
+      return (false, false)
     }
     guard quick else {
-      autosave(draft, root: root)
+      let stored = autosave(draft, root: root)
       present(draft, root: root, baseline: before)
-      return true
+      return (true, stored)
     }
     // A chosen folder that vanished does not silently change the target: the session ends among the unsaved ones.
     do {
       _ = try quickTopic(request)
       try saveNewSession(draft, root: root)
       try? fm.removeItem(at: root)
-      return true
+      return (true, true)
     } catch {
-      keepUnsavedQuickSession(draft, root: root, error: error)
-      return false
+      return (false, keepUnsavedQuickSession(draft, root: root, error: error))
     }
   }
   /// The folder from a Shortcuts action applies only to a new empty session; one in progress keeps its own.
@@ -547,7 +639,7 @@ extension AppDelegate {
               }
             }
             if let active = active {
-              guard self.appendToComposer(active, file, root: root, attached: attached, request: request) else {
+              guard self.appendToComposer(active, file, root: root, attached: attached, request: request).added else {
                 restoreWindows()
                 restoreComposer()
                 finish(.failed)
@@ -560,7 +652,8 @@ extension AppDelegate {
               restoreWindows()
               guard
                 self.deliverCapture(
-                  file.lastPathComponent, draft: draft, root: root, attached: attached, request: request, quick: quick)
+                  file.lastPathComponent, draft: draft, root: root, attached: attached, request: request, quick: quick
+                ).delivered
               else {
                 finish(.failed)
                 return

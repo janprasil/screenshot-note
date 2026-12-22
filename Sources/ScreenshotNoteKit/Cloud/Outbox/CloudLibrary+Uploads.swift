@@ -90,7 +90,7 @@ func elementsWithoutText(_ data: Data) -> Data? {
 /// The element sidecar as it leaves the draft (export and upload alike): only while the folder policy includes page
 /// elements, without element texts when they are off. It does not depend on the page context; removing the context deletes it.
 func outgoingElements(_ sidecar: URL, policy: ContextPolicy?) -> Data? {
-  guard let policy, policy.includeElements, let raw = try? boundedData(sidecar, max: CloudAttachment.elementsLimit)
+  guard let policy, policy.includeElements, let raw = try? boundedData(sidecar, max: .max)
   else { return nil }
   return policy.includeElementText ? raw : elementsWithoutText(raw)
 }
@@ -112,6 +112,8 @@ func cloudAttachmentAllowed(_ directory: URL, index: Int, folder: UUID?) -> Bool
 struct CloudAttachment: Codable, Equatable {
   static let limit = 16 * 1024 * 1024, videoLimit = 16 * 1024 * 1024, frameLimit = 4 * 1024 * 1024,
     elementsLimit = VideoElementLimits.bytes
+  /// What the web's single PUT takes besides `videoLimit`: length with the last frame and number of key frames.
+  static let videoDurationMs = 60_500, videoFrames = 12
   let index: Int
   let kind: String
   let bytes: Int
@@ -134,7 +136,7 @@ struct CloudAttachment: Codable, Equatable {
   var isContext: Bool { kind == "context" || kind == "har" }
   static func validKind(_ kind: String) -> Bool {
     ["context", "har", "video", "elements"].contains(kind)
-      || kind.range(of: "^frame-([1-9]|1[0-2])$", options: .regularExpression) != nil
+      || kind.range(of: "^frame-\(RecordingLimits.frameNumber)$", options: .regularExpression) != nil
   }
   var sizeLimit: Int {
     kind == "video"
@@ -165,9 +167,10 @@ extension CloudLibrary {
     return receipt.owner == c.ownerID && receipt.origin == c.endpoint && receipt.id == id && receipt.folder == folder
       && receipt.digest.range(of: "^[a-f0-9]{64}$", options: .regularExpression) != nil
   }
+  /// filesStay: the session's files stay in a local folder (folder move), so its originals need no other place.
   @discardableResult func enqueue(
     _ draft: Draft, root: URL, sessionID: UUID = UUID(), folders: [Topic]? = nil, base: [String]? = nil,
-    revision: String? = nil, original: CloudEdit.Fields? = nil
+    revision: String? = nil, original: CloudEdit.Fields? = nil, filesStay: Bool = false
   ) throws -> UUID {
     try requireAccount()
     guard let c = connection, let owner = c.ownerID else { throw CloudFailure.invalid }
@@ -220,6 +223,10 @@ extension CloudLibrary {
     var images: [CloudManifest.Image] = []
     var bytes = 0
     var attachments: [CloudAttachment] = []
+    let originals: CloudJob.Original =
+      filesStay ? .onDisk : draft.topic?.folder.isEmpty == false ? .keep : .nowhere
+    var pendingVideos: [Int] = []
+    var localVideos: [Int] = []
     for (index, filename) in draft.images.enumerated() {
       guard URL(fileURLWithPath: filename).lastPathComponent == filename, !filename.contains("/") else {
         throw CloudFailure.invalid
@@ -279,50 +286,34 @@ extension CloudLibrary {
         }
       }
       // Video of a new item: MP4 and key frames with times; independent of the browser context policy.
-      let video = videoSidecars(root.appendingPathComponent(filename))
-      // Video over the cloud limit is not dropped silently: saving fails and the draft stays.
-      if index >= (base?.count ?? 0), readVideoInfo(video[1]) != nil,
-        let size = try? video[0].resourceValues(forKeys: [.fileSizeKey]).fileSize, size > CloudAttachment.videoLimit
-      {
-        throw CloudFailure(
-          LF(
-            "cloud.uploads.videoTooLarge",
-            index + 1))
+      let poster = root.appendingPathComponent(filename)
+      let video = videoSidecars(poster)
+      guard index >= (base?.count ?? 0), fm.fileExists(atPath: video[0].path) else { continue }
+      // An unreadable video is not dropped silently: saving fails and the draft stays.
+      guard let info = readVideoInfo(video[1]), (try? boundedData(video[0], max: .max)) != nil else {
+        throw CloudFailure(LF("cloud.uploads.videoItemNotPrepared", index + 1))
       }
-      // An unreadable video is not dropped silently either.
-      if index >= (base?.count ?? 0), fm.fileExists(atPath: video[0].path),
-        readVideoInfo(video[1]) == nil || (try? boundedData(video[0], max: CloudAttachment.videoLimit)) == nil
-      {
-        throw CloudFailure(
-          LF("cloud.uploads.videoItemNotPrepared", index + 1))
+      let elements = outgoingElements(videoElementsSidecar(poster), policy: policy)
+      let cloud = videoCloudVersion(poster)
+      let made = fm.fileExists(atPath: cloud.path)
+      let source = made ? cloud : needsCloudVersion(video[0]) ? nil : video[0]
+      let short = info.durationMs <= CloudAttachment.videoDurationMs
+      if short, let source, let mp4 = try? boundedData(source, max: CloudAttachment.videoLimit) {
+        attachments += try videoAttachments(
+          mp4, cloud: made, poster: poster, info: info, elements: elements, index: index + 1, in: staging)
+        // The download brings the same file back; only an original that differs is kept.
+        if made, originals == .keep { try copyVideo(poster, elements: elements, to: jobVideo(staging, index + 1)) }
+        continue
       }
-      if index >= (base?.count ?? 0), let info = readVideoInfo(video[1]),
-        let mp4 = try? boundedData(video[0], max: CloudAttachment.videoLimit)
-      {
-        try mp4.write(to: staging.appendingPathComponent("\(index + 1).mp4"), options: .atomic)
-        let videoHash = sessionFingerprint(mp4)
-        attachments.append(
-          CloudAttachment(
-            index: index + 1, kind: "video", bytes: mp4.count, sha256: videoHash, durationMs: info.durationMs,
-            width: info.width, height: info.height, startedAtMs: info.startedAtMs))
-        for (offset, frame) in info.frames.prefix(RecordingLimits.maxFrames).enumerated() {
-          guard let png = try? boundedData(video[1].appendingPathComponent(frame.file), max: CloudAttachment.frameLimit)
-          else { continue }
-          let item = CloudAttachment(
-            index: index + 1, kind: "frame-\(offset + 1)", bytes: png.count, sha256: sessionFingerprint(png),
-            timestampMs: frame.ms, video: videoHash)
-          try png.write(to: staging.appendingPathComponent(item.filename), options: .atomic)
-          attachments.append(item)
-        }
-        // A sidecar over the limit or unreadable is skipped; the video is saved without it.
-        if let side = outgoingElements(videoElementsSidecar(root.appendingPathComponent(filename)), policy: policy) {
-          // Bound to this video like the key frames: the server refuses it (409) once the item has another video.
-          let item = CloudAttachment(
-            index: index + 1, kind: "elements", bytes: side.count, sha256: sessionFingerprint(side), video: videoHash)
-          try side.write(to: staging.appendingPathComponent(item.filename), options: .atomic)
-          attachments.append(item)
-        }
+      if short, source == nil {
+        pendingVideos.append(index + 1)
+      } else {
+        // The cloud does not take it: without a directory on this Mac saving fails and the draft stays.
+        guard originals != .nowhere else { throw CloudFailure(LF("cloud.uploads.videoTooLarge", index + 1)) }
+        localVideos.append(index + 1)
+        if originals == .onDisk { continue }
       }
+      try copyVideo(poster, elements: elements, to: jobVideo(staging, index + 1))
     }
     if let folder = draft.topic?.cloudFolderID {
       // Personal or team folder of the active account; the server derives the session owner from folder_id.
@@ -348,10 +339,15 @@ extension CloudLibrary {
     guard manifest.fitsRequest else {
       throw CloudFailure(L("cloud.sessionTextExceedsCloud"))
     }
+    let sends = attachments.contains { $0.kind == "video" }
+    let held = fm.fileExists(atPath: staging.appendingPathComponent("local").path)
     let job = CloudJob(
-      schemaVersion: 1, endpoint: c.endpoint, ownerID: owner, sessionID: id, manifest: manifest,
+      schemaVersion: held || !localVideos.isEmpty ? 2 : 1, endpoint: c.endpoint, ownerID: owner, sessionID: id,
+      manifest: manifest,
       base: base != nil && original?.captions.count == base?.count ? original : nil,
-      attachments: attachments.isEmpty ? nil : attachments)
+      attachments: attachments.isEmpty ? nil : attachments, pendingVideos: pendingVideos.isEmpty ? nil : pendingVideos,
+      originals: held || sends || !localVideos.isEmpty ? originals : nil,
+      heldVideos: localVideos.isEmpty ? nil : localVideos)
     let final = queue.appendingPathComponent(id.uuidString.lowercased(), isDirectory: true)
     if fm.fileExists(atPath: final.path) {
       guard let existing = readJob(final), existing.ownerID == owner, existing.endpoint == c.endpoint,
@@ -367,6 +363,7 @@ extension CloudLibrary {
     try fm.moveItem(at: staging, to: final)
     // Deleting attachments only after the addition is queued successfully.
     if base != nil { try enqueueAttachmentRemoval(draft, sessionID: id) }
+    for index in localVideos { onVideoStaysLocal(index, heading) }
     didChange?()
     return id
   }
@@ -439,8 +436,38 @@ extension CloudLibrary {
         digest: state.manifest_digest)
     ).write(to: receipt, options: .atomic)
     // Attachments only after the commit and receipt; a temporary error leaves the job in the queue, a retry sends again, the server only confirms the same hash.
-    var videoRejected: String? = nil
-    var rejectedVideos = Set<Int>()
+    let rejected = try await uploadAttachments(directory, job, endpoint: endpoint, token: c.token)
+    // A rejected video stays on this Mac next to its note; without a place there the job holds the only copy and is parked.
+    for (index, reason) in rejected.sorted(by: { $0.key < $1.key }) {
+      guard try job.originals == .onDisk || (job.originals == .keep && keepRejected(index, of: job, in: directory))
+      else {
+        parkJobOrHold(directory, job, reason: reason, report: false)
+        return nil
+      }
+      job.heldVideos = (job.heldVideos ?? []) + [index]
+    }
+    for index in rejected.keys.sorted() { onVideoStaysLocal(index, job.manifest.title) }
+    // New session without a title (AI folder): the AI title is awaited before download, alongside other jobs.
+    if job.heldVideos != nil || fm.fileExists(atPath: jobVideo(directory, 1).deletingLastPathComponent().path) {
+      try setVideosAside(directory, job)
+    } else {
+      try fm.removeItem(at: directory)
+    }
+    guard job.manifest.base_images == nil, job.manifest.title.isEmpty else { return nil }
+    let id = job.sessionID
+    return Task { @MainActor in await self.requestAITitle(id, endpoint: endpoint, token: c.token) }
+  }
+  /// The original of a rejected video waits in the job for its folder; one that needed no cloud version is the attachment.
+  private func keepRejected(_ index: Int, of job: CloudJob, in directory: URL) throws -> Bool {
+    let poster = jobVideo(directory, index)
+    return try fm.fileExists(atPath: videoSidecars(poster)[0].path)
+      || exportVideo(index, of: job, in: directory, to: poster)
+  }
+  /// Sends the job's attachments; returns the messages of rejected videos by item index.
+  @MainActor func uploadAttachments(_ directory: URL, _ job: CloudJob, endpoint: CloudEndpoint, token: String)
+    async throws -> [Int: String]
+  {
+    var rejected: [Int: String] = [:]
     for item in job.attachments ?? [] {
       let file = directory.appendingPathComponent(item.filename)
       guard CloudAttachment.validKind(item.kind),
@@ -448,7 +475,7 @@ extension CloudLibrary {
         item.kind != "elements" || cloudElementsAllowed(folder: job.manifest.folder_id)
       else { continue }
       // The server does not accept frames of a rejected video (409); the job is parked right away.
-      if item.kind.hasPrefix("frame-") || item.kind == "elements", rejectedVideos.contains(item.index) { continue }
+      if item.kind.hasPrefix("frame-") || item.kind == "elements", rejected[item.index] != nil { continue }
       guard let data = try? Data(contentsOf: file, options: .mappedIfSafe), data.count == item.bytes,
         data.count <= item.sizeLimit, sessionFingerprint(data) == item.sha256
       else { continue }
@@ -460,7 +487,7 @@ extension CloudLibrary {
       do {
         _ = try await CloudTransport.shared.request(
           endpoint, "/api/v1/sessions/\(job.sessionID.uuidString.lowercased())/attachments/\(item.index)/\(item.kind)",
-          method: "PUT", token: c.token, file: file,
+          method: "PUT", token: token, file: file,
           headers: headers)
       } catch let failure as CloudFailure
         where OutboxPolicy.disposition(for: failure, operation: item.kind == "elements" ? .elements : .attachment)
@@ -474,22 +501,10 @@ extension CloudLibrary {
           item.isContext
           ? LF("cloud.uploads.contextScreenshotNotUploaded", item.index, failure.message)
           : LF("cloud.uploads.videoItemNotUploaded", item.index, failure.message)
-        if item.kind == "video" {
-          videoRejected = lastError
-          rejectedVideos.insert(item.index)
-        }
+        if item.kind == "video" { rejected[item.index] = lastError }
       }
     }
-    // A rejected video is the only copy of the recording; the job is parked instead of deleted.
-    if let videoRejected {
-      parkJobOrHold(directory, job, reason: videoRejected, report: false)
-      return nil
-    }
-    // New session without a title (AI folder): the AI title is awaited before download, alongside other jobs.
-    try fm.removeItem(at: directory)
-    guard job.manifest.base_images == nil, job.manifest.title.isEmpty else { return nil }
-    let id = job.sessionID
-    return Task { @MainActor in await self.requestAITitle(id, endpoint: endpoint, token: c.token) }
+    return rejected
   }
   /// The server tries the AI title right away; after 15 s or on error the default title stays and the worker supplies it later.
   @MainActor private func requestAITitle(_ id: UUID, endpoint: CloudEndpoint, token: String) async {
@@ -575,13 +590,15 @@ extension CloudLibrary {
       images.append(.init(index: image.index, bytes: data.count, sha256: sessionFingerprint(data)))
     }
     var attachments: [CloudAttachment] = []
+    var pendingVideos: [Int] = []
+    var heldVideos: [Int] = []
     for image in added {
       let index = images.count + 1
       try fm.copyItem(
         at: directory.appendingPathComponent("\(image.index).png"), to: staging.appendingPathComponent("\(index).png"))
       images.append(.init(index: index, bytes: image.bytes, sha256: image.sha256))
       // Attachments go with the new screenshot index.
-      for item in (job.attachments ?? []) where item.index == image.index {
+      for item in (job.sent ?? []) + (job.attachments ?? []) where item.index == image.index {
         let moved = CloudAttachment(
           index: index, kind: item.kind, bytes: item.bytes, sha256: item.sha256, timestampMs: item.timestampMs,
           video: item.video, durationMs: item.durationMs, width: item.width, height: item.height,
@@ -589,6 +606,13 @@ extension CloudLibrary {
         try fm.copyItem(
           at: directory.appendingPathComponent(item.filename), to: staging.appendingPathComponent(moved.filename))
         attachments.append(moved)
+      }
+      if job.pendingVideos?.contains(image.index) == true { pendingVideos.append(index) }
+      if job.heldVideos?.contains(image.index) == true { heldVideos.append(index) }
+      let local = jobVideo(directory, image.index)
+      if fm.fileExists(atPath: videoSidecars(local)[0].path) {
+        try copyVideo(
+          local, elements: try? Data(contentsOf: videoElementsSidecar(local)), to: jobVideo(staging, index))
       }
     }
     let revision = remote.revision.map(\.value).flatMap { CloudManifest.validRevision($0) ? $0 : nil }
@@ -602,8 +626,11 @@ extension CloudLibrary {
     }
     try JSONEncoder().encode(
       CloudJob(
-        schemaVersion: 1, endpoint: job.endpoint, ownerID: job.ownerID, sessionID: job.sessionID, manifest: manifest,
-        base: theirs, attachments: attachments.isEmpty ? nil : attachments)
+        schemaVersion: job.schemaVersion, endpoint: job.endpoint, ownerID: job.ownerID, sessionID: job.sessionID,
+        manifest: manifest,
+        base: theirs, attachments: attachments.isEmpty ? nil : attachments,
+        pendingVideos: pendingVideos.isEmpty ? nil : pendingVideos, originals: job.originals,
+        heldVideos: heldVideos.isEmpty ? nil : heldVideos)
     ).write(to: staging.appendingPathComponent("job.json"), options: .atomic)
     _ = try fm.replaceItemAt(directory, withItemAt: staging)
   }

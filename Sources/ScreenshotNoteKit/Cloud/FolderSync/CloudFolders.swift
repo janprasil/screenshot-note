@@ -123,6 +123,8 @@ final class CloudFolders {
   var resolvedSubfolders: [String: [UUID: URL]] = [:]
   // A move from Finder waits for the server; downloading does not bring the session back in this pass.
   var localMoves = Set<String>()
+  /// Outbox with originals waiting for their session (`placeOriginals`); set by AppDelegate.
+  weak var outbox: CloudLibrary?
   var lastError: String?
   // Notices from trash sync, each only once per session.
   private(set) var messages: [String] = []

@@ -22,7 +22,7 @@ extension CloudLibrary {
     let stranded: Bool
     let retryable: Bool
   }
-  private func belongs(_ endpoint: String, _ owner: UUID) -> Bool {
+  func belongs(_ endpoint: String, _ owner: UUID) -> Bool {
     connection?.endpoint == endpoint && connection?.ownerID == owner
   }
   var parkedItems: [ParkedItem] {
@@ -57,8 +57,9 @@ extension CloudLibrary {
       }
     }
     // The queue of another account (or after disconnecting) is not uploaded, but must not disappear from view.
-    for directory in entries() {
-      if let job = readJob(directory), !belongs(job.endpoint, job.ownerID) {
+    let videos = videoJobs().filter(\.1.holdsOriginals).map(\.0)
+    for directory in entries() + videos {
+      if let job = readJob(directory, strict: false), !belongs(job.endpoint, job.ownerID) {
         result.append(
           ParkedItem(
             url: directory, kind: job.manifest.base_images == nil ? .upload : .addition, sessionID: job.sessionID,
@@ -95,7 +96,10 @@ extension CloudLibrary {
   /// Waiting uploads, additions and edits of one cloud folder; folder sessions by ID from the index.
   func folderQueue(folder: UUID, sessions: Set<UUID>) -> [ParkedItem] {
     var result: [ParkedItem] = []
-    for (url, job) in jobs() where job.manifest.folder_id == folder || sessions.contains(job.sessionID) {
+    // Also a session already in the cloud whose original waits for the download, which will not come.
+    let originals = videoJobs().filter { $0.1.holdsOriginals && belongs($0.1.endpoint, $0.1.ownerID) }
+    for (url, job) in jobs() + originals
+    where job.manifest.folder_id == folder || sessions.contains(job.sessionID) {
       result.append(
         ParkedItem(
           url: url, kind: job.manifest.base_images == nil ? .upload : .addition, sessionID: job.sessionID,
@@ -169,6 +173,7 @@ extension CloudLibrary {
     didChange?()
   }
   /// Saves the item content as a local session to the chosen directory and removes the item from the queue.
+  /// An item with a missing file is saved without it, stays and throws.
   /// `onlyAdded`: for an addition only the new screenshots (the original session is already on disk).
   @discardableResult func saveParkedLocally(_ item: ParkedItem, to folder: URL, onlyAdded: Bool = false) throws -> URL {
     // Deleting attachments has nothing to save.
@@ -201,40 +206,35 @@ extension CloudLibrary {
       "ScreenshotNote-Parked-" + UUID().uuidString, isDirectory: true)
     try fm.createDirectory(at: work, withIntermediateDirectories: true)
     defer { try? fm.removeItem(at: work) }
-    var draft = Draft(images: [], comment: job.manifest.comment, title: job.manifest.title, imageNotes: [:])
+    // The page context went through the policy of its cloud folder when the job was made; the export adds no other limit.
+    let topic = Topic(
+      id: "", name: "", detail: "", folder: "", combined: false, combinedFile: "", contextPolicy: ContextPolicy())
+    var draft = Draft(
+      images: [], comment: job.manifest.comment, title: job.manifest.title, topic: topic, imageNotes: [:])
+    var complete = true
     let skip = onlyAdded ? (job.manifest.base_images ?? 0) : 0
     for (image, caption) in zip(job.manifest.images, job.manifest.captions) where image.index > skip {
       let name = "\(image.index).png"
       try fm.copyItem(at: item.url.appendingPathComponent(name), to: work.appendingPathComponent(name))
       draft.images.append(name)
       if !caption.isEmpty { draft.imageNotes?[name] = caption }
-      // Video from the job (MP4 and frames) goes back next to the poster, otherwise it would be lost.
-      let items = (job.attachments ?? []).filter { $0.index == image.index }
-      if let video = items.first(where: { $0.kind == "video" }), let duration = video.durationMs,
-        let width = video.width, let height = video.height,
-        fm.fileExists(atPath: item.url.appendingPathComponent(video.filename).path)
-      {
-        let poster = work.appendingPathComponent(name)
-        let sides = videoSidecars(poster)
-        try fm.copyItem(at: item.url.appendingPathComponent(video.filename), to: sides[0])
-        try fm.createDirectory(at: sides[1], withIntermediateDirectories: true)
-        var frames: [VideoInfo.Frame] = []
-        for frame in items where frame.kind.hasPrefix("frame-") {
-          guard let ms = frame.timestampMs, fm.fileExists(atPath: item.url.appendingPathComponent(frame.filename).path)
-          else { continue }
-          let file = String(frame.kind.dropFirst(6)) + ".png"
-          try fm.copyItem(
-            at: item.url.appendingPathComponent(frame.filename), to: sides[1].appendingPathComponent(file))
-          frames.append(.init(file: file, ms: ms))
+      // Everything the job holds goes back next to the poster, otherwise it would be lost.
+      let poster = work.appendingPathComponent(name)
+      if try !exportVideo(image.index, of: job, in: item.url, to: poster) { complete = false }
+      for side in (job.sent ?? []) + (job.attachments ?? []) where side.index == image.index && side.isContext {
+        let file = item.url.appendingPathComponent(side.filename)
+        guard fm.fileExists(atPath: file.path) else {
+          complete = false
+          continue
         }
-        try JSONEncoder().encode(
-          VideoInfo(
-            durationMs: duration, width: width, height: height, frames: frames.sorted { $0.ms < $1.ms },
-            startedAtMs: video.startedAtMs)
-        ).write(to: sides[1].appendingPathComponent("video.json"))
+        let target = contextSidecars(poster)[side.kind == "har" ? 1 : 0]
+        guard !fm.fileExists(atPath: target.path) else { continue }
+        try fm.copyItem(at: file, to: target)
+        draft.contexts = (draft.contexts ?? [:]).merging([name: name + ".context.json"]) { $1 }
       }
     }
     try finish(draft, root: work, dest: folder)
+    guard complete else { throw CloudFailure(LF("cloud.library.savedIncomplete", job.manifest.title)) }
     try discardParked(item, permanently: true)
     return folder
   }

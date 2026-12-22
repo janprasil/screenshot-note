@@ -70,6 +70,8 @@
 "app.backNote" = "Back to Note";
 "app.draftNoteCannotSaved" = "The draft note cannot be saved.";
 "app.quitAnyway" = "Quit Anyway";
+"app.recordingPreviousRunNotRestored" = "A recording from the previous run could not be restored. It is kept and the app tries again at the next launch.";
+"app.recordingPreviousRunUnreadable" = "A recording from the previous run could not be opened. It was moved to the Trash.";
 "app.unsavedNotePreviousRun" = "An unsaved note from the previous run was restored. Open it from the Unsaved sessions menu.";
 
 /* app.about: About.swift */
@@ -185,12 +187,14 @@
 "capture.recording.dragSelectAreaEsc" = "Drag to select an area · Esc cancels";
 "capture.recording.dragSelectAreaFirst" = "Drag to select an area first.";
 "capture.recording.dragSelectAreaRecord" = "Drag to select the area to record";
+"capture.recording.endedEarly" = "The recording ended early (%@). The part recorded until then was kept.";
 "capture.recording.escCancels" = "Esc cancels";
 "capture.recording.frontWindowNotFound" = "The front window could not be found.";
 "capture.recording.immediately" = "Immediately";
 "capture.recording.record" = "Record";
 "capture.recording.recordEntireScreen" = "Record the entire screen";
 "capture.recording.recordSelectedArea" = "Record a selected area";
+"capture.recording.keptAsFile" = "The recording could not be added to a note (%1$@). The video stays here: %2$@";
 "capture.recording.recordingContainsNoFrames" = "The recording contains no frames.";
 "capture.recording.recordingStartsS" = "Recording starts in %d s";
 "capture.recording.s" = "%d s";
@@ -320,10 +324,12 @@
 "cloud.library.folderNoLongerSyncs" = "This folder no longer syncs on this Mac. Nothing is sent to the cloud; save the session locally or to another folder.";
 "cloud.library.onlyAuthorAdminEdit" = "Only the author or an admin can edit the session “%@” in a team folder. Your edit stays in the local file only.";
 "cloud.library.onlyAuthorAdminRemove" = "Only the author or an admin can remove the page context from the session “%@” in a team folder. It stays in the cloud.";
+"cloud.library.originalNotPlaced" = "The original video of the session “%@” could not be saved to its folder on this Mac: the session or the folder is no longer there, or another file has its name. Save it locally.";
 "cloud.library.pageContextRemovalSession" = "The page context removal from session “%@” could not be sent or set aside. It stays in the queue and will be retried.";
 "cloud.library.removingPageContextSession" = "Removing the page context from the session “%@” failed repeatedly: %@";
 "cloud.library.roleDoesntAllowUploading" = "Your role doesn’t allow uploading this change to the cloud folder “%@”. The note was set aside and isn’t retried automatically.";
 "cloud.library.savedConnectionNotLoaded" = "The saved connection could not be loaded. Check Keychain; local data is unchanged.";
+"cloud.library.savedIncomplete" = "Some files of the session “%@” could not be saved. The rest was saved and the item stays in Set Aside.";
 "cloud.library.serverRefusedRemovePage" = "The server refused to remove the page context from the session “%@”: %@";
 "cloud.library.serverRejectedEditSession" = "The server rejected the edit of the session “%@”: %@";
 "cloud.library.sessionAlreadyExistsCloud" = "A session already exists in the cloud in a different form. The local copy was set aside in the queue.";
@@ -360,6 +366,7 @@
 "cloud.settings.olderUnreadableQueuedItems" = "Older or unreadable queued items remain local and are not uploaded automatically.";
 "cloud.settings.queuedNotesWaitUntil" = "Queued notes will wait until you reconnect this Mac.";
 "cloud.settings.reconnectingKeepsMacsCloud" = "Reconnecting keeps this Mac’s cloud folders and queue.";
+"cloud.settings.recordingsWaitingFolder" = "Recordings waiting for their folder on this Mac: %ld";
 "cloud.settings.saveAccountCloudFolders" = "Save account cloud folders (%ld) to";
 "cloud.settings.setAsideEllipsis" = "Set Aside…";
 "cloud.settings.setAsideItemsResolve" = "Set-aside items: %ld. Resolve them with Set Aside…";
@@ -466,7 +473,8 @@
 "cloud.uploads.sessionNotUploaded" = "The session “%@” was not uploaded: %@";
 "cloud.uploads.videoItemNotPrepared" = "The video of item %ld could not be prepared for upload. Save it to a local folder.";
 "cloud.uploads.videoItemNotUploaded" = "The video of item %ld was not uploaded to the cloud: %@";
-"cloud.uploads.videoTooLarge" = "The video of item %ld is larger than 16 MB and cannot be uploaded to the cloud. Save it to a local folder or record a shorter clip.";
+"cloud.uploads.videoStaysLocal" = "The video of item %1$ld in “%2$@” stays only on this Mac; the cloud does not take videos over a minute or 16 MB yet. The note is uploaded with its first frame.";
+"cloud.uploads.videoTooLarge" = "The video of item %ld is longer than a minute or larger than 16 MB and cannot be uploaded to the cloud. Save it to a local folder or record a shorter clip.";
 
 /* common: AnnotationDialogs.swift, AnnotationEditor.swift, CommentPanel.swift and 49 more */
 "common.about" = "About";
@@ -1092,7 +1100,7 @@
 "Opens the folder’s local directory in Finder." = "Opens the folder’s local directory in Finder.";
 "Record video" = "Record video";
 "Recording length" = "Recording length";
-"Records the screen. Without a length you stop the recording yourself, at most after 60 seconds. Start immediately skips the setup and uses the last choice (screen or area, countdown)." = "Records the screen. Without a length you stop the recording yourself, at most after 60 seconds. Start immediately skips the setup and uses the last choice (screen or area, countdown).";
+"Records the screen. Without a length you stop the recording yourself, at most after 10 minutes. Start immediately skips the setup and uses the last choice (screen or area, countdown)." = "Records the screen. Without a length you stop the recording yourself, at most after 10 minutes. Start immediately skips the setup and uses the last choice (screen or area, countdown).";
 "Save right away as a new session" = "Save right away as a new session";
 "Screenshot note" = "Screenshot note";
 "Selects an area of the screen and adds the screenshot to the current session, or saves it right away as a new session. The folder applies only to a new session, the heading only to a session without one." = "Selects an area of the screen and adds the screenshot to the current session, or saves it right away as a new session. The folder applies only to a new session, the heading only to a session without one.";

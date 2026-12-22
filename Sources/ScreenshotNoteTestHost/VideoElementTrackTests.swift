@@ -23,7 +23,7 @@ import AppKit
     return CGRect(x: cg(object["x"]), y: cg(object["y"]), width: cg(object["width"]), height: cg(object["height"]))
   }
   func sidecar(_ track: [String: Any], _ info: VideoElementRecordingInfo) -> [String: Any]? {
-    (try? JSONSerialization.data(withJSONObject: track)).flatMap { videoElementSidecarData(track: $0, recording: info) }
+    videoElementSidecarData(track: BridgeReply(body: track, bytes: 0), recording: info)
       .flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
   }
   func frames(_ sidecar: [String: Any]?) -> [[String: Any]] { sidecar?["frames"] as? [[String: Any]] ?? [] }
@@ -150,7 +150,7 @@ import AppKit
         ["t": 100, "segment": 0, "scroll": [0, 0], "geometry": geometry, "rects": ["e1": [10, 10, 100, 20]]],
         ["t": 50, "segment": 0, "rects": ["e1": [10, 20, 100, 20]]],
       ]), base) == nil, "decreasing t must be refused")
-  // Over the limits the sidecar is trimmed, not dropped: frames after the 4,000th and elements after the 5,000th are left out.
+  // Elements after the 5,000th are left out; frames have no limit on this Mac.
   var long = base
   long.durationMs = 10_000
   result = sidecar(
@@ -158,8 +158,8 @@ import AppKit
       [["t": 0, "segment": 0, "scroll": [0, 0], "geometry": geometry, "rects": ["e1": [10, 10, 100, 20]]]]
         + (1...4100).map { ["t": $0, "segment": 0, "rects": ["e1": [10, 10 + $0 % 2, 100, 20]]] }), long)
   try check(
-    frames(result).count == VideoElementLimits.frames && frames(result).last?["t"] as? Int == 3999,
-    "frames over the limit: \(frames(result).count)")
+    frames(result).count == 4101 && frames(result).last?["t"] as? Int == 4100,
+    "all frames of a long track: \(frames(result).count)")
   var many: [String: Any] = [:]
   var rects: [String: Any] = [:]
   for number in 1...5001 {

@@ -79,7 +79,9 @@ extension CloudFolders {
       if record == nil {
         record = migrateCombined(item.id, created: created, topic: topic, base: base, endpoint: endpoint, owner: owner)
       }
-      if var saved = record, saved.digest == digest, Self.renderCurrent(saved, note, combined: true), present(saved) {
+      if var saved = record, saved.digest == digest, Self.renderCurrent(saved, note, combined: true),
+        present(saved)
+      {
         saved.updated = stamp?.updated_at ?? item.updated_at
         saved.created = saved.created ?? created
         saved.revision = stamp?.revision?.value ?? saved.revision
@@ -132,7 +134,8 @@ extension CloudFolders {
         files["assets/" + names[i]] = sessionFingerprint(bytes)
       }
       // Context attachments in the combined file too; the session index carries their hashes.
-      let sides = try writeContextAttachments(contexts, names: names, assets: assets, previous: record?.files ?? [:])
+      let sides = try writeContextAttachments(
+        contexts, names: names, assets: assets, previous: record?.files ?? [:])
       files = files.filter {
         !$0.key.hasSuffix(".context.json") && !$0.key.hasSuffix(".har") && !$0.key.hasSuffix(".mp4")
           && !$0.key.hasSuffix("." + videoElementsExtension)

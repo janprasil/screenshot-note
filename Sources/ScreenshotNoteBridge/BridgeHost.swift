@@ -54,7 +54,11 @@ final class BridgeRelay: @unchecked Sendable {
   }
 
   private func forward(_ data: Data) {
-    guard let type = BridgeWire.messageType(data) else {
+    // Only the short hello matters here. A message too long for one (element track, page context) goes on unread; the
+    // app parses it and drops an invalid one.
+    let long = data.count > BridgeWire.browserOutputLimit
+    let type = long ? nil : BridgeWire.messageType(data)
+    guard long || type != nil else {
       log("invalid message from browser, dropped")
       return
     }

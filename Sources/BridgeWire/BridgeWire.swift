@@ -67,8 +67,10 @@ public enum BridgeWire {
     }
     return data
   }
-  public static func readFrame(_ fd: Int32, limit: Int) -> BridgeFrame {
+  /// started: called once a frame begins to arrive, before its body is read.
+  public static func readFrame(_ fd: Int32, limit: Int, started: () -> Void = {}) -> BridgeFrame {
     guard let header = readExact(fd, 4) else { return .end }
+    started()
     let length = Int(header.withUnsafeBytes { UInt32(littleEndian: $0.loadUnaligned(as: UInt32.self)) })
     if length > limit { return .tooLarge(length) }
     guard let payload = readExact(fd, length) else { return .end }

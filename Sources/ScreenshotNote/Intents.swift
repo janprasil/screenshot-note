@@ -60,7 +60,8 @@ struct CaptureFullScreenIntent: AppIntent {
   }
 }
 
-/// Recording lengths: must match RecordingLimits.lengths (shared with the CLI); AppActions.record refuses any other value.
+/// Recording lengths to choose from: must match RecordingLimits.lengths (shared with the CLI); AppActions.record refuses
+/// any other value. Without one the recording ends at RecordingLimits.maxDuration.
 enum RecordingLength: Int, AppEnum {
   case s5 = 5
   case s10 = 10
@@ -77,7 +78,7 @@ enum RecordingLength: Int, AppEnum {
 struct RecordScreenIntent: AppIntent {
   static var title: LocalizedStringResource = "Record video"
   static var description = IntentDescription(
-    "Records the screen. Without a length you stop the recording yourself, at most after 60 seconds. Start immediately skips the setup and uses the last choice (screen or area, countdown)."
+    "Records the screen. Without a length you stop the recording yourself, at most after 10 minutes. Start immediately skips the setup and uses the last choice (screen or area, countdown)."
   )
   static var openAppWhenRun = true
   @Parameter(title: "Folder") var folder: FolderEntity?

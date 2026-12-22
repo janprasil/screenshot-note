@@ -291,6 +291,14 @@ final class CloudSettings: NSObject, NSWindowDelegate {
         (text.isEmpty ? "" : "\n")
         + L("cloud.settings.olderUnreadableQueuedItems")
     }
+    if library.waitingOriginals > 0 {
+      text +=
+        (text.isEmpty ? "" : "\n") + LF("cloud.settings.recordingsWaitingFolder", library.waitingOriginals)
+      if tint == .systemGreen {
+        icon = "clock"
+        tint = AppPalette.secondary
+      }
+    }
     if let error = CloudFolders.shared.lastError { text += (text.isEmpty ? "" : "\n") + error }
     for notice in CloudFolders.shared.notices { text += (text.isEmpty ? "" : "\n") + notice }
     status.stringValue = text

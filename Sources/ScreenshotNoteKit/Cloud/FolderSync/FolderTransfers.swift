@@ -268,7 +268,7 @@ final class FolderTransfers {
       draft.topic = frozen
       draft.previous = nil
       draft.subfolder = entry.subfolder?.uuidString.lowercased()
-      try library.enqueue(draft, root: root, sessionID: entry.id, folders: folders.topics)
+      try library.enqueue(draft, root: root, sessionID: entry.id, folders: folders.topics, filesStay: true)
       await Task.yield()
     }
     await library.sync()

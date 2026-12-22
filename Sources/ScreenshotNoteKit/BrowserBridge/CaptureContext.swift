@@ -115,9 +115,13 @@ let bridgeWindowTolerance: CGFloat = 8
 /// The bundle comes from the window with the given bounds (tolerance `bridgeWindowTolerance`, the page zoom rescales the geometry).
 /// A context bundle has the geometry in `page`, an element track (ADR 0007) in its first frame.
 func bundleMatches(_ data: Data, bounds: [String: CGFloat]?) -> Bool {
+  guard bounds != nil else { return true }
+  return (try? JSONSerialization.jsonObject(with: data) as? [String: Any]).map { bundleMatches($0, bounds: bounds) }
+    ?? false
+}
+func bundleMatches(_ object: [String: Any], bounds: [String: CGFloat]?) -> Bool {
   guard let bounds else { return true }
   guard let x = bounds["x"], let y = bounds["y"], let width = bounds["width"], let height = bounds["height"], width > 0,
-    let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
     let geometry = ((object["page"] as? [String: Any]) ?? (object["frames"] as? [[String: Any]])?.first)?["geometry"]
       as? [String: Any]
   else { return false }

@@ -169,6 +169,7 @@ Tests are not part of the app binary. `./build.sh` builds the `ScreenshotNoteTes
 "/path/to/Screenshot Note Tests.app/Contents/MacOS/ScreenshotNote" --bridge-self-test
 "/path/to/Screenshot Note Tests.app/Contents/MacOS/ScreenshotNote" --link-self-test
 "/path/to/Screenshot Note Tests.app/Contents/MacOS/ScreenshotNote" --context-self-test
+"/path/to/Screenshot Note Tests.app/Contents/MacOS/ScreenshotNote" --video-self-test
 python3 tests/cloud-rest.py "/path/to/Screenshot Note Tests.app/Contents/MacOS/ScreenshotNote"
 ```
 
@@ -186,12 +187,13 @@ The checks cover filenames and collisions, export modes, persistent drafts, prev
 | `Sources/ScreenshotNoteKit/App/AppDelegate.swift` | App lifecycle, shared state and the cloud folder refresh timer |
 | `Sources/ScreenshotNoteKit/App/StatusMenu.swift` | Status bar menu: items, icons, folder submenu and menu actions |
 | `Sources/ScreenshotNoteKit/Capture/CaptureFlow.swift` | Capture and recording flow, draft persistence and the note window |
+| `Sources/ScreenshotNoteKit/Capture/RecordingController.swift`, `ScreenRecorder.swift`, `CloudVideoEncoder.swift` | Screen recording: setup and state, the original in full quality, its cloud version made at the same time or later |
 | `Sources/ScreenshotNoteKit/Link/RemoteSessions.swift` | iPhone link wiring (`startLink`), library for the iPhone and remote handover |
 | `Sources/ScreenshotNoteKit/App/Launch.swift` | Launch flags, design export and single instance |
 | `Sources/ScreenshotNoteTestHost/` | Regression checks: `main.swift` (suite runner and `--self-test` order), `--self-test` steps in `DraftOutputTests.swift`, `EditorTests.swift`, `ComposerTests.swift`, `SystemUITests.swift`, plus cloud, link and bridge tests; never shipped |
 | `Sources/ScreenshotNoteKit/Notes/CaptureNote.swift` | Drafts, filenames and Markdown export |
 | `Sources/ScreenshotNoteKit/Cloud/Outbox/CloudLibrary.swift` | Persistent outbox: state, failure backoff and the sync pass |
-| `Sources/ScreenshotNoteKit/Cloud/Outbox/CloudLibrary+*.swift` | Outbox jobs: `Uploads` (enqueue, upload, rebase of additions), `Removals` (attachment removals), `TagEdits`, `Edits` (text edits and merge), `Parked` (parked items: list, retry, save locally, discard), `Share` (share links) |
+| `Sources/ScreenshotNoteKit/Cloud/Outbox/CloudLibrary+*.swift` | Outbox jobs: `Uploads` (enqueue, upload, rebase of additions), `Removals` (attachment removals), `TagEdits`, `Edits` (text edits and merge), `Parked` (parked items: list, retry, save locally, discard), `Videos` (originals waiting for the download, cloud versions sent later), `Share` (share links) |
 | `Sources/ScreenshotNoteKit/Cloud/Account/CloudPairing.swift` | Device pairing and connection state |
 | `Sources/ScreenshotNoteKit/Cloud/API/CloudEndpoint.swift`, `CloudTransport.swift`, `CloudModels.swift`, `Cloud/Account/CloudKeychain.swift` | Build origin, Keychain credentials, HTTP transport and wire models |
 | `Sources/ScreenshotNoteKit/Cloud/FolderSync/CloudFolders.swift`, `CloudFolderModels.swift` | Cloud folder sync and its models |

@@ -168,7 +168,8 @@ extension CloudFolders {
     }
     let data = try await images(note, topic: topic, endpoint: endpoint, token: token)
     let shas = data.map(sessionFingerprint)
-    let contexts = try await contextAttachments(note, topic: topic, endpoint: endpoint, token: token)
+    var contexts = try await contextAttachments(note, topic: topic, endpoint: endpoint, token: token)
+    if let record { addLocalVideos(record, base: base, to: &contexts) }
     func sidecar(_ key: String) -> Bool {
       key.hasSuffix(".context.json") || key.hasSuffix(".har") || key.hasSuffix(".mp4")
         || key.hasSuffix("." + videoElementsExtension)
@@ -321,10 +322,19 @@ extension CloudFolders {
           && !assetContextFiles(folderAssets, links[position - 1]).contains { fm.fileExists(atPath: $0.path) }
       }
       fresh = fresh.filter { videoFree($0.key) }
+      // A video that already lies next to its image is linked from the copy too.
+      for (position, side) in contexts where fresh[position] == nil && links[position - 1] == names[position - 1] {
+        guard let json = side["video.json"],
+          fm.fileExists(atPath: assetVideoFiles(folderAssets, names[position - 1])[0].path)
+        else { continue }
+        fresh[position] = ["video.keep": Data(), "video.json": json]
+      }
       let sides = try writeContextAttachments(fresh, names: links, assets: folderAssets)
       let copy = markdown.deletingLastPathComponent().appendingPathComponent(stem + "_cloud.md")
       let text = Data(
-        cloudSessionBody(note, images: links, contexts: fresh, fallbackTitle: DefaultTitle.resolve(topic)).utf8)
+        cloudSessionBody(
+          note, images: links, contexts: fresh, assets: folderAssets, fallbackTitle: DefaultTitle.resolve(topic)
+        ).utf8)
       if !fm.fileExists(atPath: copy.path) || fileHash(copy) == saved.cloudCopy {
         try text.write(to: copy, options: .atomic)
       }
@@ -335,6 +345,12 @@ extension CloudFolders {
       kept.revision = stamp?.revision?.value
       kept.updated = stamp?.updated_at ?? item.updated_at
       kept.shas = shas
+      // Images added on the web or from another draft lie in assets/ under these names; the note keeps its own ones.
+      for i in links.indices.dropFirst(saved.images.count) {
+        kept.images.append(links[i])
+        kept.notes[links[i]] = note.captions[i]
+        kept.files["assets/" + links[i]] = shas[i]
+      }
       kept.cloudCopy = sessionFingerprint(text)
       kept.render = cloudRenderVersion
       kept.files.merge(sides) { _, b in b }
@@ -354,14 +370,15 @@ extension CloudFolders {
       names.append(
         uniqueName(stem + "-\(i+1)") { assetStemTaken(homeAssets, $0) || names.contains($0 + ".png") } + ".png")
     }
-    let body = cloudSessionBody(
-      note, images: names, contexts: contexts, assets: homeAssets, fallbackTitle: DefaultTitle.resolve(topic))
     let markdown = home.appendingPathComponent(stem + ".md")
-    var files = [markdown.lastPathComponent: sessionFingerprint(Data(body.utf8))]
+    var files: [String: String] = [:]
     for (name, bytes) in zip(names, data) {
       try bytes.write(to: homeAssets.appendingPathComponent(name), options: .withoutOverwriting)
       files["assets/" + name] = sessionFingerprint(bytes)
     }
+    let body = cloudSessionBody(
+      note, images: names, contexts: contexts, assets: homeAssets, fallbackTitle: DefaultTitle.resolve(topic))
+    files[markdown.lastPathComponent] = sessionFingerprint(Data(body.utf8))
     try Data(body.utf8).write(to: markdown, options: .withoutOverwriting)
     files.merge(try writeContextAttachments(contexts, names: names, assets: homeAssets)) { a, _ in a }
     index.put(finished(markdown, body, names, files))

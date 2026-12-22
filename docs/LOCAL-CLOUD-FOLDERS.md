@@ -184,3 +184,39 @@ app smoke test. No user desktop capture is performed by default regressions.
 Server `CLOUD_FOLDERS_ENABLED` defaults false. The migration and cloud upload
 acceptance must be completed before enabling it on the original cloud project.
 This source change does not deploy or activate the backend.
+
+## Video quality
+
+ADR 0009 in the project repo. A recording is stored in full size in HEVC (`<poster>.mp4`); when its folder syncs to the
+cloud, the recorder makes an H.264 cloud version (up to 1920 px, 30 fps) from the same frames in
+`<poster>.frames/cloud/video.mp4`. It is not copied to `assets/`; an annotation edit deletes it.
+
+- Until the upload in parts, only a cloud version up to 60.5 s and 16 MiB is sent, with at most 12 key frames. A longer
+  or larger video stays on this Mac with a message and the session goes with its poster. In a folder without a directory
+  on this Mac saving is refused instead; a video that fits is kept there only in its cloud version (up to 1920 px),
+  without a message, because no folder holds the original.
+- A job with originals of videos has `schemaVersion` 2: an older version of the app leaves it alone and counts it among
+  the unreadable queued items instead of uploading the note and deleting the originals.
+- After the commit such a job moves to `Cloud Outbox/.videos/`, so it holds neither the session nor its edits. A missing
+  cloud version is encoded there with background priority and sent. Encoding waits while a recording runs, in Low Power
+  Mode, on a hot Mac and on battery under 20 %. Each video has its own back-off; after three failed encodings or a
+  rejection by the web it is given up.
+- A video rejected by the web, before or after the commit, stays next to its note like one the web does not take: a
+  message and a marker. In a folder without a directory on this Mac the job holds the only copy and goes to Parked.
+- Attachments already sent stay in the job (`sent`) until it ends, so Save Locally returns every video, the page context
+  and the element positions. When a file of the job is missing, the rest is saved and the job stays.
+- The original stays in the job until the download copies it to `assets/` next to its image (`placeOriginals`). It has no
+  hash in the session index, so sync never overwrites or deletes it. Stopping sync saves it to the folder; an original
+  that a full pass could not place (session in the trash, folder disconnected, another file of that name) goes to Parked.
+  One that waits for its directory (missing volume, failed copy) is counted in the cloud settings. The copy is prepared
+  in `assets/.<job>-<item>/`; what a crash left there is removed by the next attempt.
+- A video the web did not take leaves `job.json` in `.videos/` as a marker: `heldVideos` are the item indexes, the
+  original is in the session's folder next to the image with the same sha256. The upload in parts starts from it; the
+  marker is removed once the session leaves the index; a session that has not arrived there yet (an unfinished folder
+  move) keeps it.
+- When the writer fails while recording (full disk), the recording stops with a message and the cloud version, or the
+  original up to its last ten-second fragment, becomes the item.
+- A recording lies in `Recordings/` in the app's support folder until a note has it. When it cannot be added, it stays
+  there and the user gets the file; it also stays when the note has no backup yet. Quitting first finishes a running
+  recording. On launch, a recording left there becomes an unsaved note (without page context and element positions); one
+  that cannot be played goes to the Trash with a message. Files of the user in that folder stay.

@@ -270,7 +270,7 @@ func browserBridgeTests() async throws {
   try check(reply?["type"] as? String == "record.stop" && reply?["id"] as? String == recordID, "record.stop not sent")
   let recorded = try golden("record-result.json", id: recordID ?? "")
   _ = BridgeWire.writeAll(fake, BridgeWire.frame(json(recorded)))
-  let track = await stopped.value.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? NSDictionary }
+  let track = await stopped.value?.body as NSDictionary?
   try check(track != nil && track == recorded["track"] as? NSDictionary, "record.result track not returned")
   // record.error right after record.start: record.stop is not sent and there is nothing to wait for.
   let refusedID = server.startRecord(target: [:], policy: [:]) ?? ""
@@ -367,6 +367,72 @@ func browserBridgeTests() async throws {
     let sidecar = await delivered.value
     try check((sidecar != nil) == keeps, "folder \(destination.id): sidecar \(sidecar?.count ?? -1)")
   }
+
+  // A track just under the limit through the helper: JSONSerialization would write its decimals 1.07-2.5 times longer
+  // (123.4 as 123.40000000000001), so only the received size may count. It is long enough to outlast the 2 s wait on a slow Mac.
+  _ = BridgeWire.writeAll(
+    input,
+    BridgeWire.frame(
+      json([
+        "type": "hello", "protocol": 1, "extensionVersion": "9.9.9", "browser": "SelfTest/1.0", "features": ["record"],
+      ])))
+  reply = await blocking { output.next() }
+  try check(reply?["type"] as? String == "hello", "record hello not answered")
+  guard
+    let heavy = VideoElementRecording.start(
+      folder: folder, browser: browserWindow(x: 100), target: .region, bridge: server)
+  else { throw BrowserBridgeError(message: "long track not started") }
+  reply = await blocking { output.next() }
+  let heavyID = reply?["id"] as? String ?? ""
+  let sample = try recordResult(id: heavyID)["track"] as? [String: Any] ?? [:]
+  let firstFrame = String(
+    decoding: json((sample["frames"] as? [[String: Any]])?.first ?? [:]), as: UTF8.self)
+  let elementKeys = (1...100).map { "e\($0)" }
+  let elementList = elementKeys.map { #""\#($0)":{"selector":"p","tag":"p","segment":0}"# }.joined(separator: ",")
+  var message = Data(
+    (#"{"type":"record.result","id":"\#(heavyID)","track":{"format":"screenshot-note-track","version":1,"intervalMs":150,"#
+      + #""trimmed":{"frames":0,"elements":0},"elements":{\#(elementList)},"frames":[\#(firstFrame)"#).utf8)
+  var at = 0
+  while message.count < VideoElementLimits.trackBytes - 8192 {
+    at += 1
+    let y = Double(at % 500) + 0.4
+    let rects = elementKeys.map { #""\#($0)":[123.4,\#(y),90.1,20.3]"# }.joined(separator: ",")
+    message.append(Data(#",{"t":\#(at),"segment":0,"rects":{\#(rects)}}"#.utf8))
+  }
+  message.append(Data("]}}".utf8))
+  let long = RecordingResult(
+    video: URL(fileURLWithPath: "/nonexistent.mp4"), durationMs: 600_000, width: Int(screen.width),
+    height: Int(screen.height), poster: poster, frames: [], region: screen, firstFrame: hostSeconds())
+  let kept = Task {
+    await withCheckedContinuation { (c: CheckedContinuation<Data?, Never>) in
+      DispatchQueue.main.async { heavy.finish(long, folder: { folder }) { c.resume(returning: $0) } }
+    }
+  }
+  reply = await blocking { output.next() }
+  try check(reply?["type"] as? String == "record.stop", "long record.stop: \(String(describing:reply))")
+  let heavyMessage = message
+  let stopSent = Date()
+  _ = await blocking { BridgeWire.writeAll(input, BridgeWire.frame(heavyMessage)) }
+  let longSidecar = await kept.value
+  let took = Date().timeIntervalSince(stopSent)
+  try check(
+    longSidecar != nil,
+    "a \(heavyMessage.count) B track under the limit was dropped after \(String(format: "%.1f", took)) s")
+  // Nothing comes: the wait stays at 2 s.
+  guard
+    let silent = VideoElementRecording.start(
+      folder: folder, browser: browserWindow(x: 100), target: .region, bridge: server)
+  else { throw BrowserBridgeError(message: "silent track not started") }
+  let silentSince = Date()
+  let nothing = await withCheckedContinuation { (c: CheckedContinuation<Data?, Never>) in
+    DispatchQueue.main.async { silent.finish(long, folder: { folder }) { c.resume(returning: $0) } }
+  }
+  let silence = Date().timeIntervalSince(silentSince)
+  try check(nothing == nil && silence < 2.5, "waited \(silence) s for a track that did not come")
+  _ = await blocking { (output.next(), output.next()) }
+  print(
+    "PASS: an element track up to 32 MiB of received data becomes a sidecar without the 2 s wait growing for a browser that does not answer"
+  )
 
   // Chrome closes stdin, the bridge exits.
   try stdin.fileHandleForWriting.close()

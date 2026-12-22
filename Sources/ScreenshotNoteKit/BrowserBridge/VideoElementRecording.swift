@@ -4,17 +4,18 @@ import BridgeWire
 // Element track of a screen recording (ADR 0007): record.start/stop around the recording, the browser window over time,
 // and the mapping of the extension's track to the sidecar `<poster>.elements.json` in video pixels.
 
-/// Sidecar limits that the web validates (ADR 0007, point 3); the reader, writer, export and upload use these.
+/// Sidecar limits that the web validates (ADR 0007, point 3, and ADR 0009). `bytes` and `frames` apply only to the
+/// upload (`cloudElements`): the sidecar on this Mac has any size.
 enum VideoElementLimits {
   static let bytes = 8 << 20, elements = 5_000, frames = 4_000
   static let selector = 1_000, tag = 40, text = 200
   /// Video width and height in pixels, duration in ms, sampling interval in ms.
-  static let videoSize = 1...8192, durationMs = 1...600_000, intervalMs = 16...1000
+  static let videoSize = 1...8192, durationMs = RecordingLimits.durationMs, intervalMs = 16...16_000
   /// Element key (`e1`…), also in the `sn:track` marker.
   static let key = "e[1-9][0-9]{0,5}"
   static func isKey(_ value: String) -> Bool { value.range(of: "^\(key)$", options: .regularExpression) != nil }
-  /// The extension caps the track at 4 MiB; re-serialization in the bridge may grow it a little.
-  static let trackBytes = 8 << 20
+  /// Track from the extension; ten minutes of a busy page.
+  static let trackBytes = 32 << 20
 }
 
 /// Mac side of a recording: recorded area in global points, video, offset of the first frame and the browser window.
@@ -44,7 +45,7 @@ private func clip(_ text: String, _ limit: Int) -> String {
 private func keyNumber(_ key: String) -> Int { Int(key.dropFirst()) ?? 0 }
 
 /// Track (`record.result.track`) → sidecar object; nil for an invalid track or without any visible element.
-/// Over the frame or element limit it is trimmed: later frames and new elements are left out.
+/// Elements over the limit are left out.
 func videoElementSidecar(track: [String: Any], recording: VideoElementRecordingInfo) -> [String: Any]? {
   guard track["format"] as? String == "screenshot-note-track", integer(track["version"]) == 1,
     let interval = integer(track["intervalMs"]), VideoElementLimits.intervalMs.contains(interval),
@@ -145,8 +146,6 @@ func videoElementSidecar(track: [String: Any], recording: VideoElementRecordingI
     let set = mapped.filter { previous[$0.key] != $0.value }
     let gone = previous.keys.filter { mapped[$0] == nil }.sorted { keyNumber($0) < keyNumber($1) }
     if !set.isEmpty || !gone.isEmpty || newSegment {
-      // Frames beyond the limit are left out; the last state then holds until the end of the video.
-      guard frames.count < VideoElementLimits.frames else { break }
       var frame: [String: Any] = ["t": t, "segment": current.segment, "set": set]
       if !gone.isEmpty { frame["gone"] = gone }
       frames.append(frame)
@@ -163,15 +162,64 @@ func videoElementSidecar(track: [String: Any], recording: VideoElementRecordingI
     "segments": segments, "elements": elements.filter { used.contains($0.key) }, "frames": frames,
   ]
 }
-/// Track JSON → sidecar JSON within the size limit, or nil.
-func videoElementSidecarData(track: Data, recording: VideoElementRecordingInfo) -> Data? {
-  guard track.count <= VideoElementLimits.trackBytes,
-    let object = (try? JSONSerialization.jsonObject(with: track)) as? [String: Any],
-    let sidecar = videoElementSidecar(track: object, recording: recording),
-    let data = try? JSONSerialization.data(withJSONObject: sidecar, options: [.sortedKeys, .withoutEscapingSlashes]),
-    data.count <= VideoElementLimits.bytes
+/// Track → sidecar JSON, or nil. The limit is checked on the received message, which also holds its envelope.
+func videoElementSidecarData(track: BridgeReply, recording: VideoElementRecordingInfo) -> Data? {
+  guard track.bytes <= VideoElementLimits.trackBytes + 64 << 10,
+    let sidecar = videoElementSidecar(track: track.body, recording: recording)
   else { return nil }
-  return data
+  return try? JSONSerialization.data(withJSONObject: sidecar, options: [.sortedKeys, .withoutEscapingSlashes])
+}
+/// The sidecar in pixels of the cloud version (ADR 0009, contract 4.1), or nil over the web's limits.
+/// Edges are scaled and rounded half up, at least 1 px inside the video; a frame where nothing changes any more is left
+/// out, except the first one of a segment.
+func cloudElements(_ data: Data, from source: (width: Int, height: Int), to target: (width: Int, height: Int)) -> Data?
+{
+  let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+  if source == target {
+    let frames = (object?["frames"] as? [Any])?.count ?? 0
+    return data.count <= VideoElementLimits.bytes && frames <= VideoElementLimits.frames ? data : nil
+  }
+  guard source.width > 0, source.height > 0, var sidecar = object, var video = sidecar["video"] as? [String: Any],
+    let frames = sidecar["frames"] as? [[String: Any]]
+  else { return nil }
+  func edges(_ start: Int, _ length: Int, _ from: Int, _ to: Int) -> [Int] {
+    func scaled(_ value: Int) -> Int { (value * to * 2 + from) / (from * 2) }
+    let a = min(scaled(start), to - 1)
+    return [a, min(max(scaled(start + length), a + 1), to) - a]
+  }
+  var result: [[String: Any]] = []
+  var state: [String: [Int]] = [:]
+  var segment: Int?
+  for frame in frames {
+    guard let set = frame["set"] as? [String: [Int]], let own = frame["segment"] as? Int,
+      set.values.allSatisfy({ $0.count == 4 && $0.allSatisfy((0...VideoElementLimits.videoSize.upperBound).contains) })
+    else { return nil }
+    let first = own != segment
+    if first { state = [:] }
+    segment = own
+    var changed: [String: [Int]] = [:]
+    for (key, r) in set {
+      let x = edges(r[0], r[2], source.width, target.width), y = edges(r[1], r[3], source.height, target.height)
+      let rect = [x[0], y[0], x[1], y[1]]
+      if state[key] != rect { changed[key] = rect }
+      state[key] = rect
+    }
+    let gone = frame["gone"] as? [String] ?? []
+    for key in gone { state[key] = nil }
+    guard first || !changed.isEmpty || !gone.isEmpty else { continue }
+    var next = frame
+    next["set"] = changed
+    result.append(next)
+  }
+  video["width"] = target.width
+  video["height"] = target.height
+  sidecar["video"] = video
+  sidecar["frames"] = result
+  guard result.count <= VideoElementLimits.frames,
+    let output = try? JSONSerialization.data(withJSONObject: sidecar, options: [.sortedKeys, .withoutEscapingSlashes]),
+    output.count <= VideoElementLimits.bytes
+  else { return nil }
+  return output
 }
 
 /// Element track of one recording: `record.start` before the countdown, the browser window followed during it,
@@ -260,7 +308,8 @@ final class VideoElementRecording: @unchecked Sendable {
       durationMs: result.durationMs, startOffsetMs: ms(first - sentAt),
       windows: windows.map { (ms($0.at - first), $0.rect) })
   }
-  /// Stops the track and passes the sidecar JSON on the main thread, or nil; waits at most 2 s for record.result.
+  /// Stops the track and passes the sidecar JSON on the main thread, or nil. Waits 2 s for record.result to start
+  /// arriving and up to 3 s more for a long one to come whole.
   /// `folder` is where the recording goes, asked after the wait: the folder may have changed meanwhile, and the sidecar
   /// is kept only for the folder whose policy started the track and still includes elements.
   func finish(_ result: RecordingResult, folder: @escaping () -> Topic?, completion: @escaping (Data?) -> Void) {

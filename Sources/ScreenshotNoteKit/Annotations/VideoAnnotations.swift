@@ -25,7 +25,10 @@ func prepareVideoAnnotations(poster: URL, overlay: CGImage?, bound: VideoBoundMa
     let output = staging.appendingPathComponent("video.mp4")
     try burnVideoOverlay(overlay, bound: bound, source: source, to: output)
     // The redrawn image can carry more data; over the cloud limit it is encoded again at a lower bitrate.
-    if let size = try output.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > CloudAttachment.videoLimit {
+    // An HEVC recording gets its cloud version later, a video too long for the cloud stays local.
+    if !needsCloudVersion(output), (readVideoInfo(sides[1])?.durationMs ?? 0) <= CloudAttachment.videoDurationMs,
+      let size = try output.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > CloudAttachment.videoLimit
+    {
       try burnVideoOverlay(
         overlay, bound: bound, source: source, to: output,
         bitrate: Int(Double(RecordingLimits.bitrate) * Double(CloudAttachment.videoLimit) * 0.85 / Double(size)))
@@ -70,6 +73,9 @@ func commitVideoAnnotations(poster: URL, prepared: URL?) throws {
     try fm.contentsOfDirectory(atPath: folder.path).filter { !$0.hasPrefix(".") }
   }
   if prepared == nil && !fm.fileExists(atPath: originals.path) { return }
+  // The cloud version shows the video before this edit (annotations may cover something up); it is computed again.
+  let cloud = videoCloudVersion(poster)
+  if fm.fileExists(atPath: cloud.path) { try fm.removeItem(at: cloud) }
   let backup = sides[1].appendingPathComponent(".backup-\(UUID().uuidString)", isDirectory: true)
   try fm.createDirectory(at: backup, withIntermediateDirectories: false)
   defer { try? fm.removeItem(at: backup) }
@@ -118,7 +124,8 @@ func commitVideoAnnotations(poster: URL, prepared: URL?) throws {
   }
 }
 
-/// Redraws every frame with the transparent annotation image over the whole picture; same encoding as when recording.
+/// Redraws every frame with the transparent annotation image over the whole picture. An HEVC recording keeps its quality;
+/// `bitrate` applies to an H.264 video, which goes to the cloud as it is.
 /// `bound` annotations are drawn at their place at the frame's time (presentation time minus the first frame's).
 func burnVideoOverlay(
   _ overlay: CGImage, bound: VideoBoundMarks? = nil, source: URL, to output: URL, bitrate: Int = RecordingLimits.bitrate
@@ -142,8 +149,12 @@ func burnVideoOverlay(
   let height = Int(track.naturalSize.height)
   try? fm.removeItem(at: output)
   let writer = try AVAssetWriter(outputURL: output, fileType: .mp4)
+  let fps = max(1, Int32(track.nominalFrameRate.rounded()))
   let input = AVAssetWriterInput(
-    mediaType: .video, outputSettings: recordingVideoSettings(width: width, height: height, bitrate: bitrate))
+    mediaType: .video,
+    outputSettings: needsCloudVersion(source)
+      ? localVideoSettings(width: width, height: height, fps: fps, writer: writer)
+      : recordingVideoSettings(width: width, height: height, bitrate: bitrate))
   input.expectsMediaDataInRealTime = false
   input.transform = track.preferredTransform
   let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: nil)

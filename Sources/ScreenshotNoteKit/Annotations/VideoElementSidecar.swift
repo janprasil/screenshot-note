@@ -49,7 +49,7 @@ struct VideoElementSidecar {
 
   /// Sidecar next to the video; missing or invalid = nil (the video editor then works as without it).
   static func load(poster: URL) -> VideoElementSidecar? {
-    guard let data = try? boundedData(videoElementsSidecar(poster), max: VideoElementLimits.bytes) else { return nil }
+    guard let data = try? boundedData(videoElementsSidecar(poster), max: .max) else { return nil }
     return try? VideoElementSidecar(data: data)
   }
 
@@ -57,7 +57,6 @@ struct VideoElementSidecar {
     func require(_ condition: Bool, _ message: String) throws {
       if !condition { throw InvalidVideoElements(description: message) }
     }
-    try require(data.count <= VideoElementLimits.bytes, "too large")
     let file = try JSONDecoder().decode(File.self, from: data)
     try require(file.format == "screenshot-note-elements" && file.version == 1, "format")
     let video = file.video
@@ -66,8 +65,7 @@ struct VideoElementSidecar {
       "video size")
     try require(VideoElementLimits.durationMs.contains(video.durationMs), "duration")
     try require(VideoElementLimits.intervalMs.contains(file.intervalMs), "interval")
-    try require(
-      file.elements.count <= VideoElementLimits.elements && file.frames.count <= VideoElementLimits.frames, "count")
+    try require(file.elements.count <= VideoElementLimits.elements, "count")
     for (key, element) in file.elements {
       try require(VideoElementLimits.isKey(key), "key \(key)")
       try require(

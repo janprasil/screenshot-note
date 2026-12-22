@@ -195,12 +195,8 @@ func finish(_ draft: Draft, root: URL, dest: URL, combinedFile: String? = nil, p
         copied.append(targets[0])
       }
       guard fm.fileExists(atPath: sources[1].path), !fm.fileExists(atPath: targets[1].path) else { return }
-      // The recording without annotations (original/) and temporary files do not go to assets/; annotations may cover up something.
-      try fm.createDirectory(at: targets[1], withIntermediateDirectories: false)
       copied.append(targets[1])
-      for name in try fm.contentsOfDirectory(atPath: sources[1].path) where name != "original" && !name.hasPrefix(".") {
-        try fm.copyItem(at: sources[1].appendingPathComponent(name), to: targets[1].appendingPathComponent(name))
-      }
+      try copyVideoFrames(sources[1], to: targets[1])
     }
     // Element positions carry selectors and page texts: the same rule as the upload (`outgoingElements`).
     func copyElements(_ image: String, as filename: String) throws {

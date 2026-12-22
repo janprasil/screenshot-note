@@ -4,6 +4,8 @@ import ImageIO
 import Security
 
 struct CloudJob: Codable {
+  /// 2 = the job holds originals of videos. An app before ADR 0009 would upload the note and delete them with the job; it
+  /// leaves an unknown version alone and counts it among the unreadable items.
   let schemaVersion: Int
   let endpoint: String
   let ownerID: UUID
@@ -14,6 +16,16 @@ struct CloudJob: Codable {
   var base: CloudLibrary.CloudEdit.Fields? = nil
   // Context attachments of the new screenshots with hashes; uploaded after the session commit.
   var attachments: [CloudAttachment]? = nil
+  // Indexes of videos whose cloud version is still computed from `local/` (ADR 0009).
+  var pendingVideos: [Int]? = nil
+  // Set for a job with originals of videos; until they are placed they are in `local/`.
+  var originals: Original? = nil
+  // Indexes of videos the web did not take (length, size, encoding): sent once it publishes its limits (ADR 0009).
+  var heldVideos: [Int]? = nil
+  // Attachments already in the cloud; their files stay until the job ends, so that Save Locally returns everything.
+  var sent: [CloudAttachment]? = nil
+  // The session was seen in the session index; only then does its absence there end the marker.
+  var indexed: Bool? = nil
 }
 struct RemoteSession: Decodable {
   struct Image: Decodable {
@@ -111,13 +123,30 @@ final class CloudLibrary {
     } catch { lastError = L("cloud.library.savedConnectionNotLoaded") }
   }
   var lastForcedVerify: Date?
-  var pendingCount: Int { jobs().count + edits().count + tagEdits().count + removals().count }
-  var legacyPendingCount: Int { entries().filter { readJob($0) == nil }.count }
+  // Cloud versions computed and sent in the background.
+  var videoTask: Task<Void, Never>?
+  var encodingPaused: @Sendable () -> Bool = { backgroundEncodingPaused() }
+  /// The cloud does not take the video of this item; the session goes with its poster.
+  var onVideoStaysLocal: (_ index: Int, _ title: String) -> Void = { index, title in
+    CloudFolders.shared.notify(LF("cloud.uploads.videoStaysLocal", index, title))
+  }
+  var pendingCount: Int {
+    jobs().count + edits().count + tagEdits().count + removals().count
+      + videoJobs().filter { belongs($0.1.endpoint, $0.1.ownerID) && $0.1.pendingVideos?.isEmpty == false }.count
+  }
+  /// Originals waiting for the directory of their folder (download, missing volume, failed copy).
+  var waitingOriginals: Int {
+    videoJobs().filter { $0.1.originals == .keep && belongs($0.1.endpoint, $0.1.ownerID) }.count
+  }
+  var legacyPendingCount: Int {
+    entries().filter { readJob($0) == nil }.count + videoEntries().filter { readJob($0, strict: false) == nil }.count
+  }
   func readJob(_ directory: URL, strict: Bool = true) -> CloudJob? {
     guard let handle = try? FileHandle(forReadingFrom: directory.appendingPathComponent("job.json")) else { return nil }
     defer { try? handle.close() }
     guard let data = try? handle.read(upToCount: 167_772_161), data.count <= 167_772_160,
-      let job = try? JSONDecoder().decode(CloudJob.self, from: data), job.schemaVersion == 1, job.manifest.valid,
+      let job = try? JSONDecoder().decode(CloudJob.self, from: data), (1...2).contains(job.schemaVersion),
+      job.manifest.valid,
       job.manifestDigest == nil || job.manifestDigest!.range(of: "^[a-f0-9]{64}$", options: .regularExpression) != nil,
       !strict || directory.lastPathComponent == job.sessionID.uuidString.lowercased()
     else { return nil }
@@ -237,6 +266,7 @@ final class CloudLibrary {
     let lower = id.uuidString.lowercased()
     return (failures()["job:" + lower]?.count ?? 0) + (failures()["edit:" + lower]?.count ?? 0)
   }
+  func failureCount(key: String) -> Int { failures()[key]?.count ?? 0 }
   enum FailureKind { case permanent, timeout, transient, stop }
   static func classify(_ error: Error) -> FailureKind {
     if let failure = error as? CloudFailure {
@@ -314,6 +344,7 @@ final class CloudLibrary {
       syncAgain = false
       await syncPass()
     } while syncAgain && pendingCount > 0
+    sendPendingVideos()
     // Waiting callers continue only after the last pass, so they do not download sessions before the AI title.
     let waiting = syncWaiters
     syncWaiters = []

@@ -2,7 +2,7 @@ import AVFoundation
 import CoreImage
 import Foundation
 
-/// iPhone screen recording converted to the Mac's upload limits; longer than 60 s is split into 60 s parts.
+/// iPhone screen recording converted to the Mac's upload limits; longer than 10 min is split into 10 min parts.
 enum RemoteVideo {
   /// Finished part: poster with the video and key frames side by side, a caption when there are several parts.
   struct Part {
@@ -13,7 +13,7 @@ enum RemoteVideo {
   private static let images = CIContext(options: [.cacheIntermediates: false])
 
   /// Part ranges in seconds; the last one may be shorter.
-  /// A remainder up to 0.5 s is added to the previous part; the app takes a video up to 60.5 s whole.
+  /// A remainder up to 0.5 s is added to the previous part; the app takes a video up to 10 min and 0.5 s whole.
   static let tail: Double = 0.5
   static func ranges(duration: Double, part: Double = RecordingLimits.maxDuration) -> [(start: Double, end: Double)] {
     guard duration > 0, part > 0 else { return [] }
@@ -28,7 +28,10 @@ enum RemoteVideo {
 
   /// Converts the whole video into `directory`; posters are named by `name(index)`.
   /// The part being received has no extension; AVFoundation reads it through a hard link with the iPhone's extension.
-  static func store(_ part: URL, fileExtension: String, into directory: URL, name: (Int) -> String) throws -> [Part] {
+  static func store(
+    _ part: URL, fileExtension: String, into directory: URL, length: Double = RecordingLimits.maxDuration,
+    name: (Int) -> String
+  ) throws -> [Part] {
     let source = directory.appendingPathComponent(
       UUID().uuidString + "." + (fileExtension.lowercased() == "mov" ? "mov" : "mp4"))
     do { try fm.linkItem(at: part, to: source) } catch { try fm.copyItem(at: part, to: source) }
@@ -37,9 +40,8 @@ enum RemoteVideo {
     guard asset.tracks(withMediaType: .video).first != nil else { throw CocoaError(.fileReadCorruptFile) }
     // Length of the video track, not the whole file; microphone audio may run longer.
     let duration = asset.tracks(withMediaType: .video).first!.timeRange.duration.seconds
-    // Length cap: each minute is one session part (a session has at most 30 images).
     guard duration.isFinite, duration > 0, duration <= maxDuration else { throw CocoaError(.fileReadCorruptFile) }
-    let parts = ranges(duration: duration)
+    let parts = ranges(duration: duration, part: length)
     var stored: [Part] = []
     do {
       for (index, range) in parts.enumerated() {
@@ -66,7 +68,7 @@ enum RemoteVideo {
     return stored
   }
 
-  /// One part: H.264 like a Mac recording (20 fps, longer side 1920), rotated as on the iPhone, no audio.
+  /// One part: H.264 (20 fps, longer side 1920), rotated as on the iPhone, no audio.
   static func transcode(_ asset: AVAsset, from start: Double, to end: Double, output: URL) throws -> RecordingResult {
     func failure(_ error: Error? = nil) -> Error { error ?? CocoaError(.fileReadCorruptFile) }
     guard let track = asset.tracks(withMediaType: .video).first else { throw failure() }
@@ -167,6 +169,7 @@ enum RemoteVideo {
       guard writer.status == .completed else { throw failure(writer.error) }
       let duration = min(
         Int(((stop - begin).seconds * 1000).rounded()), Int((RecordingLimits.maxDuration + tail) * 1000))
+      selector.trim(to: RecordingLimits.frames(durationMs: duration))
       return RecordingResult(
         video: output, durationMs: max(1, duration), width: size.width, height: size.height, poster: poster.frame,
         frames: selector.frames.map { ($0.ms, $0.frame) })

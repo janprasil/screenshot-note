@@ -229,7 +229,7 @@ func remoteBatchTests() async throws {
     "PASS: a corrupted item, a vanished target or a delivery the Mac did not take fails the batch without recording it; the retry then delivers"
   )
 
-  // A portrait recording from the iPhone (65 s, 30 fps): converted to 20 fps, rotated per the iPhone, two parts with a caption.
+  // A portrait recording from the iPhone (65 s, 30 fps): converted to 20 fps, rotated per the iPhone, one video.
   let recording = try portraitRecording(seconds: 65)
   let movie = BatchHeader(
     batchID: UUID(), target: target,
@@ -242,25 +242,31 @@ func remoteBatchTests() async throws {
   try check(
     movieResult?.failure == nil && movieResult?.delivered == 2, "video batch: \(String(describing:movieResult))")
   let parts = delivered.last!.files
-  try check(parts.count == 3, "two parts and the photo: \(parts.map(\.lastPathComponent))")
-  let infos = parts.prefix(2).map { readVideoInfo(videoSidecars($0)[1]) }
-  try check(
-    infos.allSatisfy { $0 != nil } && parts.prefix(2).allSatisfy { fm.fileExists(atPath: videoSidecars($0)[0].path) },
-    "video sidecars")
+  try check(parts.count == 2, "the video and the photo: \(parts.map(\.lastPathComponent))")
+  // Over the length of one part (10 min in the app) it is split, each part with a caption.
+  let cut = fm.temporaryDirectory.appendingPathComponent("cut-" + UUID().uuidString)
+  try fm.createDirectory(at: cut, withIntermediateDirectories: true)
+  defer { try? fm.removeItem(at: cut) }
+  let raw = cut.appendingPathComponent("raw")
+  try recording.write(to: raw)
+  let split = try RemoteVideo.store(raw, fileExtension: "mov", into: cut, length: 60) { "part-\($0).png" }
+  let infos = [readVideoInfo(videoSidecars(parts[0])[1])] + split.map { readVideoInfo(videoSidecars($0.poster)[1]) }
+  try check(infos.allSatisfy { $0 != nil }, "video sidecars")
   let durations = infos.compactMap { $0?.durationMs }
   try check(
-    durations.count == 2 && abs(durations[0] - 60000) <= 100 && abs(durations[1] - 5000) <= 200,
+    durations.count == 3 && abs(durations[0] - 65000) <= 200 && abs(durations[1] - 60000) <= 100
+      && abs(durations[2] - 5000) <= 200,
     "part lengths: \(durations)")
   try check(
-    infos.allSatisfy { $0?.width == 128 && $0?.height == 256 } && parts.prefix(2).allSatisfy { width($0) == 128 },
+    infos.allSatisfy { $0?.width == 128 && $0?.height == 256 } && width(parts[0]) == 128,
     "portrait orientation: \(infos.map{($0?.width,$0?.height)})")
   let asset = AVURLAsset(url: videoSidecars(parts[0])[0])
   let fps = asset.tracks(withMediaType: .video).first?.nominalFrameRate ?? 0
   try check(abs(fps - Float(RecordingLimits.fps)) < 1, "frame rate \(fps)")
   let notes = delivered.last!.notes
   try check(
-    notes.count == 2 && notes[parts[0].lastPathComponent] != notes[parts[1].lastPathComponent]
-      && notes[parts[2].lastPathComponent] == nil, "part captions: \(notes)")
+    notes.isEmpty && split.count == 2 && split.allSatisfy { $0.caption != nil }
+      && split[0].caption != split[1].caption, "part captions: \(notes) \(split.map(\.caption))")
   // The same video again is a duplicate; the converted parts are deleted.
   let deliveredBefore = delivered.count
   let movieAgain = BatchHeader(batchID: UUID(), target: target, items: [movie.items[0]])
@@ -272,10 +278,10 @@ func remoteBatchTests() async throws {
     "video duplicate: \(String(describing:movieDupe))")
   // A short remainder is added to the last part, a longer one starts a new part.
   try check(
-    RemoteVideo.ranges(duration: 60.3).count == 1 && RemoteVideo.ranges(duration: 60.6).count == 2
-      && RemoteVideo.ranges(duration: 120.4).map(\.end) == [60, 120.4], "part ranges")
+    RemoteVideo.ranges(duration: 600.3).count == 1 && RemoteVideo.ranges(duration: 600.6).count == 2
+      && RemoteVideo.ranges(duration: 1200.4).map(\.end) == [600, 1200.4], "part ranges")
   print(
-    "PASS: a screen recording from iPhone becomes a Mac recording (20 fps, upright) and anything over 60 s is split into captioned parts"
+    "PASS: a screen recording from iPhone becomes a Mac recording (20 fps, upright) and anything over 10 min is split into captioned parts"
   )
 }
 

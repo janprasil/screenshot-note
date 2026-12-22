@@ -64,6 +64,14 @@ func notifyLater(_ message: String) { DispatchQueue.main.async { showError(messa
 /// Unsaved sessions from "save now"; outside temporary files so the system does not delete them.
 let unsavedQuickRoot = draftRoot.deletingLastPathComponent().appendingPathComponent("Unsaved", isDirectory: true)
 
+/// Recordings until a note has them; also outside temporary files, for `recoverRecordings` after a crash.
+let recordingsRoot = draftRoot.deletingLastPathComponent().appendingPathComponent("Recordings", isDirectory: true)
+/// A recording that did not get into a note: the user is told why and gets the file.
+func showKeptRecording(_ video: URL, _ error: Error) {
+  NSWorkspace.shared.activateFileViewerSelecting([video])
+  showError(LF("capture.recording.keptAsFile", error.localizedDescription, video.path))
+}
+
 extension AppDelegate {
   /// Folder from the Shortcuts action, only one with a local directory.
   func requestedTopic(_ request: CaptureRequest?) -> Topic? {
@@ -88,7 +96,14 @@ extension AppDelegate {
   }
   /// An unsaved standalone session is not lost and is not mixed into the draft.
   /// Without a draft it opens in the window (the draft backup is the permanent copy), otherwise it goes with draft.json to "Unsaved".
-  func keepUnsavedQuickSession(_ draft: Draft, root: URL, error: Error) {
+  /// False = the files are only in a temporary folder.
+  func keepUnsavedQuickSession(
+    _ draft: Draft, root: URL, error: Error, into unsaved: URL = unsavedQuickRoot,
+    shown: (String, URL) -> Void = {
+      notifyLater($0)
+      NSWorkspace.shared.activateFileViewerSelecting([$1])
+    }
+  ) -> Bool {
     var draft = draft
     let parked =
       (try? readDraft(draftRoot)).map { !$0.images.isEmpty || !$0.comment.isEmpty || !($0.title ?? "").isEmpty }
@@ -104,30 +119,27 @@ extension AppDelegate {
         draft.topic = Topics.initialTopic
         stripContexts(&draft, root: root)
       }
-      autosave(draft, root: root)
+      let stored = autosave(draft, root: root)
       // Quitting the app then parks the session as a draft (applicationShouldTerminate reads session).
       session = root
       present(draft, root: root, baseline: Draft(images: [], comment: ""))
       // Asynchronous: the shortcut gets the error right away, without waiting for the alert to close.
       notifyLater(message + L("capture.windowStayOpenTry"))
-      return
+      return stored
     }
-    let target = unsavedQuickRoot.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    let target = unsaved.appendingPathComponent(UUID().uuidString, isDirectory: true)
     do {
-      try fm.createDirectory(at: unsavedQuickRoot, withIntermediateDirectories: true)
+      try fm.createDirectory(at: unsaved, withIntermediateDirectories: true)
       try fm.moveItem(at: root, to: target)
       try stage(draft, root: target)
-      notifyLater(message + "\n" + LF("capture.quick.screenshotsStayedFolder", target.path))
-      NSWorkspace.shared.activateFileViewerSelecting([target])
+      shown(message + "\n" + LF("capture.quick.screenshotsStayedFolder", target.path), target)
+      return true
     } catch let keep {
       // The permanent copy failed: the files are only in a temporary folder the system may delete.
       let kept = fm.fileExists(atPath: target.path) ? target : root
-      notifyLater(
-        message + "\n"
-          + LF(
-            "capture.quick.screenshotsNotSetAside", keep.localizedDescription,
-            kept.path))
-      NSWorkspace.shared.activateFileViewerSelecting([kept])
+      shown(
+        message + "\n" + LF("capture.quick.screenshotsNotSetAside", keep.localizedDescription, kept.path), kept)
+      return false
     }
   }
   /// Browser context was collected under the original folder's rules; it is dropped when the target changes.

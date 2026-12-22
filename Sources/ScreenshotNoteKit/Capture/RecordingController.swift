@@ -285,7 +285,7 @@ final class CountdownOverlay {
   }
 }
 
-/// Recording: target choice, countdown, start and stop (by shortcut, from the menu bar or after 60 s).
+/// Recording: target choice, countdown, start and stop (by shortcut, from the menu bar or at the length limit).
 /// Called only from the main thread (menu, shortcut, timers).
 final class RecordingController {
   enum State {
@@ -293,7 +293,13 @@ final class RecordingController {
     /// States that Esc cancels or stops.
     var stopsOnEscape: Bool { self == .preparing || self == .counting || self == .recording }
   }
-  private(set) var state: State = .idle
+  /// Set only here and by the self-test.
+  var state: State = .idle {
+    didSet {
+      let running = state != .idle
+      recordingInProgress.withLock { $0 = running }
+    }
+  }
   private var recorder: ScreenRecorder?
   private var countdown: CountdownOverlay?
   private var setup: RecordingSetup?
@@ -312,6 +318,8 @@ final class RecordingController {
   var elementTrack: VideoElementRecording?
   /// Starts the element track once the target is chosen, before the countdown (set by CaptureFlow).
   var startElementTrack: ((RecordingTarget) -> VideoElementRecording?)?
+  /// Whether the recording needs a cloud version (its folder syncs to the cloud); asked once the target is chosen.
+  var makesCloudVersion: () -> Bool = { false }
   /// Finished video: the result, or an error (cancelled = nil).
   var onFinish: ((Result<RecordingResult, Error>?) -> Void)?
   private var durationLimit = RecordingLimits.maxDuration
@@ -430,9 +438,11 @@ final class RecordingController {
           area = source?.offsetBy(dx: bounds.minX, dy: bounds.minY)
         }
       }
-      let size = recordingSize(width: points.width * scale, height: points.height * scale)
+      let size = recordingSize(width: points.width * scale, height: points.height * scale, maxSide: .max)
       let recorder = try ScreenRecorder(
-        output: output, width: size.width, height: size.height, limit: durationLimit, region: area)
+        output: output,
+        cloudOutput: makesCloudVersion() ? output.deletingPathExtension().appendingPathExtension("cloud.mp4") : nil,
+        width: size.width, height: size.height, limit: durationLimit, region: area)
       recorder.onFailure = { [weak self] _ in Task { @MainActor in self?.stop() } }
       try await recorder.begin(filter: filter, sourceRect: source)
       guard live() else {

@@ -12,6 +12,7 @@ PASS: a second offline edit merges onto the queued edit and reopened cloud sessi
 PASS: account default templates sync with revision conflict reload, logout keeps last values as local defaults
 PASS: asynchronous download aborts after disconnect or a changed local mapping before publishing files
 PASS: cancel/close with unsaved work asks (keep/later/discard), unchanged drafts close directly, autosaved draft is recovered on next launch, kept drafts land in Unsaved sessions, session search ranks by field
+PASS: a recording leaves its holding folder only when the note has a permanent copy
 PASS: capture controls without session picker, exact shortcut matching and duplicate hotkey suppression
 PASS: centered inactive and editing text fields, frameless movable panels
 PASS: cloud folder names and descriptions are escaped and author names cannot leave their code span
@@ -192,7 +193,6 @@ PASS: a batch from iPhone Photos arrives in chunks, passes its checksums and goe
 PASS: a retried batch gets its stored result after a restart and items already delivered to the target are skipped as duplicates until their review is discarded
 PASS: an interrupted batch resumes from the bytes the Mac already has; a gap in the chunks ends the batch
 PASS: a corrupted item, a vanished target or a delivery the Mac did not take fails the batch without recording it; the retry then delivers
-PASS: a screen recording from iPhone becomes a Mac recording (20 fps, upright) and anything over 60 s is split into captioned parts
 PASS: a batch for a session in the Trash goes to one stable replacement with the same name, saved or not; a session from a lost team asks the iPhone for another
 PASS: the session open on the Mac, saved or not, is the only open one in the iPhone library and accepts shots by its id
 PASS: staging per iPhone: a re-export drops superseded parts, abandoned batches make room under the limit, too large a batch or a full disk is refused up front
@@ -248,3 +248,24 @@ PASS: an element sidecar without page context has the context badge that removes
 PASS: a failed element sidecar removal keeps the context, sn:track only when the sidecar goes out, every file next to an image takes its asset name
 PASS: CLI parser accepts valid actions and old switches, refuses unknown, repeated and invalid arguments
 PASS: CLI socket is private, answers one request, refuses bad requests and cancels on disconnect
+PASS: an element track up to 32 MiB of received data becomes a sidecar without the 2 s wait growing for a browser that does not answer
+PASS: a screen recording from iPhone becomes a Mac recording (20 fps, upright) and anything over 10 min is split into captioned parts
+PASS: capture frame rate by Mac, size and cloud version, key frame count by length, background encoding pauses
+PASS: recording makes the HEVC original in full size and an H.264 High cloud version up to 1920 px and 30 fps with the index first; a failed cloud encoder keeps the original
+PASS: a cloud version computed later from the file matches the live one, waits while paused, fails on a bad file
+PASS: element positions are rescaled to the cloud version like the ADR 0009 fixture and stay within the web's limits
+PASS: only a cloud version within the web's limits is sent with up to 12 key frames; a long or large video stays local with a message, a missing cloud version does not hold the note
+PASS: originals are placed and linked by the download, survive the next ones and the cloud version sent later from the background
+PASS: a refused video keeps the draft, a parked job returns the original and a merged addition keeps its waiting video
+PASS: a download never replaces or deletes a local video over 50 MB
+PASS: an original whose session is never downloaded goes to the folder when sync stops, otherwise to Parked
+PASS: a waiting video that cannot be encoded is parked after three attempts without blocking the others; server errors back off and stay visible
+PASS: an unreadable or partly copied original is neither deleted nor taken for done
+PASS: a video the web did not take leaves a marker with its session and item until the session is gone
+PASS: an older app refuses an outbox job with originals and leaves it alone; purging a session takes its original along
+PASS: Save Locally returns all videos and page context of a job, also those already sent; otherwise the job stays
+PASS: a video rejected by the web ends the same way whenever it was encoded: next to its note, with a marker and a message
+PASS: a video added to a note edited by hand is placed next to its image and linked from the cloud copy
+PASS: markers survive an unfinished folder move, unreadable video jobs are counted, a crash leaves no second copy and a waiting original is shown
+PASS: a recording that cannot be added to a note is kept and shown; quitting waits for it; what a crash left becomes an unsaved note
+PASS: a failed writer stops the recording with a message and keeps the playable video; a crash leaves a readable original; the last frame of the cloud version is not lost

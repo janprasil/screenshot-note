@@ -373,16 +373,12 @@ extension CloudLibrary {
         let video = SentVideo(sha256: there.sha256, width: width, height: height, durationMs: duration)
         let sides = try await sideAttachments(index, poster, info, video, job, web: web, in: staging)
         _ = try await upload(sides, staging, job, item, endpoint: endpoint, token: c.token, web: web)
-        let removed = ["overlay", "annotations", "elements"].filter { kind in
-          known.contains(where: { $0.kind == kind }) && !sides.contains(where: { $0.kind == kind })
-        }
-        // DELETE goes by position only: the item must still be where the layer went, once more otherwise.
-        if !removed.isEmpty, try await locate(index, job, endpoint: endpoint, token: c.token)?.index != item.index {
-          throw CloudFailure(CloudTransport.message(.jobConflict, status: 409), status: 409, code: .jobConflict)
-        }
-        for kind in removed {
+        // Bound to the video: an item that moved meanwhile answers with a conflict and is looked up again.
+        for kind in ["overlay", "annotations", "elements"]
+        where known.contains(where: { $0.kind == kind }) && !sides.contains(where: { $0.kind == kind }) {
           do {
-            _ = try await CloudTransport.shared.request(endpoint, path + kind, method: "DELETE", token: c.token)
+            _ = try await CloudTransport.shared.request(
+              endpoint, path + kind, method: "DELETE", token: c.token, headers: ["x-video-sha256": video.sha256])
           } catch let failure as CloudFailure where failure.isConfirmedNotFound {}
         }
         return .sent

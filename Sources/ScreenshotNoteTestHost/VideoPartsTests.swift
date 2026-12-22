@@ -734,7 +734,7 @@ import AppKit
     try web.item("a.png", hevc, cloud: standard)
     try layer(["Gone"]).write(to: videoLayer(web.shots.appendingPathComponent("a.png")))
     // The next one moves into the old number of the edited one.
-    try web.item("q.png", hevc, cloud: standard)
+    try web.item("q.png", hevc, cloud: standard + Data([0, 0, 0, 8]) + Data("free".utf8))
     try layer(["Kept"]).write(to: videoLayer(web.shots.appendingPathComponent("q.png")))
     let id = try await web.save(["p.png", "a.png", "q.png"], "Renumbered")
     for _ in 1...2 { await web.store.refresh(web.c) }
@@ -745,9 +745,9 @@ import AppKit
       to: annotationSidecar(poster))
     try cloudFixturePNG(0.3).write(to: videoSidecars(poster)[1].appendingPathComponent("1.png"))
     var moved = false
-    // Right after the key frame went to the old number.
-    web.after = { [unowned web] _, path in
-      if path.hasSuffix("/frame-1"), !moved {
+    // Just before the first DELETE is carried out.
+    web.before = { [unowned web] _, path in
+      if path.hasSuffix("/overlay"), !moved {
         moved = true
         web.deleteFirstImage()
       }

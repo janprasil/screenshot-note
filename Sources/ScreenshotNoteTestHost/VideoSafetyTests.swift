@@ -170,6 +170,9 @@ import AppKit
   private func attachment(_ method: String, _ path: String, _ parts: [String], _ body: Data) -> (Int, Any) {
     let slot = parts[3] + "/" + parts[5] + "/", kind = parts[6], headers = ReviewStub.headers[path] ?? [:]
     if method == "DELETE" {
+      if let bound = headers["x-video-sha256"], attachments[slot + "video"].map({ sessionFingerprint($0.0) }) != bound {
+        return failure(409, "job_conflict")
+      }
       return attachments.removeValue(forKey: slot + kind) == nil
         ? failure(404, "not_found") : (200, ["data": ["deleted": true]])
     }

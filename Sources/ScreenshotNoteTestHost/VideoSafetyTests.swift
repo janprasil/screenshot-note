@@ -170,11 +170,13 @@ import AppKit
   private func attachment(_ method: String, _ path: String, _ parts: [String], _ body: Data) -> (Int, Any) {
     let slot = parts[3] + "/" + parts[5] + "/", kind = parts[6], headers = ReviewStub.headers[path] ?? [:]
     if method == "DELETE" {
+      // Like the web: a position past the end is 404, an attachment that is not there is not an error.
+      let count = (manifests[parts[3]]?["images"] as? [Any])?.count ?? 0
+      guard (1...max(count, 1)).contains(Int(parts[5]) ?? 0), count > 0 else { return failure(404, "not_found") }
       if let bound = headers["x-video-sha256"], attachments[slot + "video"].map({ sessionFingerprint($0.0) }) != bound {
         return failure(409, "job_conflict")
       }
-      return attachments.removeValue(forKey: slot + kind) == nil
-        ? failure(404, "not_found") : (200, ["data": ["deleted": true]])
+      return (200, ["data": ["deleted": attachments.removeValue(forKey: slot + kind) == nil ? 0 : 1]])
     }
     if let status = refuse(path) { return failure(status, "internal") }
     guard headers["x-bytes"] == String(body.count), headers["x-sha256"] == sessionFingerprint(body) else {

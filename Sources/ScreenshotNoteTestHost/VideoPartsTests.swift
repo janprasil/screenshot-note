@@ -728,38 +728,74 @@ import AppKit
       there?.annotations.compactMap(\.comment) == ["Later"] || web.library.parkedItems.count == 1,
       "the edit goes later or waits in Parked: \(web.sent(id)) \(web.library.videoJobs().map(\.1.heldVideos))")
   }
-  // Annotations removed while another image is deleted on the web: DELETE goes to the item's new number.
-  try await inCloud("edit-renumbered") { web in
-    try cloudFixturePNG(0.95).write(to: web.shots.appendingPathComponent("p.png"))
-    try web.item("a.png", hevc, cloud: standard)
-    try layer(["Gone"]).write(to: videoLayer(web.shots.appendingPathComponent("a.png")))
-    // The next one moves into the old number of the edited one.
-    try web.item("q.png", hevc, cloud: standard + Data([0, 0, 0, 8]) + Data("free".utf8))
-    try layer(["Kept"]).write(to: videoLayer(web.shots.appendingPathComponent("q.png")))
-    let id = try await web.save(["p.png", "a.png", "q.png"], "Renumbered")
+  // Annotations removed while another image is deleted on the web: DELETE goes to the item's new number,
+  // whether another item moved into the old one or the old one is past the end.
+  for next in [true, false] {
+    try await inCloud("edit-renumbered-\(next)") { web in
+      try cloudFixturePNG(0.95).write(to: web.shots.appendingPathComponent("p.png"))
+      try web.item("a.png", hevc, cloud: standard)
+      try layer(["Gone"]).write(to: videoLayer(web.shots.appendingPathComponent("a.png")))
+      if next {
+        try web.item("q.png", hevc, cloud: standard + Data([0, 0, 0, 8]) + Data("free".utf8))
+        try layer(["Kept"]).write(to: videoLayer(web.shots.appendingPathComponent("q.png")))
+      }
+      let id = try await web.save(["p.png", "a.png"] + (next ? ["q.png"] : []), "Renumbered")
+      for _ in 1...2 { await web.store.refresh(web.c) }
+      let (draft, work) = try reopen(web, "edit-renumbered")
+      let poster = work.appendingPathComponent(draft.images[1])
+      try VideoLayerFiles().write(to: videoLayer(poster))
+      try JSONEncoder().encode(AnnotationDocument(marks: [], crop: NSRect(x: 0, y: 0, width: 640, height: 400)))
+        .write(to: annotationSidecar(poster))
+      try cloudFixturePNG(0.3).write(to: videoSidecars(poster)[1].appendingPathComponent("1.png"))
+      var moved = false
+      // Just before the first DELETE is carried out.
+      web.before = { [unowned web] _, path in
+        if path.hasSuffix("/overlay"), !moved {
+          moved = true
+          web.deleteFirstImage()
+        }
+        return nil
+      }
+      web.requests = []
+      try await edit(web, id, draft, work)
+      let kept = web.attachments[id + "/2/annotations"].flatMap { try? VideoAnnotations(data: $0.0) }
+      let layers = web.sent(id).filter { $0.hasSuffix("/overlay") || $0.hasSuffix("/annotations") }
+      expect(
+        moved && layers == (next ? ["2/annotations", "2/overlay"] : [])
+          && kept?.annotations.compactMap(\.comment) == (next ? ["Kept"] : nil),
+        "only the moved item loses its layer, next \(next): \(web.requests) \(layers) \(web.library.lastError ?? "")")
+    }
+  }
+  // Removing the whole layer is interrupted before its last part: the retry removes the rest and does not send the video.
+  try await inCloud("edit-interrupted") { web in
+    let policies = CloudContextPolicies.defaults
+    CloudContextPolicies.defaults = UserDefaults(suiteName: "sn-test-" + UUID().uuidString)!
+    defer { CloudContextPolicies.defaults = policies }
+    CloudContextPolicies.set(ContextPolicy(), for: web.topic.cloudFolderID!)
+    web.media = ["duration_ms": 4000, "width": cloudSize.width, "height": cloudSize.height]
+    try bigItem(web, "a.png")
+    let id = try await web.save(["a.png"], "Interrupted")
     for _ in 1...2 { await web.store.refresh(web.c) }
-    let (draft, work) = try reopen(web, "edit-renumbered")
-    let poster = work.appendingPathComponent(draft.images[1])
+    let (draft, work) = try reopen(web, "edit-interrupted")
+    let poster = work.appendingPathComponent(draft.images[0])
     try VideoLayerFiles().write(to: videoLayer(poster))
+    try? fm.removeItem(at: videoElementsSidecar(poster))
     try JSONEncoder().encode(AnnotationDocument(marks: [], crop: NSRect(x: 0, y: 0, width: 640, height: 400))).write(
       to: annotationSidecar(poster))
-    try cloudFixturePNG(0.3).write(to: videoSidecars(poster)[1].appendingPathComponent("1.png"))
-    var moved = false
-    // Just before the first DELETE is carried out.
-    web.before = { [unowned web] _, path in
-      if path.hasSuffix("/overlay"), !moved {
-        moved = true
-        web.deleteFirstImage()
-      }
-      return nil
+    let before = web.sent(id).filter { ["1/annotations", "1/elements", "1/overlay"].contains($0) }
+    var deletes = 0
+    web.before = { method, _ in
+      guard method == "DELETE" else { return nil }
+      deletes += 1
+      return deletes == before.count ? (409, "job_conflict") : nil
     }
     web.requests = []
     try await edit(web, id, draft, work)
-    let kept = web.attachments[id + "/2/annotations"].flatMap { try? VideoAnnotations(data: $0.0) }
+    let left = web.sent(id).filter(before.contains)
     expect(
-      moved && web.attachments[id + "/1/overlay"] == nil && web.attachments[id + "/2/overlay"] != nil
-        && kept?.annotations.compactMap(\.comment) == ["Kept"],
-      "only the moved item loses its layer: \(web.requests) \(draft.images) \(web.library.lastError ?? "")")
+      before.contains("1/elements") && before.contains("1/annotations") && deletes > before.count && left.isEmpty
+        && !web.requests.contains { $0.contains("/video") },
+      "all of the layer is gone: \(before) → \(left) \(web.requests) \(web.library.lastError ?? "")")
   }
   // The page context removed: positions, selectors and names leave the web too.
   try await inCloud("edit-context") { web in
@@ -998,6 +1034,45 @@ import AppKit
     expect(
       web.requests.contains("DELETE 1/context") && !web.requests.contains { $0.hasPrefix("DELETE 2") }
         && web.sent(id).contains("1/overlay"), "its context is deleted, the layer is not: \(web.requests)")
+  }
+  // The same while another image is deleted on the web between the lookup and DELETE.
+  for next in [true, false] {
+    try await inCloud("context-renumbered-\(next)") { web in
+      let policies = CloudContextPolicies.defaults
+      CloudContextPolicies.defaults = UserDefaults(suiteName: "sn-test-" + UUID().uuidString)!
+      defer { CloudContextPolicies.defaults = policies }
+      CloudContextPolicies.set(ContextPolicy(), for: web.topic.cloudFolderID!)
+      try cloudFixturePNG(0.95).write(to: web.shots.appendingPathComponent("p.png"))
+      @MainActor func item(_ name: String, _ cloud: Data) throws {
+        try web.item(name, hevc, cloud: cloud)
+        let context = #"{"format":"screenshot-note-context","version":1,"page":{"url":"https://app.test/\#(name)"}}"#
+        try Data(context.utf8).write(to: contextSidecars(web.shots.appendingPathComponent(name))[0])
+      }
+      try item("a.png", standard)
+      if next { try item("q.png", standard + Data([0, 0, 0, 8]) + Data("free".utf8)) }
+      let id = try await web.save(["p.png", "a.png"] + (next ? ["q.png"] : []), "Context", synced: false)
+      for _ in 1...2 { await web.store.refresh(web.c) }
+      let (opened, _) = try reopen(web, "context-work")
+      var draft = opened
+      draft.removedContexts = [try previousSessions(for: web.topic)[0].images[1]]
+      try web.library.enqueueAttachmentRemoval(draft, sessionID: UUID(uuidString: id)!)
+      let before = web.sent(id).filter { $0.hasSuffix("/context") }
+      var moved = false
+      web.before = { [unowned web] method, _ in
+        if method == "DELETE", !moved {
+          moved = true
+          web.deleteFirstImage()
+        }
+        return nil
+      }
+      web.requests = []
+      for _ in 1...3 { await web.tick(after: 4000) }
+      let left = web.sent(id).filter { $0.hasSuffix("/context") }
+      expect(
+        moved && before == (next ? ["2/context", "3/context"] : ["2/context"]) && left == (next ? ["2/context"] : [])
+          && web.library.removals().isEmpty,
+        "only the moved item loses its context, next \(next): \(before) → \(left) \(web.requests)")
+    }
   }
   finish(
     "PASS: a Mac without the original downloads the cloud version with its layer, checked by hash, and follows changes")

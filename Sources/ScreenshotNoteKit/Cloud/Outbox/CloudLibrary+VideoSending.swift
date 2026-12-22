@@ -373,13 +373,13 @@ extension CloudLibrary {
         let video = SentVideo(sha256: there.sha256, width: width, height: height, durationMs: duration)
         let sides = try await sideAttachments(index, poster, info, video, job, web: web, in: staging)
         _ = try await upload(sides, staging, job, item, endpoint: endpoint, token: c.token, web: web)
-        // Bound to the video: an item that moved meanwhile answers with a conflict and is looked up again.
-        for kind in ["overlay", "annotations", "elements"]
+        // Bound to the video: an item that moved meanwhile answers with a conflict, or 404 past the end of the session,
+        // and is looked up again. A missing attachment is not an error.
+        // Annotations go last: without them a retry would take the video for one with annotations burned in.
+        for kind in ["overlay", "elements", "annotations"]
         where known.contains(where: { $0.kind == kind }) && !sides.contains(where: { $0.kind == kind }) {
-          do {
-            _ = try await CloudTransport.shared.request(
-              endpoint, path + kind, method: "DELETE", token: c.token, headers: ["x-video-sha256": video.sha256])
-          } catch let failure as CloudFailure where failure.isConfirmedNotFound {}
+          _ = try await CloudTransport.shared.request(
+            endpoint, path + kind, method: "DELETE", token: c.token, headers: ["x-video-sha256": video.sha256])
         }
         return .sent
       }

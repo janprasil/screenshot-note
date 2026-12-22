@@ -64,6 +64,7 @@ extension CloudLibrary {
       throw CloudFailure(
         L("cloud.onlyAddNewScreenshots"))
     }
+    try requireFinishedVideoSaves(draft, root: root)
     for (index, filename) in draft.images.enumerated() {
       let url = root.appendingPathComponent(filename)
       let raw = try boundedData(url, max: 52_428_800)
@@ -71,7 +72,7 @@ extension CloudLibrary {
         sessionFingerprint(raw) == shas[index]
           || [true, false].contains(where: {
             (try? cloudImage(url, density: $0)).map(sessionFingerprint) == shas[index]
-          })
+          }), try !hasNewVideoAnnotations(draft, filename, root: root)
       else {
         throw CloudFailure(
           L("cloud.onlyAddNewScreenshots"))

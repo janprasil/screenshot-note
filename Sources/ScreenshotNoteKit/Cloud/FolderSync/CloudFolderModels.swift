@@ -194,12 +194,16 @@ func cloudSessionBody(
     {
       block.videoMs = info.durationMs
     }
-    if let side = contexts[offset + 1], let data = side["context"], let summary = ContextSummary(data) {
-      let base = (pair.0 as NSString).deletingPathExtension
-      let har = side["har"] != nil
-      block.context = contextCallout(summary, base: base, har: har)
-      items.append((offset + 1, summary, base, har))
-    }
+    let base = (pair.0 as NSString).deletingPathExtension
+    let side = contexts[offset + 1]
+    let har = side?["har"] != nil
+    let summary = side?["context"].flatMap { ContextSummary($0) }
+    // The layer of a recording from this Mac; the web does not have it yet.
+    block.context =
+      imageCallout(
+        summary, base: base, har: har,
+        annotations: block.videoMs != nil && assets.map { hasVideoAnnotations($0, pair.0) } == true) ?? block.context
+    if let summary { items.append((offset + 1, summary, base, har)) }
     return block
   }
   // An image comment outside the image range (older data) stays with the session.

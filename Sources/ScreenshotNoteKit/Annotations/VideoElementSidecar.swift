@@ -151,6 +151,23 @@ struct VideoElementSidecar {
   func firstVisible(_ key: String) -> Int? {
     history[key]?.first(where: { $0.rect != nil }).map { times[$0.frame] }
   }
+  /// Half-open intervals of video time in which the element is visible; over `limit` the shortest gaps are closed.
+  func visible(_ key: String, limit: Int = VideoAnnotations.spans) -> [[Int]] {
+    let changes = history[key] ?? []
+    var spans: [[Int]] = []
+    for (n, change) in changes.enumerated() where change.rect != nil {
+      let from = times[change.frame]
+      let to = n + 1 < changes.count ? times[changes[n + 1].frame] : durationMs
+      guard to > from else { continue }
+      if spans.last?[1] == from { spans[spans.count - 1][1] = to } else { spans.append([from, to]) }
+    }
+    while spans.count > limit {
+      let gaps = zip(spans, spans.dropFirst()).map { $1[0] - $0[1] }
+      let n = gaps.firstIndex(of: gaps.min()!)!
+      spans[n][1] = spans.remove(at: n + 1)[1]
+    }
+    return spans
+  }
   /// The rect in editor coordinates (image pixels, origin bottom left) for an image of `size`.
   func editorRect(_ key: String, at ms: Double, imageSize size: NSSize) -> NSRect? {
     rect(key, at: ms).map { editorRect($0, imageSize: size) }
@@ -184,23 +201,25 @@ struct VideoElementSidecar {
   }
 }
 
-/// Bound Element annotations burned into each video frame at their place at that time (ADR 0007).
+/// Bound Element annotations drawn over the video at their place at that time (ADR 0007).
 struct VideoBoundMarks {
-  var track: VideoElementSidecar
+  /// nil: they stay where they were created.
+  var track: VideoElementSidecar?
   var marks: [Mark]
   /// Size of the editor image the marks belong to.
   var size: NSSize
-  /// Draws the marks visible at `ms` over a frame of `width` × `height` pixels; safe off the main thread.
-  func draw(in context: CGContext, width: Int, height: Int, at ms: Double) {
+  /// Draws the marks visible at `ms` over a frame of `target` size; safe off the main thread.
+  func draw(in context: CGContext, size target: CGSize, at ms: Double) {
     let viewport = NSRect(origin: .zero, size: size)
     context.saveGState()
     defer { context.restoreGState() }
-    context.scaleBy(x: CGFloat(width) / size.width, y: CGFloat(height) / size.height)
+    context.scaleBy(x: target.width / size.width, y: target.height / size.height)
     NSGraphicsContext.saveGraphicsState()
     defer { NSGraphicsContext.restoreGraphicsState() }
     NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
     for mark in marks {
-      if let mark = track.placed(mark, at: ms, imageSize: size) { drawElementMark(mark, viewport: viewport) }
+      let mark = track == nil ? mark : track?.placed(mark, at: ms, imageSize: size)
+      if let mark { drawElementMark(mark, viewport: viewport) }
     }
   }
 }
@@ -214,7 +233,7 @@ extension DrawingView {
     return videoElements.placed(mark, at: ms ?? videoTime, imageSize: image.size)
   }
   func isBound(_ mark: Mark) -> Bool { videoElements != nil && mark.tool == .element && mark.element?.key != nil }
-  /// Bound annotations for the burn; nil without a sidecar or without them.
+  /// Bound annotations for the layer; nil without a sidecar or without them.
   func videoBoundMarks() -> VideoBoundMarks? {
     guard let videoElements else { return nil }
     let bound = marks.filter(isBound)

@@ -59,8 +59,20 @@
 "annotations.note.expandMultiLineMarkdown" = "Rozbalit na víceřádkový Markdown";
 
 /* annotations.video: VideoAnnotations.swift */
+"annotations.video.annotation" = "Anotace";
+"annotations.video.annotationNumber" = "Anotace %d";
+"annotations.video.cancelExport" = "Zrušit export";
+"annotations.video.cleanRecordingDamaged" = "Nahrávka bez anotací je poškozená nebo neodpovídá tomuto videu. Nic se nezměnilo.";
+"annotations.video.continueExport" = "Pokračovat v exportu";
+"annotations.video.exportEllipsis" = "Exportovat s anotacemi…";
+"annotations.video.fileWithoutAnnotations" = "Samotný soubor MP4 anotace neobsahuje.";
+"annotations.video.layerUnreadable" = "Anotace videa nejde přečíst (%@). Soubor zůstal beze změny.";
 "annotations.video.notAddAnnotationsVideo" = "Anotace se do videa nepodařilo vložit.";
 "annotations.video.playPauseVideo" = "Přehrát nebo pozastavit video";
+"annotations.video.saveInterrupted" = "Ukládání anotací videa v položce %d se přerušilo. Otevři jeho anotace a ulož je znovu.";
+"annotations.video.stopExportInfo" = "Nedokončené video se neuloží.";
+"annotations.video.stopExportQuestion" = "Zastavit export?";
+"annotations.video.tooManyAnnotations" = "Video může mít nejvýš %d anotací. Některé odeber a ulož znovu.";
 "annotations.video.video" = "Video";
 "annotations.video.videoPosition" = "Posun ve videu";
 
@@ -129,6 +141,7 @@
 "browser.noErrors" = "bez chyb";
 "browser.notSaveBrowserContext" = "Kontext z prohlížeče se nepodařilo uložit.";
 "browser.trimmedFitSizeLimit" = "Zmenšeno kvůli velikosti";
+"browser.videoAnnotations" = "Anotace videa";
 "browser.withoutBodies" = "bez těl";
 
 /* capture: CaptureFlow.swift, QuickCapture.swift */
@@ -833,6 +846,7 @@
 /* notes: CaptureNote.swift */
 "notes.addLeastOneScreenshot" = "Přidej alespoň jeden screenshot, nebo zvol Pokračovat v relaci.";
 "notes.invalidSharedMarkdownFilename" = "Neplatný název společného Markdown souboru.";
+"notes.pageDataLeft" = "Relace je uložená, ale odebraná data stránky se nepodařilo smazat. Smaž tyto soubory ručně:\n%@";
 "notes.someScreenshotsDraftMissing" = "Rozpracovaný záznam má chybějící snímky.";
 
 /* notes.markdown: MarkdownEditor.swift */

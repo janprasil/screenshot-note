@@ -220,6 +220,7 @@ extension CloudLibrary {
     try? fm.removeItem(at: staging)
     try fm.createDirectory(at: staging, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     defer { try? fm.removeItem(at: staging) }
+    try requireFinishedVideoSaves(draft, root: root)
     var images: [CloudManifest.Image] = []
     var bytes = 0
     var attachments: [CloudAttachment] = []
@@ -245,7 +246,7 @@ extension CloudLibrary {
           raw = normalized
         }
         data = raw
-        guard sessionFingerprint(data) == base[index] else {
+        guard sessionFingerprint(data) == base[index], try !hasNewVideoAnnotations(draft, filename, root: root) else {
           throw CloudFailure(
             L("cloud.onlyAddNewScreenshots"))
         }
@@ -294,9 +295,11 @@ extension CloudLibrary {
         throw CloudFailure(LF("cloud.uploads.videoItemNotPrepared", index + 1))
       }
       let elements = outgoingElements(videoElementsSidecar(poster), policy: policy)
+      let layer = try VideoLayerFiles.read(poster: poster)?.outgoing(poster, policy: policy, track: elements != nil)
       let cloud = videoCloudVersion(poster)
-      let made = fm.fileExists(atPath: cloud.path)
-      let source = made ? cloud : needsCloudVersion(video[0]) ? nil : video[0]
+      let burn = try layerToBurn(poster) != nil
+      let made = !burn && fm.fileExists(atPath: cloud.path)
+      let source = made ? cloud : burn || needsCloudVersion(video[0]) ? nil : video[0]
       let short = info.durationMs <= CloudAttachment.videoDurationMs
       if short, let source, let mp4 = try? boundedData(source, max: CloudAttachment.videoLimit) {
         attachments += try videoAttachments(
@@ -313,7 +316,12 @@ extension CloudLibrary {
         localVideos.append(index + 1)
         if originals == .onDisk { continue }
       }
-      try copyVideo(poster, elements: elements, to: jobVideo(staging, index + 1))
+      try copyVideo(poster, elements: elements, layer: layer, to: jobVideo(staging, index + 1))
+      // Colors of the annotations for the burned cloud version; goes away with it.
+      let document = annotationSidecar(poster)
+      if burn, fm.fileExists(atPath: document.path) {
+        try fm.copyItem(at: document, to: annotationSidecar(jobVideo(staging, index + 1)))
+      }
     }
     if let folder = draft.topic?.cloudFolderID {
       // Personal or team folder of the active account; the server derives the session owner from folder_id.

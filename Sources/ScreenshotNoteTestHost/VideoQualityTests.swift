@@ -102,6 +102,13 @@ struct VideoFacts {
 }
 
 /// ADR 0009: original in HEVC, cloud version made at the same time or later in the background, limits of both.
+/// Fixtures of ADR 0009, copied from the project repo.
+func videoQualityFixture(_ name: String) throws -> Data {
+  try Data(
+    contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+      .deletingLastPathComponent().appendingPathComponent("tests/fixtures/video-quality/\(name).json"))
+}
+
 @MainActor func videoQualityTests() async throws {
   let root = fm.temporaryDirectory.appendingPathComponent("sn-quality-" + UUID().uuidString)
   try fm.createDirectory(at: root, withIntermediateDirectories: true)
@@ -188,9 +195,7 @@ struct VideoFacts {
     "PASS: a cloud version computed later from the file matches the live one, waits while paused, fails on a bad file")
 
   // Element positions in cloud pixels: the same states as the contract at the times it keeps.
-  let fixtures = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-    .deletingLastPathComponent().appendingPathComponent("tests/fixtures/video-quality")
-  let localSidecar = try Data(contentsOf: fixtures.appendingPathComponent("local-sidecar.json"))
+  let localSidecar = try videoQualityFixture("local-sidecar")
   let scaled = cloudElements(localSidecar, from: (3024, 1964), to: (1920, 1246))!
   func states(_ data: Data) -> [Int: [String: [Int]]] {
     var result: [Int: [String: [Int]]] = [:]
@@ -206,7 +211,7 @@ struct VideoFacts {
     return result
   }
   let ours = states(scaled)
-  let contract = states(try Data(contentsOf: fixtures.appendingPathComponent("cloud-sidecar.json")))
+  let contract = states(try videoQualityFixture("cloud-sidecar"))
   assert(contract.allSatisfy { ours[$0.key] == $0.value }, "\(ours)\n\(contract)")
   assert(
     (json(scaled)["video"] as? [String: Int]) == ["width": 1920, "height": 1246, "durationMs": 4000]
@@ -229,6 +234,7 @@ struct VideoFacts {
   try await videoQualityUploadTests(
     root: root.appendingPathComponent("upload"), recorded: recorded, small: alone)
   try await videoSafetyTests(root: root.appendingPathComponent("safety"), recorded: recorded, small: alone)
+  try await videoLayerSafetyTests(root: root.appendingPathComponent("layer"), recorded: recorded, small: alone)
 }
 
 /// What goes to a web that takes only H.264 up to 1920 px, 60.5 s, 16 MiB and 12 key frames, and where the original ends.
@@ -307,6 +313,43 @@ struct VideoFacts {
   assert(placed(later).mp4 == hevc && placed(later).markdown.contains("[![Video"))
   print(
     "PASS: originals are placed and linked by the download, survive the next ones and the cloud version sent later from the background"
+  )
+
+  // An annotated video: the web gets a cloud version with the annotations burned in, also when a clean one is ready;
+  // the clean original and its layer end in assets/ (until the upload of the layer, Mac PR c).
+  try web.item("annotated.png", hevc, cloud: standard)
+  let annotatedPoster = web.shots.appendingPathComponent("annotated.png")
+  let paint = try drawnLayer(CGSize(width: 640, height: 400)) {
+    $0.setFillColor(CGColor(red: 1, green: 0, blue: 0, alpha: 1))
+    $0.fill(CGRect(x: 0, y: 200, width: 320, height: 200))
+  }
+  try writePNG(paint, to: videoSidecars(annotatedPoster)[3])
+  try VideoAnnotations(
+    video: .init(width: 640, height: 400, durationMs: 1000),
+    annotations: [.init(number: 1, kind: .rectangle, rect: [0, 0, 320, 200], visible: [[0, 1000]])]
+  ).data().write(to: videoSidecars(annotatedPoster)[4])
+  let annotated = try await web.save(["annotated.png"], "Annotated")
+  await web.library.videoTask?.value
+  assert(web.sent(annotated) == ["1/frame-1", "1/video"], "\(web.sent(annotated))")
+  let burned = root.appendingPathComponent("web.mp4")
+  try web.attachments[annotated + "/1/video"]!.0.write(to: burned)
+  let webImage = try AVAssetImageGenerator(asset: AVURLAsset(url: burned)).copyCGImage(at: .zero, actualTime: nil)
+  assert(redPixel(webImage, x: 100, y: 100), "annotations missing in the cloud version")
+  await web.store.refresh(web.c)
+  let home = placed(annotated)
+  let homeImage = SessionIndex.shared.cloud(
+    UUID(uuidString: annotated)!, base: try Topics.checkedDestination(web.target.path))!.files.keys.first {
+      $0.hasSuffix(".png")
+    }!
+  let homeLayer = try VideoLayerFiles.read(
+    assetVideoLayer(web.target.appendingPathComponent("assets"), (homeImage as NSString).lastPathComponent))
+  let homeFiles = assetVideoFiles(
+    web.target.appendingPathComponent("assets"), (homeImage as NSString).lastPathComponent)
+  assert(
+    home.mp4 == hevc && homeLayer == layerFiles(annotatedPoster)
+      && home.markdown.contains("](<assets/" + homeFiles[4].lastPathComponent + ">)"), home.markdown)
+  print(
+    "PASS: the web gets an annotated video with the annotations burned in, the clean original with its layer stays on this Mac"
   )
 
   // A folder without a directory on this Mac: a video the cloud does not take is refused, the draft stays.

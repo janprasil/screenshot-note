@@ -485,6 +485,16 @@ func exportDesignPreviews(to directory: URL) throws {
       commented.canvas.dropElementField()
       commented.window.orderOut(nil)
       _ = AnnotationCloseDialog().run()
+      let sample = root.appendingPathComponent("sample-\(language)-0.png")
+      let size = CGSize(width: 1280, height: 800)
+      let marks = try drawnLayer(size) {
+        $0.setStrokeColor(NSColor.systemRed.cgColor)
+        $0.setLineWidth(6)
+        $0.stroke(CGRect(x: 200, y: 260, width: 420, height: 220))
+      }
+      AnnotatedVideoDialog().run(
+        poster: sample, layer: VideoLayer(overlay: marks),
+        info: VideoInfo(durationMs: 12000, width: 1280, height: 800, frames: []))
       composer.collapseCompact()
       exportDesignWindow(composer.window, name: "compact")
     }

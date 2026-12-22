@@ -97,17 +97,20 @@ final class AnnotationEditor: ModalDialog {
   var workingURL: URL?
   var initialMarks: Data?
   var initialCrop: NSRect?
+  /// The last save of a video ended in the middle; the item is saved again even without a change.
+  var interrupted = false
   var tools: [Tool] = [.select, .pen, .arrow, .ellipse, .rectangle, .text, .crop]
   var toolButtons: [NSButton] = []
   /// Short tool captions and the divider after them; `layoutToolbar` lays out the bar.
   var toolLabels: [String] = []
   var toolDivider: NSView?
   var onValuePickerPresented: ((NSWindow, [NSButton]) -> Void)?
-  /// Video item: annotations are drawn over the player and burned into the MP4 on save.
+  /// Video item: annotations are drawn over the player and saved as a layer, the MP4 does not change (ADR 0009).
   var isVideo = false
   var videoPlayer: VideoAnnotationPlayer?
-  var burning = false
-  let burnProgress = NSProgressIndicator()
+  private var underView: VideoLayerView?
+  var saving = false
+  let saveProgress = NSProgressIndicator()
   let colors = ModalColorWell()
   var width: NSButton!
   var size: NSButton!
@@ -146,11 +149,13 @@ final class AnnotationEditor: ModalDialog {
     isVideo = info != nil
     // Without an annotation document the current video is the base; a parked original would delete the burned-in annotations.
     if isVideo, document == nil { try? fm.removeItem(at: videoOriginals(url)) }
-    // Leftovers of an interrupted swap in the screenshots folder.
+    interrupted = isVideo && isVideoSaveInterrupted(url)
+    // Annotations of a reopened session: they stay under the new ones.
+    var under: VideoLayerFiles?
     if isVideo {
-      for name in (try? fm.contentsOfDirectory(atPath: video[1].path)) ?? []
-      where name.hasPrefix(".backup-") || name.hasPrefix(".original-") {
-        try? fm.removeItem(at: video[1].appendingPathComponent(name))
+      do { under = try VideoLayerFiles.under(url) } catch {
+        showError(L("annotations.unableLoadEditableAnnotations") + error.localizedDescription)
+        return false
       }
     }
     // Video is not cropped; an older poster crop is not used for video.
@@ -251,7 +256,8 @@ final class AnnotationEditor: ModalDialog {
     canvas.autoresizingMask = [.width, .height]
     canvas.elementMap = elements
     canvas.videoElements = videoElements
-    canvas.firstElementNumber = highestElementNumber(in: caption) + 1
+    canvas.firstElementNumber =
+      max(highestElementNumber(in: caption), under?.annotations?.annotations.compactMap(\.number).max() ?? 0) + 1
     if let doc = document {
       canvas.marks = doc.marks
       canvas.viewport = doc.crop
@@ -262,14 +268,20 @@ final class AnnotationEditor: ModalDialog {
       addNotePanel(frame: NSRect(x: w - 16 - notePanel, y: 65, width: notePanel, height: h - 131), text: caption)
     }
     if let info {
-      // The player shows the original recording, otherwise earlier annotations would show twice.
-      let original = videoOriginals(url).appendingPathComponent("video.mp4")
-      let source = fm.fileExists(atPath: original.path) ? original : video[0]
-      let player = VideoAnnotationPlayer(source: source, durationMs: info.durationMs)
-      player.onTime = { [weak self] ms in self?.canvas.videoTime = ms }
+      // The player shows the clean recording, otherwise earlier annotations would show twice.
+      let player = VideoAnnotationPlayer(source: cleanVideo(url), durationMs: info.durationMs)
+      player.onTime = { [weak self] ms in
+        self?.canvas.videoTime = ms
+        self?.underView?.time = ms
+      }
       videoPlayer = player
       canvas.drawsImage = false
       window.contentView!.addSubview(player.view, positioned: .below, relativeTo: canvas)
+      if let under {
+        let view = VideoLayerView(VideoLayer(under, poster: url))
+        window.contentView!.addSubview(view, positioned: .below, relativeTo: canvas)
+        underView = view
+      }
       canvas.layoutChanged = { [weak self] in self?.layoutPlayer() }
       layoutPlayer()
       player.playButton.frame = NSRect(x: 132, y: 18, width: 36, height: 34)
@@ -277,13 +289,13 @@ final class AnnotationEditor: ModalDialog {
       player.timeline.frame = NSRect(x: 178, y: 24, width: max(40, w - 420), height: 22)
       player.timeline.autoresizingMask = [.width]
       window.contentView!.addSubview(player.timeline)
-      burnProgress.style = .spinning
-      burnProgress.controlSize = .small
-      burnProgress.isDisplayedWhenStopped = false
-      burnProgress.frame = NSRect(x: w - 220, y: 27, width: 16, height: 16)
-      burnProgress.autoresizingMask = [.minXMargin]
-      burnProgress.setAccessibilityLabel(L("annotations.addingAnnotationsVideoEllipsis"))
-      window.contentView!.addSubview(burnProgress)
+      saveProgress.style = .spinning
+      saveProgress.controlSize = .small
+      saveProgress.isDisplayedWhenStopped = false
+      saveProgress.frame = NSRect(x: w - 220, y: 27, width: 16, height: 16)
+      saveProgress.autoresizingMask = [.minXMargin]
+      saveProgress.setAccessibilityLabel(L("annotations.addingAnnotationsVideoEllipsis"))
+      window.contentView!.addSubview(saveProgress)
     }
     let cancel = styledButton(
       L("common.cancel"), role: .quiet, frame: NSRect(x: 20, y: 18, width: 100, height: 34), target: self,
@@ -329,6 +341,7 @@ final class AnnotationEditor: ModalDialog {
   func layoutPlayer() {
     guard let player = videoPlayer, let content = window?.contentView else { return }
     player.view.frame = canvas.convert(canvas.imageRect, to: content)
+    underView?.frame = player.view.frame
   }
   func encodedMarks() throws -> Data {
     let encoder = JSONEncoder()
@@ -339,7 +352,9 @@ final class AnnotationEditor: ModalDialog {
     initialMarks = try? encodedMarks()
     initialCrop = canvas.viewport
   }
-  var hasUnsavedChanges: Bool { initialMarks != (try? encodedMarks()) || initialCrop != canvas.viewport }
+  var hasUnsavedChanges: Bool {
+    interrupted || initialMarks != (try? encodedMarks()) || initialCrop != canvas.viewport
+  }
   func requestedCloseChoice(confirm: () -> AnnotationCloseChoice) -> AnnotationCloseChoice {
     hasUnsavedChanges || noteChanged ? confirm() : .discard
   }
@@ -361,46 +376,65 @@ final class AnnotationEditor: ModalDialog {
       throw NSError(
         domain: "ScreenshotNote", code: 6, userInfo: [NSLocalizedDescriptionKey: L("annotations.notSaveAnnotations")])
     }
-    // The video is prepared first; the item changes only after the poster and annotations are written.
-    let overlay = canvas.overlay()
-    let bound = canvas.videoBoundMarks()
     let side = try JSONEncoder().encode(AnnotationDocument(base: baseData, marks: canvas.marks, crop: canvas.viewport))
     let old = try Data(contentsOf: url)
     let oldSide = try? Data(contentsOf: annotationSidecar(url))
     var prepared: URL?
+    // The layer is prepared first; the item changes only after the poster and annotations are written.
     if isVideo {
-      prepared = try whileBurning { try prepareVideoAnnotations(poster: url, overlay: overlay, bound: bound) }
+      guard let info = readVideoInfo(videoSidecars(url)[1]) else { throw videoAnnotationFailure() }
+      let layer = VideoLayer(
+        overlay: try canvas.overlay(size: CGSize(width: info.width, height: info.height)),
+        bound: canvas.videoBoundMarks())
+      let annotations = canvas.videoAnnotations(
+        .init(width: info.width, height: info.height, durationMs: info.durationMs))
+      prepared = try whileSaving {
+        try prepareVideoAnnotations(poster: url, annotations: annotations, layer: layer)
+      }
     }
     var wroteSide = false
     // Restores the poster; the annotations only if new ones were written.
     func rollback() {
-      try? old.write(to: url, options: .atomic)
-      guard wroteSide else { return }
-      if let oldSide {
-        try? oldSide.write(to: annotationSidecar(url), options: .atomic)
-      } else {
-        try? fm.removeItem(at: annotationSidecar(url))
+      let restored = bestEffort("annotations rollback") {
+        try old.write(to: url, options: .atomic)
+        guard wroteSide else { return }
+        if let oldSide {
+          try oldSide.write(to: annotationSidecar(url), options: .atomic)
+        } else {
+          try fm.removeItem(at: annotationSidecar(url))
+        }
       }
+      // An earlier interrupted save is still not finished.
+      if restored, isVideo, !interrupted { try? fm.removeItem(at: videoSaveMarker(url)) }
     }
     do {
-      try data.write(to: url, options: .atomic)
-      try side.write(to: annotationSidecar(url), options: .atomic)
-      wroteSide = true
-      if isVideo { try commitVideoAnnotations(poster: url, prepared: prepared) }
+      if isVideo {
+        // The document before the poster: with the marker the editor can finish an interrupted save from it.
+        try Data().write(to: videoSaveMarker(url))
+        try side.write(to: annotationSidecar(url), options: .atomic)
+        wroteSide = true
+        try data.write(to: url, options: .atomic)
+        try commitVideoAnnotations(poster: url, prepared: prepared)
+        try fm.removeItem(at: videoSaveMarker(url))
+      } else {
+        try data.write(to: url, options: .atomic)
+        try side.write(to: annotationSidecar(url), options: .atomic)
+        wroteSide = true
+      }
     } catch {
       rollback()
       if let prepared { try? fm.removeItem(at: prepared) }
       throw error
     }
   }
-  /// Burning runs off the main thread; meanwhile the window shows progress.
-  func whileBurning<T>(_ work: @escaping () throws -> T) throws -> T {
-    burning = true
-    burnProgress.startAnimation(nil)
-    // User input during burning is dropped; otherwise it would reach another window after the editor closes.
+  /// Drawing into the key frames runs off the main thread; meanwhile the window shows progress.
+  func whileSaving<T>(_ work: @escaping () throws -> T) throws -> T {
+    saving = true
+    saveProgress.startAnimation(nil)
+    // User input meanwhile is dropped; otherwise it would reach another window after the editor closes.
     defer {
-      burning = false
-      burnProgress.stopAnimation(nil)
+      saving = false
+      saveProgress.stopAnimation(nil)
       NSApp.discardEvents(
         matching: [
           .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .otherMouseDown, .otherMouseUp,
@@ -408,9 +442,11 @@ final class AnnotationEditor: ModalDialog {
         ], before: nil)
     }
     var result: Result<T, Error>?
+    // Not the main queue: it stands still while a main-actor task waits here.
+    let waiting = CFRunLoopGetCurrent()
     DispatchQueue.global(qos: .userInitiated).async {
       let value = Result { try work() }
-      DispatchQueue.main.async { result = value }
+      CFRunLoopPerformBlock(waiting, CFRunLoopMode.commonModes.rawValue) { result = value }
     }
     while result == nil {
       RunLoop.current.run(mode: RunLoop.current.currentMode ?? .default, before: Date().addingTimeInterval(0.05))
@@ -511,7 +547,7 @@ final class AnnotationEditor: ModalDialog {
     return false
   }
   @objc func apply() {
-    if burning { return }
+    if saving { return }
     if elementKey(36) || elementKey(76) { return }
     window.makeFirstResponder(nil)
     canvas.finishText()
@@ -526,7 +562,7 @@ final class AnnotationEditor: ModalDialog {
     NSApp.stopModal()
   }
   @objc override func cancel() {
-    if burning { return }
+    if saving { return }
     if elementKey(53) { return }
     canvas.finishText()
     switch requestedCloseChoice(confirm: { AnnotationCloseDialog().run() }) {

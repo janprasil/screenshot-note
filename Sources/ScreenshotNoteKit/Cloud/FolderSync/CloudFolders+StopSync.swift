@@ -187,6 +187,7 @@ extension CloudFolders {
         let video = assetVideoFiles(directory, image)
         add(video[0])
         add(assetElementsFile(directory, image))
+        for file in assetVideoLayer(directory, image).all { add(file) }
         for file in regularFiles(video[1]) { add(file) }
       }
       if !flat { for name in record.files.keys { add(parent.appendingPathComponent(name)) } }

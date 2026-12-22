@@ -140,6 +140,7 @@ func filenameFromTitle(_ title: String?) -> String? {
 func finish(_ draft: Draft, root: URL, dest: URL, combinedFile: String? = nil, previous: PreviousSessionTarget? = nil)
   throws
 {
+  try requireFinishedVideoSaves(draft, root: root)
   guard !draft.images.isEmpty else {
     throw NSError(
       domain: "ScreenshotNote", code: 2,
@@ -164,6 +165,8 @@ func finish(_ draft: Draft, root: URL, dest: URL, combinedFile: String? = nil, p
   var imageNames: [String] = []
   // Context removed from a reused image; deleted from assets/ only after the Markdown is written.
   var removedContext: [String: [URL]] = [:]
+  // Its annotation layer without page data, written over the old one then too.
+  var cleanedLayers: [String: VideoLayerFiles] = [:]
   let importedOriginals = Set(previous?.imported.values.map { $0 } ?? [])
   for original in draft.removedContexts ?? [] where importedOriginals.contains(original) && !original.contains("/") {
     // The element sidecar goes with the context it was removed with.
@@ -198,6 +201,20 @@ func finish(_ draft: Draft, root: URL, dest: URL, combinedFile: String? = nil, p
       copied.append(targets[1])
       try copyVideoFrames(sources[1], to: targets[1])
     }
+    // The annotation layer without the page data the policy keeps back.
+    func outgoingLayer(_ image: String) throws -> VideoLayerFiles? {
+      let poster = root.appendingPathComponent(image)
+      let policy = draft.topic?.effectiveContextPolicy
+      return try VideoLayerFiles.read(poster: poster)?.outgoing(
+        poster, policy: policy, track: outgoingElements(videoElementsSidecar(poster), policy: policy) != nil)
+    }
+    func copyLayer(_ image: String, as filename: String) throws {
+      let targets = assetVideoLayer(assets, filename)
+      guard !targets.all.contains(where: { fm.fileExists(atPath: $0.path) }), let layer = try outgoingLayer(image)
+      else { return }
+      copied += targets.all
+      try layer.write(to: targets)
+    }
     // Element positions carry selectors and page texts: the same rule as the upload (`outgoingElements`).
     func copyElements(_ image: String, as filename: String) throws {
       let target = assetElementsFile(assets, filename)
@@ -214,11 +231,19 @@ func finish(_ draft: Draft, root: URL, dest: URL, combinedFile: String? = nil, p
     for (index, image) in draft.images.enumerated() {
       if let originalName = previous?.imported[image], !originalName.contains("/"),
         let old = try? Data(contentsOf: assets.appendingPathComponent(originalName)),
-        old == (try? Data(contentsOf: root.appendingPathComponent(image)))
+        old == (try? Data(contentsOf: root.appendingPathComponent(image))),
+        // An annotation that the poster does not show changes only the layer and the key frames; under a new name both go.
+        // What only the removed context changed in the layer is written below.
+        try !videoLayerChanged(
+          root.appendingPathComponent(image), from: assetVideoLayer(assets, originalName),
+          contextRemoved: draft.removedContexts?.contains(originalName) == true)
       {
         try copyContext(image, as: originalName)
         try copyVideo(image, as: originalName)
         try copyElements(image, as: originalName)
+        if draft.removedContexts?.contains(originalName) == true {
+          cleanedLayers[originalName] = try outgoingLayer(image)
+        }
         imageNames.append(originalName)
         continue
       }
@@ -231,6 +256,7 @@ func finish(_ draft: Draft, root: URL, dest: URL, combinedFile: String? = nil, p
       try copyContext(image, as: filename)
       try copyVideo(image, as: filename)
       try copyElements(image, as: filename)
+      try copyLayer(image, as: filename)
       imageNames.append(filename)
     }
     // Element annotations are written under the image caption and stay in it for re-rendering.
@@ -331,12 +357,52 @@ func finish(_ draft: Draft, root: URL, dest: URL, combinedFile: String? = nil, p
     for file in copied { try? fm.removeItem(at: file) }
     throw error
   }
-  for file in removedContext.values.joined() {
-    do { try fm.removeItem(at: file) } catch {
-      NSLog("Screenshot Note: removed browser context could not be deleted: %@", error.localizedDescription)
+  // Files that still have the page data the user removed.
+  var left: [URL] = []
+  for original in draft.removedContexts ?? [] where importedOriginals.contains(original) && !original.contains("/") {
+    let layer = assetVideoLayer(assets, original)
+    let clean = bestEffort("video layer without page data") {
+      if let cleaned = cleanedLayers[original] {
+        try cleaned.write(to: layer)
+      } else if fm.fileExists(atPath: layer.annotations.path) {
+        // The item went out under a new name; the old JSON still has the selectors.
+        try fm.removeItem(at: layer.annotations)
+      }
     }
+    if !clean { left.append(layer.annotations) }
+  }
+  for file in removedContext.values.joined()
+  where !bestEffort("removed browser context", { try fm.removeItem(at: file) }) {
+    left.append(file)
   }
   clearDraft(draft, root: root)
+  if !left.isEmpty {
+    onPageDataLeft(LF("notes.pageDataLeft", left.map(\.path).sorted().joined(separator: "\n")))
+  }
+}
+/// The session is saved, only the page data the user removed is still on disk and the user has to delete it.
+var onPageDataLeft: (String) -> Void = { message in DispatchQueue.main.async { showError(message) } }
+
+/// The user annotated a video of a saved cloud session. The poster may not show it (an element that is not visible at the
+/// start), so the image alone looks unchanged; the cloud only takes new items.
+func hasNewVideoAnnotations(_ draft: Draft, _ image: String, root: URL) throws -> Bool {
+  let poster = root.appendingPathComponent(image)
+  let layer = videoLayer(poster)
+  // Neither a layer nor an edit: the folder may have got the original with its layer after opening.
+  guard let origin = draft.imageOrigins[image].map({ URL(fileURLWithPath: $0) }), fm.fileExists(atPath: origin.path),
+    (layer.all + [annotationSidecar(poster)]).contains(where: { fm.fileExists(atPath: $0.path) })
+  else { return false }
+  return try videoLayerChanged(
+    poster, from: assetVideoLayer(origin.deletingLastPathComponent(), origin.lastPathComponent),
+    contextRemoved: draft.removedContexts?.contains(origin.lastPathComponent) == true)
+}
+/// Whether the layer of `poster` differs from the saved one by more than what removing the context did to it.
+private func videoLayerChanged(_ poster: URL, from saved: VideoLayerURLs, contextRemoved: Bool) throws -> Bool {
+  let layer = videoLayer(poster)
+  if layer.same(as: saved) { return false }
+  guard contextRemoved else { return true }
+  let without = try VideoLayerFiles.read(saved)?.outgoing(poster, pageData: false, names: false, track: false)
+  return try VideoLayerFiles.read(layer)?.annotations != without?.annotations
 }
 
 func clearDraft(_ draft: Draft, root: URL) {

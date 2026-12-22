@@ -309,6 +309,9 @@ private let linkExpression = try! NSRegularExpression(
   pattern:
     "!\\[\\[assets/([^]\\n]+)\\]\\]|!\\[[^\\]\\n]*\\]\\(<assets/([^>\\n]+)>\\)|!\\[[^\\]\\n]*\\]\\(assets/([^)\\s]+)\\)|\\[!\\[(Video \\d+:\\d{2})\\]\\(<assets/([^>\\n]+)>\\)\\]\\(<assets/[^>\\n]+\\.mp4>\\)"
 )
+/// Links in the callout below an image: context, HAR and annotations of a video.
+private let sidecarLinkExpression = try! NSRegularExpression(
+  pattern: "\\]\\(<assets/([^>\\n]+)\\.(?:context\\.json|har|video-annotations\\.json)>\\)")
 func imageLinks(_ text: String) -> [NSTextCheckingResult] {
   linkExpression.matches(in: text, range: NSRange(location: 0, length: (text as NSString).length))
 }
@@ -352,6 +355,17 @@ func rewriteImageLinks(_ text: String, order: [String], rename: [String: String]
       ? "[![\(ns.substring(with:match.range(at:4)))](<assets/\(target)>)](<assets/\((target as NSString).deletingPathExtension).mp4>)"
       : imageMarkdown(target, number)
     output = (output as NSString).replacingCharacters(in: match.range, with: replacement)
+  }
+  if rename.isEmpty { return output }
+  // Files next to a renamed image have its name too.
+  let names = Dictionary(
+    rename.map { (($0.key as NSString).deletingPathExtension, ($0.value as NSString).deletingPathExtension) },
+    uniquingKeysWith: { a, _ in a })
+  let source = output as NSString
+  for match in sidecarLinkExpression.matches(in: output, range: NSRange(location: 0, length: source.length)).reversed()
+  {
+    guard let name = names[source.substring(with: match.range(at: 1))] else { continue }
+    output = (output as NSString).replacingCharacters(in: match.range(at: 1), with: name)
   }
   return output
 }

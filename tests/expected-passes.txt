@@ -99,8 +99,11 @@ PASS: image template paragraphs, {elements} split, template checks and caption p
 PASS: recording size, duration format, limits, countdown setting and region coordinates
 PASS: recording into a new session without a chosen folder uses the folder a new session starts in
 PASS: temporary Esc hotkey follows the recording state and is released on stop
-PASS: video annotation canvas renders marks only on a transparent overlay at the poster size
-PASS: annotations burn into the MP4 and key frames at the right place; the original recording is kept for re-editing and restored without marks
+PASS: video annotation canvas renders marks only on a transparent overlay at the video size
+PASS: annotations are a layer next to an unchanged MP4 and burn only into key frames; clean frames are kept for re-editing and restored without marks
+PASS: a video with burned annotations becomes clean with a layer at the next edit, also after an interruption or an error, and is never drawn twice
+PASS: new annotations of a reopened video are added over its layer and removing them brings that layer back
+PASS: export with annotations burns a copy, can be cancelled and leaves the item unchanged
 PASS: scene signature, key frame threshold, spacing and 12-frame budget keeping the first frame
 PASS: video Markdown links the poster to the MP4 like the web export; link parsing and renaming keep the video
 PASS: recording files beside the poster, copy/remove with the item, assets rendering and cloud download of MP4 and frames
@@ -240,6 +243,9 @@ PASS: video element map of a sidecar at the limits is cheap enough for every pla
 PASS: Element annotation key: legacy marks decode, sn:track follows sn:area in the caption and stripAreas removes both
 PASS: video Element tool picks elements at the current time, bound annotations follow, hide and stay out of the static overlay
 PASS: burn draws bound annotations per frame at the interpolated rect, hides them when gone, key frames at their time
+PASS: bound annotations are in the JSON with place and visible times, follow the element in the player and become part of the picture without the track
+PASS: video annotations JSON accepts the ADR 0009 fixture, rejects its invalid documents, has the contract's visible times and stays within the limits
+PASS: the annotation layer goes to assets/ with a Markdown link by the folder's context policy, comes back with a reopened session and loses page data with removed context
 PASS: elements attachment kind, limit, rejection table and stripping element texts
 PASS: elements sidecar uploads with the video, skipped without it, over the limit, bound to the video hash, dropped on 409, by folder policy, after removed context and on an old server
 PASS: elements sidecar downloads to assets/<name>.elements.json and goes away with the cloud copy
@@ -256,6 +262,7 @@ PASS: a cloud version computed later from the file matches the live one, waits w
 PASS: element positions are rescaled to the cloud version like the ADR 0009 fixture and stay within the web's limits
 PASS: only a cloud version within the web's limits is sent with up to 12 key frames; a long or large video stays local with a message, a missing cloud version does not hold the note
 PASS: originals are placed and linked by the download, survive the next ones and the cloud version sent later from the background
+PASS: the web gets an annotated video with the annotations burned in, the clean original with its layer stays on this Mac
 PASS: a refused video keeps the draft, a parked job returns the original and a merged addition keeps its waiting video
 PASS: a download never replaces or deletes a local video over 50 MB
 PASS: an original whose session is never downloaded goes to the folder when sync stops, otherwise to Parked
@@ -269,3 +276,13 @@ PASS: a video added to a note edited by hand is placed next to its image and lin
 PASS: markers survive an unfinished folder move, unreadable video jobs are counted, a crash leaves no second copy and a waiting original is shown
 PASS: a recording that cannot be added to a note is kept and shown; quitting waits for it; what a crash left becomes an unsaved note
 PASS: a failed writer stops the recording with a message and keeps the playable video; a crash leaves a readable original; the last frame of the cloud version is not lost
+PASS: an unreadable annotation layer is reported and kept, never replaced by one without its annotations
+PASS: a damaged, cut or different clean recording never replaces the playable video of an old annotated item
+PASS: links, folder and cloud keep the annotation layer; unfinished and unsendable annotations are refused
+PASS: Save Locally of a parked video brings its clean original with the annotation layer and its link
+PASS: a transferred folder takes the annotation layer along
+PASS: the annotation layer stays with its video in a transferred subfolder and follows its note
+PASS: a video recovered on launch keeps its annotation layer without page data
+PASS: key frames get an annotation saved with a removed context; over 500 annotations are refused, not cut
+PASS: page data that could not be removed is reported with its file
+PASS: the video player reads annotations to VoiceOver and asks before closing stops an export

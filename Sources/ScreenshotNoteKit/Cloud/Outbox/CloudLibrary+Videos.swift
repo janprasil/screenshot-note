@@ -54,8 +54,14 @@ extension CloudLibrary {
     }
     return result
   }
-  /// Copies the original with key frames and the outgoing element positions; on APFS a clone without extra space.
-  func copyVideo(_ poster: URL, elements: Data?, to target: URL) throws {
+  /// REMOVE WITH THE UPLOAD OF THE LAYER (ADR 0009, Mac PR c), together with its two uses and the `layer` of
+  /// `encodeCloudVideo`: the current web knows only burned annotations, so a clean video would lose them there. An
+  /// annotated video is sent as a cloud version computed in the background with the layer drawn in.
+  func layerToBurn(_ poster: URL) throws -> VideoLayer? { try VideoLayer(poster: poster) }
+
+  /// Copies the original with key frames, the outgoing element positions and the annotation layer (nil = as it is next
+  /// to `poster`); on APFS a clone without extra space.
+  func copyVideo(_ poster: URL, elements: Data?, layer: VideoLayerFiles? = nil, to target: URL) throws {
     let from = videoSidecars(poster)
     let to = videoSidecars(target)
     try fm.createDirectory(
@@ -66,6 +72,14 @@ extension CloudLibrary {
       !fm.createFile(atPath: to[2].path, contents: elements, attributes: [.posixPermissions: 0o600])
     {
       throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: to[2].path])
+    }
+    if let layer {
+      try layer.write(to: videoLayer(target))
+    } else {
+      for (source, copy) in zip(videoLayer(poster).all, videoLayer(target).all) where fm.fileExists(atPath: source.path)
+      {
+        try fm.copyItem(at: source, to: copy)
+      }
     }
     // The MP4 last: an unfinished copy is not taken for a video.
     try fm.copyItem(at: from[0], to: to[0])
@@ -262,9 +276,10 @@ extension CloudLibrary {
       let source = videoSidecars(poster)[0]
       let output = queue.appendingPathComponent(".encoding.mp4")
       let paused = encodingPaused
+      let layer = try layerToBurn(poster)
       defer { try? fm.removeItem(at: output) }
       try await Task.detached(priority: .background) {
-        try await encodeCloudVideo(source, to: output, paused: paused)
+        try await encodeCloudVideo(source, layer: layer, to: output, paused: paused)
       }.value
       guard let info = readVideoInfo(videoSidecars(poster)[1]) else { throw CocoaError(.fileReadCorruptFile) }
       guard let mp4 = try? boundedData(output, max: CloudAttachment.videoLimit) else {

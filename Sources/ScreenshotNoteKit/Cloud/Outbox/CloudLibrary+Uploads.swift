@@ -319,6 +319,13 @@ extension CloudLibrary {
           let staged = staging.appendingPathComponent("\(index + 1)." + (kind == "har" ? "har" : "context.json"))
           // An attachment over the cloud limit is skipped; the screenshot is saved without it.
           guard var raw = try? boundedData(source, max: CloudAttachment.limit) else { continue }
+          if kind == "context" {
+            guard
+              let shown = withoutHiddenElementText(
+                raw, annotations: annotationSidecar(root.appendingPathComponent(filename)))
+            else { continue }
+            raw = shown
+          }
           if kind == "context", let policy {
             // `data` is this image re-encoded with the same pixels; the text is looked up by the bytes of the draft.
             let image = root.appendingPathComponent(filename)

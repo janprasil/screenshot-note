@@ -1,6 +1,7 @@
 Browser bridge self-test passed
 Capture context self-test passed
 PASS: _cloud/_template copies are rewritten only when unchanged since the app wrote them; edited copies are kept
+PASS: filled rectangle and ellipse cover the image, are grabbed inside, persist and undo
 PASS: {comments} rendering for 0/1/N comments in local time, default template without trailing junk, parsing with and without comments
 PASS: 12 screenshots, per-image notes, draft remapping, custom template roundtrip, literal tokens and mixed legacy/new sessions
 PASS: 401 or revoked/expired credentials switch to a re-pair state and stop requests; folder refresh honours Retry-After and backs off
@@ -206,6 +207,7 @@ PASS: orphan detail checks rotate: 20 undecided sessions do not block the rest, 
 PASS: a session moved to .trash stays there when the web trash fails transiently, a later pass sends it again after a backoff, and a lost response is adopted from the trash list
 PASS: attachment removals finish only on the API not_found; bare and HTML 404 and 409 retry after backoff, 400 and 403 park with Retry and Discard, indices queued in flight stay
 PASS: text and tag edits retry 405 and bare or HTML 404; only the API not_found parks them
+PASS: texts of page elements under a filled shape or outside the crop stay out of the context
 PASS: a key waiting for the phone's confirmation is never saved by other changes
 PASS: a Keychain item readable by any app is ignored and replaced by an app-only one
 PASS: AI title upload: empty title and immediate /ai-title only for AI folders, default title elsewhere

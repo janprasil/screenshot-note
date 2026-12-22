@@ -107,11 +107,11 @@ extension CloudLibrary {
   func readRemoval(_ file: URL) -> AttachmentRemoval? {
     (try? boundedData(file, max: 1_048_576)).flatMap { try? JSONDecoder().decode(AttachmentRemoval.self, from: $0) }
   }
-  /// Current index of the screenshot with the deleted attachments by sha256 in the session detail, loaded just before deleting; 0 = the attachments are no longer on the server.
+  /// Current screenshot with the deleted attachments by sha256 in the session detail, loaded just before deleting; nil = the attachments are no longer on the server.
   /// The screenshot with the most matching attachments wins; on a tie the original position, otherwise the nearest lower one (deleting on the web shifts down).
-  @MainActor private func currentIndex(
+  @MainActor private func currentImage(
     _ item: AttachmentRemoval, _ target: AttachmentRemoval.Target, endpoint: CloudEndpoint, token: String
-  ) async throws -> Int {
+  ) async throws -> RemoteNote.Image? {
     let remote = try APIEnvelope<RemoteNote>.decode(
       await CloudTransport.shared.request(
         endpoint, "/api/v1/sessions/" + item.sessionID.uuidString.lowercased(), token: token,
@@ -125,9 +125,10 @@ extension CloudLibrary {
         ).count
       )
     }.filter { $0.1 > 0 }
-    guard let best = scored.map(\.1).max() else { return 0 }
+    guard let best = scored.map(\.1).max() else { return nil }
     let top = scored.filter { $0.1 == best }.map(\.0)
-    return top.contains(target.index) ? target.index : (top.filter { $0 < target.index }.max() ?? top[0])
+    let index = top.contains(target.index) ? target.index : (top.filter { $0 < target.index }.max() ?? top[0])
+    return remote.images.first { $0.index == index }
   }
   /// Deleting attachments waits for the upload of an addition to the same session. Only a verified API 404 is final (neither attachment nor session is on the server).
   /// A bare 404, trash (409 session_trashed) and concurrency (409 job_conflict) retry with a back-off; 400 and 403 park the deletion (Parked…).
@@ -141,21 +142,31 @@ extension CloudLibrary {
       let key = removalKey(file)
       if deferred(key) { continue }
       do {
-        // The identity is looked up in the current session before each screenshot; 0 = the attachments are no longer on the server, nothing is deleted.
+        // The identity is looked up in the current session before each screenshot; nil = the attachments are no longer on the server, nothing is deleted.
         // An index without identity (older queue) is deleted by position.
         let identified = Set((item.targets ?? []).map(\.index))
         var positions: [(Int, AttachmentRemoval.Target?)] = (item.targets ?? []).map { ($0.index, $0) }
         positions += item.indices.filter { !identified.contains($0) }.map { ($0, nil) }
         for (index, identity) in positions where (1...30).contains(index) {
           var target = index
-          if let identity { target = try await currentIndex(item, identity, endpoint: endpoint, token: c.token) }
-          guard target > 0 else { continue }
+          var headers: [String: String] = [:]
+          if let identity {
+            guard let image = try await currentImage(item, identity, endpoint: endpoint, token: c.token) else {
+              continue
+            }
+            target = image.index
+            // Bound to the video: when the item moves meanwhile, the web refuses and the next one keeps its attachments.
+            headers["x-video-sha256"] = image.attachments?.first { $0.kind == "video" }?.sha256
+          }
           for kind in removalKinds {
             do {
               _ = try await CloudTransport.shared.request(
                 endpoint, "/api/v1/sessions/\(item.sessionID.uuidString.lowercased())/attachments/\(target)/\(kind)",
-                method: "DELETE", token: c.token)
-            } catch  where OutboxPolicy.disposition(for: error, operation: .removal) == .done {}
+                method: "DELETE", token: c.token, headers: headers)
+            } catch  where OutboxPolicy.disposition(for: error, operation: .removal) == .done {
+              // The position is past the end: the item moved, or the session is gone. The next lookup tells.
+              if identity != nil { throw CloudFailure(error.localizedDescription, status: 409, code: .jobConflict) }
+            }
           }
         }
         settleRemoval(file, sent: item)

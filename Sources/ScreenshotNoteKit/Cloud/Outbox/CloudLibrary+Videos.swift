@@ -62,7 +62,7 @@ extension CloudLibrary {
         try fm.copyItem(at: source, to: copy)
       }
     }
-    if fm.fileExists(atPath: from[5].path) { try fm.copyItem(at: from[5], to: to[5]) }
+    try copyVideoClicks(videoClicksFile(poster), to: videoClicksFile(target))
     if upload {
       for (source, copy) in [
         (videoCloudVersion(poster).deletingLastPathComponent(), videoCloudVersion(target).deletingLastPathComponent()),

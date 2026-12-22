@@ -392,6 +392,7 @@ struct VideoInfo: Codable, Equatable {
   var frames: [Frame]
   /// Recording start (epoch ms); older videos do not have it.
   var startedAtMs: Int64? = nil
+  var video: VideoAnnotations.Video { .init(width: width, height: height, durationMs: durationMs) }
 }
 /// An item's video lies next to its poster: `<poster>.mp4`, the folder `<poster>.frames/` with PNG frames and video.json,
 /// the optional element track `<poster>.elements.json` (ADR 0007), annotation layer (`videoLayer`, ADR 0009) and the
@@ -496,10 +497,10 @@ func storeRecording(_ result: RecordingResult, poster: URL) throws {
   }
   guard !result.clicks.isEmpty else { return }
   // The rings are on from the start.
+  bestEffort("rings of recorded clicks") { try switchVideoClicks(result.clicks, poster: poster) }
   bestEffort("recorded clicks") {
     try writeVideoClicks(
       result.clicks, .init(width: result.width, height: result.height, durationMs: result.durationMs), poster: poster)
-    try switchVideoClicks(videoClicks(poster), poster: poster)
   }
 }
 func writePNG(_ image: CGImage, to url: URL) throws {

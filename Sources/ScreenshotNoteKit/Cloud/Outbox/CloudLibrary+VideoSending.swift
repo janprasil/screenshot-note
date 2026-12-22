@@ -531,7 +531,7 @@ extension CloudLibrary {
       guard web.chunked, let files = try VideoLayerFiles.read(poster: poster) else { return result }
       var layer = try files.outgoing(poster, pageData: pageData, names: names, track: elements != nil).scaled(
         to: (video.width, video.height), track: elements.flatMap { try? VideoElementSidecar(data: $0) })
-      if !web.clicks, let file = layer.annotations, file.clicks != nil { layer.setClicks(nil, video: file.video) }
+      if !web.clicks { layer = layer.withoutClicks }
       if let overlay = layer.overlay { try add("overlay", overlay) }
       if let annotations = try layer.annotations?.data() { try add("annotations", annotations) }
       return result

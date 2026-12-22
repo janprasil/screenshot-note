@@ -4,7 +4,7 @@ import Foundation
 // the caption go there again, the video does not.
 extension CloudLibrary {
   /// Positions among the first `count` images whose video annotations changed. An old web has them burned into the
-  /// video, so there a change is refused and the draft stays.
+  /// video, so there a change is refused and the draft stays. Rings never go there; their switch alone is left out.
   func changedVideoLayers(_ draft: Draft, root: URL, count: Int) throws -> [Int] {
     let images = draft.images.prefix(count)
     guard webVideo?.chunked == false else {
@@ -111,9 +111,8 @@ func saveVideoLayers(_ positions: [Int], of draft: Draft, root: URL, sessionID: 
       try fm.removeItem(at: targets[2])
     }
     // A downloaded video whose rings were switched off has its clicks only here.
-    if fm.fileExists(atPath: videoClicksFile(poster).path), !fm.fileExists(atPath: targets[5].path) {
-      try fm.copyItem(at: videoClicksFile(poster), to: targets[5])
-    }
+    try copyVideoClicks(
+      videoClicksFile(poster), to: assetClicksFile(origin.deletingLastPathComponent(), origin.lastPathComponent))
     // The layer last: until it is there the draft still counts as changed.
     try (layer ?? VideoLayerFiles()).write(
       to: assetVideoLayer(origin.deletingLastPathComponent(), origin.lastPathComponent))

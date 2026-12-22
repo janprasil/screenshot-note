@@ -159,7 +159,11 @@ final class AnnotationEditor: ModalDialog {
     // Annotations of a reopened session: they stay under the new ones.
     var under: VideoLayerFiles?
     if isVideo {
-      do { under = try VideoLayerFiles.under(url) } catch {
+      do {
+        under = try VideoLayerFiles.under(url)
+        clicks = try videoClicks(url)
+        showsClicks = try shownVideoClicks(url) != nil
+      } catch {
         showError(L("annotations.unableLoadEditableAnnotations") + error.localizedDescription)
         return false
       }
@@ -296,14 +300,9 @@ final class AnnotationEditor: ModalDialog {
         window.contentView!.addSubview(view, positioned: .below, relativeTo: canvas)
         underView = view
       }
-      clicks = videoClicks(url)
-      showsClicks = shownVideoClicks(url) != nil
       var layer = VideoLayer(overlay: nil)
       layer.rings = clicks.flatMap {
-        VideoClickRings(
-          VideoAnnotations(
-            video: .init(width: info.width, height: info.height, durationMs: info.durationMs), annotations: [],
-            clicks: $0))
+        VideoClickRings(VideoAnnotations(video: info.video, annotations: [], clicks: $0))
       }
       // The width left for the timeline.
       var free = w - 420
@@ -446,8 +445,7 @@ final class AnnotationEditor: ModalDialog {
       let layer = VideoLayer(
         overlay: try canvas.overlay(size: CGSize(width: info.width, height: info.height)),
         bound: canvas.videoBoundMarks())
-      let annotations = canvas.videoAnnotations(
-        .init(width: info.width, height: info.height, durationMs: info.durationMs))
+      let annotations = canvas.videoAnnotations(info.video)
       prepared = try whileSaving {
         try prepareVideoAnnotations(poster: url, annotations: annotations, layer: layer)
       }

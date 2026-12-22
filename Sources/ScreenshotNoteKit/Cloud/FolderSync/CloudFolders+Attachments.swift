@@ -147,8 +147,8 @@ extension CloudFolders {
         }.value
         guard
           try await placeOriginal(
-            poster,
-            videoSidecars(poster).prefix(2) + videoSidecars(outgoing)[2..<5] + [videoClicksFile(poster)], at: targets,
+            poster, Array(videoSidecars(poster).prefix(2) + videoSidecars(outgoing).dropFirst(2)), at: targets,
+            clicks: (videoClicksFile(poster), assetClicksFile(assets, name)),
             downloaded: found.files[keys[0]],
             staging: assets.appendingPathComponent(".\(directory.lastPathComponent)-\(image.index)", isDirectory: true))
         else {
@@ -178,7 +178,8 @@ extension CloudFolders {
   /// `downloaded`: hash of the MP4 sync wrote there. False = another file has the name; it stays.
   /// `staging` is named after the job, so what a crash left there is ours.
   @MainActor private func placeOriginal(
-    _ poster: URL, _ sources: [URL], at targets: [URL], downloaded: String?, staging: URL
+    _ poster: URL, _ sources: [URL], at targets: [URL], clicks: (source: URL, target: URL), downloaded: String?,
+    staging: URL
   ) async throws -> Bool {
     if fm.fileExists(atPath: staging.path) { try fm.removeItem(at: staging) }
     // On another volume the copy of a long recording takes minutes.
@@ -190,7 +191,7 @@ extension CloudFolders {
       return try await Task.detached {
         var changed: [(source: URL, target: URL)] = []
         var versions: [[URL]] = []
-        for n in 2..<5 where !fm.contentsEqual(atPath: sources[n].path, andPath: targets[n].path) {
+        for n in 2..<targets.count where !fm.contentsEqual(atPath: sources[n].path, andPath: targets[n].path) {
           let isLayer = n > 2
           let expected = fm.fileExists(atPath: sources[n].path)
           guard fm.fileExists(atPath: targets[n].path) else {
@@ -225,10 +226,8 @@ extension CloudFolders {
             try fm.moveItem(at: copy, to: target)
           }
         }
-        // The clicks stay on this Mac whatever the folder policy; a file already there stays.
-        if fm.fileExists(atPath: sources[5].path), !fm.fileExists(atPath: targets[5].path) {
-          try fm.copyItem(at: sources[5], to: targets[5])
-        }
+        // The clicks stay on this Mac whatever the folder policy.
+        try copyVideoClicks(clicks.source, to: clicks.target)
         return true
       }.value
     }

@@ -423,7 +423,7 @@ final class RecordingController {
       let filter: SCContentFilter
       var points: CGSize
       var source: CGRect?
-      // Recorded area in global points for the element track; a window recording has none (the area moves with the window).
+      // Recorded area in global points for the element track and clicks; a window recording has none (it moves).
       var area: CGRect?
       if target == .window {
         guard let id = window, let scWindow = content.windows.first(where: { $0.windowID == id }) else {
@@ -450,14 +450,8 @@ final class RecordingController {
         cloudOutput: makesCloudVersion() ? output.deletingPathExtension().appendingPathExtension("cloud.mp4") : nil,
         width: size.width, height: size.height, limit: durationLimit, region: area)
       recorder.onFailure = { [weak self] _ in Task { @MainActor in self?.stop() } }
-      let clicks = ClickRecorder(
-        area: {
-          area
-            ?? window.flatMap {
-              (CGWindowListCopyWindowInfo([.optionIncludingWindow], $0) as? [[String: Any]])?.first
-            }.flatMap(windowBounds)
-        }, steps: recordsSteps(), trackedApp: elementTrack?.pid)
-      clicks.start()
+      let clicks = area.map { ClickRecorder(area: $0, steps: recordsSteps(), trackedApp: elementTrack?.pid) }
+      clicks?.start()
       try await recorder.begin(filter: filter, sourceRect: source)
       guard live() else {
         recorder.cancel()

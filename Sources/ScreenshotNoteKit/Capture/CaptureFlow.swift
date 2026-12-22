@@ -324,9 +324,7 @@ extension AppDelegate {
             for (source, target) in zip([poster] + videoSidecars(poster).prefix(2), [image] + videoSidecars(image)) {
               try fm.copyItem(at: source, to: target)
             }
-            if fm.fileExists(atPath: videoClicksFile(poster).path) {
-              try fm.copyItem(at: videoClicksFile(poster), to: videoClicksFile(image))
-            }
+            try copyVideoClicks(videoClicksFile(poster), to: videoClicksFile(image))
           } else if var recorded = recordingFromFile(video) {
             recorded.video = root.appendingPathComponent("recording.mp4")
             try fm.copyItem(at: video, to: recorded.video)

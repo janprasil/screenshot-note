@@ -227,11 +227,8 @@ func finish(
         try fm.copyItem(at: sources[0], to: targets[0])
         copied.append(targets[0])
       }
-      let clicks = (videoClicksFile(root.appendingPathComponent(image)), assetClicksFile(assets, filename))
-      if fm.fileExists(atPath: clicks.0.path) && !fm.fileExists(atPath: clicks.1.path) {
-        try fm.copyItem(at: clicks.0, to: clicks.1)
-        copied.append(clicks.1)
-      }
+      let clicks = assetClicksFile(assets, filename)
+      if try copyVideoClicks(videoClicksFile(root.appendingPathComponent(image)), to: clicks) { copied.append(clicks) }
       guard fm.fileExists(atPath: sources[1].path), !fm.fileExists(atPath: targets[1].path) else { return }
       copied.append(targets[1])
       try copyVideoFrames(sources[1], to: targets[1])
@@ -438,22 +435,30 @@ func videoLayerChanged(_ draft: Draft, _ image: String, root: URL) -> Bool {
   else { return false }
   return !layer.same(as: assetVideoLayer(origin.deletingLastPathComponent(), origin.lastPathComponent))
 }
-/// The user changed them, not only the removal of the page context.
+/// The user changed the annotations, not only the rings of clicks or by removing the page context.
 func hasNewVideoAnnotations(_ draft: Draft, _ image: String, root: URL) throws -> Bool {
   guard videoLayerChanged(draft, image, root: root), let path = draft.imageOrigins[image] else { return false }
   let origin = URL(fileURLWithPath: path)
   return try videoLayerChanged(
     root.appendingPathComponent(image),
     from: assetVideoLayer(origin.deletingLastPathComponent(), origin.lastPathComponent),
-    contextRemoved: draft.removedContexts?.contains(origin.lastPathComponent) == true)
+    contextRemoved: draft.removedContexts?.contains(origin.lastPathComponent) == true, rings: false)
 }
 /// Whether the layer of `poster` differs from the saved one by more than what removing the context did to it.
-private func videoLayerChanged(_ poster: URL, from saved: VideoLayerURLs, contextRemoved: Bool) throws -> Bool {
+/// `rings`: whether shown clicks count.
+private func videoLayerChanged(
+  _ poster: URL, from saved: VideoLayerURLs, contextRemoved: Bool, rings: Bool = true
+) throws -> Bool {
   let layer = videoLayer(poster)
   if layer.same(as: saved) { return false }
-  guard contextRemoved else { return true }
-  let without = try VideoLayerFiles.read(saved)?.outgoing(poster, pageData: false, names: false, track: false)
-  return try VideoLayerFiles.read(layer)?.annotations != without?.annotations
+  if rings, !contextRemoved { return true }
+  func content(_ files: VideoLayerURLs) throws -> VideoLayerFiles {
+    let content = try VideoLayerFiles.read(files) ?? VideoLayerFiles()
+    return rings ? content : content.withoutClicks
+  }
+  let (now, before) = (try content(layer), try content(saved))
+  guard contextRemoved else { return now != before }
+  return try now.annotations != before.outgoing(poster, pageData: false, names: false, track: false).annotations
 }
 
 func clearDraft(_ draft: Draft, root: URL) {

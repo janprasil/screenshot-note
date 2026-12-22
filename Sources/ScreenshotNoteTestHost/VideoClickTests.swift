@@ -38,7 +38,7 @@ private func picture(_ width: Int, _ height: Int) -> CGImage {
       frames: [], firstFrame: start)
   }
   func recorded(_ area: CGRect, _ events: [NSEvent], in result: RecordingResult) -> [Click] {
-    let recorder = ClickRecorder(area: { area }, steps: false, appAt: { _ in fatalError("steps are off") })
+    let recorder = ClickRecorder(area: area, steps: false, appAt: { _ in fatalError("steps are off") })
     for event in events { recorder.handle(event, primaryHeight: 1000) }
     return recorder.results(for: result).clicks
   }
@@ -74,27 +74,14 @@ private func picture(_ width: Int, _ height: Int) -> CGImage {
   problems.expect(none.isEmpty, "a recording without the first frame time has no clicks")
   let many = recorded(region, (0...2000).map { click(300, 350, at: 100 + Double($0) / 1000) }, in: result())
   problems.expect(many.count == 2000 && many.last?.t == 1999, "limit: \(many.count)")
-  // A window that moves between the clicks and is gone at the last one.
-  var window: CGRect? = CGRect(x: 0, y: 0, width: 400, height: 300)
-  let following = ClickRecorder(area: { window }, steps: false)
-  following.handle(click(200, 150, at: 101), primaryHeight: 1000)
-  window = CGRect(x: 500, y: 500, width: 400, height: 300)
-  following.handle(click(200, 150, at: 102), primaryHeight: 1000)
-  following.handle(click(700, 650, at: 103), primaryHeight: 1000)
-  window = nil
-  following.handle(click(700, 650, at: 104), primaryHeight: 1000)
-  problems.expect(
-    following.results(for: result()).clicks == [
-      Click(t: 1000, x: 400, y: 300, button: .left), Click(t: 3000, x: 400, y: 300, button: .left),
-    ], "moving window: \(following.results(for: result()).clicks)")
   problems.report(
-    "PASS: clicks are recorded in video pixels and time for a region, a display and a moving window; those outside the area or the video are dropped"
+    "PASS: clicks are recorded in video pixels and time for a region and a display; those outside the area or the video are dropped"
   )
 
   // MARK: Steps
   let own = ProcessInfo.processInfo.processIdentifier
   // Apps: the last one before the first frame counts from 0, this app never, the same one only once.
-  let apps = ClickRecorder(area: { region }, steps: true, appAt: { _ in (7, "Mail") }, lookup: { _, _ in nil })
+  let apps = ClickRecorder(area: region, steps: true, appAt: { _ in (7, "Mail") }, lookup: { _, _ in nil })
   for (pid, name, time) in [
     (5, "Finder", 98.0), (7, "Mail", 99.0), (own, "Self", 99.5), (7, "Mail", 101), (own, "Self", 102),
     (5, String(repeating: "F", count: 400), 103), (7, "Mail", 106),
@@ -128,7 +115,7 @@ private func picture(_ width: Int, _ height: Int) -> CGImage {
   let hang = DispatchSemaphore(value: 0)
   var under: pid_t = 7
   let looking = ClickRecorder(
-    area: { region }, steps: true, trackedApp: 9, appAt: { _ in (under, "App \(under)") },
+    area: region, steps: true, trackedApp: 9, appAt: { _ in (under, "App \(under)") },
     lookup: { pid, point in
       asked.lock.withLock {
         asked.pids.append(pid)
@@ -178,13 +165,22 @@ private func picture(_ width: Int, _ height: Int) -> CGImage {
       "e4": ["tag": "input", "name": "Heslo"], "e5": ["tag": "textarea", "text": "typed text"],
       "e6": ["tag": "a", "text": String(repeating: "é", count: 200)],
       "e7": ["tag": "input", "role": "searchbox", "name": "Search"],
+      "e8": ["tag": "input", "role": "button", "name": "PIN"],
+      // An icon in a button, and an editor with a paragraph and a link in a card.
+      "e9": ["tag": "span", "text": "icon"], "e10": ["tag": "div", "role": "option", "text": "Card with typed text"],
+      "e11": ["tag": "div", "role": "textbox", "name": "Message"], "e12": ["tag": "p", "text": "typed paragraph"],
+      "e13": ["tag": "a", "text": "typed link"], "e14": ["tag": "p", "text": "Page text"],
+      "e15": ["tag": "label", "text": "Accept"],
     ],
     [
       [
         "t": 0, "segment": 0,
         "set": [
           "e1": [0, 0, 800, 600], "e2": [100, 100, 50, 20], "e3": [200, 100, 50, 20], "e4": [300, 100, 50, 20],
-          "e5": [400, 100, 50, 20], "e6": [500, 100, 50, 20], "e7": [600, 100, 50, 20],
+          "e5": [400, 100, 50, 20], "e6": [500, 100, 50, 20], "e7": [600, 100, 50, 20], "e8": [700, 100, 50, 20],
+          "e9": [100, 100, 10, 10], "e10": [100, 400, 300, 150], "e11": [120, 420, 200, 100],
+          "e12": [120, 420, 200, 20],
+          "e13": [130, 450, 50, 20], "e14": [500, 400, 100, 20], "e15": [500, 450, 100, 20],
         ],
       ], ["t": 2000, "segment": 0, "set": ["e2": [100, 300, 50, 20]]],
     ])
@@ -197,7 +193,7 @@ private func picture(_ width: Int, _ height: Int) -> CGImage {
   problems.expect(
     target(100, 100) == ClickTarget(role: "button", name: "Uložit")
       && target(149, 119) == ClickTarget(role: "button", name: "Uložit")
-      && target(150, 119) == ClickTarget(role: "form", name: "Form"),
+      && target(150, 119) == ClickTarget(role: "form"),
     "smallest element and its edges: \(String(describing: target(149, 119))) \(String(describing: target(150, 119)))")
   problems.expect(
     target(110, 110, t: 2500)?.role == "form" && target(110, 310, t: 2500)?.role == "button"
@@ -205,11 +201,45 @@ private func picture(_ width: Int, _ height: Int) -> CGImage {
   problems.expect(
     target(210, 110) == ClickTarget(role: "tab", name: "Tab name")
       && target(510, 110) == ClickTarget(role: "link", name: String(repeating: "é", count: 200)), "roles and names")
-  // The track does not tell a password from another input, and the text of a textarea is its value.
+  // The track does not tell a password from another input, whatever its role, and the text of a textarea is its value.
   problems.expect(
     target(310, 110) == ClickTarget(role: "input") && target(410, 110) == ClickTarget(role: "textbox")
-      && target(610, 110) == ClickTarget(role: "searchbox", name: "Search"),
-    "fields: \(String(describing: target(310, 110))) \(String(describing: target(410, 110)))")
+      && target(610, 110) == ClickTarget(role: "searchbox") && target(710, 110) == ClickTarget(role: "button"),
+    "fields: \([310, 410, 610, 710].map { String(describing: target($0, 110)) })")
+  // What the user typed is in the text of the elements in an editor and around it.
+  problems.expect(
+    target(200, 425) == ClickTarget(role: "textbox") && target(140, 460) == ClickTarget(role: "link")
+      && target(110, 410) == ClickTarget(role: "option"),
+    "typed text: \([(200, 425), (140, 460), (110, 410)].map { String(describing: target($0.0, $0.1)) })")
+  problems.expect(
+    target(510, 410) == ClickTarget(role: "p"),
+    "text of the page: \(String(describing: target(510, 410)))")
+  problems.expect(
+    target(510, 460) == ClickTarget(role: "label", name: "Accept")
+      && target(105, 105) == ClickTarget(role: "button", name: "Uložit"),
+    "an icon in a button: \(String(describing: target(105, 105)))")
+  // A long recording of a large page. Only the steps that are kept are looked up.
+  let large = try sidecar(
+    Dictionary(uniqueKeysWithValues: (1...2000).map { ("e\($0)", ["tag": "button", "text": "B\($0)"]) }),
+    (0..<34).map { frame in
+      [
+        "t": frame * 150, "segment": 0,
+        "set": Dictionary(
+          uniqueKeysWithValues: (1...2000).map { ("e\($0)", [($0 % 40) * 19 + frame % 2, $0 / 40 * 11, 15, 9]) }),
+      ]
+    })
+  let clicking = (0..<2000).map {
+    RecordedStep(
+      t: $0 * 2, app: "Chrome", click: Click(t: $0 * 2, x: $0 % 800, y: $0 % 550, button: .left), inTrack: true)
+  }
+  let began = hostSeconds()
+  let looked = clicking.resolved(large)
+  let took = hostSeconds() - began
+  let cut = macSteps(looked, names: true)
+  problems.expect(
+    (cut?["items"] as? [Any])?.count == 500 && cut?["truncated"] as? Bool == true
+      && looked[..<500].contains { $0.target?.name != nil }, "the limit of steps after the lookup")
+  problems.expect(took < 2, "looking up 2,000 clicks took \(took) s")
   problems.expect(
     target(110, 110, inTrack: false)?.role == "native" && target(110, 110, track: nil)?.role == "native",
     "a click outside the tracked browser keeps its own target")
@@ -232,29 +262,54 @@ private func picture(_ width: Int, _ height: Int) -> CGImage {
         return node.values[attribute]
       }, parent: { $0.parent })
   }
-  let password = Node("AXTextField", ["AXSubrole": "AXSecureTextField", "AXTitle": "Password"])
-  let button = Node("AXButton", ["AXTitle": " Save "])
+  let app = Node("AXApplication", ["AXTitle": "App"])
+  let frame = Node("AXWindow", ["AXTitle": "Secret document"], in: app)
+  let password = Node("AXTextField", ["AXSubrole": "AXSecureTextField", "AXTitle": "Password"], in: frame)
+  let button = Node("AXButton", ["AXTitle": " Save "], in: frame)
   problems.expect(
     native(button) == ClickTarget(role: "button", name: "Save")
       && native(Node("AXStaticText", ["AXDescription": "Label"], in: Node("AXGroup", in: button)))
         == ClickTarget(role: "button", name: "Save")
-      && native(Node("AXRadioButton", ["AXSubrole": "AXTabButton", "AXTitle": "", "AXDescription": "First"]))
+      && native(
+        Node("AXRadioButton", ["AXSubrole": "AXTabButton", "AXTitle": "", "AXDescription": "First"], in: frame))
         == ClickTarget(role: "tab", name: "First")
-      && native(Node("AXImage", ["AXDescription": "Logo"], in: Node("AXWindow", ["AXTitle": "Window"])))
-        == ClickTarget(role: "img", name: "Logo")
-      && native(Node("AXTextField", ["AXDescription": "E-mail"])) == ClickTarget(role: "textbox", name: "E-mail"),
+      && native(Node("AXMenuItem", ["AXTitle": "Copy"], in: Node("AXMenu", in: app)))
+        == ClickTarget(role: "menuitem", name: "Copy"),
     "native roles and names")
+  // Only controls have a name: a title of a window or a text on it is content.
+  for (node, role) in [
+    (frame, "window"), (Node("AXSheet", ["AXTitle": "Title"], in: frame), "sheet"),
+    (Node("AXWebArea", ["AXTitle": "Title"], in: frame), "document"),
+    (Node("AXGroup", ["AXTitle": "Title"], in: frame), "group"),
+    (Node("AXStaticText", ["AXDescription": "Text"], in: frame), "text"),
+    (Node("AXRow", ["AXTitle": "Title"], in: frame), "row"),
+    (Node("AXImage", ["AXDescription": "Logo"], in: frame), "img"),
+    (Node("AXStrange", ["AXTitle": "Title"], in: frame), "strange"),
+    (Node("AXDockItem", ["AXTitle": "Minimized window"], in: app), "dockitem"),
+    (Node("AXTextField", ["AXDescription": "E-mail"], in: frame), "textbox"),
+  ] {
+    problems.expect(
+      native(node) == ClickTarget(role: role), "name of a \(role): \(String(describing: native(node)))")
+  }
+  // A link in a text the user writes, and one whose surroundings do not answer.
+  let editor = Node("AXTextArea", ["AXTitle": "Message"], in: frame)
+  problems.expect(
+    native(Node("AXLink", ["AXTitle": "typed"], in: Node("AXGroup", in: editor))) == ClickTarget(role: "link")
+      && native(Node("AXLink", ["AXTitle": "typed"], in: Node("AXGroup", in: frame, broken: ["AXRole"])))
+        == ClickTarget(role: "link")
+      && native(Node("AXLink", ["AXTitle": "typed"])) == ClickTarget(role: "link"),
+    "a link in an editor has a name")
   problems.expect(
     native(password) == ClickTarget(role: "textbox")
       && native(Node("AXStaticText", ["AXDescription": "Password"], in: password)) == ClickTarget(role: "textbox"),
     "a password field has a name: \(String(describing: native(password)))")
   problems.expect(
-    native(Node("AXTextField", ["AXTitle": "Password"], broken: ["AXSubrole"])) == nil
-      && native(Node("AXButton", broken: ["AXRole"])) == nil,
+    native(Node("AXTextField", ["AXTitle": "Password"], in: frame, broken: ["AXSubrole"])) == nil
+      && native(Node("AXButton", in: frame, broken: ["AXRole"])) == nil,
     "an element that does not answer counts as an ordinary one")
   problems.expect(!reads.contains("AXValue"), "a value was read: \(reads)")
   problems.report(
-    "PASS: a clicked element comes from the track at its time or from Accessibility; no value is read and a password field has no name"
+    "PASS: a clicked element comes from the track at its time or from Accessibility; only controls have a name, never a field, a window title or typed text"
   )
 
   // MARK: Rings
@@ -519,7 +574,7 @@ private func picture(_ width: Int, _ height: Int) -> CGImage {
         == data(videoSidecars(plain)[1].appendingPathComponent("1.png")),
     "the video, poster and key frames are without rings")
   problems.expect(
-    shownVideoClicks(item) == clicks && videoClicks(item) == clicks && playedLayer(item)?.hasAnnotations == true
+    try shownVideoClicks(item) == clicks && videoClicks(item) == clicks && playedLayer(item)?.hasAnnotations == true
       && !exists(sides[3]) && videoSidecars(plain)[3...].allSatisfy { !exists($0) } && videoClicks(plain) == nil,
     "rings are on for a new recording with clicks only")
   problems.expect(
@@ -579,8 +634,8 @@ private func picture(_ width: Int, _ height: Int) -> CGImage {
     editor.baseData = try Data(contentsOf: poster)
     editor.workingURL = poster
     editor.isVideo = true
-    editor.clicks = videoClicks(poster)
-    editor.showsClicks = shownVideoClicks(poster) != nil
+    editor.clicks = try videoClicks(poster)
+    editor.showsClicks = try shownVideoClicks(poster) != nil
     editor.recordInitialState()
     return editor
   }
@@ -604,7 +659,7 @@ private func picture(_ width: Int, _ height: Int) -> CGImage {
   let on = data(sides[4])
   let signature = draftSignature(Draft(images: ["item.png"], comment: ""), root: shots)
   try flip(item, false)
-  problems.expect(!exists(sides[4]) && playedLayer(item) == nil && videoClicks(item) == clicks, "switched off")
+  problems.expect(try !exists(sides[4]) && playedLayer(item) == nil && videoClicks(item) == clicks, "switched off")
   problems.expect(still(item) == untouched && !exists(annotationSidecar(item)), "the switch changes only the layer")
   problems.expect(
     draftSignature(Draft(images: ["item.png"], comment: ""), root: shots) != signature,
@@ -650,13 +705,45 @@ private func picture(_ width: Int, _ height: Int) -> CGImage {
   try fm.removeItem(at: videoClicksFile(downloaded))
   try flip(downloaded, false)
   problems.expect(
-    !exists(videoSidecars(downloaded)[4]) && videoClicks(downloaded) == clicks, "downloaded clicks are lost")
+    try !exists(videoSidecars(downloaded)[4]) && videoClicks(downloaded) == clicks, "downloaded clicks are lost")
   try flip(downloaded, true)
   problems.expect(data(videoSidecars(downloaded)[4]) == on, "downloaded clicks back on")
+  // The second of the two layers cannot be written: the first one goes back.
+  let half = try store("half.png", clicks)
+  let marking = try editor(half)
+  marking.canvas.marks = [mark]
+  try marking.saveWorkingImage()
+  try flip(half, false, marks: [mark])
+  let layers = [
+    videoOriginals(half).appendingPathComponent(videoLayerExtensions[1]), videoLayer(half).annotations,
+  ]
+  let halves = layers.map(data)
+  try fm.setAttributes([.posixPermissions: 0o500], ofItemAtPath: shots.path)
+  var refused = false
+  do { try switchVideoClicks(clicks, poster: half) } catch { refused = true }
+  try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: shots.path)
+  problems.expect(refused && layers.map(data) == halves, "a failed switch left half of its change")
+  // A layer that cannot be read is an error and stays; the source that cannot be read or written changes no layer.
+  let damaged = try store("damaged.png", clicks)
+  try Data("{".utf8).write(to: videoClicksFile(damaged))
+  problems.expect(try videoClicks(damaged) == clicks, "clicks of the layer without the source")
+  try flip(damaged, false)
+  problems.expect(try videoClicks(damaged) == clicks, "switching off keeps the clicks of the layer")
+  try Data("{".utf8).write(to: videoClicksFile(damaged))
+  problems.expect(try videoClicks(damaged) == nil, "unreadable clicks are offered")
+  try Data("{".utf8).write(to: videoLayer(damaged).annotations)
+  for read in [videoClicks, shownVideoClicks] {
+    var failed = false
+    do { _ = try read(damaged) } catch { failed = true }
+    problems.expect(failed, "an unreadable layer counts as rings off")
+  }
+  try fm.createDirectory(
+    at: videoClicksFile(shots.appendingPathComponent("full.png")), withIntermediateDirectories: true)
+  problems.expect(try shownVideoClicks(store("full.png", clicks)) == clicks, "rings need the source file")
   // Clicks of another version of the video have other pixels.
   try fm.removeItem(at: videoSidecars(downloaded)[4])
   try writeVideoClicks(clicks, .init(width: 1280, height: 800, durationMs: small.durationMs), poster: downloaded)
-  problems.expect(videoClicks(downloaded) == nil, "clicks of another video are offered")
+  problems.expect(try videoClicks(downloaded) == nil, "clicks of another video are offered")
   problems.report(
     "PASS: the rings are switched per video without touching the video, poster, key frames or annotations, and never lost"
   )
@@ -689,7 +776,7 @@ private func picture(_ width: Int, _ height: Int) -> CGImage {
       try data(files()[4]) == on && exists(files()[5]) && text().contains(".video-annotations.json>)"),
       "\(n): saved without opening the editor")
     var (draft, work) = try reopen()
-    problems.expect(shownVideoClicks(work.appendingPathComponent(draft.images[0])) == clicks, "\(n): reopened")
+    problems.expect(try shownVideoClicks(work.appendingPathComponent(draft.images[0])) == clicks, "\(n): reopened")
     try flip(work.appendingPathComponent(draft.images[0]), false)
     try finishSession(draft, root: work, folders: [topic])
     problems.expect(
@@ -697,7 +784,7 @@ private func picture(_ width: Int, _ height: Int) -> CGImage {
         && !text().contains(".video-annotations.json>)"), "\(n): saved switched off: \(try text())")
     (draft, work) = try reopen()
     problems.expect(
-      videoClicks(work.appendingPathComponent(draft.images[0])) == clicks, "\(n): the switch is still there")
+      try videoClicks(work.appendingPathComponent(draft.images[0])) == clicks, "\(n): the switch is still there")
     try flip(work.appendingPathComponent(draft.images[0]), true)
     try finishSession(draft, root: work, folders: [topic])
     problems.expect(
@@ -716,9 +803,9 @@ private func picture(_ width: Int, _ height: Int) -> CGImage {
   _ = app.recoverRecordings(from: left, into: unsaved) { _ in }
   let recovered = app.unsavedQuickSessions(in: unsaved).first
   problems.expect(
-    recovered.map { note in
+    try recovered.map { note in
       let poster = note.root.appendingPathComponent(note.draft.images[0])
-      return shownVideoClicks(poster) == clicks && exists(videoClicksFile(poster))
+      return try shownVideoClicks(poster) == clicks && exists(videoClicksFile(poster))
     } == true, "a recovered recording lost its clicks")
   problems.report(
     "PASS: a layer with only clicks is saved, reopened, switched off and on in a session, with and without context, and recovered after a crash"
@@ -830,6 +917,23 @@ private func picture(_ width: Int, _ height: Int) -> CGImage {
     problems.expect(
       web.attachments[id + "/1/video"]?.0 == standard && web.sent(id) == ["1/frame-1", "1/video"],
       "an old web gets the clean video: \(web.sent(id)) \(web.library.lastError ?? "")")
+    // The switch cannot go there; the text saved with it does.
+    for _ in 1...2 { await web.store.refresh(web.c) }
+    var (draft, work) = try reopen(web, "old-text")
+    let original = CloudLibrary.editFields(draft)
+    try flip(work.appendingPathComponent(draft.images[0]), false)
+    draft.comment = "New text"
+    let uuid = UUID(uuidString: id)!
+    let record = SessionIndex.shared.cloud(uuid, base: try Topics.checkedDestination(web.target.path))!
+    web.requests = []
+    var error: Error?
+    do {
+      try web.library.enqueueEdit(
+        draft, root: work, sessionID: uuid, base: record.shas!, original: original, revision: "1")
+    } catch let caught { error = caught }
+    problems.expect(
+      error == nil && web.library.queuedEdit(uuid)?.comment == "New text" && web.library.videoJobs().isEmpty
+        && web.requests.isEmpty, "a text saved with the switch is refused: \(String(describing: error))")
   }
   // Steps switched off after queueing.
   try await inCloud("steps", capable) { web in

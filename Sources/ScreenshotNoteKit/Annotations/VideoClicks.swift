@@ -64,19 +64,28 @@ extension VideoAnnotations.Click.Button {
   var color: NSColor { NSColor(hex: self == .left ? "#FF9500" : "#0A84FF")! }
 }
 
-/// Clicks of the video, shown or switched off; nil = the switch has nothing to show.
-func videoClicks(_ poster: URL) -> [VideoAnnotations.Click]? {
-  guard !hasBurnedAnnotations(poster), let info = readVideoInfo(videoSidecars(poster)[1]) else { return nil }
-  if let shown = shownVideoClicks(poster) { return shown }
-  guard let data = try? boundedData(videoClicksFile(poster), max: VideoAnnotations.bytes),
-    let file = try? VideoAnnotations(data: data),
-    // Another version of the video has other pixels.
-    file.video == .init(width: info.width, height: info.height, durationMs: info.durationMs)
-  else { return nil }
-  return file.clicks
+/// Copies the clicks when there are some and the target has none yet. False = nothing was copied.
+@discardableResult func copyVideoClicks(_ source: URL, to target: URL) throws -> Bool {
+  guard fm.fileExists(atPath: source.path), !fm.fileExists(atPath: target.path) else { return false }
+  try fm.copyItem(at: source, to: target)
+  return true
 }
-func shownVideoClicks(_ poster: URL) -> [VideoAnnotations.Click]? {
-  (try? VideoLayerFiles.read(poster: poster))?.annotations?.clicks
+/// Clicks of the video, shown or switched off; nil = the switch has nothing to show. A layer that cannot be read is an
+/// error, taken for one without rings it could be overwritten.
+func videoClicks(_ poster: URL) throws -> [VideoAnnotations.Click]? {
+  guard !hasBurnedAnnotations(poster), let info = readVideoInfo(videoSidecars(poster)[1]) else { return nil }
+  if let shown = try shownVideoClicks(poster) { return shown }
+  let source = videoClicksFile(poster)
+  guard fm.fileExists(atPath: source.path) else { return nil }
+  var file: VideoAnnotations?
+  bestEffort("recorded clicks read") {
+    file = try VideoAnnotations(data: boundedData(source, max: VideoAnnotations.bytes))
+  }
+  // Another version of the video has other pixels.
+  return file?.video == info.video ? file?.clicks : nil
+}
+func shownVideoClicks(_ poster: URL) throws -> [VideoAnnotations.Click]? {
+  try VideoLayerFiles.read(poster: poster)?.annotations?.clicks
 }
 /// Readable only by the owner, like the layer.
 func writeVideoClicks(_ clicks: [VideoAnnotations.Click], _ video: VideoAnnotations.Video, poster: URL) throws {
@@ -84,19 +93,34 @@ func writeVideoClicks(_ clicks: [VideoAnnotations.Click], _ video: VideoAnnotati
   try VideoAnnotations(video: video, annotations: [], clicks: clicks).data().write(to: file, options: .atomic)
   try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
 }
-/// Shows the rings of `clicks`, or none with nil, in the current layer and in the one from before the annotations.
-/// Neither the poster nor the key frames or the MP4 change.
+/// Shows the rings of `clicks`, or none with nil, in the current layer and in the one from before the annotations: in both
+/// or in none. Neither the poster nor the key frames or the MP4 change.
 func switchVideoClicks(_ clicks: [VideoAnnotations.Click]?, poster: URL) throws {
   guard let info = readVideoInfo(videoSidecars(poster)[1]) else { throw videoAnnotationFailure() }
-  let video = VideoAnnotations.Video(width: info.width, height: info.height, durationMs: info.durationMs)
-  // A downloaded video has its clicks only in the layer; they must not be lost with it.
-  if clicks == nil, let shown = shownVideoClicks(poster) { try writeVideoClicks(shown, video, poster: poster) }
   let originals = videoOriginals(poster)
   let parked = VideoLayerURLs { originals.appendingPathComponent($0) }
-  for files in (fm.fileExists(atPath: originals.path) ? [parked] : []) + [videoLayer(poster)] {
+  let layers = try ((fm.fileExists(atPath: originals.path) ? [parked] : []) + [videoLayer(poster)]).map { files in
     var layer = try VideoLayerFiles.read(files) ?? VideoLayerFiles()
-    layer.setClicks(clicks, video: video)
-    try layer.write(to: files)
+    layer.setClicks(clicks, video: info.video)
+    return (files: files, layer: layer)
+  }
+  // A downloaded video has its clicks only in the layer; they must not be lost with it.
+  let kept = clicks == nil ? try shownVideoClicks(poster) : nil
+  let before = try (layers.map(\.files.annotations) + (kept == nil ? [] : [videoClicksFile(poster)])).map { file in
+    (file: file, data: fm.fileExists(atPath: file.path) ? try Data(contentsOf: file) : nil)
+  }
+  do {
+    if let kept { try writeVideoClicks(kept, info.video, poster: poster) }
+    for (files, layer) in layers { try layer.write(to: files) }
+  } catch {
+    for (file, data) in before where (try? Data(contentsOf: file)) != data {
+      bestEffort("clicks rollback") {
+        guard let data else { return try fm.removeItem(at: file) }
+        try data.write(to: file, options: .atomic)
+        try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+      }
+    }
+    throw error
   }
 }
 extension VideoLayerFiles {
@@ -105,6 +129,11 @@ extension VideoLayerFiles {
     var file = annotations ?? VideoAnnotations(video: video, annotations: [])
     file.clicks = clicks
     annotations = clicks == nil && file.annotations.isEmpty ? nil : file
+  }
+  var withoutClicks: VideoLayerFiles {
+    var result = self
+    if let annotations, annotations.clicks != nil { result.setClicks(nil, video: annotations.video) }
+    return result
   }
 }
 /// Whether the layer has more than clicks; one that cannot be read counts as if it had.

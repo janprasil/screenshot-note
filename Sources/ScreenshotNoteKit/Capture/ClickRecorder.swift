@@ -40,7 +40,7 @@ final class ClickRecorder {
       set { lock.withLock { found[index] = newValue } }
     }
   }
-  private let area: () -> CGRect?
+  private let area: CGRect
   private let recordsSteps: Bool
   private let trackedApp: pid_t?
   private let appAt: (NSPoint) -> App?
@@ -51,11 +51,11 @@ final class ClickRecorder {
   private var monitor: Any?
   private var observer: NSObjectProtocol?
 
-  /// `area`: the recorded area at the moment of a click, in global points with the origin top left.
+  /// `area`: the recorded area in global points with the origin top left.
   /// `steps`: whether the folder wants `mac.steps`; without it no app or element is looked at.
   /// `trackedApp`: the browser with an element track, which knows its elements better.
   init(
-    area: @escaping () -> CGRect?, steps: Bool, trackedApp: pid_t? = nil,
+    area: CGRect, steps: Bool, trackedApp: pid_t? = nil,
     appAt: @escaping (NSPoint) -> App? = ClickRecorder.app(at:),
     lookup: @escaping (pid_t, CGPoint) -> ClickTarget? = accessibilityTarget(pid:at:)
   ) {
@@ -96,7 +96,7 @@ final class ClickRecorder {
   func handle(_ event: NSEvent, primaryHeight: CGFloat = NSScreen.screens.first?.frame.height ?? 0) {
     let place = event.locationInWindow
     let point = CGPoint(x: place.x, y: primaryHeight - place.y)
-    guard let area = area(), area.width > 0, area.height > 0, area.contains(point) else { return }
+    guard area.contains(point) else { return }
     let app = recordsSteps ? appAt(place) : nil
     let index = events.count
     events.append(
@@ -144,6 +144,9 @@ final class ClickRecorder {
             t: t, app: name, click: click, target: targets[index],
             inTrack: trackedApp != nil && event.app?.pid == trackedApp))
       }
+    }
+    if clicks.count > VideoAnnotations.clicks {
+      NSLog("Recorded clicks over the limit left out: \(clicks.count - VideoAnnotations.clicks)")
     }
     return (Array(clicks.prefix(VideoAnnotations.clicks)), (before.map { [$0] } ?? []) + steps)
   }
@@ -194,73 +197,102 @@ func stepsWithoutNames(_ steps: Any?) -> Any? {
   return result
 }
 
+/// Controls the user operates: the smallest one under a click is its target. Only these have a name; anything else can be
+/// content of the page or text the user typed.
+private let namedControls: Set = [
+  "button", "link", "checkbox", "radio", "switch", "tab", "menuitem", "menuitemcheckbox", "menuitemradio", "option",
+  "summary", "label",
+]
+/// Text the user writes: nothing in it has a name.
+private let editors: Set = ["textbox", "searchbox", "combobox"]
+private let controls = namedControls.union(editors).union(["input", "select", "listbox", "slider", "spinbutton"])
+
+extension VideoElementSidecar.Element {
+  fileprivate var words: [String] { (role ?? "").lowercased().split(separator: " ").map(String.init) }
+  fileprivate var word: String {
+    words.first ?? tag.map { ["a": "link", "textarea": "textbox"][$0] ?? $0 } ?? ""
+  }
+  fileprivate var isEditor: Bool { tag == "textarea" || words.contains(where: editors.contains) }
+}
 extension VideoElementSidecar {
-  /// The smallest element under the click at its time.
-  func target(of click: VideoAnnotations.Click) -> ClickTarget? {
-    // The middle of the pixel, in coordinates with the origin bottom left.
-    let point = NSPoint(x: CGFloat(click.x) + 0.5, y: CGFloat(height - click.y) - 0.5)
-    guard
-      let key = smallestElement(
-        at: point, in: targets(at: Double(click.t), imageSize: NSSize(width: width, height: height)))?.key,
-      let element = elements[key]
-    else { return nil }
-    let role = element.role.flatMap { $0.isEmpty ? nil : $0.lowercased() }
-    let editable = ["input", "textarea"].contains(element.tag) || ["textbox", "searchbox"].contains(role)
-    // The track does not say which input is a password, so an input without a role has no name.
-    var name = element.tag == "input" && role == nil ? nil : element.name
-    if name?.isEmpty != false, !editable { name = element.text }
-    let word = role ?? ["a": "link", "textarea": "textbox"][element.tag] ?? element.tag
-    return ClickTarget(
-      role: clippedText(word, 40), name: name.flatMap { $0.isEmpty ? nil : clippedText($0, 200) })
+  /// The control under each click at its time, otherwise the smallest element.
+  func targets(of clicks: [VideoAnnotations.Click]) -> [ClickTarget?] {
+    // The middle of the pixel.
+    let points = clicks.map { CGPoint(x: Double($0.x) + 0.5, y: Double($0.y) + 0.5) }
+    let editing = Set(elements.filter { $0.value.isEditor }.keys)
+    let near = rects(at: clicks.map { Double($0.t) }) { index, key, rect in
+      rect.contains(points[index]) || editing.contains(key)
+    }
+    return zip(points, near).map { point, near in
+      let under = near.filter { $0.rect.contains(point) }
+      func smallest(_ list: [(key: String, rect: CGRect)]) -> (key: String, rect: CGRect)? {
+        list.min { $0.rect.width * $0.rect.height < $1.rect.width * $1.rect.height }
+      }
+      guard
+        let hit = smallest(under.filter { controls.contains(elements[$0.key]!.word) }) ?? smallest(under),
+        let element = elements[hit.key]
+      else { return nil }
+      // An input can be a password whatever its role; an editor inside gives its text to the element around it.
+      let named =
+        namedControls.contains(element.word) && !["input", "textarea", "select"].contains(element.tag)
+        && !near.contains { editing.contains($0.key) && ($0.rect.contains(point) || hit.rect.contains($0.rect)) }
+      let name = named ? [element.name, element.text].compactMap { $0 }.first { !$0.isEmpty } : nil
+      return ClickTarget(role: clippedText(element.word, 40), name: name.map { clippedText($0, 200) })
+    }
   }
 }
 extension [RecordedStep] {
-  /// Clicks in the browser with their elements from its track.
+  /// Clicks in the browser with their elements from its track; steps over the limit are not looked up.
   func resolved(_ track: Data?) -> [RecordedStep] {
-    guard contains(where: { $0.inTrack && $0.click != nil }),
-      let sidecar = track.flatMap({ try? VideoElementSidecar(data: $0) })
-    else { return self }
-    return map { step in
-      var step = step
-      if step.inTrack { step.target = step.click.flatMap(sidecar.target) }
-      return step
+    let clicked = prefix(ClickRecorder.maxSteps).indices.filter { self[$0].inTrack && self[$0].click != nil }
+    guard !clicked.isEmpty, let sidecar = track.flatMap({ try? VideoElementSidecar(data: $0) }) else { return self }
+    var steps = self
+    for (index, target) in zip(clicked, sidecar.targets(of: clicked.map { self[$0].click! })) {
+      steps[index].target = target
     }
+    return steps
   }
 }
 
 /// ARIA-like words for Accessibility roles and subroles.
 private let accessibilityRoles = [
-  "AXButton": "button", "AXMenuButton": "button", "AXDisclosureTriangle": "button", "AXDockItem": "button",
-  "AXLink": "link", "AXCheckBox": "checkbox", "AXSwitch": "switch", "AXRadioButton": "radio", "AXTabButton": "tab",
-  "AXPopUpButton": "combobox", "AXComboBox": "combobox", "AXMenuItem": "menuitem", "AXMenuBarItem": "menuitem",
+  "AXButton": "button", "AXMenuButton": "button", "AXDisclosureTriangle": "button", "AXLink": "link",
+  "AXCheckBox": "checkbox", "AXSwitch": "switch", "AXRadioButton": "radio", "AXTabButton": "tab",
+  "AXPopUpButton": "listbox", "AXComboBox": "combobox", "AXMenuItem": "menuitem", "AXMenuBarItem": "menuitem",
   "AXTextField": "textbox", "AXTextArea": "textbox", "AXSearchField": "searchbox", "AXSlider": "slider",
-  "AXIncrementor": "spinbutton", "AXStaticText": "text", "AXImage": "img", "AXCell": "cell", "AXRow": "row",
-  "AXWebArea": "document",
+  "AXIncrementor": "spinbutton", "AXStaticText": "text", "AXImage": "img", "AXWebArea": "document",
 ]
-/// The clicked element, or the control around it. `read` returns an attribute and throws when its app does not say, so an
-/// unknown element never counts as an ordinary one. The value (AXValue) is never read, a password field has no name.
+/// The control at the clicked place, otherwise the element there. `read` returns an attribute and throws when its app does
+/// not say, so an unknown element never counts as an ordinary one. The value (AXValue) is never read. A name needs the
+/// whole way up to the window: a link in a text the user writes has none.
 func accessibilityTarget<Node>(
   _ hit: Node, read: (Node, String) throws -> Any?, parent: (Node) -> Node?
 ) -> ClickTarget? {
   var node: Node? = hit
   var first: ClickTarget?
-  for _ in 0..<6 {
-    guard let current = node, let role = try? read(current, kAXRoleAttribute) as? String else { break }
-    guard let subrole = try? read(current, kAXSubroleAttribute) as? String? else { break }
-    if subrole == kAXSecureTextFieldSubrole as String { return ClickTarget(role: "textbox") }
-    let known = subrole.flatMap { accessibilityRoles[$0] } ?? accessibilityRoles[role]
-    let name = [kAXTitleAttribute, kAXDescriptionAttribute].compactMap {
-      (try? read(current, $0) as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-    }.first { !$0.isEmpty }
-    let target = ClickTarget(
-      role: known ?? clippedText(String(role.dropFirst(role.hasPrefix("AX") ? 2 : 0)).lowercased(), 40),
-      name: name.map { clippedText($0, 200) })
-    let inside = ["AXStaticText", "AXImage", "AXGroup", "AXUnknown"].contains(role)
-    if !inside { return first == nil || !["cell", "row", "document", nil].contains(known) ? target : first }
-    if first == nil { first = target }
+  var control: ClickTarget?
+  func nameless() -> ClickTarget? { (control ?? first).map { ClickTarget(role: $0.role) } }
+  // A web page can be deep.
+  for _ in 0..<60 {
+    guard let current = node, let role = try? read(current, kAXRoleAttribute) as? String,
+      let subrole = try? read(current, kAXSubroleAttribute) as? String?
+    else { return nameless() }
+    let word =
+      subrole.flatMap { accessibilityRoles[$0] } ?? accessibilityRoles[role]
+      ?? clippedText(String(role.dropFirst(role.hasPrefix("AX") ? 2 : 0)).lowercased(), 40)
+    if first == nil { first = ClickTarget(role: word) }
+    if control == nil, controls.contains(word) {
+      let names = namedControls.contains(word) ? [kAXTitleAttribute, kAXDescriptionAttribute] : []
+      let name = names.compactMap {
+        (try? read(current, $0) as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+      }.first { !$0.isEmpty }
+      control = ClickTarget(role: word, name: name.map { clippedText($0, 200) })
+    }
+    if editors.contains(word) || subrole == kAXSecureTextFieldSubrole as String { return nameless() }
+    if [kAXWindowRole, kAXSheetRole, kAXApplicationRole].contains(role) { return control ?? first }
     node = parent(current)
   }
-  return first
+  return nameless()
 }
 /// From another process; nil without the permission, which is never asked for.
 func accessibilityTarget(pid: pid_t, at point: CGPoint) -> ClickTarget? {

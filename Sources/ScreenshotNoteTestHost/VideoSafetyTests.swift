@@ -212,7 +212,9 @@ import AppKit
         [image.pixelsWide, image.pixelsHigh] == size
       else { return failure(400, "invalid_parameters") }
     } else if kind == "annotations" {
-      guard let file = try? VideoAnnotations(data: body), [file.video.width, file.video.height] == size else {
+      guard let file = try? VideoAnnotations(data: body), [file.video.width, file.video.height] == size,
+        file.clicks == nil || limits?["clicks"] as? Bool == true
+      else {
         return failure(400, "invalid_parameters")
       }
     } else if kind == "video" {

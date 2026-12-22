@@ -65,7 +65,7 @@ func prepareVideoAnnotations(poster: URL, annotations: [VideoAnnotations.Item], 
     }
     try VideoAnnotations(
       video: .init(width: info.width, height: info.height, durationMs: info.durationMs),
-      annotations: (under?.annotations?.annotations ?? []) + annotations
+      annotations: (under?.annotations?.annotations ?? []) + annotations, clicks: under?.annotations?.clicks
     ).data().write(to: staging.appendingPathComponent(videoLayerExtensions[1]))
     for frame in info.frames {
       let file = (clean ? originals : sides[1]).appendingPathComponent(frame.file)

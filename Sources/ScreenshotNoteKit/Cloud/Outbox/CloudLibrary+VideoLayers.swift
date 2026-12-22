@@ -45,9 +45,8 @@ extension CloudLibrary {
       let layer = try VideoLayerFiles.read(poster: poster)?.outgoing(poster, policy: policy, track: elements != nil)
       try copyVideo(poster, elements: elements, layer: layer ?? VideoLayerFiles(), to: target, upload: true)
       let origin = URL(fileURLWithPath: draft.imageOrigins[draft.images[position]]!)
-      edits[position + 1] = assetVideoLayer(origin.deletingLastPathComponent(), origin.lastPathComponent).all.contains {
-        fm.fileExists(atPath: $0.path)
-      }
+      edits[position + 1] = hasDrawnAnnotations(
+        assetVideoLayer(origin.deletingLastPathComponent(), origin.lastPathComponent))
       for (directory, job) in older {
         guard let waiting = index(job, position) else { continue }
         if let edit = job.layerEdits?[waiting] { edits[position + 1] = edit }
@@ -110,6 +109,10 @@ func saveVideoLayers(_ positions: [Int], of draft: Draft, root: URL, sessionID: 
     // Removed with the page context.
     if draft.removedContexts?.contains(origin.lastPathComponent) == true, fm.fileExists(atPath: targets[2].path) {
       try fm.removeItem(at: targets[2])
+    }
+    // A downloaded video whose rings were switched off has its clicks only here.
+    if fm.fileExists(atPath: videoClicksFile(poster).path), !fm.fileExists(atPath: targets[5].path) {
+      try fm.copyItem(at: videoClicksFile(poster), to: targets[5])
     }
     // The layer last: until it is there the draft still counts as changed.
     try (layer ?? VideoLayerFiles()).write(

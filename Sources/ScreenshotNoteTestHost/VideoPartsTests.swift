@@ -952,7 +952,7 @@ import AppKit
     let files = assetVideoFiles(assets, image)
     func names() throws -> [String] { try fm.contentsOfDirectory(atPath: assets.path).sorted() }
     expect(
-      web.videos(web.target) == [standard] && files[3...].allSatisfy { fm.fileExists(atPath: $0.path) },
+      web.videos(web.target) == [standard] && files[3...4].allSatisfy { fm.fileExists(atPath: $0.path) },
       "the cloud version with its layer: \(try names())")
     let markdown = try String(contentsOfFile: previousSessions(for: web.topic)[0].target.path, encoding: .utf8)
     expect(markdown.contains(files[4].lastPathComponent), "the note links the annotations")

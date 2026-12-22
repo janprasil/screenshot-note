@@ -1,7 +1,8 @@
 import AppKit
 import CoreGraphics
 
-// The `mac` part of context.json (ADR 0010): the captured app and this Mac. The text of the image is in ImageText.swift.
+// The `mac` part of context.json (ADR 0010): the captured app and this Mac. The text of the image is in ImageText.swift,
+// the steps of a recording in ClickRecorder.swift.
 
 /// Windows on screen, front to back.
 func onScreenWindows() -> [[String: Any]] {
@@ -119,13 +120,14 @@ func isMacOnlyContext(_ object: [String: Any]) -> Bool {
 /// browser that has no part left, or a file that cannot be cleaned.
 func outgoingContext(_ data: Data, policy: ContextPolicy, text: (Any?) throws -> Any?) rethrows -> Data? {
   guard var object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
-    if policy.includeApp && policy.includeImageText { return data }
+    if policy.includeApp && policy.includeImageText && policy.includeSteps && policy.includeTargetNames { return data }
     contextLog.error("unreadable context left out, a Mac part is switched off")
     return nil
   }
   let macOnly = isMacOnlyContext(object)
   let before = object["mac"] as? NSObject
   var mac = (object["mac"] as? [String: Any] ?? [:]).filter { policy.allowsMac($0.key) }
+  if !policy.includeTargetNames, mac["steps"] != nil { mac["steps"] = stepsWithoutNames(mac["steps"]) }
   mac["text"] =
     policy.allowsMac("text") && object["format"] as? String == "screenshot-note-context" ? try text(mac["text"]) : nil
   let after: NSObject? = mac.isEmpty ? nil : mac as NSDictionary

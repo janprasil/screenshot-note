@@ -237,6 +237,7 @@ func videoQualityFixture(_ name: String) throws -> Data {
   try await videoPartsTests(root: root.appendingPathComponent("parts"), recorded: recorded, small: alone)
   try await videoLayerSafetyTests(root: root.appendingPathComponent("layer"), recorded: recorded, small: alone)
   try await videoPositionsTests(root: root.appendingPathComponent("positions"), recorded: recorded, small: alone)
+  try await videoClickFileTests(root: root.appendingPathComponent("clicks"), recorded: recorded, small: alone)
 }
 
 /// What goes to a web that takes only H.264 up to 1920 px, 60.5 s, 16 MiB and 12 key frames, and where the original ends.

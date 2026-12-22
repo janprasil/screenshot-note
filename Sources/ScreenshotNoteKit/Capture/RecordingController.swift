@@ -322,6 +322,9 @@ final class RecordingController {
   var onTarget: ((CGRect, Bool) -> Void)?
   /// Whether the recording needs a cloud version (its folder syncs to the cloud); asked once the target is chosen.
   var makesCloudVersion: () -> Bool = { false }
+  /// Whether the folder of the recording takes `mac.steps`; asked when the recording starts.
+  var recordsSteps: () -> Bool = { false }
+  private var clicks: ClickRecorder?
   /// Finished video: the result, or an error (cancelled = nil).
   var onFinish: ((Result<RecordingResult, Error>?) -> Void)?
   private var durationLimit = RecordingLimits.maxDuration
@@ -447,12 +450,21 @@ final class RecordingController {
         cloudOutput: makesCloudVersion() ? output.deletingPathExtension().appendingPathExtension("cloud.mp4") : nil,
         width: size.width, height: size.height, limit: durationLimit, region: area)
       recorder.onFailure = { [weak self] _ in Task { @MainActor in self?.stop() } }
+      let clicks = ClickRecorder(
+        area: {
+          area
+            ?? window.flatMap {
+              (CGWindowListCopyWindowInfo([.optionIncludingWindow], $0) as? [[String: Any]])?.first
+            }.flatMap(windowBounds)
+        }, steps: recordsSteps(), trackedApp: elementTrack?.pid)
+      clicks.start()
       try await recorder.begin(filter: filter, sourceRect: source)
       guard live() else {
         recorder.cancel()
         return
       }
       self.recorder = recorder
+      self.clicks = clicks
       state = .recording
       startedAt = Date()
       onChange?()
@@ -490,12 +502,19 @@ final class RecordingController {
       }
       // Another stop during completion is ignored; a new recording is possible only after the result is delivered.
       self.recorder = nil
+      let clicks = clicks
+      self.clicks = nil
+      clicks?.stop()
       state = .finishing
       limit?.invalidate()
       ticker?.invalidate()
       onChange?()
       Task { @MainActor in
-        let result = await Result { try await recorder.finish() }
+        var result = await Result { try await recorder.finish() }
+        if case .success(var recorded) = result, let clicks {
+          (recorded.clicks, recorded.steps) = clicks.results(for: recorded)
+          result = .success(recorded)
+        }
         self.reset()
         self.onFinish?(result)
       }

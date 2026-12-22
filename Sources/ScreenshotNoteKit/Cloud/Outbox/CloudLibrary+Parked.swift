@@ -214,6 +214,7 @@ extension CloudLibrary {
       let current = CloudContextPolicies.policy(folder)
       policy.includeApp = current.enabled && current.includeApp
       policy.includeImageText = current.enabled && current.includeImageText
+      policy.includeSteps = current.enabled && current.includeSteps
     }
     let topic = Topic(
       id: "", name: "", detail: "", folder: "", combined: false, combinedFile: "", contextPolicy: policy)

@@ -110,7 +110,7 @@ extension TopicSettings {
   @objc func editContext() {
     let policy = contextPolicy
     let width: CGFloat = 420
-    let view = NSView(frame: NSRect(x: 0, y: 0, width: width, height: 370))
+    let view = NSView(frame: NSRect(x: 0, y: 0, width: width, height: 394))
     func box(_ title: String, _ on: Bool, _ y: CGFloat, indent: CGFloat = 0, locked: Bool = false) -> NSButton {
       let button = NSButton(checkboxWithTitle: title, target: nil, action: nil)
       button.state = on ? .on : .off
@@ -135,14 +135,16 @@ extension TopicSettings {
       view.addSubview(input)
       return input
     }
-    let console = box(L("folders.settings.context.consolePageErrors"), policy.includeConsole, 348)
-    let network = box(L("folders.settings.context.networkRequestsResponses"), policy.includeNetwork, 324)
-    let bodies = box(L("folders.settings.context.requestResponseBodies"), policy.includeBodies, 300, indent: 20)
+    let console = box(L("folders.settings.context.consolePageErrors"), policy.includeConsole, 372)
+    let network = box(L("folders.settings.context.networkRequestsResponses"), policy.includeNetwork, 348)
+    let bodies = box(L("folders.settings.context.requestResponseBodies"), policy.includeBodies, 324, indent: 20)
     bodies.toolTip = L("folders.settings.context.onlyWhenBodyRecording")
-    let elements = box(L("folders.settings.context.pageElementMap"), policy.includeElements, 276)
-    let texts = box(L("folders.settings.context.includingElementText"), policy.includeElementText, 252, indent: 20)
-    let app = box(L("folders.settings.context.appAndSystem"), policy.includeApp, 228)
-    let imageText = box(L("folders.settings.context.textFromImage"), policy.includeImageText, 204)
+    let elements = box(L("folders.settings.context.pageElementMap"), policy.includeElements, 300)
+    let texts = box(L("folders.settings.context.includingElementText"), policy.includeElementText, 276, indent: 20)
+    let app = box(L("folders.settings.context.appAndSystem"), policy.includeApp, 252)
+    let imageText = box(L("folders.settings.context.textFromImage"), policy.includeImageText, 228)
+    let steps = box(L("folders.settings.context.recordingSteps"), policy.includeSteps, 204)
+    steps.toolTip = L("folders.settings.context.recordingStepsHelp")
     _ = box(L("folders.settings.context.hideCookieValues"), true, 172, locked: true)
     _ = box(L("folders.settings.context.hideAuthorizationHeadersTokens"), true, 148, locked: true)
     let headers = field(
@@ -171,6 +173,7 @@ extension TopicSettings {
       contextPolicy.includeElementText = texts.state == .on
       contextPolicy.includeApp = app.state == .on
       contextPolicy.includeImageText = imageText.state == .on
+      contextPolicy.includeSteps = steps.state == .on
       contextPolicy.redactHeaders = ContextPolicy.names([headers.stringValue])
       contextPolicy.redactQueryParams = ContextPolicy.names([params.stringValue])
       applyCloudContext()
@@ -207,6 +210,7 @@ func contextPolicySummary(_ policy: ContextPolicy) -> String {
         ? L("folders.settings.context.elementsText") : L("folders.settings.context.elementsWithoutText")) : nil,
     policy.includeApp ? L("folders.settings.context.app") : nil,
     policy.includeImageText ? L("folders.settings.context.imageText") : nil,
+    policy.includeSteps ? L("folders.settings.context.steps") : nil,
   ].compactMap { $0 }
   let what =
     parts.isEmpty

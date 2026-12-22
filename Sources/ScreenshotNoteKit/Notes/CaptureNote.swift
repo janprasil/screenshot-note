@@ -52,6 +52,8 @@ func draftSignature(_ draft: Draft, root: URL) -> String {
     if let hash = fileHash(annotationSidecar(root.appendingPathComponent(image))) { parts.append(hash) }
     if draft.contexts?[image] != nil { parts.append("context") }
     if let hash = fileHash(videoSidecars(root.appendingPathComponent(image))[0]) { parts.append(hash) }
+    // The switch of the rings changes nothing else.
+    if let hash = fileHash(videoLayer(root.appendingPathComponent(image)).annotations) { parts.append(hash) }
   }
   if let removed = draft.removedContexts, !removed.isEmpty { parts.append(removed.sorted().joined(separator: "/")) }
   return sessionFingerprint(Data(parts.joined(separator: "\u{0}").utf8))
@@ -224,6 +226,11 @@ func finish(
       if fm.fileExists(atPath: sources[0].path) && !fm.fileExists(atPath: targets[0].path) {
         try fm.copyItem(at: sources[0], to: targets[0])
         copied.append(targets[0])
+      }
+      let clicks = (videoClicksFile(root.appendingPathComponent(image)), assetClicksFile(assets, filename))
+      if fm.fileExists(atPath: clicks.0.path) && !fm.fileExists(atPath: clicks.1.path) {
+        try fm.copyItem(at: clicks.0, to: clicks.1)
+        copied.append(clicks.1)
       }
       guard fm.fileExists(atPath: sources[1].path), !fm.fileExists(atPath: targets[1].path) else { return }
       copied.append(targets[1])
@@ -425,7 +432,9 @@ func videoLayerChanged(_ draft: Draft, _ image: String, root: URL) -> Bool {
   // Neither a layer nor an edit: the folder may have got the original with its layer after opening.
   guard let origin = draft.imageOrigins[image].map({ URL(fileURLWithPath: $0) }), fm.fileExists(atPath: origin.path),
     fm.fileExists(atPath: videoSidecars(poster)[0].path),
-    (layer.all + [annotationSidecar(poster)]).contains(where: { fm.fileExists(atPath: $0.path) })
+    (layer.all + [annotationSidecar(poster), videoClicksFile(poster)]).contains(where: {
+      fm.fileExists(atPath: $0.path)
+    })
   else { return false }
   return !layer.same(as: assetVideoLayer(origin.deletingLastPathComponent(), origin.lastPathComponent))
 }

@@ -71,6 +71,7 @@
 "annotations.video.notAddAnnotationsVideo" = "Anotace se do videa nepodařilo vložit.";
 "annotations.video.playPauseVideo" = "Přehrát nebo pozastavit video";
 "annotations.video.saveInterrupted" = "Ukládání anotací videa v položce %d se přerušilo. Otevři jeho anotace a ulož je znovu.";
+"annotations.video.showClicks" = "Zobrazit kliknutí";
 "annotations.video.stopExportInfo" = "Nedokončené video se neuloží.";
 "annotations.video.stopExportQuestion" = "Zastavit export?";
 "annotations.video.tooManyAnnotations" = "Video může mít nejvýš %d anotací. Některé odeber a ulož znovu.";
@@ -142,6 +143,10 @@
 "browser.moreFailedRequests" = "… a další selhané requesty: %ld";
 "browser.noErrors" = "bez chyb";
 "browser.notSaveBrowserContext" = "Kontext z prohlížeče se nepodařilo uložit.";
+"browser.steps" = "Kroky";
+"browser.stepApp" = "%1$@ Aplikace %2$@";
+"browser.stepClick" = "%@ Klik";
+"browser.stepRightClick" = "%@ Klik pravým";
 "browser.trimmedFitSizeLimit" = "Zmenšeno kvůli velikosti";
 "browser.videoAnnotations" = "Anotace videa";
 "browser.withoutBodies" = "bez těl";
@@ -527,7 +532,7 @@
 "common.deleteAll" = "Smazat vše";
 "common.discard" = "Zahodit";
 "common.done" = "Hotovo";
-"common.eachChromeScreenshotUploads" = "Ke každému snímku se podle nastavení nahraje snímaná aplikace s titulkem okna, údaje o tomto Macu a text rozpoznaný z obrázku. Snímek z Chromu přidá adresu a titulek stránky, konzoli, seznam requestů (HAR) a mapu prvků s texty. Cookies a autorizační hlavičky se skrývají vždy. Přílohy uvidí všichni členové složky na webu a v MCP.";
+"common.eachChromeScreenshotUploads" = "Ke každému snímku se podle nastavení nahraje snímaná aplikace s titulkem okna, údaje o tomto Macu a text rozpoznaný z obrázku. Nahrávka přidá prvky, na které se kliklo, a použité aplikace. Snímek z Chromu přidá adresu a titulek stránky, konzoli, seznam requestů (HAR) a mapu prvků s texty. Cookies a autorizační hlavičky se skrývají vždy. Přílohy uvidí všichni členové složky na webu a v MCP.";
 "common.eachCloudFolderStored" = "Každá cloudová složka se na tomto Macu ukládá do vlastního adresáře. Chybí u těchto složek:";
 "common.eachSeparatelyEllipsis" = "Každou zvlášť…";
 "common.editAnotherMembersTeam" = "Úprava cizí relace v týmové složce zůstala jen v místním souboru.";
@@ -672,8 +677,8 @@
 "folders.settings.context.appAndSystem" = "Údaje o aplikaci a systému";
 "folders.settings.context.browserScreenshotsSavedWithout" = "Snímky se uloží bez kontextu.";
 "folders.settings.context.consolePageErrors" = "Konzole a chyby stránky";
-"folders.settings.context.consoleRequestsElementMapChrome" = "Údaje o aplikaci a systému a text z obrázku, u stránky v Chromu i konzole, requesty a mapa prvků, uložené vedle snímku.";
-"folders.settings.context.consoleRequestsElementMapUploaded" = "Údaje o aplikaci a systému, text z obrázku a u stránky v Chromu konzole, requesty a mapa prvků se nahrají do cloudu jako přílohy snímku. Nastavení platí jen na tomto Macu.";
+"folders.settings.context.consoleRequestsElementMapChrome" = "Údaje o aplikaci a systému, text z obrázku a kroky v nahrávce, u stránky v Chromu i konzole, requesty a mapa prvků, uložené vedle snímku.";
+"folders.settings.context.consoleRequestsElementMapUploaded" = "Údaje o aplikaci a systému, text z obrázku, kroky v nahrávce a u stránky v Chromu konzole, requesty a mapa prvků se nahrají do cloudu jako přílohy snímku. Nastavení platí jen na tomto Macu.";
 "folders.settings.context.cookiesTokensAlwaysHidden" = "cookies a tokeny vždy skryté";
 "folders.settings.context.defaultSensitiveHeadersParameters" = "Výchozí citlivé hlavičky a parametry se skryjí vždy. Seznamy oddělte čárkou.";
 "folders.settings.context.defaultTitle" = "Výchozí název: %@";
@@ -690,7 +695,10 @@
 "folders.settings.context.onlyWhenBodyRecording" = "Jen když je v rozšíření zapnuté nahrávání těl. Citlivé klíče se skryjí.";
 "folders.settings.context.pageAddressOnly" = "Jen adresa stránky";
 "folders.settings.context.pageElementMap" = "Mapa prvků stránky";
+"folders.settings.context.recordingSteps" = "Kroky v nahrávce (kliknutí a přepnutí aplikací)";
+"folders.settings.context.recordingStepsHelp" = "Na co se ve videu kliklo a ve které aplikaci. Názvy prvků se řídí nastavením textů prvků. Text zapsaný do polí se nikdy nečte.";
 "folders.settings.context.requestResponseBodies" = "Těla requestů a odpovědí";
+"folders.settings.context.steps" = "kroky v nahrávce";
 "folders.settings.context.suggestsTitleAiNew" = "U nových relací bez názvu navrhne název AI. Ruční název má vždy přednost.";
 "folders.settings.context.teamOwnerAdminChanges" = "Výchozí název týmové složky mění vlastník nebo správce týmu.";
 "folders.settings.context.textFromImage" = "Text z obrázku (rozpozná se na tomto Macu)";

@@ -150,6 +150,9 @@ struct RecordingResult {
   var firstFrame: Double? = nil
   /// Element sidecar JSON (ADR 0007), written next to the poster by `storeRecording`.
   var elements: Data? = nil
+  /// Clicks for the rings, and the same with apps and their targets for `mac.steps` (ADR 0010).
+  var clicks: [VideoAnnotations.Click] = []
+  var steps: [RecordedStep] = []
   /// Cloud version made while recording (ADR 0009); nil = not needed or its encoder failed.
   var cloud: URL? = nil
   /// The recording ended early (full disk, encoder); `video` is what stayed playable.
@@ -391,10 +394,11 @@ struct VideoInfo: Codable, Equatable {
   var startedAtMs: Int64? = nil
 }
 /// An item's video lies next to its poster: `<poster>.mp4`, the folder `<poster>.frames/` with PNG frames and video.json,
-/// the optional element track `<poster>.elements.json` (ADR 0007) and annotation layer (`videoLayer`, ADR 0009).
+/// the optional element track `<poster>.elements.json` (ADR 0007), annotation layer (`videoLayer`, ADR 0009) and the
+/// recorded clicks `<poster>.clicks.json` (ADR 0010).
 func videoSidecars(_ image: URL) -> [URL] {
   [image.appendingPathExtension("mp4"), image.appendingPathExtension("frames"), videoElementsSidecar(image)]
-    + videoLayer(image).all
+    + videoLayer(image).all + [videoClicksFile(image)]
 }
 /// Cloud version of a recording next to its key frames (ADR 0009); it belongs to the current MP4 and is not exported.
 func videoCloudVersion(_ image: URL) -> URL { videoSidecars(image)[1].appendingPathComponent("cloud/video.mp4") }
@@ -413,13 +417,14 @@ func videoElementsSidecar(_ image: URL) -> URL { image.appendingPathExtension(vi
 func assetElementsFile(_ assets: URL, _ image: String) -> URL {
   assets.appendingPathComponent((image as NSString).deletingPathExtension + "." + videoElementsExtension)
 }
-/// The same files in assets/: `<name>.mp4`, `<name>.frames/`, `<name>.elements.json` and the layer next to `<name>.png`.
+/// The same files in assets/: `<name>.mp4`, `<name>.frames/`, `<name>.elements.json`, the layer and the clicks next to
+/// `<name>.png`.
 func assetVideoFiles(_ assets: URL, _ image: String) -> [URL] {
   let base = (image as NSString).deletingPathExtension
   return [
     assets.appendingPathComponent(base + ".mp4"), assets.appendingPathComponent(base + ".frames", isDirectory: true),
     assetElementsFile(assets, image),
-  ] + assetVideoLayer(assets, image).all
+  ] + assetVideoLayer(assets, image).all + [assetClicksFile(assets, image)]
 }
 /// Video metadata from the frames directory; invalid data = nil (the item then stays an image).
 func readVideoInfo(_ frames: URL) -> VideoInfo? {
@@ -489,6 +494,13 @@ func storeRecording(_ result: RecordingResult, poster: URL) throws {
   {
     NSLog("Element track not saved next to the recording")
   }
+  guard !result.clicks.isEmpty else { return }
+  // The rings are on from the start.
+  bestEffort("recorded clicks") {
+    try writeVideoClicks(
+      result.clicks, .init(width: result.width, height: result.height, durationMs: result.durationMs), poster: poster)
+    try switchVideoClicks(videoClicks(poster), poster: poster)
+  }
 }
 func writePNG(_ image: CGImage, to url: URL) throws {
   guard let target = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil) else {
@@ -517,8 +529,9 @@ func remoteVideoInfo(_ attachments: [RemoteNote.Image.Attachment], downloaded: S
   return VideoInfo(durationMs: duration, width: width, height: height, frames: frames, startedAtMs: video.started_at_ms)
 }
 /// Files that travel with an image in assets/ as `<name>.<ext>`: page context, HAR, video, key frames, element positions,
-/// annotation layer.
-let assetSidecarExtensions = ["context.json", "har", "mp4", "frames", videoElementsExtension] + videoLayerExtensions
+/// annotation layer, clicks.
+let assetSidecarExtensions =
+  ["context.json", "har", "mp4", "frames", videoElementsExtension] + videoLayerExtensions + [videoClicksExtension]
 /// A name in assets/ is taken by an image (`ext`) or by any file that travels with one (`assetSidecarExtensions`).
 func assetStemTaken(_ assets: URL, _ stem: String, ext: String = "png") -> Bool {
   ([ext] + assetSidecarExtensions).contains {

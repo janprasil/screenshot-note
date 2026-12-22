@@ -208,6 +208,7 @@ The checks cover filenames and collisions, export modes, persistent drafts, prev
 | `Sources/ScreenshotNoteKit/Session/ThumbnailButtons.swift` | Screenshot strip buttons and thumbnail rendering |
 | `Sources/ScreenshotNoteKit/Folders/SubfolderDialog.swift` | Subfolder link, menu and New subfolder dialog in the capture window |
 | `Sources/ScreenshotNoteKit/Capture/MacContext.swift`, `ImageText.swift` | App, system and image text in the context (`mac` in `context.json`) |
+| `Sources/ScreenshotNoteKit/Capture/ClickRecorder.swift`, `Annotations/VideoClicks.swift` | Mouse clicks of a recording: positions, `mac.steps`, and the rings over the video with their switch |
 | `Sources/ScreenshotNoteKit/UI/ScreenshotPanel.swift`, `Capture/Hotkeys.swift` | Capture panels, shared modal dialog base and global shortcuts |
 | `Sources/ScreenshotNoteKit/Settings/SettingsController.swift`, `ShortcutSettings.swift` | Settings and shortcut editor |
 | `Sources/ScreenshotNoteKit/UI/InterfaceSupport.swift` | Error alerts, labels and the editing menu |

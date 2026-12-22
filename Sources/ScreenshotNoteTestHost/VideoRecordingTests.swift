@@ -191,6 +191,7 @@ import VideoToolbox
   assert(
     files.map(\.lastPathComponent) == [
       "S-1.mp4", "S-1.frames", "S-1.elements.json", "S-1.overlay.png", "S-1.video-annotations.json",
+      "S-1.clicks.json",
     ])
   try Data([1]).write(to: files[0])
   try fm.createDirectory(at: files[1], withIntermediateDirectories: true)

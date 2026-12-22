@@ -315,6 +315,8 @@ private func thinned(_ frames: [ElementFrame], interval: Int) -> [ElementFrame] 
 final class VideoElementRecording: @unchecked Sendable {
   /// Folder whose policy went into record.start; a recording delivered elsewhere gets no sidecar.
   let folderID: String
+  /// The recorded browser.
+  let pid: pid_t?
   private let bridge: BrowserBridge
   private let id: String
   private let sentAt: Double
@@ -342,6 +344,7 @@ final class VideoElementRecording: @unchecked Sendable {
     bounds: CGRect
   ) {
     self.folderID = folderID
+    self.pid = pid
     self.bridge = bridge
     self.id = id
     self.sentAt = sentAt

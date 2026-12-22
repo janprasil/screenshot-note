@@ -39,6 +39,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   var recordEntry: NSMenuItem?
   /// Browser window in front when the recording starts; the context is requested from it after stop.
   var recordingBrowser: [String: Any]?
+  /// App and system info of the recorded target (`MacContext`).
+  var recordingMac: [String: Any] = [:]
   /// Shortcuts action request for a video (folder, texts, save right away).
   var recordingRequest: CaptureRequest?
   /// The finished video waits for its context and delivery into the draft; no screenshot or new recording yet.

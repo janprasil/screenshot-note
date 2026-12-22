@@ -71,9 +71,11 @@ func contextRedactionCovers(_ bundle: URL, policy: ContextPolicy) -> Bool {
   let wanted = { (names: [String]) in Set(names.map { $0.lowercased() }) }
   if policy.redactHeaders.isEmpty && policy.redactQueryParams.isEmpty { return true }
   guard let data = try? boundedData(bundle, max: CloudAttachment.limit),
-    let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-    let used = object["policy"] as? [String: Any]
+    let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
   else { return false }
+  // Without a browser bundle there are no headers or parameters to hide.
+  if isMacOnlyContext(object) { return true }
+  guard let used = object["policy"] as? [String: Any] else { return false }
   let headers = wanted(used["redactHeaders"] as? [String] ?? [])
   let params = wanted(used["redactQueryParams"] as? [String] ?? [])
   return wanted(policy.redactHeaders).isSubset(of: headers) && wanted(policy.redactQueryParams).isSubset(of: params)
@@ -104,8 +106,8 @@ func cloudElementsAllowed(folder: UUID?) -> Bool {
 func cloudAttachmentAllowed(_ directory: URL, index: Int, folder: UUID?) -> Bool {
   guard let folder else { return true }
   let policy = CloudContextPolicies.policy(folder)
-  return policy.enabled
-    && contextRedactionCovers(directory.appendingPathComponent("\(index).context.json"), policy: policy)
+  let context = directory.appendingPathComponent("\(index).context.json")
+  return policy.enabled && contextRedactionCovers(context, policy: policy) && macContextAllowed(context, policy: policy)
 }
 /// Cloud attachment of an item: context (`.context.json`, `.har`), video (`.mp4`), its element positions (`.elements.json`),
 /// annotation layer (`.overlay.png`, `.video-annotations.json`) or key frame (`.frame-N.png`), file `<index>.<extension>` in the job folder.
@@ -235,6 +237,7 @@ extension CloudLibrary {
       filesStay ? .onDisk : draft.topic?.folder.isEmpty == false ? .keep : .nowhere
     var pendingVideos: [Int] = []
     let changedLayers = try changedVideoLayers(draft, root: root, count: base?.count ?? 0)
+    let textDeadline = DispatchTime.now() + ImageText.saveWait
     for (index, filename) in draft.images.enumerated() {
       guard URL(fileURLWithPath: filename).lastPathComponent == filename, !filename.contains("/") else {
         throw CloudFailure.invalid
@@ -279,7 +282,17 @@ extension CloudLibrary {
         for (kind, source) in zip(["context", "har"], sides) where fm.fileExists(atPath: source.path) {
           let staged = staging.appendingPathComponent("\(index + 1)." + (kind == "har" ? "har" : "context.json"))
           // An attachment over the cloud limit is skipped; the screenshot is saved without it.
-          guard let raw = try? boundedData(source, max: CloudAttachment.limit) else { continue }
+          guard var raw = try? boundedData(source, max: CloudAttachment.limit) else { continue }
+          if kind == "context", let policy {
+            // `data` is this image re-encoded with the same pixels; the text is looked up by the bytes of the draft.
+            let image = root.appendingPathComponent(filename)
+            let video = fm.fileExists(atPath: videoSidecars(image)[0].path)
+            guard
+              let context = outgoingContext(
+                raw, image: video ? nil : try Data(contentsOf: image), policy: policy, deadline: textDeadline)
+            else { continue }
+            raw = context
+          }
           try raw.write(to: staged, options: .atomic)
           // A crop from the editor shifts the capture like the local export, otherwise the map would not fit after download.
           if kind == "context" {

@@ -207,8 +207,13 @@ extension CloudLibrary {
     try fm.createDirectory(at: work, withIntermediateDirectories: true)
     defer { try? fm.removeItem(at: work) }
     // The page context went through the policy of its cloud folder when the job was made; the export adds no other limit.
+    // The text of the images is read again, so its switch still applies.
+    var policy = ContextPolicy()
+    if let folder = job.manifest.folder_id {
+      policy.includeImageText = CloudContextPolicies.policy(folder).includeImageText
+    }
     let topic = Topic(
-      id: "", name: "", detail: "", folder: "", combined: false, combinedFile: "", contextPolicy: ContextPolicy())
+      id: "", name: "", detail: "", folder: "", combined: false, combinedFile: "", contextPolicy: policy)
     var draft = Draft(
       images: [], comment: job.manifest.comment, title: job.manifest.title, topic: topic, imageNotes: [:])
     var complete = true

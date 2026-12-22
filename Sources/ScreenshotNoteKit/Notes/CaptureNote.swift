@@ -177,14 +177,29 @@ func finish(_ draft: Draft, root: URL, dest: URL, combinedFile: String? = nil, p
   }
   do {
     // Browser context goes only to local folders; for cloud folders it is dropped (the upload comes later).
-    let keepContext = draft.topic?.effectiveContextPolicy != nil
+    let policy = draft.topic?.effectiveContextPolicy
+    let keepContext = policy != nil
+    let textDeadline = DispatchTime.now() + ImageText.saveWait
     func copyContext(_ image: String, as filename: String) throws {
-      guard keepContext, draft.contexts?[image] != nil else { return }
-      for (source, target) in zip(
-        contextSidecars(root.appendingPathComponent(image)), assetContextFiles(assets, filename))
-      where fm.fileExists(atPath: source.path) && !fm.fileExists(atPath: target.path) {
-        try fm.copyItem(at: source, to: target)
-        copied.append(target)
+      guard let policy, draft.contexts?[image] != nil else { return }
+      let sources = contextSidecars(root.appendingPathComponent(image))
+      let targets = assetContextFiles(assets, filename)
+      if fm.fileExists(atPath: sources[0].path), !fm.fileExists(atPath: targets[0].path) {
+        // The text is read from the exported image; a video has none.
+        let video = fm.fileExists(atPath: videoSidecars(root.appendingPathComponent(image))[0].path)
+        let exported = video ? nil : try Data(contentsOf: assets.appendingPathComponent(filename))
+        if let context = outgoingContext(
+          try Data(contentsOf: sources[0]), image: exported, policy: policy, deadline: textDeadline)
+        {
+          guard fm.createFile(atPath: targets[0].path, contents: context, attributes: [.posixPermissions: 0o600]) else {
+            throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: targets[0].path])
+          }
+          copied.append(targets[0])
+        }
+      }
+      if fm.fileExists(atPath: sources[1].path), !fm.fileExists(atPath: targets[1].path) {
+        try fm.copyItem(at: sources[1], to: targets[1])
+        copied.append(targets[1])
       }
       adjustContextCapture(
         assetContextFiles(assets, filename)[0], annotations: annotationSidecar(root.appendingPathComponent(image)))
@@ -204,7 +219,6 @@ func finish(_ draft: Draft, root: URL, dest: URL, combinedFile: String? = nil, p
     // The annotation layer without the page data the policy keeps back.
     func outgoingLayer(_ image: String) throws -> VideoLayerFiles? {
       let poster = root.appendingPathComponent(image)
-      let policy = draft.topic?.effectiveContextPolicy
       return try VideoLayerFiles.read(poster: poster)?.outgoing(
         poster, policy: policy, track: outgoingElements(videoElementsSidecar(poster), policy: policy) != nil)
     }
@@ -220,7 +234,7 @@ func finish(_ draft: Draft, root: URL, dest: URL, combinedFile: String? = nil, p
       let target = assetElementsFile(assets, filename)
       guard !fm.fileExists(atPath: target.path),
         let side = outgoingElements(
-          videoElementsSidecar(root.appendingPathComponent(image)), policy: draft.topic?.effectiveContextPolicy)
+          videoElementsSidecar(root.appendingPathComponent(image)), policy: policy)
       else { return }
       // Readable only by the owner from the start, like the sidecar next to the recording.
       guard fm.createFile(atPath: target.path, contents: side, attributes: [.posixPermissions: 0o600]) else {

@@ -272,9 +272,9 @@ private func picture(_ width: Int, _ height: Int) -> CGImage {
         == ClickTarget(role: "button", name: "Save")
       && native(
         Node("AXRadioButton", ["AXSubrole": "AXTabButton", "AXTitle": "", "AXDescription": "First"], in: frame))
-        == ClickTarget(role: "tab", name: "First")
+        == ClickTarget(role: "tab")
       && native(Node("AXMenuItem", ["AXTitle": "Copy"], in: Node("AXMenu", in: app)))
-        == ClickTarget(role: "menuitem", name: "Copy"),
+        == ClickTarget(role: "menuitem"),
     "native roles and names")
   // Only controls have a name: a title of a window or a text on it is content.
   for (node, role) in [

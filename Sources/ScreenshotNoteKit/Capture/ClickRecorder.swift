@@ -282,7 +282,9 @@ func accessibilityTarget<Node>(
       ?? clippedText(String(role.dropFirst(role.hasPrefix("AX") ? 2 : 0)).lowercased(), 40)
     if first == nil { first = ClickTarget(role: word) }
     if control == nil, controls.contains(word) {
-      let names = namedControls.contains(word) ? [kAXTitleAttribute, kAXDescriptionAttribute] : []
+      // A tab has the title of its page or document, a menu can have the selected text or recent files.
+      let named = namedControls.contains(word) && !["tab", "menuitem"].contains(word)
+      let names = named ? [kAXTitleAttribute, kAXDescriptionAttribute] : []
       let name = names.compactMap {
         (try? read(current, $0) as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
       }.first { !$0.isEmpty }

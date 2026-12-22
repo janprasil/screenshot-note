@@ -136,7 +136,70 @@ func annotationModelTests(drawing: DrawingView, data: Data, root: URL) throws ->
   assert(fm.fileExists(atPath: annotationSidecar(b).path))
   removeAnnotatedImage(b)
   assert(!fm.fileExists(atPath: annotationSidecar(b).path))
+  try filledShapeTests(drawing: drawing)
   return rectangle
+}
+
+/// A filled shape covers what is under it in the saved image, can be grabbed anywhere inside and stays filled when reopened.
+private func filledShapeTests(drawing: DrawingView) throws {
+  let (marks, tool) = (drawing.marks, drawing.tool)
+  let center = NSPoint(x: 150, y: 125)
+  func centerColor() -> NSColor {
+    let bitmap = NSBitmapImageRep(data: drawing.png()!)!
+    let scale = CGFloat(bitmap.pixelsWide) / drawing.viewport.width
+    return bitmap.colorAt(x: Int(center.x * scale), y: bitmap.pixelsHigh - Int(center.y * scale))!
+      .usingColorSpace(.sRGB)!
+  }
+  for shape in [Tool.rectangle, .ellipse] {
+    drawing.marks = [
+      Mark(
+        tool: shape, points: [NSPoint(x: 50, y: 50), NSPoint(x: 250, y: 200)], color: NSColor(hex: "#000000")!,
+        width: 4, text: "", bold: false, italic: false, underline: false, fontSize: 28)
+    ]
+    let under = centerColor()
+    assert(under.redComponent + under.greenComponent + under.blueComponent > 0.5)
+    assert(drawing.hit(center) == nil)
+    drawing.choose(0)
+    let editor = AnnotationEditor()
+    editor.canvas = drawing
+    editor.width = AnnotationToolButton()
+    editor.size = AnnotationToolButton()
+    editor.styleButtons = (0..<3).map { _ in AnnotationToolButton() }
+    let fill = AnnotationToolButton()
+    editor.fill = fill
+    editor.sync()
+    assert(!fill.isHidden && fill.state == .off)
+    editor.toggleFill()
+    assert(drawing.marks[0].filled && fill.state == .on && drawing.hit(center) == 0)
+    assert(drawing.hit(NSPoint(x: 280, y: 125)) == nil)
+    let covered = centerColor()
+    assert(covered.redComponent + covered.greenComponent + covered.blueComponent < 0.02)
+    let saved = try JSONEncoder().encode(drawing.marks[0])
+    let reopened = try JSONDecoder().decode(Mark.self, from: saved)
+    assert(reopened.filled)
+    var old = try JSONSerialization.jsonObject(with: saved) as! [String: Any]
+    old["filled"] = nil
+    let legacy = try JSONDecoder().decode(Mark.self, from: JSONSerialization.data(withJSONObject: old))
+    assert(!legacy.filled)
+    // Text has no fill and does not switch it off for the next shape.
+    var text = drawing.marks[0]
+    text.tool = .text
+    text.filled = false
+    drawing.marks.append(text)
+    drawing.choose(1)
+    editor.sync()
+    assert(fill.isHidden && drawing.filled)
+    drawing.updateSelected()
+    assert(!drawing.marks[1].filled)
+    drawing.undoChange()
+    drawing.undoChange()
+    assert(!drawing.marks[0].filled)
+    drawing.filled = false
+  }
+  drawing.marks = marks
+  drawing.tool = tool
+  drawing.choose(nil)
+  print("PASS: filled rectangle and ellipse cover the image, are grabbed inside, persist and undo")
 }
 
 func annotationWindowSizeTests() {

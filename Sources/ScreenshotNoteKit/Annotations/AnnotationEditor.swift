@@ -113,6 +113,7 @@ final class AnnotationEditor: ModalDialog {
   let saveProgress = NSProgressIndicator()
   let colors = ModalColorWell()
   var width: NSButton!
+  var fill: NSButton?
   var size: NSButton!
   var textControls: [NSView] = []
   var styleButtons: [NSButton] = []
@@ -231,6 +232,11 @@ final class AnnotationEditor: ModalDialog {
     width = icon(
       "lineweight", L("annotations.lineWidth"), #selector(widthMenu),
       NSRect(x: 460 + shift, y: h - 48, width: 36, height: 34))
+    // In the place of the text styles, which a shape does not have.
+    fill = icon(
+      "drop.fill", L("annotations.fill"), #selector(toggleFill),
+      NSRect(x: 504 + shift, y: h - 48, width: 36, height: 34))
+    fill?.setButtonType(.toggle)
     size = icon(
       "textformat.size", L("annotations.textSize"), #selector(sizeMenu),
       NSRect(x: 460 + shift, y: h - 48, width: 36, height: 34))
@@ -334,6 +340,7 @@ final class AnnotationEditor: ModalDialog {
     toolDivider?.frame.origin.x = end
     colors.frame.origin.x = end + 16
     width?.frame.origin.x = end + 70
+    fill?.frame.origin.x = end + 114
     size?.frame.origin.x = end + 70
     for (i, b) in styleButtons.enumerated() { b.frame.origin.x = end + 114 + CGFloat(i) * 44 }
   }
@@ -466,6 +473,9 @@ final class AnnotationEditor: ModalDialog {
     colors.isHidden = ![Tool.pen, .arrow, .ellipse, .rectangle, .text, .element].contains(where: { $0 == context })
     width.isHidden = ![Tool.pen, .arrow, .ellipse, .rectangle].contains(where: { $0 == context })
     for control in textControls { control.isHidden = !text }
+    fill?.isHidden = context != .ellipse && context != .rectangle
+    fill?.state = canvas.filled ? .on : .off
+    fill?.needsDisplay = true
     colors.color = canvas.color
     width.toolTip = LF("annotations.lineWidthPx", Int(canvas.thickness))
     size.toolTip = LF("annotations.textSizePt", Int(canvas.fontSize))
@@ -496,6 +506,11 @@ final class AnnotationEditor: ModalDialog {
       sync()
     }
     window?.makeKeyAndOrderFront(nil)
+  }
+  @objc func toggleFill() {
+    canvas.filled.toggle()
+    canvas.updateSelected()
+    sync()
   }
   @objc func sizeMenu() {
     if let value = AnnotationValuePicker().run(

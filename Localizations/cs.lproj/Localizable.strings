@@ -18,6 +18,7 @@
 "annotations.editVideo" = "Upravit video";
 "annotations.element" = "Element";
 "annotations.ellipse" = "Elipsa";
+"annotations.fill" = "Výplň";
 "annotations.lineWidth" = "Tloušťka čáry";
 "annotations.lineWidthPx" = "Tloušťka čáry · %ld px";
 "annotations.notSaveAnnotations" = "Anotace se nepodařilo uložit.";

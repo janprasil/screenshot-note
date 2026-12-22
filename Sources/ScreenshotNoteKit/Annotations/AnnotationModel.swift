@@ -19,9 +19,11 @@ struct Mark: Codable {
   /// Numbered comment on a shape (not Element, which has its description in `text`).
   var comment: String?
   var number: Int?
+  /// Rectangle and ellipse only: painted over the whole area in `color`.
+  var filled = false
   enum CodingKeys: String, CodingKey {
     case tool, points, rgba, width, text, bold, italic, underline, fontSize, rotation, textWidth, textHeight, element,
-      comment, number
+      comment, number, filled
   }
   init(
     tool: Tool, points: [NSPoint], color: NSColor, width: CGFloat, text: String, bold: Bool, italic: Bool,
@@ -59,6 +61,7 @@ struct Mark: Codable {
     element = try c.decodeIfPresent(ElementInfo.self, forKey: .element)
     comment = try c.decodeIfPresent(String.self, forKey: .comment)
     number = try c.decodeIfPresent(Int.self, forKey: .number)
+    filled = try c.decodeIfPresent(Bool.self, forKey: .filled) ?? false
   }
   func encode(to encoder: Encoder) throws {
     var c = encoder.container(keyedBy: CodingKeys.self)
@@ -78,7 +81,9 @@ struct Mark: Codable {
     try c.encodeIfPresent(element, forKey: .element)
     try c.encodeIfPresent(comment, forKey: .comment)
     try c.encodeIfPresent(number, forKey: .number)
+    if filled { try c.encode(filled, forKey: .filled) }
   }
+  var canFill: Bool { tool == .rectangle || tool == .ellipse }
   var font: NSFont {
     var f = NSFont.systemFont(ofSize: fontSize, weight: bold ? .bold : .regular)
     if italic { f = NSFontManager.shared.convert(f, toHaveTrait: .italicFontMask) }

@@ -501,6 +501,13 @@ import AppKit
   try check(
     elementMarkdownLines([element, shape(cover, filled: true)], crop: nil) == "- **[1] Element** `#covered`",
     "covered element line")
+  // A folder that stops allowing page data takes the selector out of a waiting caption, also without the name after it.
+  let waiting = folder.appendingPathComponent("waiting.png")
+  try JSONEncoder().encode(AnnotationDocument(base: base, marks: [element, shape(cover, filled: true)], crop: whole))
+    .write(to: annotationSidecar(waiting))
+  try check(
+    withoutPageData(captionWithElements("", image: waiting), captionPageData(waiting)) == "- **[1] Element**",
+    "selector of a covered element kept in a waiting caption")
   print("PASS: texts of page elements under a filled shape or outside the crop stay out of the context")
 }
 private func blankPNG(width: Int, height: Int) -> Data {

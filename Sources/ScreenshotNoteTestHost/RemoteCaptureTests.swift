@@ -577,6 +577,10 @@ func remoteCaptureTests() async throws {
   result = await shoot(series: third)
   try check(result.failure == .internalError, "staging over the byte budget: \(result)")
   // A screenshot that would exceed the limit is discarded after it is measured.
+  // Earlier series are deleted in the background; measured before that ends, the budget would free up again.
+  for _ in 0..<250 where await onMain({ done in done(service.pendingRemovals > 0) }) {
+    try? await Task.sleep(nanoseconds: 20_000_000)
+  }
   let budgetBefore = await onMain { done in done(service.stagedBytes) }
   service.stagingBudget = budgetBefore + 1
   result = await shoot(series: third)

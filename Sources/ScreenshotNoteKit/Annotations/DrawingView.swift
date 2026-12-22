@@ -39,6 +39,7 @@ final class DrawingView: NSView, NSTextViewDelegate {
   }
   var color: NSColor = .systemRed
   var thickness: CGFloat = 4
+  var filled = false
   var bold = false
   var italic = false
   var underline = false
@@ -190,9 +191,11 @@ final class DrawingView: NSView, NSTextViewDelegate {
     case .ellipse:
       let shape = NSBezierPath(ovalIn: mark.bounds)
       shape.lineWidth = mark.width
+      if mark.filled { shape.fill() }
       shape.stroke()
     case .rectangle:
       p.appendRect(mark.bounds)
+      if mark.filled { p.fill() }
       p.stroke()
     case .element: paintElement(mark)
     case .text:
@@ -250,12 +253,13 @@ final class DrawingView: NSView, NSTextViewDelegate {
         let rx = max(1, r.width / 2)
         let ry = max(1, r.height / 2)
         let value = pow((p.x - r.midX) / rx, 2) + pow((p.y - r.midY) / ry, 2)
+        if mark.filled, value <= 1 { return true }
         return abs(sqrt(value) - 1) <= max(tolerance, mark.width) / min(rx, ry)
       }
       if mark.tool == .element { return elementHit(mark, at: p, tolerance: tolerance) }
       if mark.tool == .rectangle {
         return r.insetBy(dx: -tolerance, dy: -tolerance).contains(p)
-          && !r.insetBy(dx: tolerance, dy: tolerance).contains(p)
+          && (mark.filled || !r.insetBy(dx: tolerance, dy: tolerance).contains(p))
       }
       let line = mark.tool == .arrow ? (0...24).map { mark.arrowPoint(CGFloat($0) / 24) } : mark.points
       for j in 1..<line.count {
@@ -276,6 +280,7 @@ final class DrawingView: NSView, NSTextViewDelegate {
       let m = marks[i]
       color = m.color
       thickness = m.width
+      if m.canFill { filled = m.filled }
       fontSize = m.fontSize
       bold = m.bold
       italic = m.italic
@@ -349,9 +354,11 @@ final class DrawingView: NSView, NSTextViewDelegate {
     }
     snapshot()
     choose(nil)
-    pending = Mark(
+    var mark = Mark(
       tool: tool, points: [p, p], color: color, width: thickness, text: "", bold: bold, italic: italic,
       underline: underline, fontSize: fontSize)
+    mark.filled = mark.canFill && filled
+    pending = mark
   }
   override func mouseDragged(with event: NSEvent) {
     if updateTransform(with: event) { return }
@@ -458,6 +465,7 @@ final class DrawingView: NSView, NSTextViewDelegate {
       snapshot()
       marks[i].color = color
       marks[i].width = thickness
+      if marks[i].canFill { marks[i].filled = filled }
       marks[i].fontSize = fontSize
       marks[i].bold = bold
       marks[i].italic = italic

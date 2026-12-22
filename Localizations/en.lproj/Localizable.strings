@@ -18,6 +18,7 @@
 "annotations.editVideo" = "Edit video";
 "annotations.element" = "Element";
 "annotations.ellipse" = "Ellipse";
+"annotations.fill" = "Fill";
 "annotations.lineWidth" = "Line width";
 "annotations.lineWidthPx" = "Line width · %ld px";
 "annotations.notSaveAnnotations" = "Could not save annotations.";

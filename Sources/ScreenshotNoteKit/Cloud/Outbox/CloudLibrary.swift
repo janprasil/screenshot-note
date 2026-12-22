@@ -29,6 +29,10 @@ struct CloudJob: Codable {
   var layerEdits: [Int: Bool]? = nil
   // The session was seen in the session index; only then does its absence there end the marker.
   var indexed: Bool? = nil
+  /// Selectors and names in the captions (`captionPageData`), taken out when the folder stops allowing them.
+  var pageData: [String]? = nil
+  /// Set before the captions are sent with `pageData`: the web may have them although no answer came.
+  var pageDataSent: Bool? = nil
 }
 struct RemoteSession: Decodable {
   struct Image: Decodable {

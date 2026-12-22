@@ -209,6 +209,7 @@ extension CloudLibrary {
     // The page context went through the policy of its cloud folder when the job was made; the export adds no other limit.
     // The switches of the Mac parts apply again; a folder with the context off, also one without a policy, has them off.
     var policy = ContextPolicy()
+    policy.includeBodies = true
     if let folder = job.manifest.folder_id {
       let current = CloudContextPolicies.policy(folder)
       policy.includeApp = current.enabled && current.includeApp

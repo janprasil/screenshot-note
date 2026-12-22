@@ -39,6 +39,23 @@ import AppKit
     assert((try? VideoAnnotations(data: data)) == nil, "accepted: \(item["name"]!)")
   }
   assert(invalid.count == 25)
+  // An element needs a key or a selector.
+  for (element, readable) in [
+    (["key": "e2"], true), (["selector": "#save"], true), (["name": "Save"], false), ([:], false),
+  ] {
+    let changed = patched(json(fixture), ["annotations", 0, "element"], element)
+    let data = try JSONSerialization.data(withJSONObject: changed)
+    assert(((try? VideoAnnotations(data: data)) != nil) == readable, "\(element)")
+  }
+  // The positions take an element whole or empty.
+  for (element, readable) in [
+    ([:], true), (["selector": "#save", "tag": "button"], true), (["selector": "#save"], false),
+    (["tag": "button"], false), (["name": "Save"], false),
+  ] {
+    let changed = patched(json(try videoQualityFixture("local-sidecar")), ["elements", "e2"], element)
+    let data = try JSONSerialization.data(withJSONObject: changed)
+    assert(((try? VideoElementSidecar(data: data)) != nil) == readable, "\(element)")
+  }
   // Visible intervals by the element track.
   let samples = try json(videoQualityFixture("samples"))["visible"] as! [String: [String: [[Int]]]]
   for (kind, expected) in samples {
@@ -146,7 +163,7 @@ import AppKit
     cleanedFile.annotations.map(\.kind) == [.rectangle, .arrow] && cleanedFile.annotations[0].comment == "Broken"
       && cleaned["overlay.png"] != overlay && cleaned["overlay.png"] != nil)
   assert(!String(decoding: cleaned["video-annotations.json"]!, as: UTF8.self).contains("#save"))
-  // A folder without page elements gets the same; one without element texts keeps the selector only.
+  // A folder without page elements keeps only the key into the positions; one without element texts the selector too.
   var noElements = ContextPolicy()
   noElements.includeElements = false
   var noText = ContextPolicy()
@@ -160,7 +177,8 @@ import AppKit
     let first = try VideoAnnotations(data: assets(folder)["video-annotations.json"]!).annotations[0]
     assert(
       name == "closed"
-        ? first.kind == .rectangle && first.element == nil : first.element == .init(key: "e2", selector: "#save"))
+        ? first.kind == .element && first.element == .init(key: "e2") && first.visible == local.visible("e2")
+        : first.element == .init(key: "e2", selector: "#save"))
   }
   print(
     "PASS: the annotation layer goes to assets/ with a Markdown link by the folder's context policy, comes back with a reopened session and loses page data with removed context"

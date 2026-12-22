@@ -182,11 +182,35 @@ func stripAreas(_ text: String) -> String {
   return text.replacingOccurrences(of: " ?<!-- sn:area [0-9.,]{1,60} -->", with: "", options: .regularExpression)
     .replacingOccurrences(of: " ?<!-- sn:track \(VideoElementLimits.key) -->", with: "", options: .regularExpression)
 }
+/// Selector and name of an Element line as they follow its number and markers, "" without both.
+private func elementPageData(_ info: ElementInfo, names: Bool) -> String {
+  // The selector must not look like an image link, otherwise reopening the session would take it as a screenshot.
+  var selector = flattened(info.selector, limit: 300)
+  if !imageLinks(selector).isEmpty {
+    selector = flattened(info.tag, limit: 40)
+    if !imageLinks(selector).isEmpty { selector = "" }
+  }
+  let label = names ? flattened(info.name.isEmpty ? info.text : info.name, limit: 80) : ""
+  return (selector.isEmpty ? "" : " " + codeSpan(selector))
+    + (label.isEmpty ? "" : " „" + escapedMarkdown(label) + "“")
+}
+/// What the caption of an image has about page elements; `withoutPageData` takes it out again.
+func captionPageData(_ image: URL) -> [String] {
+  annotationMarks(image).compactMap { $0.element.map { elementPageData($0, names: true) } }.filter { !$0.isEmpty }
+}
+/// A caption waiting in the outbox without the selectors and names of its Element lines; numbers, markers and comments stay.
+func withoutPageData(_ caption: String, _ pageData: [String]) -> String {
+  pageData.reduce(caption) {
+    $0.replacingOccurrences(
+      of: #"(?m)^(- \*\*\[\d+\] Element\*\*(?: <!-- sn:[^>]* -->)*)"# + NSRegularExpression.escapedPattern(for: $1)
+        + "(?=: |$)", with: "$1", options: .regularExpression)
+  }
+}
 /// Lines `- **[1] Element** `selector` „name“: description` and `- **[2] Rectangle**: comment` sorted by number; leaves out annotations outside the crop.
 /// With `areas` every line gets the annotation's hidden position (cloud); with `track` also the element key of a bound
-/// video annotation, only when its element sidecar goes out too.
+/// video annotation, only when its element sidecar goes out too. Without `names` the selector stays alone.
 func elementMarkdownLines(
-  _ marks: [Mark], crop: NSRect?, pageData: Bool = true, areas: Bool = false, track: Bool = false
+  _ marks: [Mark], crop: NSRect?, pageData: Bool = true, names: Bool = true, areas: Bool = false, track: Bool = false
 ) -> String {
   marks.compactMap { mark -> (Int, String)? in
     if let crop, mark.bounds.intersection(crop).isNull { return nil }
@@ -200,18 +224,10 @@ func elementMarkdownLines(
       )
     }
     guard mark.tool == .element, let info = mark.element else { return nil }
-    // The selector must not look like an image link, otherwise reopening the session would take it as a screenshot.
-    var selector = flattened(info.selector, limit: 300)
-    if !imageLinks(selector).isEmpty {
-      selector = flattened(info.tag, limit: 40)
-      if !imageLinks(selector).isEmpty { selector = "" }
-    }
-    let label = flattened(info.name.isEmpty ? info.text : info.name, limit: 80)
     let note = safeNote(mark.text)
     let area = areas && crop != nil ? areaMarker(mark, crop: crop!) : ""
     var line = "- **[\(info.number)] Element**" + area + (area.isEmpty || !track ? "" : trackMarker(mark))
-    if pageData, !selector.isEmpty { line += " " + codeSpan(selector) }
-    if pageData, !label.isEmpty { line += " „" + escapedMarkdown(label) + "“" }
+    if pageData { line += elementPageData(info, names: names) }
     if !note.isEmpty { line += ": " + note }
     return (info.number, line)
   }.sorted { $0.0 < $1.0 }.map { $0.1 }.joined(separator: "\n")
@@ -227,15 +243,17 @@ func annotationNotes(_ image: URL) -> String {
   annotationMarks(image).flatMap { [$0.comment ?? "", $0.text] }.filter { !$0.isEmpty }.joined(separator: "\n")
 }
 /// Image caption with the Element annotation lines from the working copy of the annotations.
-/// Without `pageData` it leaves out the selector and the page text.
+/// Without `pageData` it leaves out the selector and the page text, without `names` only the text.
 func captionWithElements(
-  _ note: String, image: URL, pageData: Bool = true, areas: Bool = false, track: Bool = false
+  _ note: String, image: URL, pageData: Bool = true, names: Bool = true, areas: Bool = false, track: Bool = false
 ) -> String {
   guard let data = try? Data(contentsOf: annotationSidecar(image)),
     let document = try? JSONDecoder().decode(ElementSidecar.self, from: data)
   else { return note }
   return [
-    note, elementMarkdownLines(document.marks, crop: document.crop, pageData: pageData, areas: areas, track: track),
+    note,
+    elementMarkdownLines(
+      document.marks, crop: document.crop, pageData: pageData, names: names, areas: areas, track: track),
   ].filter {
     !$0.isEmpty
   }.joined(separator: "\n\n")

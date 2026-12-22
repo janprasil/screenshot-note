@@ -171,7 +171,7 @@ func videoElementSidecarData(track: BridgeReply, recording: VideoElementRecordin
 }
 /// The sidecar in pixels of the cloud version (ADR 0009, contract 4), or nil when it does not fit the web's limits.
 /// Edges are scaled and rounded half up, at least 1 px inside the video; a frame where nothing changes any more is left
-/// out, except the first one of a segment. Over the limits it is thinned, when the web takes the longer interval.
+/// out by `withoutUnchanged`. Over the limits it is thinned, when the web takes the longer interval.
 /// Slow for a long recording, called off the main thread.
 func cloudElements(
   _ data: Data, from source: (width: Int, height: Int), to target: (width: Int, height: Int),
@@ -218,6 +218,26 @@ func cloudElements(
     result = withoutUnchanged(thinned(result, interval: interval))
   }
 }
+/// Positions of the elements `keys` alone, without anything about the page: every other element and all descriptions are
+/// left out. nil when none of them is ever visible.
+func elementPositions(_ data: Data, of keys: Set<String>) -> Data? {
+  guard !keys.isEmpty, let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+    let frames = (object["frames"] as? [[String: Any]])?.map(ElementFrame.init), !frames.contains(where: { $0 == nil })
+  else { return nil }
+  let result = withoutUnchanged(
+    frames.map { frame in
+      var frame = frame!
+      frame.set = frame.set.filter { keys.contains($0.key) }
+      frame.gone.formIntersection(keys)
+      return frame
+    })
+  let used = Set(result.flatMap(\.set.keys))
+  if used.isEmpty { return nil }
+  var sidecar = object.filter { ["format", "version", "video", "intervalMs", "segments"].contains($0.key) }
+  sidecar["elements"] = Dictionary(uniqueKeysWithValues: used.map { ($0, [String: String]()) })
+  sidecar["frames"] = result.map(\.json)
+  return try? JSONSerialization.data(withJSONObject: sidecar, options: [.sortedKeys, .withoutEscapingSlashes])
+}
 /// Start and length after scaling the edges, rounded half up: at least 1 px and inside the video.
 func scaledEdges(_ start: Int, _ length: Int, _ from: Int, _ to: Int) -> [Int] {
   func scaled(_ value: Int) -> Int { (value * to * 2 + from) / (from * 2) }
@@ -246,11 +266,13 @@ private struct ElementFrame {
     return json
   }
 }
-/// Changes that change nothing are left out, and a frame without any too, except the first one of a segment.
+/// Changes that change nothing are left out. So is a frame without any, except the first one of a segment and the one
+/// right before a change: the element moves only from there on (ADR 0007, point 5).
 private func withoutUnchanged(_ frames: [ElementFrame]) -> [ElementFrame] {
   var state: [String: [Int]] = [:]
   var segment: Int?
-  return frames.compactMap { frame in
+  var unchanged: ElementFrame?
+  return frames.flatMap { frame -> [ElementFrame] in
     var frame = frame
     let first = frame.segment != segment
     if first { state = [:] }
@@ -259,7 +281,9 @@ private func withoutUnchanged(_ frames: [ElementFrame]) -> [ElementFrame] {
     frame.gone = frame.gone.filter { state[$0] != nil }
     for key in frame.gone { state[key] = nil }
     state.merge(frame.set) { $1 }
-    return first || !frame.set.isEmpty || !frame.gone.isEmpty ? frame : nil
+    let before = first ? nil : unchanged
+    unchanged = first || !frame.set.isEmpty || !frame.gone.isEmpty ? nil : frame
+    return unchanged == nil ? [before, frame].compactMap { $0 } : []
   }
 }
 /// Leaves out a frame when the one before it stayed and the next one of the segment follows within `interval`; its changes

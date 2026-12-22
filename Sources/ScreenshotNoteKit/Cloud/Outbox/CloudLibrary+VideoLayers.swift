@@ -41,7 +41,7 @@ extension CloudLibrary {
     for position in positions {
       let poster = root.appendingPathComponent(draft.images[position])
       let target = jobVideo(staging, position + 1)
-      let elements = outgoingElements(videoElementsSidecar(poster), policy: policy)
+      let elements = outgoingElements(poster, policy: policy)
       let layer = try VideoLayerFiles.read(poster: poster)?.outgoing(poster, policy: policy, track: elements != nil)
       try copyVideo(poster, elements: elements, layer: layer ?? VideoLayerFiles(), to: target, upload: true)
       let origin = URL(fileURLWithPath: draft.imageOrigins[draft.images[position]]!)
@@ -95,7 +95,7 @@ func saveVideoLayers(_ positions: [Int], of draft: Draft, root: URL, sessionID: 
     let poster = root.appendingPathComponent(draft.images[position])
     guard let origin = draft.imageOrigins[draft.images[position]].map({ URL(fileURLWithPath: $0) }) else { continue }
     let targets = assetVideoFiles(origin.deletingLastPathComponent(), origin.lastPathComponent)
-    let elements = outgoingElements(videoElementsSidecar(poster), policy: policy)
+    let elements = outgoingElements(poster, policy: policy)
     let layer = try VideoLayerFiles.read(poster: poster)?.outgoing(poster, policy: policy, track: elements != nil)
     let frames = targets[1].deletingLastPathComponent().appendingPathComponent(
       ".\(UUID().uuidString).frames", isDirectory: true)

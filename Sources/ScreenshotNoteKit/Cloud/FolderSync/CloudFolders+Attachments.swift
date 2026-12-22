@@ -136,10 +136,18 @@ extension CloudFolders {
         let name = found.images[position]
         let targets = assetVideoFiles(assets, name)
         let keys = targets.map { "assets/" + $0.lastPathComponent }
+        // Element positions and the layer by the current folder policy, like the upload.
+        let poster = jobVideo(directory, image.index)
+        let outgoing = directory.appendingPathComponent("placing/\(image.index).png")
+        defer { try? fm.removeItem(at: outgoing.deletingLastPathComponent()) }
+        let pageData = cloudElementsAllowed(folder: job.manifest.folder_id)
+        let names = cloudElementsAllowed(folder: job.manifest.folder_id, texts: true)
+        try await Task.detached {
+          try writeOutgoingSides(poster, pageData: pageData, names: names, to: outgoing)
+        }.value
         guard
           try await placeOriginal(
-            videoSidecars(jobVideo(directory, image.index)), at: targets,
-            layer: (videoLayer(jobVideo(directory, image.index)), assetVideoLayer(assets, name)),
+            poster, Array(videoSidecars(poster).prefix(2) + videoSidecars(outgoing).dropFirst(2)), at: targets,
             downloaded: found.files[keys[0]],
             staging: assets.appendingPathComponent(".\(directory.lastPathComponent)-\(image.index)", isDirectory: true))
         else {
@@ -169,20 +177,55 @@ extension CloudFolders {
   /// `downloaded`: hash of the MP4 sync wrote there. False = another file has the name; it stays.
   /// `staging` is named after the job, so what a crash left there is ours.
   @MainActor private func placeOriginal(
-    _ sources: [URL], at targets: [URL], layer: (source: VideoLayerURLs, target: VideoLayerURLs), downloaded: String?,
-    staging: URL
+    _ poster: URL, _ sources: [URL], at targets: [URL], downloaded: String?, staging: URL
   ) async throws -> Bool {
     if fm.fileExists(atPath: staging.path) { try fm.removeItem(at: staging) }
     // On another volume the copy of a long recording takes minutes.
     let same = await Task.detached { fm.contentsEqual(atPath: sources[0].path, andPath: targets[0].path) }.value
     if same {
-      // Its annotation layer may be missing there; another one stays.
-      let waiting = zip(layer.source.all, layer.target.all).filter {
-        fm.fileExists(atPath: $0.path) && !fm.contentsEqual(atPath: $0.path, andPath: $1.path)
-      }
-      guard !waiting.contains(where: { fm.fileExists(atPath: $1.path) }) else { return false }
-      for (source, target) in waiting { try fm.copyItem(at: source, to: target) }
-      return true
+      // Its annotation layer may be missing there. Positions and a layer placed under another folder policy are
+      // replaced by the current ones; other files stay.
+      defer { try? fm.removeItem(at: staging) }
+      return try await Task.detached {
+        var changed: [(source: URL, target: URL)] = []
+        var versions: [[URL]] = []
+        for n in 2..<targets.count where !fm.contentsEqual(atPath: sources[n].path, andPath: targets[n].path) {
+          let isLayer = n > 2
+          let expected = fm.fileExists(atPath: sources[n].path)
+          guard fm.fileExists(atPath: targets[n].path) else {
+            if isLayer, expected { changed.append((sources[n], targets[n])) }
+            continue
+          }
+          if versions.isEmpty {
+            versions = try pageDataVersions.enumerated().map { index, version in
+              let copy = staging.appendingPathComponent("\(index)/1.png")
+              try writeOutgoingSides(poster, pageData: version.0, names: version.1, to: copy)
+              return videoSidecars(copy)
+            }
+          }
+          if versions.contains(where: { fm.contentsEqual(atPath: $0[n].path, andPath: targets[n].path) }) {
+            changed.append((sources[n], targets[n]))
+          } else if isLayer, expected {
+            return false
+          }
+        }
+        for (source, target) in changed {
+          guard fm.fileExists(atPath: source.path) else {
+            try fm.removeItem(at: target)
+            continue
+          }
+          // Swapped in one step: an interruption leaves the old file, which the next pass replaces.
+          let copy = staging.appendingPathComponent(target.lastPathComponent)
+          try fm.createDirectory(at: staging, withIntermediateDirectories: true)
+          try fm.copyItem(at: source, to: copy)
+          if fm.fileExists(atPath: target.path) {
+            _ = try fm.replaceItemAt(target, withItemAt: copy)
+          } else {
+            try fm.moveItem(at: copy, to: target)
+          }
+        }
+        return true
+      }.value
     }
     func free() -> Bool {
       !fm.fileExists(atPath: targets[0].path) || (downloaded != nil && fileHash(targets[0]) == downloaded)

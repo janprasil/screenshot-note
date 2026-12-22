@@ -305,3 +305,8 @@ PASS: a context without a browser shows the app in Markdown, survives reopening 
 PASS: uploaded Mac context follows the folder switches, custom redaction and stored policies
 PASS: Mac parts switched off after queueing are left out, the browser part and the HAR still go
 PASS: a parked upload saved locally keeps the text of its images, within the folder switches
+PASS: annotations of a video saved to a cloud folder without page context follow their elements by key only
+PASS: page context or element texts turned off after saving reduce the positions, annotations, page context, captions and the copy in the synced folder; whole ones never leave or stay on the web, files of another Mac and changed ones stay
+PASS: a web that refuses the reduced positions or annotations gets them in the picture, also after an error in between; whole ones are not touched
+PASS: reduced positions move exactly like the whole ones, before and after the rescale to the cloud version
+PASS: a local folder without page elements keeps bound annotations moving in the player, the export and the editor, without page data; one without element texts keeps the selector; removed context makes them static

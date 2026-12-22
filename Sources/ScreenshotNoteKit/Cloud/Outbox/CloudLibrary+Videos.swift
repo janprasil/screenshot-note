@@ -18,6 +18,24 @@ extension CloudJob {
 /// Poster path (without a file) of a video's local files in a job.
 func jobVideo(_ directory: URL, _ index: Int) -> URL { directory.appendingPathComponent("local/\(index).png") }
 
+/// What the folder policies can leave of page data in the files of a video, as `pageData` and `names`.
+let pageDataVersions = [(true, true), (true, false), (false, false)]
+/// Element positions and the annotation layer of a job's video by a folder policy, written next to `target`.
+func writeOutgoingSides(_ poster: URL, pageData: Bool, names: Bool, to target: URL) throws {
+  try fm.createDirectory(
+    at: target.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+  let elements = outgoingElements(poster, pageData: pageData, names: names)
+  if let elements,
+    !fm.createFile(
+      atPath: videoElementsSidecar(target).path, contents: elements, attributes: [.posixPermissions: 0o600])
+  {
+    throw CocoaError(.fileWriteUnknown)
+  }
+  try VideoLayerFiles.read(poster: poster)?.outgoing(
+    poster, pageData: pageData, names: names, track: elements != nil
+  ).write(to: videoLayer(target))
+}
+
 extension CloudLibrary {
   /// Copies the original with key frames, the outgoing element positions and the annotation layer (nil = as it is next
   /// to `poster`); on APFS a clone without extra space. `upload`: also what only the upload needs, the cloud version and

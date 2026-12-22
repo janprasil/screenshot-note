@@ -201,14 +201,17 @@ func finish(
             throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: targets[0].path])
           }
           copied.append(targets[0])
+          // Captured for another folder it is trimmed by this one's policy, like the upload.
+          if !restrictContextFile(targets[0], har: false, policy: policy) { try fm.removeItem(at: targets[0]) }
         }
       }
       if fm.fileExists(atPath: sources[1].path), !fm.fileExists(atPath: targets[1].path) {
         try fm.copyItem(at: sources[1], to: targets[1])
         copied.append(targets[1])
+        if !restrictContextFile(targets[1], har: true, policy: policy) { try fm.removeItem(at: targets[1]) }
       }
       adjustContextCapture(
-        assetContextFiles(assets, filename)[0], annotations: annotationSidecar(root.appendingPathComponent(image)))
+        targets[0], annotations: annotationSidecar(root.appendingPathComponent(image)))
     }
     // Video always goes (it is not browser context): `<name>.mp4` and `<name>.frames/` next to the poster.
     func copyVideo(_ image: String, as filename: String) throws {
@@ -223,14 +226,17 @@ func finish(
       try copyVideoFrames(sources[1], to: targets[1])
     }
     // The annotation layer without the page data the policy keeps back.
-    func outgoingLayer(_ image: String) throws -> VideoLayerFiles? {
+    func outgoingLayer(_ image: String, track: Bool) throws -> VideoLayerFiles? {
       let poster = root.appendingPathComponent(image)
       return try VideoLayerFiles.read(poster: poster)?.outgoing(
-        poster, policy: policy, track: outgoingElements(videoElementsSidecar(poster), policy: policy) != nil)
+        poster, policy: draft.topic?.effectiveContextPolicy, track: track)
     }
     func copyLayer(_ image: String, as filename: String) throws {
       let targets = assetVideoLayer(assets, filename)
-      guard !targets.all.contains(where: { fm.fileExists(atPath: $0.path) }), let layer = try outgoingLayer(image)
+      // The element positions were copied before it.
+      let track = fm.fileExists(atPath: assetElementsFile(assets, filename).path)
+      guard !targets.all.contains(where: { fm.fileExists(atPath: $0.path) }),
+        let layer = try outgoingLayer(image, track: track)
       else { return }
       copied += targets.all
       try layer.write(to: targets)
@@ -240,7 +246,7 @@ func finish(
       let target = assetElementsFile(assets, filename)
       guard !fm.fileExists(atPath: target.path),
         let side = outgoingElements(
-          videoElementsSidecar(root.appendingPathComponent(image)), policy: policy)
+          root.appendingPathComponent(image), policy: policy)
       else { return }
       // Readable only by the owner from the start, like the sidecar next to the recording.
       guard fm.createFile(atPath: target.path, contents: side, attributes: [.posixPermissions: 0o600]) else {
@@ -262,7 +268,10 @@ func finish(
         try copyVideo(image, as: originalName)
         try copyElements(image, as: originalName)
         if draft.removedContexts?.contains(originalName) == true {
-          cleanedLayers[originalName] = try outgoingLayer(image)
+          cleanedLayers[originalName] = try outgoingLayer(
+            image,
+            track: hasOutgoingElements(
+              root.appendingPathComponent(image), policy: draft.topic?.effectiveContextPolicy))
         }
         imageNames.append(originalName)
         continue
@@ -284,7 +293,8 @@ func finish(
     let captions = draft.images.map {
       captionWithElements(
         draft.imageNotes?[$0] ?? "", image: root.appendingPathComponent($0),
-        pageData: keepContext && draft.contexts?[$0] != nil)
+        pageData: draft.topic?.effectiveContextPolicy?.includeElements == true && draft.contexts?[$0] != nil,
+        names: draft.topic?.effectiveContextPolicy?.includeElementText == true)
     }
     let rendered = screenshotsWithContext(
       imageNames, captions, assets: assets, without: Set(removedContext.keys), imageTemplate: draft.topic?.imageTemplate

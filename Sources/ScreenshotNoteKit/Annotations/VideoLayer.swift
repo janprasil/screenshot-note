@@ -39,7 +39,8 @@ struct VideoAnnotations: Codable, Equatable {
   }
   struct Element: Codable, Equatable {
     var key: String?
-    var selector: String
+    /// Missing where the folder takes no page elements; the key is then what binds the annotation.
+    var selector: String?
     var name: String?
   }
   struct Item: Codable, Equatable {
@@ -53,6 +54,13 @@ struct VideoAnnotations: Codable, Equatable {
     /// Half-open intervals of video time in ms.
     var visible: [[Int]]
     var element: Element?
+    /// An element that neither a key nor a selector identifies is a plain rectangle.
+    mutating func dropUnknownElement() {
+      guard let element, element.key == nil, element.selector == nil else { return }
+      kind = .rectangle
+      color = nil
+      self.element = nil
+    }
   }
   static let bytes = 2 << 20, items = 500, textBytes = 100_000, numbers = 1...9999
   /// Most intervals of one annotation.
@@ -92,11 +100,12 @@ struct VideoAnnotations: Codable, Equatable {
         && numbers.allSatisfy(Self.numbers.contains), "count or numbers")
     for item in annotations {
       try require((item.kind == .element) == (item.element != nil), "element")
+      try require(item.element.map { $0.key != nil || $0.selector != nil } != false, "element without key and selector")
       try require(
         item.color == nil || (item.kind == .element && item.color.flatMap(NSColor.init(hex:)) != nil), "color")
       try require(
         [item.text, item.comment].allSatisfy { ($0?.utf8.count ?? 0) <= Self.textBytes }
-          && (item.element?.selector.utf16.count ?? 0) <= VideoElementLimits.selector
+          && (item.element?.selector?.utf16.count ?? 0) <= VideoElementLimits.selector
           && (item.element?.name?.utf16.count ?? 0) <= VideoElementLimits.text
           && item.element?.key.map(VideoElementLimits.isKey) != false, "text")
       let r = item.rect
@@ -170,11 +179,13 @@ extension DrawingView {
         item.color = mark.color.hex
         let name = clip(info.name.isEmpty ? info.text : info.name, VideoElementLimits.text)
         item.element = .init(
-          selector: clip(info.selector, VideoElementLimits.selector), name: name.isEmpty ? nil : name)
+          selector: info.selector.isEmpty ? nil : clip(info.selector, VideoElementLimits.selector),
+          name: name.isEmpty ? nil : name)
         if isBound(mark), let key = info.key, let videoElements {
           item.element?.key = key
           item.visible = videoElements.visible(key)
         }
+        item.dropUnknownElement()
       default: break
       }
       return item
@@ -220,7 +231,7 @@ struct VideoLayerFiles: Equatable {
       poster, pageData: true, names: true, track: fm.fileExists(atPath: videoElementsSidecar(poster).path))
   }
   /// The layer without what may not go along. Without the element track its annotations are drawn into the picture for
-  /// the whole video; without page data they are plain rectangles, `names` = element names and texts.
+  /// the whole video; without page data they keep only the key into the track, `names` = element names and texts.
   func outgoing(_ poster: URL, pageData: Bool, names: Bool, track: Bool) throws -> VideoLayerFiles {
     guard let annotations, annotations.annotations.contains(where: { $0.element != nil }) else { return self }
     var result = self
@@ -237,16 +248,13 @@ struct VideoLayerFiles: Equatable {
     result.annotations?.annotations = annotations.annotations.map { item in
       guard item.element != nil else { return item }
       var item = item
-      if !names { item.element?.name = nil }
+      if !names || !pageData { item.element?.name = nil }
+      if !pageData { item.element?.selector = nil }
       if !track {
         item.element?.key = nil
         item.visible = [[0, annotations.video.durationMs]]
       }
-      if !pageData {
-        item.kind = .rectangle
-        item.color = nil
-        item.element = nil
-      }
+      item.dropUnknownElement()
       return item
     }
     return result
@@ -363,7 +371,7 @@ extension VideoBoundMarks {
           underline: false, fontSize: 28)
       if let color = item.color.flatMap(NSColor.init(hex:)) { mark.color = color }
       mark.element = ElementInfo(
-        number: item.number ?? 0, selector: element.selector, tag: "", name: "", text: "", key: key)
+        number: item.number ?? 0, selector: element.selector ?? "", tag: "", name: "", text: "", key: key)
       let y = CGFloat(file.video.height - item.rect[1])
       mark.points = [
         NSPoint(x: CGFloat(item.rect[0]), y: y - CGFloat(item.rect[3])),

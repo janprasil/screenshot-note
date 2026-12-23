@@ -49,7 +49,9 @@ def wait(condition, message, seconds=20):
 
 # An unknown folder is refused before anything is captured; starts the app when it is not running.
 unknown = ["--capture", "--save-now", "--folder", "no-such-folder"]
+before = set(notes.rglob("*"))
 run(*unknown, code=4)
+assert set(notes.rglob("*")) == before, "an unknown folder still saved something"
 folders = run("--list-folders")
 assert folders.count("\n") == 1 and folders.endswith("\n"), "the folder list is not one line"
 assert folders.strip() == json.dumps(

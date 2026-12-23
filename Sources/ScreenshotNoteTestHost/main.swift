@@ -99,6 +99,7 @@ runSuite("--context-self-test", "Capture context test") { @MainActor in
 }
 runSuite("--video-self-test", "Video quality test", timeout: 90) { @MainActor in try await videoQualityTests() }
 runSuite("--cloud-self-test", "Native REST integration") { @MainActor in try await cloudIntegrationTest() }
+runSuite("--cloud-live-self-test", "Live web test", timeout: 240) { @MainActor in try await cloudLiveTests() }
 
 if CommandLine.arguments.contains("--self-test") {
   try cloudUnitTests()

@@ -4,7 +4,7 @@
 2. Build and run self-tests: `./build.sh` (macOS 13+, Xcode command line tools; Swift Package Manager builds the app and a separate test host). Shortcuts actions need full Xcode selected (`xcode-select -s /Applications/Xcode.app`); with command line tools only they are left out of the build. They also run only in a build signed with a team identity (Apple Development or Developer ID), not ad-hoc.
    Code style is checked by `swift format lint` (config in `.swift-format`); fix it with `swift format -i -r --parallel Package.swift Sources scripts Assets`. `git config blame.ignoreRevsFile .git-blame-ignore-revs` hides the formatting commit from `git blame`.
    Comments are in English; `tests/english-comments.py` (run by `build.sh`) fails on Czech diacritics in a `//`, `/* */` or `#` comment (string literals and Python docstrings are not checked).
-3. Open a pull request. All changes go through PRs; CI (build + CodeQL) must pass.
+3. Open a pull request. All changes go through PRs; CI must pass. CodeQL for Swift does not run on pull requests: it runs once a day over `main` and must be clean on the exact commit that is released.
 
 PR titles must follow [Conventional Commits](https://www.conventionalcommits.org/)
 (`feat: …`, `fix: …`, `docs: …`, `ci: …`, `feat!: …` for breaking changes). PRs are

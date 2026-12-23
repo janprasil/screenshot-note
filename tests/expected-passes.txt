@@ -318,6 +318,7 @@ PASS: a clicked element comes from the track at its time or from Accessibility; 
 PASS: rings have the contract's place, size, opacity and color over time, for both buttons
 PASS: clicks in the annotations JSON follow the contract's limits, scale with the video and wait for the web's capability
 PASS: steps follow their folder switch on every way out, names of elements the one of element texts; a stored cloud policy has them off
+PASS: the folder a recording is saved to decides about its app and steps, in files, Markdown and upload, whatever folder it started in
 PASS: the context callout of a video lists its first 10 steps as inline code and survives reopening
 PASS: a new recording has its rings on, only in the layer; export with annotations differs only while a ring is visible
 PASS: the rings are switched per video without touching the video, poster, key frames or annotations, and never lost

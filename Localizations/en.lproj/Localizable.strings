@@ -697,6 +697,7 @@
 "folders.settings.context.pageElementMap" = "Page element map";
 "folders.settings.context.recordingSteps" = "Steps of a recording (clicks and app switches)";
 "folders.settings.context.recordingStepsHelp" = "What was clicked in a video and in which app. Names of the clicked elements follow the element text setting. Text typed into fields is never read.";
+"folders.settings.context.recordingsCollected" = "For recordings, app and system info and the steps are collected whatever is set here. They stay on this Mac until you save the note to a folder that has them turned on.";
 "folders.settings.context.requestResponseBodies" = "Request and response bodies";
 "folders.settings.context.steps" = "recording steps";
 "folders.settings.context.suggestsTitleAiNew" = "Suggests a title with AI for new sessions without one. A title you type always wins.";

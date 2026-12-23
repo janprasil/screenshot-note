@@ -83,7 +83,7 @@ extension TopicSettings {
         cloud
           ? "folders.settings.context.consoleRequestsElementMapUploaded"
           : "folders.settings.context.consoleRequestsElementMapChrome") + "\n"
-      + L("folders.settings.context.recordingsCollected")
+      + L("folders.settings.context.collectedFirst")
   }
   @objc func toggleContext() {
     if contextToggle.state == .on, editingCloud, !confirmCloudContext() {
@@ -164,7 +164,7 @@ extension TopicSettings {
     let alert = NSAlert()
     alert.messageText = L("common.context")
     alert.informativeText =
-      L("folders.settings.context.recordingsCollected") + "\n\n"
+      L("folders.settings.context.collectedFirst") + "\n\n"
       + L("folders.settings.context.defaultSensitiveHeadersParameters")
     alert.accessoryView = view
     alert.addButton(withTitle: L("folders.settings.apply"))

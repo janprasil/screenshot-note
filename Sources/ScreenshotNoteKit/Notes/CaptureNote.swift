@@ -188,11 +188,16 @@ func finish(
       guard let policy, draft.contexts?[image] != nil else { return }
       let sources = contextSidecars(root.appendingPathComponent(image))
       let targets = assetContextFiles(assets, filename)
+      // Without this folder's own redaction only the Mac part of a recording goes, like the upload. What a saved note already
+      // has in this folder stays.
+      let covered = previous?.imported[image] != nil || contextRedactionCovers(sources[0], policy: policy)
       if fm.fileExists(atPath: sources[0].path), !fm.fileExists(atPath: targets[0].path) {
         // The text is read from the exported image; a video has none.
         let video = fm.fileExists(atPath: videoSidecars(root.appendingPathComponent(image))[0].path)
-        let stored = withoutHiddenElementText(
-          try Data(contentsOf: sources[0]), annotations: annotationSidecar(root.appendingPathComponent(image)))
+        let raw = try Data(contentsOf: sources[0])
+        let stored = (covered ? raw : video ? macOnlyContext(raw) : nil).flatMap {
+          withoutHiddenElementText($0, annotations: annotationSidecar(root.appendingPathComponent(image)))
+        }
         let context = try stored.flatMap { data in
           try outgoingContext(data, policy: policy) { text in
             if keepsText { return text }
@@ -211,7 +216,7 @@ func finish(
           if !restrictContextFile(targets[0], har: false, policy: policy) { try fm.removeItem(at: targets[0]) }
         }
       }
-      if fm.fileExists(atPath: sources[1].path), !fm.fileExists(atPath: targets[1].path) {
+      if covered, fm.fileExists(atPath: sources[1].path), !fm.fileExists(atPath: targets[1].path) {
         try fm.copyItem(at: sources[1], to: targets[1])
         copied.append(targets[1])
         if !restrictContextFile(targets[1], har: true, policy: policy) { try fm.removeItem(at: targets[1]) }

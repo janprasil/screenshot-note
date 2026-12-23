@@ -22,12 +22,14 @@ func restrictContextFile(_ url: URL, har: Bool, policy: ContextPolicy) -> Bool {
     log["entries"] = entries.map { entry -> [String: Any] in
       var entry = entry
       if var request = entry["request"] as? [String: Any], request.removeValue(forKey: "postData") != nil {
+        request["bodySize"] = 0
         entry["request"] = request
         changed = true
       }
       if var response = entry["response"] as? [String: Any], var content = response["content"] as? [String: Any],
         content.removeValue(forKey: "text") != nil
       {
+        content["size"] = 0
         response["content"] = content
         entry["response"] = response
         changed = true
@@ -36,16 +38,44 @@ func restrictContextFile(_ url: URL, har: Bool, policy: ContextPolicy) -> Bool {
     }
     object["log"] = log
   } else {
-    if !policy.includeConsole, (object["console"] as? [Any])?.isEmpty == false {
-      object["console"] = []
-      changed = true
+    // The bundle was collected for all folders; the file says only what this one alone would have got.
+    func set(_ part: String, _ values: [String: Any]) {
+      guard var current = object[part] as? [String: Any] else { return }
+      for (key, value) in values where current[key].map({ !($0 as AnyObject).isEqual(value) }) == true {
+        current[key] = value
+        changed = true
+      }
+      object[part] = current
     }
-    if !policy.includeNetwork, var summary = object["summary"] as? [String: Any],
-      (summary["failedRequests"] as? [Any])?.isEmpty == false
-    {
-      summary["failedRequests"] = []
-      object["summary"] = summary
+    let used = object["policy"] as? [String: Any] ?? [:]
+    set("policy", policy.protocolJSON.filter { $0.value as? Bool == false && used[$0.key] as? Bool == true })
+    if let hidden = object.removeValue(forKey: CaptureContextFiles.hiddenKey) as? [String: [String]] {
       changed = true
+      func has(_ names: [String]?, _ name: String) -> Bool {
+        names?.contains { $0.caseInsensitiveCompare(name) == .orderedSame } == true
+      }
+      let own = ["redactHeaders": policy.redactHeaders, "redactQueryParams": policy.redactQueryParams]
+      for (key, names) in hidden {
+        set("policy", [key: (used[key] as? [String] ?? []).filter { !has(names, $0) || has(own[key], $0) }])
+      }
+    }
+    if !policy.includeConsole {
+      if (object["console"] as? [Any])?.isEmpty == false {
+        object["console"] = []
+        changed = true
+      }
+      set("summary", ["consoleErrors": 0, "consoleWarnings": 0, "uncaughtErrors": 0])
+      set("trimmed", ["console": 0])
+    }
+    if !policy.includeNetwork {
+      set("summary", ["failedRequests": [Any](), "requestCount": 0])
+      set("trimmed", ["network": 0])
+    }
+    if !policy.includeNetwork || !policy.includeBodies { set("trimmed", ["bodies": false, "largeBodies": 0]) }
+    if !policy.includeElements {
+      set("trimmed", ["elements": 0])
+      // The place of the browser window on the display is there only for the elements.
+      for key in ["capture", "elementsOutsideCapture"] where object.removeValue(forKey: key) != nil { changed = true }
     }
     if !policy.includeElements, (object["elements"] as? [Any])?.isEmpty == false {
       object["elements"] = []
@@ -71,7 +101,7 @@ func restrictContextFile(_ url: URL, har: Bool, policy: ContextPolicy) -> Bool {
 func contextRedactionCovers(_ bundle: URL, policy: ContextPolicy) -> Bool {
   let wanted = { (names: [String]) in Set(names.map { $0.lowercased() }) }
   if policy.redactHeaders.isEmpty && policy.redactQueryParams.isEmpty { return true }
-  guard let data = try? boundedData(bundle, max: CloudAttachment.limit),
+  guard let data = try? boundedData(bundle, max: maxContextBytes),
     let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
   else { return false }
   // Without a browser bundle there are no headers or parameters to hide.

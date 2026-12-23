@@ -222,6 +222,16 @@ struct CaptureContextFiles {
     else { return self }
     return CaptureContextFiles(context: extra.dropLast() + Data(",".utf8) + context.dropFirst(), har: har)
   }
+  /// Remembers which names were asked to be hidden for all folders, so that `restrictContextFile` takes those of the other
+  /// folders out of the policy in the file that goes out.
+  func hiding(_ policy: ContextPolicy) -> CaptureContextFiles {
+    policy.redactHeaders.isEmpty && policy.redactQueryParams.isEmpty
+      ? self
+      : inserting([
+        Self.hiddenKey: ["redactHeaders": policy.redactHeaders, "redactQueryParams": policy.redactQueryParams]
+      ])
+  }
+  static let hiddenKey = "hiddenForAllFolders"
   /// Writes the files next to the image in the working folder, readable only by the owner.
   func write(besides image: URL) throws {
     let sides = contextSidecars(image)
@@ -292,7 +302,7 @@ struct ContextPolicy: Codable, Equatable {
   /// List limits as in the extension (docs/fixtures/contract.json): at most this many names, each at most this many characters.
   static let maxNames = 200, maxNameChars = 200
   /// Names from a comma- or newline-separated list; without empty ones, control characters and case-insensitive duplicates.
-  static func names(_ values: [String]) -> [String] {
+  static func names(_ values: [String], limit: Int = maxNames) -> [String] {
     var result: [String] = []
     for value in values.flatMap({ $0.components(separatedBy: CharacterSet(charactersIn: ",;").union(.newlines)) }) {
       let name = value.trimmingCharacters(in: .whitespaces)
@@ -302,9 +312,37 @@ struct ContextPolicy: Codable, Equatable {
       {
         result.append(name)
       }
-      if result.count == maxNames { break }
+      if result.count == limit { break }
     }
     return result
+  }
+  /// What a capture collects into the draft: every part that at least one folder takes, with the headers and parameters of all
+  /// of them hidden. The folder the note is saved to decides what goes out. nil when no folder has the context on.
+  static func collected(for folders: [Topic] = Topics.all) -> ContextPolicy? {
+    let policies = folders.compactMap(\.effectiveContextPolicy)
+    guard !policies.isEmpty else {
+      contextLog.notice("skipped: context off in all folders")
+      return nil
+    }
+    func any(_ part: (ContextPolicy) -> Bool) -> Bool { policies.contains(where: part) }
+    var all = ContextPolicy()
+    all.includeConsole = any(\.includeConsole)
+    all.includeNetwork = any(\.includeNetwork)
+    all.includeBodies = any { $0.includeNetwork && $0.includeBodies }
+    all.includeElements = any(\.includeElements)
+    all.includeElementText = any(\.includeTargetNames)
+    all.includeApp = any(\.includeApp)
+    all.includeImageText = any(\.includeImageText)
+    all.includeSteps = any(\.includeSteps)
+    all.redactHeaders = names(policies.flatMap(\.redactHeaders), limit: .max)
+    all.redactQueryParams = names(policies.flatMap(\.redactQueryParams), limit: .max)
+    return all
+  }
+  /// The extension takes `maxNames` per list and leaves out the rest without a word, so with more it is not asked at all.
+  var fitsExtension: Bool {
+    let fits = redactHeaders.count <= Self.maxNames && redactQueryParams.count <= Self.maxNames
+    if !fits { contextLog.error("skipped: the folders hide more than \(Self.maxNames) headers or parameters together") }
+    return fits
   }
   /// `CapturePolicy` for capture.request per PROTOCOL.md.
   var protocolJSON: [String: Any] {
@@ -359,16 +397,13 @@ final class PendingCaptureContext: @unchecked Sendable {
   private var done = false
   private var files: CaptureContextFiles?
   private var waiters: [(CaptureContextFiles?) -> Void] = []
-  /// A folder with context turned off does not send the request at all.
+  /// `policy` is `ContextPolicy.collected`; without one the request is not sent at all.
   /// For video, `windowMs` covers the whole recording; the element map does not belong to a video.
   static func start(
-    topic: Topic?, bridge: BrowserBridge = .shared, windowMs: Int? = nil,
+    policy: ContextPolicy?, bridge: BrowserBridge = .shared, windowMs: Int? = nil,
     target: () -> [String: Any]? = browserCaptureTarget
   ) -> PendingCaptureContext? {
-    guard let policy = topic?.effectiveContextPolicy else {
-      contextLog.notice("skipped: \(topic == nil ? "no folder" : "context off in folder", privacy: .public)")
-      return nil
-    }
+    guard let policy, policy.fitsExtension else { return nil }
     guard bridge.isRunning, !bridge.clients.isEmpty else {
       contextLog.notice("skipped: no browser extension connected")
       return nil
@@ -379,17 +414,21 @@ final class PendingCaptureContext: @unchecked Sendable {
       json["windowMs"] = windowMs
       json["includeElements"] = false
     }
-    return PendingCaptureContext(bridge: bridge, target: target, policy: json, timeout: windowMs == nil ? 30 : 5)
+    return PendingCaptureContext(
+      bridge: bridge, target: target, policy: json, hiding: policy, timeout: windowMs == nil ? 30 : 5)
   }
   /// The deadline also covers interactive region selection; after the capture only `wait(upTo:)` waits.
-  init(bridge: BrowserBridge, target: [String: Any]?, policy: [String: Any]? = nil, timeout: TimeInterval = 30) {
+  init(
+    bridge: BrowserBridge, target: [String: Any]?, policy: [String: Any]? = nil, hiding: ContextPolicy = .init(),
+    timeout: TimeInterval = 30
+  ) {
     // Several browsers answer at once; only the bundle from the target window counts.
     let bounds = target?["windowBounds"] as? [String: CGFloat]
     Task.detached {
       let data = await bridge.request(
         policy: policy, target: target, timeout: timeout, accept: { bundleMatches($0, bounds: bounds) })
       if data == nil { contextLog.notice("no matching bundle from the extension") }
-      self.finish(data.flatMap(CaptureContextFiles.init(bundle:)))
+      self.finish(data.flatMap(CaptureContextFiles.init(bundle:))?.hiding(hiding))
     }
   }
   private func finish(_ result: CaptureContextFiles?) {

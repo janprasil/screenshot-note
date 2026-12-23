@@ -676,6 +676,7 @@
 "folders.settings.context.app" = "aplikace a systém";
 "folders.settings.context.appAndSystem" = "Údaje o aplikaci a systému";
 "folders.settings.context.browserScreenshotsSavedWithout" = "Snímky se uloží bez kontextu.";
+"folders.settings.context.collectedFirst" = "Toto nastavení určuje, co se dostane do uložené poznámky, ne co aplikace při její tvorbě zaznamená. Co složka, do které poznámku uložíte, nemá zapnuté, zůstane na tomto Macu a do poznámky se nedostane.";
 "folders.settings.context.consolePageErrors" = "Konzole a chyby stránky";
 "folders.settings.context.consoleRequestsElementMapChrome" = "Údaje o aplikaci a systému, text z obrázku a kroky v nahrávce, u stránky v Chromu i konzole, requesty a mapa prvků, uložené vedle snímku.";
 "folders.settings.context.consoleRequestsElementMapUploaded" = "Údaje o aplikaci a systému, text z obrázku, kroky v nahrávce a u stránky v Chromu konzole, requesty a mapa prvků se nahrají do cloudu jako přílohy snímku. Nastavení platí jen na tomto Macu.";
@@ -697,7 +698,6 @@
 "folders.settings.context.pageElementMap" = "Mapa prvků stránky";
 "folders.settings.context.recordingSteps" = "Kroky v nahrávce (kliknutí a přepnutí aplikací)";
 "folders.settings.context.recordingStepsHelp" = "Na co se ve videu kliklo a ve které aplikaci. Názvy prvků se řídí nastavením textů prvků. Text zapsaný do polí se nikdy nečte.";
-"folders.settings.context.recordingsCollected" = "U nahrávek se údaje o aplikaci a systému a kroky zaznamenávají bez ohledu na toto nastavení. Zůstanou na tomto Macu, dokud poznámku neuložíte do složky, která je má zapnuté.";
 "folders.settings.context.requestResponseBodies" = "Těla requestů a odpovědí";
 "folders.settings.context.steps" = "kroky v nahrávce";
 "folders.settings.context.suggestsTitleAiNew" = "U nových relací bez názvu navrhne název AI. Ruční název má vždy přednost.";

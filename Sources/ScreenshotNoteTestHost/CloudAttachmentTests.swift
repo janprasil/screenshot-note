@@ -207,7 +207,7 @@ func cloudAttachmentPolicyTests() throws {
   let context = dir.appendingPathComponent("c.json")
   let har = dir.appendingPathComponent("h.har")
   try Data(
-    #"{"format":"screenshot-note-context","version":1,"console":[{"kind":"error","message":"x"}],"summary":{"failedRequests":[{"url":"https://s/t"}]},"elements":[{"selector":"a","name":"secret","text":"t"}]}"#
+    #"{"format":"screenshot-note-context","version":1,"policy":{"includeConsole":true,"includeNetwork":true,"includeBodies":true,"redactHeaders":["X-Other"],"redactQueryParams":["token","other","mine"]},"hiddenForAllFolders":{"redactHeaders":["X-Other"],"redactQueryParams":["other","Mine"]},"capture":{"rect":[0,0,1,1]},"console":[{"kind":"error","message":"x"}],"summary":{"consoleErrors":1,"requestCount":2,"failedRequests":[{"url":"https://s/t"}]},"trimmed":{"bodies":true,"console":3,"network":4},"elements":[{"selector":"a","name":"secret","text":"t"}]}"#
       .utf8
   ).write(to: context)
   try Data(
@@ -218,6 +218,7 @@ func cloudAttachmentPolicyTests() throws {
   policy.includeConsole = false
   policy.includeElementText = false
   policy.includeBodies = false
+  policy.redactQueryParams = ["mine"]
   try check(
     restrictContextFile(context, har: false, policy: policy) && restrictContextFile(har, har: true, policy: policy),
     "restricted files stay")
@@ -226,9 +227,26 @@ func cloudAttachmentPolicyTests() throws {
   try check(
     !c.contains("\"message\"") && !c.contains("secret") && c.contains("\"selector\""),
     "console and element texts are stripped")
-  try check(!h.contains("pw") && !h.contains("body") && h.contains("\"size\""), "HAR bodies are stripped")
+  // What the other folders took and hid does not show either.
+  var object = json(try Data(contentsOf: context))
+  func part(_ key: String) -> NSDictionary { object[key] as? NSDictionary ?? [:] }
+  try check(
+    part("policy") == [
+      "includeConsole": false, "includeNetwork": true, "includeBodies": false, "redactHeaders": [String](),
+      "redactQueryParams": ["token", "mine"],
+    ] && object["hiddenForAllFolders"] == nil && object["capture"] != nil, "policy of the file: \(part("policy"))")
+  try check(
+    part("summary")["consoleErrors"] as? Int == 0 && part("summary")["requestCount"] as? Int == 2
+      && part("trimmed") == ["bodies": false, "console": 0, "network": 4], "counts of the file: \(object)")
+  try check(!h.contains("pw") && !h.contains("body") && h.contains("\"size\":0"), "HAR bodies are stripped")
   policy.includeNetwork = false
   try check(!restrictContextFile(har, har: true, policy: policy), "HAR is skipped without network")
+  policy.includeElements = false
+  try check(restrictContextFile(context, har: false, policy: policy), "restricted again")
+  object = json(try Data(contentsOf: context))
+  try check(
+    object["capture"] == nil && part("summary")["requestCount"] as? Int == 0
+      && (part("summary")["failedRequests"] as? [Any])?.isEmpty == true, "network and elements off: \(object)")
   // The target folder's custom headers and parameters must be in the capture policy (case-insensitive).
   let bundle = dir.appendingPathComponent("p.json")
   try Data(

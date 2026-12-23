@@ -313,8 +313,6 @@ private func thinned(_ frames: [ElementFrame], interval: Int) -> [ElementFrame] 
 /// Element track of one recording: `record.start` before the countdown, the browser window followed during it,
 /// `record.stop` after it. Exists only when an extension announced `record` and the folder's policy includes elements.
 final class VideoElementRecording: @unchecked Sendable {
-  /// Folder whose policy went into record.start; a recording delivered elsewhere gets no sidecar.
-  let folderID: String
   /// The recorded browser.
   let pid: pid_t?
   private let bridge: BrowserBridge
@@ -325,25 +323,22 @@ final class VideoElementRecording: @unchecked Sendable {
   private var windows: [(at: Double, rect: CGRect)]
   private var timer: DispatchSourceTimer?
 
-  static func start(folder: Topic?, browser: BrowserWindow?, target: RecordingTarget, bridge: BrowserBridge = .shared)
-    -> VideoElementRecording?
-  {
+  /// `policy` is `ContextPolicy.collected`; `outgoingElements` leaves out what the folder of the note does not take.
+  static func start(
+    policy: ContextPolicy?, browser: BrowserWindow?, target: RecordingTarget, bridge: BrowserBridge = .shared
+  ) -> VideoElementRecording? {
     // A window recording has no fixed area, so v1 maps no sidecar for it; the extension is not asked and nothing is awaited.
-    guard target != .window, let folder, let policy = folder.effectiveContextPolicy, policy.includeElements,
-      let browser,
+    guard target != .window, let policy, policy.includeElements, policy.fitsExtension, let browser,
       let bounds = browser.bounds, let scale = browserDisplayScale(bounds), bridge.isRunning
     else { return nil }
     let sentAt = hostSeconds()
     guard let id = bridge.startRecord(target: browser.target, policy: policy.protocolJSON) else { return nil }
     return VideoElementRecording(
-      folderID: folder.id, bridge: bridge, id: id, sentAt: sentAt, browserScale: scale, pid: browser.pid,
-      bounds: bounds)
+      bridge: bridge, id: id, sentAt: sentAt, browserScale: scale, pid: browser.pid, bounds: bounds)
   }
   init(
-    folderID: String, bridge: BrowserBridge, id: String, sentAt: Double, browserScale: CGFloat, pid: pid_t?,
-    bounds: CGRect
+    bridge: BrowserBridge, id: String, sentAt: Double, browserScale: CGFloat, pid: pid_t?, bounds: CGRect
   ) {
-    self.folderID = folderID
     self.pid = pid
     self.bridge = bridge
     self.id = id
@@ -401,14 +396,11 @@ final class VideoElementRecording: @unchecked Sendable {
   }
   /// Stops the track and passes the sidecar JSON on the main thread, or nil. Waits 2 s for record.result to start
   /// arriving and up to 3 s more for a long one to come whole.
-  /// `folder` is where the recording goes, asked after the wait: the folder may have changed meanwhile, and the sidecar
-  /// is kept only for the folder whose policy started the track and still includes elements.
-  func finish(_ result: RecordingResult, folder: @escaping () -> Topic?, completion: @escaping (Data?) -> Void) {
+  func finish(_ result: RecordingResult, completion: @escaping (Data?) -> Void) {
     let windows = stopFollowing()
     let info = recordingInfo(result, windows: windows)
     let bridge = bridge
     let id = id
-    let started = folderID
     // Only the track of the window from record.start counts; another browser or profile may answer first.
     let bounds = windows.first.map {
       ["x": $0.rect.minX, "y": $0.rect.minY, "width": $0.rect.width, "height": $0.rect.height]
@@ -416,11 +408,7 @@ final class VideoElementRecording: @unchecked Sendable {
     Task.detached {
       let track = await bridge.stopRecord(id, timeout: 2, accept: { bundleMatches($0, bounds: bounds) })
       let data = track.flatMap { track in info.flatMap { videoElementSidecarData(track: track, recording: $0) } }
-      DispatchQueue.main.async {
-        let target = folder()
-        completion(
-          target?.id == started && target?.effectiveContextPolicy?.includeElements == true ? data : nil)
-      }
+      DispatchQueue.main.async { completion(data) }
     }
   }
   /// Cancelled or failed recording: the extension drops the track.

@@ -118,7 +118,6 @@ extension AppDelegate {
         draft.topic = live
       } else {
         draft.topic = Topics.initialTopic
-        stripContexts(&draft, root: root)
       }
       let stored = autosave(draft, root: root)
       // Quitting the app then parks the session as a draft (applicationShouldTerminate reads session).
@@ -142,25 +141,6 @@ extension AppDelegate {
         message + "\n" + LF("capture.quick.screenshotsNotSetAside", keep.localizedDescription, kept.path), kept)
       return false
     }
-  }
-  /// Browser context was collected under the original folder's rules; it is dropped when the target changes. The Mac part of
-  /// a recording stays, its rules apply when the note is saved.
-  /// shortcut: not with Element annotations, a context lets their selectors and names out; keep it once that asks for a browser part.
-  func stripContexts(_ draft: inout Draft, root: URL) {
-    for image in draft.images {
-      let file = root.appendingPathComponent(image)
-      let sides = contextSidecars(file)
-      let keeps =
-        draft.contexts?[image] != nil && fm.fileExists(atPath: videoSidecars(file)[0].path)
-        && captionPageData(file).isEmpty
-      let mac = keeps ? (try? Data(contentsOf: sides[0])).flatMap(macOnlyContext) : nil
-      for file in sides { try? fm.removeItem(at: file) }
-      if let mac, fm.createFile(atPath: sides[0].path, contents: mac, attributes: [.posixPermissions: 0o600]) {
-        continue
-      }
-      draft.contexts?[image] = nil
-    }
-    if draft.contexts?.isEmpty == true { draft.contexts = nil }
   }
   /// Starts reading the text of a "save now" screenshot; the returned function runs the save once it is read, after `limit`
   /// at the latest or before quitting. The app is free meanwhile.
@@ -330,7 +310,6 @@ extension AppDelegate {
       draft.topic = live
     } else {
       draft.topic = Topics.initialTopic
-      stripContexts(&draft, root: root)
     }
     // The window works directly in the session folder; saving or cancelling deletes it. After a crash it stays in the list too (better twice than never).
     autosave(draft, root: root)

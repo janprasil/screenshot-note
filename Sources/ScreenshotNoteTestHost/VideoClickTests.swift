@@ -404,7 +404,7 @@ private func picture(_ width: Int, _ height: Int) -> CGImage {
   try videoStepPolicyTests()
 }
 
-/// `mac` of a recording follows the folder the note is saved to, not the one preselected when it started. Opens a (hidden)
+/// The context of a capture follows the folder the note is saved to, not the one preselected when it started. Opens a (hidden)
 /// note window, so it runs with the window tests.
 @MainActor func recordingTargetTests() throws {
   var problems = Problems()
@@ -420,11 +420,23 @@ private func picture(_ width: Int, _ height: Int) -> CGImage {
     CloudContextPolicies.defaults = previousDefaults
     try? fm.removeItem(at: root)
   }
-  var noSteps = ContextPolicy(), noNames = ContextPolicy(), noElements = ContextPolicy(), only = ContextPolicy()
-  noSteps.includeSteps = false
-  noNames.includeElementText = false
-  noElements.includeElements = false
-  only.includeApp = false
+  func policy(_ change: (inout ContextPolicy) -> Void) -> ContextPolicy {
+    var policy = ContextPolicy()
+    // Reading the text of the pictures has its own tests.
+    policy.includeImageText = false
+    change(&policy)
+    return policy
+  }
+  let everything = policy { $0.includeBodies = true }
+  let noSteps = policy { $0.includeSteps = false }
+  let noNames = policy { $0.includeElementText = false }
+  let noElements = policy { $0.includeElements = false }
+  let noApp = policy { $0.includeApp = false }
+  let noConsole = policy { $0.includeConsole = false }
+  let noNetwork = policy { ($0.includeNetwork, $0.includeBodies) = (false, true) }
+  let hiding = policy { $0.redactHeaders = ["SecretHeader"] }
+  let uncovered = policy { $0.redactQueryParams = ["added-later"] }
+  let off = policy { $0.enabled = false }
   let folder = UUID()
   let vault = CloudMemoryVault()
   vault.value = cloudFixtureConnection()
@@ -438,8 +450,6 @@ private func picture(_ width: Int, _ height: Int) -> CGImage {
   final class HiddenWindow: NSWindow { override func makeKeyAndOrderFront(_ sender: Any?) {} }
   let app = AppDelegate()
   app.draftBackup = root.appendingPathComponent("backup/recovery")
-  var off = ContextPolicy()
-  off.enabled = false
   func localTopic(_ policy: ContextPolicy) -> Topic {
     let id = UUID().uuidString
     var topic = Topic(
@@ -473,23 +483,69 @@ private func picture(_ width: Int, _ height: Int) -> CGImage {
         t: 10, app: "SecretStep", click: .init(t: 10, x: 1, y: 1, button: .left),
         target: ClickTarget(role: "button", name: "SecretName"))
     ]
+    result.elements = Data(
+      ##"{"elements":{"e1":{"selector":"#SecretTrack","tag":"a","name":"SecretTrackName"}},"frames":[{"t":0,"rects":{"e1":[0,0,4,4]}}]}"##
+        .utf8)
     app.deliverRecording(.success(result), storage: work, recordings: recordings) { problems.expect(false, "\($1)") }
     return (composer.draft, work)
   }
-  /// Which of the secrets are in any text file of a directory.
+  /// What the extension returns when everything is on in some folder.
+  let bundle = CaptureContextFiles(
+    bundle: Data(
+      ##"""
+      {"format":"screenshot-note-context","version":1,"page":{"url":"https://SecretPage.test/"},
+      "policy":{"includeConsole":true,"includeNetwork":true,"includeBodies":true,"includeElements":true,
+      "redactHeaders":["SecretHeader"],"redactQueryParams":["token"]},
+      "summary":{"consoleErrors":7,"failedRequests":[{"method":"GET","url":"https://a.test/SecretRequest","status":500}]},
+      "console":[{"kind":"error","message":"SecretConsole"}],
+      "elements":[{"selector":"#SecretSelector","tag":"a","name":"SecretLabel","rect":{"x":0,"y":0,"width":4,"height":4}}],
+      "har":{"log":{"entries":[{"request":{"url":"https://a.test/SecretRequest","postData":{"text":"SecretBody"}}}]}}}
+      """##.utf8))!.hiding(hiding)
+  func screenshot() throws -> (Draft, URL) {
+    let work = root.appendingPathComponent("shot-" + UUID().uuidString)
+    try fm.createDirectory(at: work, withIntermediateDirectories: true)
+    let image = work.appendingPathComponent("a.png")
+    try cloudFixturePNG(0.4).write(to: image)
+    var mark = Mark(
+      tool: .element, points: [.zero, NSPoint(x: 4, y: 4)], color: .red, width: 1, text: "",
+      bold: false, italic: false, underline: false, fontSize: 28)
+    mark.element = ElementInfo(number: 1, selector: "#SecretSelector", tag: "a", name: "SecretLabel", text: "")
+    try JSONEncoder().encode(
+      AnnotationDocument(base: Data(), marks: [mark], crop: NSRect(x: 0, y: 0, width: 8, height: 8))
+    ).write(to: annotationSidecar(image))
+    try CaptureContextFiles.combining(bundle, mac: ["app": ["name": "SecretApp"]], text: true)!.write(besides: image)
+    return (
+      Draft(images: ["a.png"], comment: "", title: "T", topic: nil, contexts: ["a.png": "a.png.context.json"]), work
+    )
+  }
+  let secrets = [
+    "SecretApp", "SecretStep", "SecretName", "SecretPage", "SecretConsole", "SecretRequest", "SecretBody",
+    "SecretSelector", "SecretLabel", "SecretTrack", "SecretTrackName", "SecretHeader",
+  ]
+  /// Which of the secrets are in any text file of a directory; each is a whole word.
   func found(_ directory: URL) -> Set<String> {
     let files = fm.enumerator(at: directory, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? []
-    let text = files.compactMap { try? String(contentsOf: $0, encoding: .utf8) }.joined()
-    return Set(["SecretApp", "SecretStep", "SecretName", "SecretPage"].filter(text.contains))
+    let text = files.compactMap { try? String(contentsOf: $0, encoding: .utf8) }.joined(separator: "\n")
+    return Set(secrets.filter { text.range(of: "\\b\($0)\\b", options: .regularExpression) != nil })
   }
-  let everything: Set = ["SecretApp", "SecretStep", "SecretName"]
+  let mac: Set = ["SecretApp", "SecretStep", "SecretName"], track: Set = ["SecretTrack", "SecretTrackName"]
+  let whole = Set(secrets).subtracting(["SecretHeader"]), usual = whole.subtracting(["SecretBody"])
   let targets: [(ContextPolicy, Set<String>)] = [
-    (ContextPolicy(), everything), (noSteps, ["SecretApp"]), (off, []), (only, ["SecretStep", "SecretName"]),
-    (noNames, ["SecretApp", "SecretStep"]), (noElements, ["SecretApp", "SecretStep"]),
+    (everything, whole), (policy { _ in }, usual), (off, []),
+    (noSteps, usual.subtracting(["SecretStep", "SecretName"])),
+    (noNames, usual.subtracting(["SecretName", "SecretLabel", "SecretTrackName"])),
+    (noElements, usual.subtracting(["SecretName", "SecretSelector", "SecretLabel"]).subtracting(track)),
+    (noApp, usual.subtracting(["SecretApp"])), (noConsole, usual.subtracting(["SecretConsole"])),
+    (noNetwork, usual.subtracting(["SecretRequest"])), (hiding, usual.union(["SecretHeader"])),
+    // Its own redaction is not in the bundle: only the Mac part of a recording goes, and the elements.
+    (uncovered, mac.union(track)),
   ]
-  for start in [off, noSteps, noNames, only, ContextPolicy()] {
-    let (draft, work) = try record(into: start)
-    for (index, (policy, expected)) in targets.enumerated() {
+  /// Saves copies of the draft to a local and a cloud folder with every policy.
+  func save(_ draft: Draft, _ work: URL, from start: String, video: Bool) throws {
+    for (index, (policy, all)) in targets.enumerated() {
+      var expected = video ? all : all.subtracting(["SecretStep", "SecretName"]).subtracting(track)
+      // The Element line of the screenshot has what the folder allows, whatever became of the bundle.
+      if policy == uncovered, !video { expected = ["SecretSelector", "SecretLabel"] }
       var draft = draft
       let topic = localTopic(policy)
       draft.topic = topic
@@ -498,51 +554,25 @@ private func picture(_ width: Int, _ height: Int) -> CGImage {
       try fm.copyItem(at: work, to: copy)
       try finishSession(draft, root: copy, folders: [topic])
       let exported = found(URL(fileURLWithPath: topic.folder))
-      problems.expect(
-        exported == expected, "export from \(contextPolicySummary(start)) to target \(index): \(exported)")
+      problems.expect(exported == expected, "export from \(start) to target \(index): \(exported.sorted())")
       CloudContextPolicies.set(policy, for: folder)
       draft.topic = cloudTopic
       let id = try library.enqueue(draft, root: work, folders: [cloudTopic])
       let sent = found(queue.appendingPathComponent(id.uuidString.lowercased()))
-      problems.expect(sent == expected, "upload from \(contextPolicySummary(start)) to target \(index): \(sent)")
+      problems.expect(sent == expected, "upload from \(start) to target \(index): \(sent.sorted())")
     }
   }
-  // A browser bundle the target may not have: its redaction is missing, or its folder is gone. The Mac part stays.
-  let bundle = CaptureContextFiles(
-    bundle: Data(
-      #"{"format":"screenshot-note-context","version":1,"policy":{},"page":{"url":"SecretPage"},"har":{"log":{"SecretPage":1}}}"#
-        .utf8))
-  for strip in [false, true] {
-    var (draft, work) = try record(into: ContextPolicy())
+  for start in [off, noSteps, noNames, noElements, everything] {
+    let (draft, work) = try record(into: start)
     let image = work.appendingPathComponent(draft.images[0])
-    let mac = json(try Data(contentsOf: contextSidecars(image)[0]))["mac"] as! [String: Any]
-    try CaptureContextFiles.combining(bundle, mac: mac, text: false)!.write(besides: image)
-    var policy = ContextPolicy()
-    if strip { app.stripContexts(&draft, root: work) } else { policy.redactHeaders = ["X-Custom"] }
-    CloudContextPolicies.set(policy, for: folder)
-    draft.topic = cloudTopic
-    let id = try library.enqueue(draft, root: work, folders: [cloudTopic])
-    let sent = found(queue.appendingPathComponent(id.uuidString.lowercased()))
-    problems.expect(sent == everything, "bundle that stays here, folder gone \(strip): \(sent)")
+    let own = json(try Data(contentsOf: contextSidecars(image)[0]))["mac"] as! [String: Any]
+    try CaptureContextFiles.combining(bundle, mac: own, text: false)!.write(besides: image)
+    try save(draft, work, from: contextPolicySummary(start), video: true)
   }
-  // A context lets the selectors and names of Element annotations out: with them nothing of it stays.
-  var (annotated, annotatedRoot) = try record(into: ContextPolicy())
-  var mark = Mark(
-    tool: .element, points: [.zero, NSPoint(x: 4, y: 4)], color: .red, width: 1, text: "",
-    bold: false, italic: false, underline: false, fontSize: 28)
-  mark.element = ElementInfo(number: 1, selector: "#SecretPage", tag: "a", name: "SecretPage", text: "")
-  try JSONEncoder().encode(
-    AnnotationDocument(base: Data(), marks: [mark], crop: NSRect(x: 0, y: 0, width: 8, height: 8))
-  ).write(to: annotationSidecar(annotatedRoot.appendingPathComponent(annotated.images[0])))
-  app.stripContexts(&annotated, root: annotatedRoot)
-  let next = localTopic(ContextPolicy())
-  annotated.topic = next
-  try finishSession(annotated, root: annotatedRoot, folders: [next])
-  problems.expect(
-    annotated.contexts == nil && found(URL(fileURLWithPath: next.folder)).isEmpty,
-    "page data of annotations reaches another folder")
+  let (shot, shotRoot) = try screenshot()
+  try save(shot, shotRoot, from: "a screenshot", video: false)
   problems.report(
-    "PASS: the folder a recording is saved to decides about its app and steps, in files, Markdown and upload, whatever folder it started in"
+    "PASS: the folder a screenshot or a recording is saved to decides about every part of its context, in files, Markdown and upload, whatever folder it started in"
   )
 }
 

@@ -676,6 +676,7 @@
 "folders.settings.context.app" = "app and system";
 "folders.settings.context.appAndSystem" = "App and system info";
 "folders.settings.context.browserScreenshotsSavedWithout" = "Screenshots are saved without context.";
+"folders.settings.context.collectedFirst" = "These settings decide what gets into a saved note, not what the app collects while you are making it. What is not turned on in the folder you save the note to stays on this Mac and does not get into the note.";
 "folders.settings.context.consolePageErrors" = "Console and page errors";
 "folders.settings.context.consoleRequestsElementMapChrome" = "App and system info, the text from the image and the steps of a recording, for a Chrome page also the console, requests and element map, saved next to the screenshot.";
 "folders.settings.context.consoleRequestsElementMapUploaded" = "App and system info, the text from the image, the steps of a recording, and the console, requests and element map of a Chrome page are uploaded to the cloud as screenshot attachments. This setting applies to this Mac only.";
@@ -697,7 +698,6 @@
 "folders.settings.context.pageElementMap" = "Page element map";
 "folders.settings.context.recordingSteps" = "Steps of a recording (clicks and app switches)";
 "folders.settings.context.recordingStepsHelp" = "What was clicked in a video and in which app. Names of the clicked elements follow the element text setting. Text typed into fields is never read.";
-"folders.settings.context.recordingsCollected" = "For recordings, app and system info and the steps are collected whatever is set here. They stay on this Mac until you save the note to a folder that has them turned on.";
 "folders.settings.context.requestResponseBodies" = "Request and response bodies";
 "folders.settings.context.steps" = "recording steps";
 "folders.settings.context.suggestsTitleAiNew" = "Suggests a title with AI for new sessions without one. A title you type always wins.";

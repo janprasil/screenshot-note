@@ -324,16 +324,16 @@ struct ContextPolicy: Codable, Equatable {
       contextLog.notice("skipped: context off in all folders")
       return nil
     }
-    func any(_ part: (ContextPolicy) -> Bool) -> Bool { policies.contains(where: part) }
+    func taken(_ part: (ContextPolicy) -> Bool) -> Bool { policies.contains(where: part) }
     var all = ContextPolicy()
-    all.includeConsole = any(\.includeConsole)
-    all.includeNetwork = any(\.includeNetwork)
-    all.includeBodies = any { $0.includeNetwork && $0.includeBodies }
-    all.includeElements = any(\.includeElements)
-    all.includeElementText = any(\.includeTargetNames)
-    all.includeApp = any(\.includeApp)
-    all.includeImageText = any(\.includeImageText)
-    all.includeSteps = any(\.includeSteps)
+    all.includeConsole = taken(\.includeConsole)
+    all.includeNetwork = taken(\.includeNetwork)
+    all.includeBodies = taken { $0.includeNetwork && $0.includeBodies }
+    all.includeElements = taken(\.includeElements)
+    all.includeElementText = taken(\.includeTargetNames)
+    all.includeApp = taken(\.includeApp)
+    all.includeImageText = taken(\.includeImageText)
+    all.includeSteps = taken(\.includeSteps)
     all.redactHeaders = names(policies.flatMap(\.redactHeaders), limit: .max)
     all.redactQueryParams = names(policies.flatMap(\.redactQueryParams), limit: .max)
     return all

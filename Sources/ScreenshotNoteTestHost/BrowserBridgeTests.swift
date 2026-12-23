@@ -187,10 +187,10 @@ func browserBridgeTests() async throws {
   folder.contextPolicy?.includeConsole = false
   folder.contextPolicy?.redactHeaders = ["X-Tenant"]
   // A second folder takes less and hides something else; the first one is not alone in the request.
-  var second = folder
-  second.id = "second"
-  second.contextPolicy?.includeNetwork = false
-  second.contextPolicy?.redactHeaders = ["X-Customer"]
+  var narrower = folder
+  narrower.id = "narrower"
+  narrower.contextPolicy?.includeNetwork = false
+  narrower.contextPolicy?.redactHeaders = ["X-Customer"]
   var crowded = folder
   crowded.contextPolicy?.redactHeaders = (0..<200).map { "X-\($0)" }
   try check(
@@ -200,7 +200,7 @@ func browserBridgeTests() async throws {
   reply = await blocking { output.next(0.3) }
   try check(reply == nil, "a request that cannot hide everything: \(String(describing:reply))")
   let pending = PendingCaptureContext.start(
-    policy: ContextPolicy.collected(for: [second, folder]), bridge: server, target: { ["windowTitle": "Test"] })
+    policy: ContextPolicy.collected(for: [narrower, folder]), bridge: server, target: { ["windowTitle": "Test"] })
   reply = await blocking { output.next() }
   let sent = reply?["policy"] as? [String: Any]
   try check(

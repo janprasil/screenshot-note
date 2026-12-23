@@ -78,7 +78,7 @@ import AppKit
   let local = Topic(id: "start", name: "S", detail: "", folder: root.path, combined: false, combinedFile: "N.md")
   let started = Date()
   try check(
-    PendingCaptureContext.start(policy: .init(), bridge: stopped, target: { [:] }) == nil
+    PendingCaptureContext.start(policy: ContextPolicy(), bridge: stopped, target: { [:] }) == nil
       && Date().timeIntervalSince(started) < 0.2, "capture context waits without a bridge")
   let empty = await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
     PendingCaptureContext(bridge: stopped, target: nil).wait(upTo: 1) { c.resume(returning: $0 == nil) }
@@ -171,13 +171,13 @@ import AppKit
   try check(snapshot.effectiveContextPolicy == nil, "draft snapshot policy wins over the stored cloud policy")
 
   // A capture collects what any folder takes and hides what any of them hides.
-  func folder(_ change: (inout ContextPolicy) -> Void) -> Topic {
+  func changed(_ change: (inout ContextPolicy) -> Void) -> Topic {
     var topic = local
     topic.contextPolicy = ContextPolicy()
     change(&topic.contextPolicy!)
     return topic
   }
-  let bare = folder {
+  let bare = changed {
     ($0.includeConsole, $0.includeNetwork, $0.includeElements) = (false, false, false)
     ($0.includeApp, $0.includeImageText, $0.includeSteps) = (false, false, false)
     // Without network and elements these two mean nothing.
@@ -190,7 +190,7 @@ import AppKit
   var alone = bare.contextPolicy!
   (alone.includeBodies, alone.includeElementText) = (false, false)
   try check(ContextPolicy.collected(for: [disabled, bare]) == alone, "one folder with every part off")
-  let console = folder {
+  let console = changed {
     $0 = bare.contextPolicy!
     $0.includeConsole = true
     $0.redactHeaders = ["x-tenant", "X-Customer"]
@@ -207,12 +207,12 @@ import AppKit
     "bodies of a cloud folder with network")
   // More names than the extension takes: it is not asked, nothing is cut off.
   func many(_ prefix: String, _ count: Int) -> Topic {
-    folder { $0.redactQueryParams = (0..<count).map { "\(prefix)\($0)" } }
+    changed { $0.redactQueryParams = (0..<count).map { "\(prefix)\($0)" } }
   }
-  let full = ContextPolicy.collected(for: [many("a", 150), many("b", 50)])
+  let atLimit = ContextPolicy.collected(for: [many("a", 150), many("b", 50)])
   let over = ContextPolicy.collected(for: [many("a", 150), many("b", 51)])
   try check(
-    full?.fitsExtension == true && over?.redactQueryParams.count == 201 && over?.fitsExtension == false,
+    atLimit?.fitsExtension == true && over?.redactQueryParams.count == 201 && over?.fitsExtension == false,
     "limit of hidden names")
   try check(
     contextPolicySummary(ContextPolicy())

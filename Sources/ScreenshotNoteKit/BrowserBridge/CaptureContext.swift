@@ -222,16 +222,6 @@ struct CaptureContextFiles {
     else { return self }
     return CaptureContextFiles(context: extra.dropLast() + Data(",".utf8) + context.dropFirst(), har: har)
   }
-  /// Remembers which names were asked to be hidden for all folders, so that `restrictContextFile` takes those of the other
-  /// folders out of the policy in the file that goes out.
-  func hiding(_ policy: ContextPolicy) -> CaptureContextFiles {
-    policy.redactHeaders.isEmpty && policy.redactQueryParams.isEmpty
-      ? self
-      : inserting([
-        Self.hiddenKey: ["redactHeaders": policy.redactHeaders, "redactQueryParams": policy.redactQueryParams]
-      ])
-  }
-  static let hiddenKey = "hiddenForAllFolders"
   /// Writes the files next to the image in the working folder, readable only by the owner.
   func write(besides image: URL) throws {
     let sides = contextSidecars(image)
@@ -251,7 +241,7 @@ struct CaptureContextFiles {
   }
 }
 
-/// Context policy of a local folder. The extension may only add redaction to it; it always hides cookies and authorization headers.
+/// Context policy of a folder, or the global one (`GlobalContext`), whose names to hide apply to all. The extension may only add redaction to it; it always hides cookies and authorization headers.
 struct ContextPolicy: Codable, Equatable {
   var enabled = true, includeConsole = true, includeNetwork = true, includeElements = true, includeElementText = true,
     includeBodies = false
@@ -285,7 +275,8 @@ struct ContextPolicy: Codable, Equatable {
       ((try? c.decodeIfPresent(Bool.self, forKey: key)) ?? nil) ?? fallback
     }
     func list(_ key: CodingKeys) -> [String] {
-      Self.names(((try? c.decodeIfPresent([String].self, forKey: key)) ?? nil) ?? [])
+      // Never cut here: a name left out would not be hidden (`fitsExtension`).
+      Self.names(((try? c.decodeIfPresent([String].self, forKey: key)) ?? nil) ?? [], limit: .max)
     }
     enabled = flag(.enabled, d.enabled)
     includeConsole = flag(.includeConsole, d.includeConsole)
@@ -316,33 +307,30 @@ struct ContextPolicy: Codable, Equatable {
     }
     return result
   }
-  /// What a capture collects into the draft: every part that at least one folder takes, with the headers and parameters of all
-  /// of them hidden. The folder the note is saved to decides what goes out. nil when no folder has the context on.
-  static func collected(for folders: [Topic] = Topics.all) -> ContextPolicy? {
-    let policies = folders.compactMap(\.effectiveContextPolicy)
-    guard !policies.isEmpty else {
-      contextLog.notice("skipped: context off in all folders")
-      return nil
-    }
-    func taken(_ part: (ContextPolicy) -> Bool) -> Bool { policies.contains(where: part) }
-    var all = ContextPolicy()
-    all.includeConsole = taken(\.includeConsole)
-    all.includeNetwork = taken(\.includeNetwork)
-    all.includeBodies = taken { $0.includeNetwork && $0.includeBodies }
-    all.includeElements = taken(\.includeElements)
-    all.includeElementText = taken(\.includeTargetNames)
-    all.includeApp = taken(\.includeApp)
-    all.includeImageText = taken(\.includeImageText)
-    all.includeSteps = taken(\.includeSteps)
-    all.redactHeaders = names(policies.flatMap(\.redactHeaders), limit: .max)
-    all.redactQueryParams = names(policies.flatMap(\.redactQueryParams), limit: .max)
-    return all
-  }
   /// The extension takes `maxNames` per list and leaves out the rest without a word, so with more it is not asked at all.
-  var fitsExtension: Bool {
-    let fits = redactHeaders.count <= Self.maxNames && redactQueryParams.count <= Self.maxNames
-    if !fits { contextLog.error("skipped: the folders hide more than \(Self.maxNames) headers or parameters together") }
-    return fits
+  var fitsExtension: Bool { redactHeaders.count <= Self.maxNames && redactQueryParams.count <= Self.maxNames }
+  /// One switch per part; bodies belong to network and element texts to elements.
+  static var parts: [WritableKeyPath<ContextPolicy, Bool>] {
+    [
+      \.includeConsole, \.includeNetwork, \.includeBodies, \.includeElements, \.includeElementText, \.includeApp,
+      \.includeImageText, \.includeSteps,
+    ]
+  }
+  var hasParts: Bool { Self.parts.contains { self[keyPath: $0] } }
+  /// Bodies and element texts are off without the part they belong to.
+  var normalized: ContextPolicy {
+    var policy = self
+    policy.includeBodies = includeNetwork && includeBodies
+    policy.includeElementText = includeTargetNames
+    return policy
+  }
+  /// What the global setting leaves of a folder's one: the parts that are on in both, with the global names hidden.
+  func limited(by global: ContextPolicy) -> ContextPolicy {
+    var policy = self
+    for part in Self.parts { policy[keyPath: part] = self[keyPath: part] && global[keyPath: part] }
+    policy.enabled = enabled && global.hasParts
+    (policy.redactHeaders, policy.redactQueryParams) = (global.redactHeaders, global.redactQueryParams)
+    return policy
   }
   /// `CapturePolicy` for capture.request per PROTOCOL.md.
   var protocolJSON: [String: Any] {
@@ -355,35 +343,131 @@ struct ContextPolicy: Codable, Equatable {
     ]
   }
 }
+/// What a capture collects (ADR 0010). A folder decides only what of it is saved and sent.
+enum GlobalContext {
+  static let key = "GlobalContextPolicy"
+  static var defaults = UserDefaults.standard
+  private static var stored: ContextPolicy? {
+    defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(ContextPolicy.self, from: $0) }
+  }
+  /// Until the first `migrate` it follows the folders.
+  static var policy: ContextPolicy { stored ?? merged() }
+  /// The parts to collect; nil when all of them are off, then nothing is asked for.
+  static var collected: ContextPolicy? {
+    let policy = policy
+    return policy.hasParts ? policy : nil
+  }
+  /// The first global setting: the parts of all folders with the context on and the names of all folders, however many.
+  static func merged(
+    local: [Topic] = Topics.local, stored: [Topic] = Topics.storedLocal,
+    cloud: [ContextPolicy] = Array(CloudContextPolicies.all.values)
+  ) -> ContextPolicy {
+    let on = (local.map { $0.contextPolicy ?? ContextPolicy() } + cloud).filter(\.enabled).map(\.normalized)
+    let every = stored.compactMap(\.contextPolicy) + cloud
+    var policy = ContextPolicy()
+    for part in ContextPolicy.parts { policy[keyPath: part] = on.contains { $0[keyPath: part] } }
+    policy.redactHeaders = ContextPolicy.names(every.flatMap(\.redactHeaders), limit: .max)
+    policy.redactQueryParams = ContextPolicy.names(every.flatMap(\.redactQueryParams), limit: .max)
+    return policy
+  }
+  /// Once after the update that brought the global setting; folders stay as they are.
+  static func migrate() { if stored == nil { store(merged()) } }
+  private static func store(_ policy: ContextPolicy) { defaults.set(try? JSONEncoder().encode(policy), forKey: key) }
+
+  /// Saves the setting. In folders with the context on, a part switched off goes off, and one switched on goes on only in
+  /// local folders: a cloud folder starts to upload it only through `everywhere`. Folders with the context off stay as they are.
+  static func save(
+    _ setting: ContextPolicy, everywhere: Bool = false, local: [Topic] = Topics.storedLocal,
+    cloud: [Topic] = CloudFolders.shared.allTopics, storeLocal: ([Topic]) throws -> Void = Topics.storeLocal
+  ) throws {
+    let old = policy, new = setting.normalized
+    func updated(_ policy: ContextPolicy, cloud: Bool, everywhere: Bool) -> ContextPolicy {
+      guard policy.enabled else { return policy }
+      var policy = policy
+      for part in ContextPolicy.parts {
+        if !new[keyPath: part] {
+          policy[keyPath: part] = false
+        } else if everywhere || !old[keyPath: part] {
+          policy[keyPath: part] = everywhere || !cloud
+        }
+      }
+      return policy
+    }
+    let topics = local.map { topic in
+      var topic = topic
+      let policy = updated(topic.contextPolicy ?? ContextPolicy(), cloud: false, everywhere: everywhere)
+      topic.contextPolicy = policy == ContextPolicy() ? nil : policy
+      return topic
+    }
+    if topics.map(\.contextPolicy) != local.map({ $0.contextPolicy == ContextPolicy() ? nil : $0.contextPolicy }) {
+      try storeLocal(topics)
+    }
+    // A folder this Mac no longer knows was not in the confirmation, so it does not get anything new.
+    let known = Set(cloud.compactMap(\.cloudFolderID))
+    for (id, policy) in CloudContextPolicies.all {
+      guard let folder = UUID(uuidString: id) else { continue }
+      let changed = updated(policy, cloud: true, everywhere: everywhere && known.contains(folder))
+      if changed != policy { CloudContextPolicies.set(changed, for: folder) }
+    }
+    store(new)
+    NotificationCenter.default.post(name: .globalContextChanged, object: nil)
+  }
+  /// Cloud folders that `save(_:everywhere:)` would make upload more than now, with everything they would upload then.
+  static func newUploads(_ setting: ContextPolicy, cloud: [Topic] = CloudFolders.shared.allTopics) -> [(
+    folder: Topic, policy: ContextPolicy
+  )] {
+    let old = policy, new = setting.normalized
+    var seen = Set<UUID>()
+    return cloud.compactMap { topic in
+      guard let id = topic.cloudFolderID, seen.insert(id).inserted else { return nil }
+      let stored = CloudContextPolicies.policy(id)
+      let before = stored.limited(by: old).normalized
+      guard stored.enabled, ContextPolicy.parts.contains(where: { new[keyPath: $0] && !before[keyPath: $0] })
+      else { return nil }
+      return (topic, new)
+    }
+  }
+}
+extension Notification.Name {
+  /// The global context setting and with it possibly the folders changed.
+  static let globalContextChanged = Notification.Name("ScreenshotNoteGlobalContextChanged")
+}
 /// Context policy of cloud folders stored in this Mac's UserDefaults; without an entry, context is off.
 enum CloudContextPolicies {
   static let key = "CloudContextPolicies"
   static var defaults = UserDefaults.standard
-  private static func all() -> [String: ContextPolicy] {
+  static var all: [String: ContextPolicy] {
     let decoder = JSONDecoder()
     decoder.userInfo[ContextPolicy.cloudKey] = true
     return defaults.data(forKey: key).flatMap { try? decoder.decode([String: ContextPolicy].self, from: $0) } ?? [:]
   }
+  /// The folder's own setting; what may be sent is `effective`.
   static func policy(_ folder: UUID) -> ContextPolicy {
-    all()[folder.uuidString.lowercased()]
+    all[folder.uuidString.lowercased()]
       ?? {
         var off = ContextPolicy()
         off.enabled = false
         return off
       }()
   }
-  static func has(_ folder: UUID) -> Bool { all()[folder.uuidString.lowercased()] != nil }
+  static func effective(_ folder: UUID) -> ContextPolicy { policy(folder).limited(by: GlobalContext.policy) }
+  static func has(_ folder: UUID) -> Bool { all[folder.uuidString.lowercased()] != nil }
   static func set(_ policy: ContextPolicy, for folder: UUID) {
-    var value = all()
+    var value = all
     value[folder.uuidString.lowercased()] = policy
     defaults.set(try? JSONEncoder().encode(value), forKey: key)
   }
 }
 extension Topic {
-  /// A cloud folder has a policy only on this Mac (off by default); a draft snapshot carries it in `contextPolicy`.
-  var effectiveContextPolicy: ContextPolicy? {
+  /// The folder's own setting, nil when off. A cloud folder has it only on this Mac (off by default); a draft being saved
+  /// carries the effective one in `contextPolicy`.
+  var ownContextPolicy: ContextPolicy? {
     let policy = contextPolicy ?? cloudFolderID.map { CloudContextPolicies.policy($0) } ?? ContextPolicy()
     return policy.enabled ? policy : nil
+  }
+  /// What the folder saves and sends: its own setting limited by the global one.
+  var effectiveContextPolicy: ContextPolicy? {
+    ownContextPolicy.map { $0.limited(by: GlobalContext.policy) }.flatMap { $0.enabled ? $0 : nil }
   }
   /// The folder's current setting from the list; a folder that no longer exists or moved to the cloud attaches no context.
   func currentContextPolicy(in folders: [Topic]) -> ContextPolicy? {
@@ -397,13 +481,20 @@ final class PendingCaptureContext: @unchecked Sendable {
   private var done = false
   private var files: CaptureContextFiles?
   private var waiters: [(CaptureContextFiles?) -> Void] = []
-  /// `policy` is `ContextPolicy.collected`; without one the request is not sent at all.
+  /// `policy` is `GlobalContext.collected`; without one the request is not sent at all.
   /// For video, `windowMs` covers the whole recording; the element map does not belong to a video.
   static func start(
     policy: ContextPolicy?, bridge: BrowserBridge = .shared, windowMs: Int? = nil,
     target: () -> [String: Any]? = browserCaptureTarget
   ) -> PendingCaptureContext? {
-    guard let policy, policy.fitsExtension else { return nil }
+    guard let policy else {
+      contextLog.notice("skipped: context off in Settings")
+      return nil
+    }
+    guard policy.fitsExtension else {
+      contextLog.error("skipped: more than \(ContextPolicy.maxNames) headers or parameters to hide")
+      return nil
+    }
     guard bridge.isRunning, !bridge.clients.isEmpty else {
       contextLog.notice("skipped: no browser extension connected")
       return nil
@@ -415,12 +506,11 @@ final class PendingCaptureContext: @unchecked Sendable {
       json["includeElements"] = false
     }
     return PendingCaptureContext(
-      bridge: bridge, target: target, policy: json, hiding: policy, timeout: windowMs == nil ? 30 : 5)
+      bridge: bridge, target: target, policy: json, timeout: windowMs == nil ? 30 : 5)
   }
   /// The deadline also covers interactive region selection; after the capture only `wait(upTo:)` waits.
   init(
-    bridge: BrowserBridge, target: [String: Any]?, policy: [String: Any]? = nil, hiding: ContextPolicy = .init(),
-    timeout: TimeInterval = 30
+    bridge: BrowserBridge, target: [String: Any]?, policy: [String: Any]? = nil, timeout: TimeInterval = 30
   ) {
     // Several browsers answer at once; only the bundle from the target window counts.
     let bounds = target?["windowBounds"] as? [String: CGFloat]
@@ -428,7 +518,7 @@ final class PendingCaptureContext: @unchecked Sendable {
       let data = await bridge.request(
         policy: policy, target: target, timeout: timeout, accept: { bundleMatches($0, bounds: bounds) })
       if data == nil { contextLog.notice("no matching bundle from the extension") }
-      self.finish(data.flatMap(CaptureContextFiles.init(bundle:))?.hiding(hiding))
+      self.finish(data.flatMap(CaptureContextFiles.init(bundle:)))
     }
   }
   private func finish(_ result: CaptureContextFiles?) {

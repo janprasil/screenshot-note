@@ -3,7 +3,7 @@ import AppKit
 
 @testable import ScreenshotNoteKit
 
-private struct Problems {
+struct Problems {
   var list: [String] = []
   mutating func expect(_ condition: Bool, _ message: String) { if !condition { list.append(message) } }
   mutating func report(_ line: String) {
@@ -145,6 +145,17 @@ private func picture(_ width: Int, _ height: Int) -> CGImage {
   hang.signal()
   problems.expect(done.wait(timeout: .now() + 5) == .success, "the hanging lookup did not end")
   problems.expect(asked.pids == [7, 8] && !asked.main, "asked: \(asked.pids), on the main thread: \(asked.main)")
+  // Steps off globally: only the places for the rings, no app and no element is asked for.
+  var wrongly = false
+  let places = ClickRecorder(
+    area: region, steps: false,
+    appAt: { _ in
+      wrongly = true
+      return (7, "Mail")
+    }, lookup: { _, _ in nil })
+  places.handle(click(300, 350, at: 102.5), primaryHeight: 1000)
+  let ringsOnly = places.results(for: result())
+  problems.expect(ringsOnly.clicks.count == 1 && ringsOnly.steps.isEmpty && !wrongly, "steps off: \(ringsOnly)")
   problems.report(
     "PASS: steps have the active apps without this one and the clicked elements, looked up in the background without waiting"
   )
@@ -253,9 +264,9 @@ private func picture(_ width: Int, _ height: Int) -> CGImage {
     }
   }
   var reads = Set<String>()
-  func native(_ node: Node) -> ClickTarget? {
+  func native(_ node: Node, names: Bool = true) -> ClickTarget? {
     accessibilityTarget(
-      node,
+      node, names: names,
       read: { node, attribute in
         reads.insert(attribute)
         if node.broken.contains(attribute) { throw CocoaError(.featureUnsupported) }
@@ -266,6 +277,8 @@ private func picture(_ width: Int, _ height: Int) -> CGImage {
   let frame = Node("AXWindow", ["AXTitle": "Secret document"], in: app)
   let password = Node("AXTextField", ["AXSubrole": "AXSecureTextField", "AXTitle": "Password"], in: frame)
   let button = Node("AXButton", ["AXTitle": " Save "], in: frame)
+  problems.expect(
+    native(button, names: false) == ClickTarget(role: "button") && !reads.contains("AXTitle"), "a name read while off")
   problems.expect(
     native(button) == ClickTarget(role: "button", name: "Save")
       && native(Node("AXStaticText", ["AXDescription": "Label"], in: Node("AXGroup", in: button)))
@@ -434,8 +447,13 @@ private func picture(_ width: Int, _ height: Int) -> CGImage {
   let noApp = policy { $0.includeApp = false }
   let noConsole = policy { $0.includeConsole = false }
   let noNetwork = policy { ($0.includeNetwork, $0.includeBodies) = (false, true) }
-  let hiding = policy { $0.redactHeaders = ["SecretHeader"] }
-  let uncovered = policy { $0.redactQueryParams = ["added-later"] }
+  // The names to hide are global; the header is among the ones the bundle was collected with.
+  var global = everyPart
+  global.redactHeaders = ["SecretHeader"]
+  setGlobalContext(global)
+  defer { setGlobalContext(everyPart) }
+  var uncovered = global
+  uncovered.redactQueryParams = ["added-later"]
   let off = policy { $0.enabled = false }
   let folder = UUID()
   let vault = CloudMemoryVault()
@@ -489,7 +507,7 @@ private func picture(_ width: Int, _ height: Int) -> CGImage {
     app.deliverRecording(.success(result), storage: work, recordings: recordings) { problems.expect(false, "\($1)") }
     return (composer.draft, work)
   }
-  /// What the extension returns when everything is on in some folder.
+  /// What the extension returns when everything is on globally.
   let bundle = CaptureContextFiles(
     bundle: Data(
       ##"""
@@ -500,7 +518,7 @@ private func picture(_ width: Int, _ height: Int) -> CGImage {
       "console":[{"kind":"error","message":"SecretConsole"}],
       "elements":[{"selector":"#SecretSelector","tag":"a","name":"SecretLabel","rect":{"x":0,"y":0,"width":4,"height":4}}],
       "har":{"log":{"entries":[{"request":{"url":"https://a.test/SecretRequest","postData":{"text":"SecretBody"}}}]}}}
-      """##.utf8))!.hiding(hiding)
+      """##.utf8))!
   func screenshot() throws -> (Draft, URL) {
     let work = root.appendingPathComponent("shot-" + UUID().uuidString)
     try fm.createDirectory(at: work, withIntermediateDirectories: true)
@@ -529,23 +547,34 @@ private func picture(_ width: Int, _ height: Int) -> CGImage {
     return Set(secrets.filter { text.range(of: "\\b\($0)\\b", options: .regularExpression) != nil })
   }
   let mac: Set = ["SecretApp", "SecretStep", "SecretName"], track: Set = ["SecretTrack", "SecretTrackName"]
-  let whole = Set(secrets).subtracting(["SecretHeader"]), usual = whole.subtracting(["SecretBody"])
-  let targets: [(ContextPolicy, Set<String>)] = [
+  let whole = Set(secrets), usual = whole.subtracting(["SecretBody"])
+  let folders: [(ContextPolicy, Set<String>)] = [
     (everything, whole), (policy { _ in }, usual), (off, []),
     (noSteps, usual.subtracting(["SecretStep", "SecretName"])),
     (noNames, usual.subtracting(["SecretName", "SecretLabel", "SecretTrackName"])),
     (noElements, usual.subtracting(["SecretName", "SecretSelector", "SecretLabel"]).subtracting(track)),
     (noApp, usual.subtracting(["SecretApp"])), (noConsole, usual.subtracting(["SecretConsole"])),
-    (noNetwork, usual.subtracting(["SecretRequest"])), (hiding, usual.union(["SecretHeader"])),
-    // Its own redaction is not in the bundle: only the Mac part of a recording goes, and the elements.
-    (uncovered, mac.union(track)),
+    (noNetwork, usual.subtracting(["SecretRequest"])),
   ]
+  var quiet = global, silent = global
+  (quiet.includeConsole, quiet.includeSteps) = (false, false)
+  for part in ContextPolicy.parts { silent[keyPath: part] = false }
+  let targets: [(ContextPolicy, ContextPolicy, Set<String>)] =
+    folders.map { ($0, global, $1) } + [
+      // Switched off globally after the capture.
+      (everything, quiet, whole.subtracting(["SecretConsole", "SecretStep", "SecretName"])),
+      (everything, silent, Set<String>()),
+      // A name to hide that is not in the bundle: only the Mac part of a recording goes, and the elements.
+      (policy { _ in }, uncovered, mac.union(track)),
+    ]
   /// Saves copies of the draft to a local and a cloud folder with every policy.
   func save(_ draft: Draft, _ work: URL, from start: String, video: Bool) throws {
-    for (index, (policy, all)) in targets.enumerated() {
+    defer { setGlobalContext(global) }
+    for (index, (policy, current, all)) in targets.enumerated() {
+      setGlobalContext(current)
       var expected = video ? all : all.subtracting(["SecretStep", "SecretName"]).subtracting(track)
       // The Element line of the screenshot has what the folder allows, whatever became of the bundle.
-      if policy == uncovered, !video { expected = ["SecretSelector", "SecretLabel"] }
+      if current == uncovered, !video { expected = ["SecretSelector", "SecretLabel"] }
       var draft = draft
       let topic = localTopic(policy)
       draft.topic = topic

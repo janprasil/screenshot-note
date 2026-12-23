@@ -24,13 +24,15 @@ extension AppDelegate {
     recordingRequest = request
     recordingMac = [:]
     recording.onTarget = { [weak self] area, region in
-      self?.recordingMac = MacContext.current(area: area, region: region)
+      if GlobalContext.collected?.includeApp == true {
+        self?.recordingMac = MacContext.current(area: area, region: region)
+      }
     }
     // An extension in "only during a session" mode starts recording when the recording starts; the end is handled by updateRecordingState and recordingFinished.
     browserSessionStarting = true
     // Element track (ADR 0007) once the target is chosen, before the countdown.
     recording.startElementTrack = { target in
-      VideoElementRecording.start(policy: ContextPolicy.collected(), browser: browser, target: target)
+      VideoElementRecording.start(policy: GlobalContext.collected, browser: browser, target: target)
     }
     recording.makesCloudVersion = { [weak self] in self?.recordingFolder(request)?.cloudFolderID != nil }
     bestEffort("recordings folder") { try fm.createDirectory(at: recordingsRoot, withIntermediateDirectories: true) }
@@ -185,12 +187,12 @@ extension AppDelegate {
     let window = recorded.durationMs + (recording.countdownSeconds + 5) * 1000
     let browser = recordingBrowser
     recordingBrowser = nil
-    let context = PendingCaptureContext.start(policy: ContextPolicy.collected(), windowMs: window, target: { browser })
+    let context = PendingCaptureContext.start(policy: GlobalContext.collected, windowMs: window, target: { browser })
     // The draft keeps everything: `outgoingContext` and `restrictContextFile` leave out what the folder the note is saved to
     // does not take.
     let app = recordingMac
     var mac = app
-    mac["steps"] = macSteps(recorded.steps, names: true)
+    mac["steps"] = macSteps(recorded.steps, names: GlobalContext.policy.includeTargetNames)
     recordingMac = [:]
     // Right away, so that a recording whose delivery fails has it on the next launch.
     if let files = CaptureContextFiles.combining(nil, mac: mac, text: false) {
@@ -600,8 +602,8 @@ extension AppDelegate {
       // Context from the frontmost browser is requested alongside the screenshot; without the extension it is nil right away.
       var browser: BrowserWindow?
       let folder = draft.topic.flatMap { saved in Topics.all.first { $0.id == saved.id } }
-      // The draft gets what any folder takes; the one the note is saved to decides what goes out.
-      let collected = ContextPolicy.collected()
+      // The draft gets what the global setting collects; the folder the note is saved to decides what goes out.
+      let collected = GlobalContext.collected
       var mac: [String: Any] = [:]
       // The session start goes to the extension before the context request; capturing keeps it open afterwards.
       browserSessionStarting = true
@@ -611,7 +613,7 @@ extension AppDelegate {
           browser = browserCaptureWindow()
           return browser?.target
         })
-      // Element map for full screen and region, only when some folder takes it.
+      // Element map for full screen and region, only when it is collected.
       let window = context != nil && collected?.includeElements == true ? browser?.bounds : nil
       let probe = window.flatMap { bounds in browser.flatMap { WebAreaProbe(pid: $0.pid, window: bounds) } }
       capturing = true

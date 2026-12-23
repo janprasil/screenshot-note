@@ -38,7 +38,7 @@ func restrictContextFile(_ url: URL, har: Bool, policy: ContextPolicy) -> Bool {
     }
     object["log"] = log
   } else {
-    // The bundle was collected for all folders; the file says only what this one alone would have got.
+    // The bundle has everything the global setting collects; the file says only what this folder alone would have got.
     func set(_ part: String, _ values: [String: Any]) {
       guard var current = object[part] as? [String: Any] else { return }
       for (key, value) in values where current[key].map({ !($0 as AnyObject).isEqual(value) }) == true {
@@ -49,16 +49,6 @@ func restrictContextFile(_ url: URL, har: Bool, policy: ContextPolicy) -> Bool {
     }
     let used = object["policy"] as? [String: Any] ?? [:]
     set("policy", policy.protocolJSON.filter { $0.value as? Bool == false && used[$0.key] as? Bool == true })
-    if let hidden = object.removeValue(forKey: CaptureContextFiles.hiddenKey) as? [String: [String]] {
-      changed = true
-      func has(_ names: [String]?, _ name: String) -> Bool {
-        names?.contains { $0.caseInsensitiveCompare(name) == .orderedSame } == true
-      }
-      let own = ["redactHeaders": policy.redactHeaders, "redactQueryParams": policy.redactQueryParams]
-      for (key, names) in hidden {
-        set("policy", [key: (used[key] as? [String] ?? []).filter { !has(names, $0) || has(own[key], $0) }])
-      }
-    }
     if !policy.includeConsole {
       if (object["console"] as? [Any])?.isEmpty == false {
         object["console"] = []
@@ -97,7 +87,7 @@ func restrictContextFile(_ url: URL, har: Bool, policy: ContextPolicy) -> Bool {
   guard let output = try? JSONSerialization.data(withJSONObject: object, options: .sortedKeys) else { return false }
   return (try? output.write(to: url, options: .atomic)) != nil
 }
-/// The target folder's custom headers and query parameters must already be in the policy the extension captured the context with.
+/// The custom headers and query parameters to hide must already be in the policy the extension captured the context with.
 func contextRedactionCovers(_ bundle: URL, policy: ContextPolicy) -> Bool {
   let wanted = { (names: [String]) in Set(names.map { $0.lowercased() }) }
   if policy.redactHeaders.isEmpty && policy.redactQueryParams.isEmpty { return true }
@@ -143,7 +133,7 @@ func hasOutgoingElements(_ poster: URL, policy: ContextPolicy?) -> Bool {
 /// Selectors, and with `texts` also element names and texts, are sent only while the target folder still allows them.
 func cloudElementsAllowed(folder: UUID?, texts: Bool = false) -> Bool {
   guard let folder else { return true }
-  let policy = CloudContextPolicies.policy(folder)
+  let policy = CloudContextPolicies.effective(folder)
   return policy.enabled && policy.includeElements && (!texts || policy.includeElementText)
 }
 /// Whether the folder still allows everything an `elements` or `annotations` file tells about page elements.
@@ -166,7 +156,7 @@ private func hasBareKey(_ data: Data) -> Bool {
 /// Checked again by the current folder policy before sending; the user may have turned context off or added redaction meanwhile.
 func cloudAttachmentAllowed(_ directory: URL, index: Int, folder: UUID?) -> Bool {
   guard let folder else { return true }
-  let policy = CloudContextPolicies.policy(folder)
+  let policy = CloudContextPolicies.effective(folder)
   let context = directory.appendingPathComponent("\(index).context.json")
   return policy.enabled && contextRedactionCovers(context, policy: policy)
 }
@@ -637,7 +627,7 @@ extension CloudLibrary {
         if item.kind == "context", sentContexts.contains(item.index) { continue }
         // A part may have been switched off after queueing. The queued file and its hash stay: what goes out is made
         // from them for each attempt, so a relaunch has nothing to repair.
-        let policy = CloudContextPolicies.policy(folder)
+        let policy = CloudContextPolicies.effective(folder)
         guard let allowed = item.kind == "har" ? data : outgoingContext(data, policy: policy, text: { $0 }) else {
           continue
         }

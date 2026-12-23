@@ -159,61 +159,18 @@ import AppKit
   cloudFolder.contextPolicy = nil
   try check(
     disabled.effectiveContextPolicy == nil && cloudFolder.effectiveContextPolicy == nil
-      && stored.effectiveContextPolicy == custom, "disabled and unset cloud folders send no policy")
+      && stored.ownContextPolicy == custom, "disabled and unset cloud folders send no policy")
   CloudContextPolicies.set(custom, for: cloudFolder.cloudFolderID!)
   var otherCloud = cloudFolder
   otherCloud.cloudFolderID = UUID()
   try check(
-    cloudFolder.effectiveContextPolicy == custom && otherCloud.effectiveContextPolicy == nil,
+    cloudFolder.ownContextPolicy == custom && otherCloud.effectiveContextPolicy == nil,
     "cloud folder policy is stored per folder on this Mac")
   var snapshot = cloudFolder
   snapshot.contextPolicy = disabled.contextPolicy
   try check(snapshot.effectiveContextPolicy == nil, "draft snapshot policy wins over the stored cloud policy")
 
-  // A capture collects what any folder takes and hides what any of them hides.
-  func changed(_ change: (inout ContextPolicy) -> Void) -> Topic {
-    var topic = local
-    topic.contextPolicy = ContextPolicy()
-    change(&topic.contextPolicy!)
-    return topic
-  }
-  let bare = changed {
-    ($0.includeConsole, $0.includeNetwork, $0.includeElements) = (false, false, false)
-    ($0.includeApp, $0.includeImageText, $0.includeSteps) = (false, false, false)
-    // Without network and elements these two mean nothing.
-    ($0.includeBodies, $0.includeElementText) = (true, true)
-    $0.redactHeaders = ["X-Tenant"]
-  }
-  try check(
-    ContextPolicy.collected(for: []) == nil && ContextPolicy.collected(for: [disabled, otherCloud]) == nil,
-    "context collected although no folder has it on")
-  var alone = bare.contextPolicy!
-  (alone.includeBodies, alone.includeElementText) = (false, false)
-  try check(ContextPolicy.collected(for: [disabled, bare]) == alone, "one folder with every part off")
-  let console = changed {
-    $0 = bare.contextPolicy!
-    $0.includeConsole = true
-    $0.redactHeaders = ["x-tenant", "X-Customer"]
-    $0.redactQueryParams = ["email"]
-  }
-  var union = alone
-  union.includeConsole = true
-  union.redactHeaders = ["X-Tenant", "X-Customer"]
-  union.redactQueryParams = ["email"]
-  try check(ContextPolicy.collected(for: [bare, disabled, console]) == union, "parts and names of two folders")
-  try check(
-    ContextPolicy.collected(for: [bare, cloudFolder])?.includeBodies == true
-      && ContextPolicy.collected(for: [bare, cloudFolder])?.includeElementText == false,
-    "bodies of a cloud folder with network")
-  // More names than the extension takes: it is not asked, nothing is cut off.
-  func many(_ prefix: String, _ count: Int) -> Topic {
-    changed { $0.redactQueryParams = (0..<count).map { "\(prefix)\($0)" } }
-  }
-  let atLimit = ContextPolicy.collected(for: [many("a", 150), many("b", 50)])
-  let over = ContextPolicy.collected(for: [many("a", 150), many("b", 51)])
-  try check(
-    atLimit?.fitsExtension == true && over?.redactQueryParams.count == 201 && over?.fitsExtension == false,
-    "limit of hidden names")
+  try globalContextTests()
   try check(
     contextPolicySummary(ContextPolicy())
       == "Konzole, network, prvky s texty, aplikace a systém, text z obrázku, kroky v nahrávce · cookies a tokeny vždy skryté",
@@ -285,6 +242,8 @@ import AppKit
   let folder = root.appendingPathComponent("local")
   var topic = Topic(id: "ctx", name: "Ctx", detail: "", folder: folder.path, combined: false, combinedFile: "N.md")
   topic.markdownTemplate = template
+  // With the bodies on, so that the callout says they are missing.
+  topic.contextPolicy = everyPart
   let draft = Draft(
     images: ["a.png", "b.png"], comment: "Popis", title: "Bug", topic: topic,
     imageNotes: ["a.png": "Chyba při uložení"], contexts: ["a.png": "a.png.context.json"])
@@ -480,6 +439,7 @@ import AppKit
   cloudTopic.id = "cloud"
   cloudTopic.folder = cloud.path
   cloudTopic.cloudFolderID = UUID()
+  cloudTopic.contextPolicy = nil
   try finish(
     Draft(images: ["e.png"], comment: "", title: "Cloud", topic: cloudTopic, contexts: ["e.png": "e.png.context.json"]),
     root: capture, dest: cloud)
@@ -532,4 +492,191 @@ import AppKit
   try check(try readDraft(old).contexts?.isEmpty == true, "draft keeps context mapping without files")
   try files!.write(besides: old.appendingPathComponent("g.png"))
   try check(try readDraft(old).contexts == ["g.png": "g.png.context.json"], "draft drops valid context mapping")
+}
+
+/// Every part on and no names, the global setting of the tests.
+var everyPart: ContextPolicy {
+  var policy = ContextPolicy()
+  policy.includeBodies = true
+  return policy
+}
+/// Stores the global setting without its propagation to folders.
+func setGlobalContext(_ policy: ContextPolicy) {
+  GlobalContext.defaults.set(try! JSONEncoder().encode(policy), forKey: GlobalContext.key)
+}
+/// The global setting: what is collected, what it changes in folders, and the first one made from the folders.
+@MainActor private func globalContextTests() throws {
+  var problems = Problems()
+  let previous = (GlobalContext.defaults, CloudContextPolicies.defaults)
+  let suites = [UUID().uuidString, UUID().uuidString].map { "ScreenshotNoteTests." + $0 }
+  (GlobalContext.defaults, CloudContextPolicies.defaults) = (
+    UserDefaults(suiteName: suites[0])!, UserDefaults(suiteName: suites[1])!
+  )
+  defer {
+    for suite in suites { UserDefaults.standard.removePersistentDomain(forName: suite) }
+    (GlobalContext.defaults, CloudContextPolicies.defaults) = previous
+  }
+  func policy(_ change: (inout ContextPolicy) -> Void) -> ContextPolicy {
+    var policy = everyPart
+    change(&policy)
+    return policy
+  }
+  func nothing(_ change: (inout ContextPolicy) -> Void = { _ in }) -> ContextPolicy {
+    policy {
+      for part in ContextPolicy.parts { $0[keyPath: part] = false }
+      change(&$0)
+    }
+  }
+  func folder(_ name: String, _ policy: ContextPolicy?, cloud: Bool = false, team: Bool = false) -> Topic {
+    var topic = Topic(
+      id: name, name: name, detail: "", folder: "/tmp/" + name, combined: false, combinedFile: "N.md",
+      cloudFolderID: cloud ? UUID() : nil)
+    if team { topic.cloudTeam = true }
+    if cloud {
+      if let policy { CloudContextPolicies.set(policy, for: topic.cloudFolderID!) }
+    } else {
+      topic.contextPolicy = policy
+    }
+    return topic
+  }
+
+  // Off globally wins over a folder that has it on; the names to hide are the global ones.
+  let whole = folder("whole", policy { $0.redactHeaders = ["X-Folder"] })
+  for part in ContextPolicy.parts {
+    setGlobalContext(
+      policy {
+        $0[keyPath: part] = false; $0.redactHeaders = ["X-Global"]
+      })
+    let effective = whole.effectiveContextPolicy
+    problems.expect(
+      effective?[keyPath: part] == false && effective?.redactHeaders == ["X-Global"], "a part off globally: \(part)")
+  }
+  setGlobalContext(nothing())
+  problems.expect(
+    GlobalContext.collected == nil && whole.effectiveContextPolicy == nil, "collected although every part is off")
+  setGlobalContext(nothing { $0.includeConsole = true })
+  problems.expect(
+    folder("off", policy { $0.enabled = false }).effectiveContextPolicy == nil
+      && GlobalContext.collected?.includeConsole == true, "the global setting without a folder that takes it")
+  var limit = nothing { $0.redactQueryParams = (0..<200).map { "p\($0)" } }
+  problems.expect(limit.fitsExtension, "200 names")
+  limit.redactQueryParams.append("p200")
+  problems.expect(!limit.fitsExtension, "201 names")
+
+  // Switching on and off.
+  setGlobalContext(nothing { ($0.includeConsole, $0.includeSteps) = (true, true) })
+  let local = folder("local", nothing { $0.includeSteps = true }), plain = folder("plain", nil)
+  let off = folder("off", nothing { $0.enabled = false })
+  let cloud = folder("cloud", policy { $0.includeSteps = false }, cloud: true)
+  let cloudOff = folder("cloud-off", nothing { $0.enabled = false }, cloud: true)
+  let team = folder("team", nothing { $0.includeConsole = true }, cloud: true, team: true)
+  let unset = folder("unset", nil, cloud: true)
+  let locals = [local, plain, off], clouds = [cloud, cloudOff, team, unset]
+  func stored(_ topic: Topic) -> ContextPolicy { CloudContextPolicies.policy(topic.cloudFolderID!) }
+  let before = clouds.map(\.effectiveContextPolicy)
+  var saved: [Topic] = []
+  func save(_ setting: ContextPolicy, everywhere: Bool = false) throws {
+    saved = locals
+    try GlobalContext.save(
+      setting, everywhere: everywhere, local: locals, cloud: clouds, storeLocal: { saved = $0 })
+  }
+  try save(nothing { ($0.includeConsole, $0.includeApp, $0.redactHeaders) = (true, true, ["X-New"]) })
+  problems.expect(
+    saved[0].contextPolicy == nothing { $0.includeApp = true } && saved[2] == off,
+    "local folders: \(saved.map(\.contextPolicy))")
+  problems.expect(
+    saved[1].contextPolicy?.includeApp == true && saved[1].contextPolicy?.includeSteps == false,
+    "a local folder with the default setting")
+  problems.expect(
+    zip(before, clouds.map(\.effectiveContextPolicy)).allSatisfy { old, new in
+      ContextPolicy.parts.allSatisfy { old?[keyPath: $0] == new?[keyPath: $0] }
+    } && !stored(cloud).includeApp && !CloudContextPolicies.has(unset.cloudFolderID!), "a cloud folder uploads more")
+  problems.expect(
+    GlobalContext.policy == nothing { ($0.includeConsole, $0.includeApp, $0.redactHeaders) = (true, true, ["X-New"]) },
+    "the saved setting")
+
+  // For all folders: what the confirmation lists is what changes; asking alone changes nothing.
+  let setting = nothing { ($0.includeConsole, $0.includeImageText) = (true, true) }
+  let asked = CloudContextPolicies.all
+  let uploads = GlobalContext.newUploads(setting, cloud: clouds + [team])
+  problems.expect(uploads.map(\.folder.id) == ["cloud", "team"], "listed: \(uploads.map(\.folder.id))")
+  problems.expect(
+    CloudContextPolicies.all == asked && GlobalContext.policy.includeApp, "the confirmation changed something")
+  let what = ": " + contextPolicySummary(setting)
+  problems.expect(
+    everywhereInfo(uploads).hasSuffix("• cloud" + what + "\n• " + team.displayName + what)
+      && !everywhereInfo([]).contains("•"), "confirmation: \(everywhereInfo(uploads))")
+  let gone = folder("gone", nothing { $0.includeConsole = true }, cloud: true)
+  try save(setting, everywhere: true)
+  problems.expect(
+    saved[0].contextPolicy == setting && saved[1].contextPolicy == setting && saved[2] == off,
+    "all local folders: \(saved.map(\.contextPolicy))")
+  problems.expect(
+    stored(cloud) == setting && stored(team) == setting && !stored(cloudOff).enabled
+      && stored(cloudOff) == nothing { $0.enabled = false } && !CloudContextPolicies.has(unset.cloudFolderID!)
+      && !stored(gone).includeImageText,
+    "all cloud folders")
+  problems.expect(GlobalContext.newUploads(setting, cloud: clouds).isEmpty, "listed again")
+
+  // The first global setting: nothing goes out of any folder that did not before, and no name is lost.
+  CloudContextPolicies.defaults.removeObject(forKey: CloudContextPolicies.key)
+  GlobalContext.defaults.removeObject(forKey: GlobalContext.key)
+  let old = [
+    folder("a", nothing { ($0.includeConsole, $0.includeBodies, $0.redactHeaders) = (true, true, ["X-A", "X-B"]) }),
+    folder(
+      "b", nothing { ($0.includeElements, $0.redactQueryParams) = (true, (0..<150).map { "b\($0)" }) }),
+    folder("c", policy { ($0.enabled, $0.redactHeaders, $0.redactQueryParams) = (false, ["x-a", "X-C"], ["c"]) }),
+  ]
+  let oldCloud = folder(
+    "d", nothing { ($0.includeSteps, $0.redactQueryParams) = (true, (0..<150).map { "d\($0)" }) }, cloud: true)
+  let oldStored = CloudContextPolicies.all
+  let first = GlobalContext.merged(local: old, stored: old)
+  setGlobalContext(first)
+  problems.expect(
+    first.normalized == first
+      && ContextPolicy.parts.filter { first[keyPath: $0] }
+        == [\.includeConsole, \.includeElements, \.includeSteps],
+    "first parts: \(first)")
+  problems.expect(
+    first.redactHeaders == ["X-A", "X-B", "X-C"] && first.redactQueryParams.count == 301
+      && GlobalContext.policy == first && !GlobalContext.policy.fitsExtension,
+    "first names: \(first.redactHeaders), \(first.redactQueryParams.count)")
+  for topic in old + [oldCloud] {
+    let (own, now) = (topic.ownContextPolicy?.normalized, topic.effectiveContextPolicy?.normalized)
+    problems.expect(
+      (own == nil) == (now == nil) && ContextPolicy.parts.allSatisfy { own?[keyPath: $0] == now?[keyPath: $0] },
+      "\(topic.id) after the update: \(String(describing: now))")
+  }
+  problems.expect(CloudContextPolicies.all == oldStored, "the update changed a cloud folder")
+  let none = GlobalContext.merged(local: [old[2]], stored: [old[2]], cloud: [])
+  problems.expect(!none.hasParts && none.redactQueryParams == ["c"], "no folder with the context on")
+  problems.report(
+    "PASS: the global context setting limits every folder, reaches cloud folders only when confirmed, and starts from the folders without widening one or losing a name"
+  )
+}
+
+/// Runs with the window tests: controls need the main thread.
+func contextDialogTests() {
+  var problems = Problems()
+  var setting = ContextPolicy()
+  setting.includeNetwork = false
+  setting.redactQueryParams = (0...200).map { "p\($0)" }
+  setting.redactHeaders = ["X-A"]
+  let form = GlobalContextForm(setting)
+  problems.expect(form.policy == setting, "the dialog changes the setting: \(form.policy)")
+  form.parts.boxes.first { $0.part == \.includeElements }!.button.state = .off
+  problems.expect(!form.policy.includeElementText && !form.policy.includeElements, "element texts without elements")
+  // A folder offers only what is on globally and leaves the rest of its setting alone.
+  let rows = ContextPartsView(everyPart, offered: setting)
+  problems.expect(
+    rows.boxes.map(\.part) == ContextPolicy.parts.filter { ![\.includeNetwork, \.includeBodies].contains($0) },
+    "offered parts")
+  rows.boxes[0].button.state = .off
+  var chosen = everyPart
+  rows.apply(to: &chosen)
+  var expected = everyPart
+  expected.includeConsole = false
+  problems.expect(chosen == expected, "folder setting: \(chosen)")
+  problems.report(
+    "PASS: the global context dialog keeps every name to hide; a folder offers only the parts that are on globally")
 }

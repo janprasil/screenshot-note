@@ -299,13 +299,13 @@ extension CloudLibrary {
     let burn = burnsLayer(poster, web)
     let source = videoSidecars(poster)[0]
     let output = queue.appendingPathComponent(".encoding.mp4")
-    let paused = encodingPaused
+    let pause = encodingPause
     var layer = burn ? try VideoLayer(poster: poster) : nil
     // Only annotations go into the video, never the rings.
     layer?.rings = nil
     defer { try? fm.removeItem(at: output) }
     try await Task.detached(priority: .background) {
-      try await encodeCloudVideo(source, layer: layer, to: output, paused: paused)
+      try await encodeCloudVideo(source, layer: layer, to: output, paused: { pause() != nil })
     }.value
     guard fm.fileExists(atPath: directory.path) else { return }
     let target = burn ? burnedVersion(poster) : videoCloudVersion(poster)

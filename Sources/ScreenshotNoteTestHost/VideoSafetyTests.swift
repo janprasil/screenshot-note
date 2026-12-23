@@ -123,7 +123,7 @@ import AppKit
     library.onVideoStaysLocal = { _, _, _ in }
     library.savedVideo = { [unowned self] in self.store.savedVideo($0, image: $1) }
     library.videoWait = { _ in }
-    library.encodingPaused = { [gate] in gate.paused }
+    library.encodingPause = { [gate] in gate.paused ? .lowPower : nil }
     store.outbox = library
   }
   private func answer(_ method: String, _ path: String, _ body: Data) -> (Int, Any) {

@@ -291,6 +291,7 @@ final class CloudSettings: NSObject, NSWindowDelegate {
         (text.isEmpty ? "" : "\n")
         + L("cloud.settings.olderUnreadableQueuedItems")
     }
+    if let wait = library.videoWaitReason { text += (text.isEmpty ? "" : "\n") + wait.message }
     if library.waitingOriginals > 0 {
       text +=
         (text.isEmpty ? "" : "\n") + LF("cloud.settings.recordingsWaitingFolder", library.waitingOriginals)

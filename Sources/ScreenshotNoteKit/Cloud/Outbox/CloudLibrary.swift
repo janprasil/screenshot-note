@@ -149,7 +149,9 @@ final class CloudLibrary {
   var videoWait: @Sendable (TimeInterval) async throws -> Void = {
     try await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000))
   }
-  var encodingPaused: @Sendable () -> Bool = { backgroundEncodingPaused() }
+  var encodingPause: @Sendable () -> EncodingPause? = { backgroundEncodingPause() }
+  /// Why a video that still needs its cloud version waits; nil = none waits.
+  var videoWaitReason: EncodingPause? { encodeTask == nil ? nil : encodingPause() }
   /// The cloud does not take the video of this item; the session goes with its poster. `reason` nil: the limits of an old web.
   var onVideoStaysLocal: (_ index: Int, _ title: String, _ reason: String?) -> Void = { index, title, reason in
     CloudFolders.shared.notify(reason ?? LF("cloud.uploads.videoStaysLocal", index, title))

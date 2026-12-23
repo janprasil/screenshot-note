@@ -1,5 +1,4 @@
 import AVFoundation
-import IOKit.ps
 import os
 import VideoToolbox
 
@@ -156,7 +155,7 @@ final class CloudVideoEncoder {
 /// the start and about once a second of video, so the user's Mac is left alone when it needs its power elsewhere.
 /// `layer` = annotations drawn into it.
 func encodeCloudVideo(
-  _ source: URL, layer: VideoLayer? = nil, to output: URL, paused: () -> Bool = { backgroundEncodingPaused() },
+  _ source: URL, layer: VideoLayer? = nil, to output: URL, paused: () -> Bool = { backgroundEncodingPause() != nil },
   pauseCheck: UInt64 = 5_000_000_000
 ) async throws {
   func waitWhilePaused() async throws { while paused() { try await Task.sleep(nanoseconds: pauseCheck) } }
@@ -204,24 +203,25 @@ func encodeCloudVideo(
 
 /// A recording is being set up, made or finished; written by `RecordingController`, read from the background encoder.
 let recordingInProgress = OSAllocatedUnfairLock(initialState: false)
-/// Background encoding waits while a recording runs, in Low Power Mode, on a hot Mac and on battery under 20 %
-/// (`battery` nil = on power).
-func backgroundEncodingPaused(
+/// Why background encoding waits; the battery level is not a reason.
+enum EncodingPause {
+  case recording, lowPower, hot
+  var message: String {
+    switch self {
+    case .recording: return L("cloud.settings.videoWaitsRecording")
+    case .lowPower: return L("cloud.settings.videoWaitsLowPower")
+    case .hot: return L("cloud.settings.videoWaitsHot")
+    }
+  }
+}
+func backgroundEncodingPause(
   recording: Bool = recordingInProgress.withLock { $0 },
   lowPower: Bool = ProcessInfo.processInfo.isLowPowerModeEnabled,
-  thermal: ProcessInfo.ThermalState = ProcessInfo.processInfo.thermalState, battery: Int? = batteryLevel()
-) -> Bool {
-  recording || lowPower || thermal.rawValue >= ProcessInfo.ThermalState.serious.rawValue || (battery ?? 100) < 20
-}
-/// Battery charge in percent while the Mac runs on it; nil on power or without a battery.
-func batteryLevel() -> Int? {
-  guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
-    IOPSGetProvidingPowerSourceType(info)?.takeUnretainedValue() as String? == kIOPSBatteryPowerValue,
-    let sources = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef]
-  else { return nil }
-  return sources.lazy.compactMap {
-    (IOPSGetPowerSourceDescription(info, $0)?.takeUnretainedValue() as? [String: Any])?[kIOPSCurrentCapacityKey] as? Int
-  }.first
+  thermal: ProcessInfo.ThermalState = ProcessInfo.processInfo.thermalState
+) -> EncodingPause? {
+  if recording { return .recording }
+  if lowPower { return .lowPower }
+  return thermal.rawValue >= ProcessInfo.ThermalState.serious.rawValue ? .hot : nil
 }
 
 /// The web takes only H.264 up to 1920 px; anything else needs a cloud version. An unreadable file is left to the server.

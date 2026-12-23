@@ -1,49 +1,83 @@
 name: CodeQL
 
+# Swift needs a scarce macOS runner: once a day over main, before the daily RC, and by hand before a release.
+# Workflow files are cheap to analyze, so they are checked on every change.
 on:
   pull_request:
   push:
     branches: [main]
   schedule:
-    - cron: "0 4 * * 1"
+    - cron: "0 2 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: codeql-${{ github.ref }}
+  group: codeql-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  codeql:
-    name: codeql-${{ matrix.language }}
-    runs-on: ${{ matrix.os }}
+  actions:
+    name: codeql-actions
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
       security-events: write
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - language: swift
-            build-mode: manual
-            os: macos-15
-          # Workflow files do not need a Mac runner.
-          - language: actions
-            build-mode: none
-            os: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: github/codeql-action/init@v4
         with:
-          languages: ${{ matrix.language }}
-          build-mode: ${{ matrix.build-mode }}
-      # The analysis only needs a build; tests and .app packaging run in the CI build job.
-      - if: matrix.build-mode == 'manual'
-        run: swift build
+          languages: actions
+          build-mode: none
       - uses: github/codeql-action/analyze@v4
         with:
-          category: /language:${{ matrix.language }}
+          category: /language:actions
+
+  # A scheduled run skips a commit whose Swift analysis is already uploaded; a manual run always analyzes.
+  plan:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      security-events: read
+    outputs:
+      analyze: ${{ steps.check.outputs.analyze }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          analyze=true
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            last=$(gh api "repos/$GITHUB_REPOSITORY/code-scanning/analyses?ref=$GITHUB_REF&per_page=100" \
+              --jq '[.[] | select(.category == "/language:swift")][0].commit_sha // ""')
+            if [ "$last" = "$GITHUB_SHA" ]; then analyze=false; fi
+          fi
+          echo "analyze=$analyze" >> "$GITHUB_OUTPUT"
+
+  # Skipped on pull requests and pushes; the required check codeql-swift accepts a skipped job.
+  swift:
+    name: codeql-swift
+    needs: plan
+    if: needs.plan.outputs.analyze == 'true'
+    runs-on: macos-15
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: swift
+          build-mode: manual
+      # The analysis only needs a build; tests and .app packaging run in the CI build job.
+      - run: swift build
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:swift

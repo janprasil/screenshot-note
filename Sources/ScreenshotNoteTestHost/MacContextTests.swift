@@ -3,7 +3,7 @@ import AppKit
 @testable import ScreenshotNoteKit
 
 /// Black text on white, 2 lines; `covered` paints over the first one like an annotation.
-private func textPNG(_ lines: [String], covered: Bool = false) -> Data {
+func textPNG(_ lines: [String], covered: Bool = false) -> Data {
   let bitmap = NSBitmapImageRep(
     bitmapDataPlanes: nil, pixelsWide: 900, pixelsHigh: 200, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
     isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!

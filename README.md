@@ -174,7 +174,9 @@ python3 tests/cloud-rest.py "/path/to/Screenshot Note Tests.app/Contents/MacOS/S
 ```
 
 `tests/test-inventory.py` fails when test cases disappear or test code reaches the app sources. With the build log it also checks `tests/expected-passes.txt` both ways: every listed PASS line must be reported, and every reported PASS line must be listed, so a new test adds its line in the same change.
-The web flow test takes the same test host via `SCREENSHOT_NOTE_NATIVE_TEST_BINARY` (`--folder-sync-self-test`).
+The web flow tests take the same test host via `SCREENSHOT_NOTE_NATIVE_TEST_BINARY` (`--folder-sync-self-test`, `--cloud-live-self-test`).
+
+`python3 tests/cli.py "/path/to/Screenshot Note (Local).app" --restart` checks the command line of a real app. It needs screen recording allowed for that app, takes one screenshot and quits and reopens the app, so it runs only by hand.
 
 The checks cover filenames and collisions, export modes, persistent drafts, previous-session updates and stale-write protection, annotation rendering and crop, keyboard labels, dark appearance, compact mode and multi-image sessions.
 

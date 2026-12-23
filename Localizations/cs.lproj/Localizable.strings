@@ -697,7 +697,7 @@
 "folders.settings.context.pageElementMap" = "Mapa prvků stránky";
 "folders.settings.context.recordingSteps" = "Kroky v nahrávce (kliknutí a přepnutí aplikací)";
 "folders.settings.context.recordingStepsHelp" = "Na co se ve videu kliklo a ve které aplikaci. Názvy prvků se řídí nastavením textů prvků. Text zapsaný do polí se nikdy nečte.";
-"folders.settings.context.recordingsCollected" = "U nahrávek se údaje o aplikaci a systému a kroky zaznamenávají bez ohledu na toto nastavení. Zůstanou na tomto Macu, dokud poznámku neuložíte do složky, která je má zapnuté.";
+"folders.settings.context.recordingsCollected" = "Tohle nastavení určuje, co z nahrávky se dostane do uložené poznámky. Údaje o aplikaci a systému a kroky se při nahrávání nejdřív zaznamenají a zůstanou na tomto Macu, dokud poznámku neuložíš do složky, která je má zapnuté.";
 "folders.settings.context.requestResponseBodies" = "Těla requestů a odpovědí";
 "folders.settings.context.steps" = "kroky v nahrávce";
 "folders.settings.context.suggestsTitleAiNew" = "U nových relací bez názvu navrhne název AI. Ruční název má vždy přednost.";

@@ -127,20 +127,20 @@ func videoQualityFixture(_ name: String) throws -> Data {
     [1000, 60_000, 240_000, 240_001, 400_000, 600_000, 600_500].map(RecordingLimits.frames) == [
       12, 12, 12, 13, 20, 30, 30,
     ])
-  // Background encoding waits in Low Power Mode, on a hot Mac and on battery under 20 %.
-  func paused(_ low: Bool, _ thermal: ProcessInfo.ThermalState, _ battery: Int?) -> Bool {
-    backgroundEncodingPaused(lowPower: low, thermal: thermal, battery: battery)
+  // Background encoding waits in Low Power Mode and on a hot Mac.
+  func pause(_ low: Bool, _ thermal: ProcessInfo.ThermalState) -> EncodingPause? {
+    backgroundEncodingPause(lowPower: low, thermal: thermal)
   }
   // And while a recording is set up, runs or finishes.
   let controller = RecordingController()
   for state in [RecordingController.State.preparing, .counting, .recording, .finishing] {
     controller.state = state
-    assert(paused(false, .nominal, nil), "\(state)")
+    assert(pause(false, .nominal) == .recording, "\(state)")
   }
   controller.state = .idle
   assert(
-    !paused(false, .nominal, nil) && !paused(false, .fair, 20) && paused(true, .nominal, nil)
-      && paused(false, .serious, nil) && paused(false, .critical, 100) && paused(false, .nominal, 19))
+    pause(false, .nominal) == nil && pause(false, .fair) == nil && pause(true, .nominal) == .lowPower
+      && pause(false, .serious) == .hot && pause(false, .critical) == .hot)
   print(
     "PASS: capture frame rate by Mac, size and cloud version, key frame count by length, background encoding pauses")
 
@@ -280,6 +280,7 @@ func videoQualityFixture(_ name: String) throws -> Data {
   try web.item("later.png", hevc)
   let later = try await save(["later.png"], "Later", topic: topic)
   assert(sent(later).isEmpty && library.pendingCount == 1 && !library.hasPending(UUID(uuidString: later)!))
+  assert(library.videoWaitReason == .lowPower, "the app does not say why the video waits")
   print(
     "PASS: only a cloud version within the web's limits is sent with up to 12 key frames; a long or large video stays local with a message, a missing cloud version does not hold the note"
   )
@@ -311,6 +312,7 @@ func videoQualityFixture(_ name: String) throws -> Data {
   gate.paused = false
   await web.finishVideos()
   assert(sent(later) == ["1/frame-1", "1/video"] && library.pendingCount == 0, "\(sent(later))")
+  assert(library.videoWaitReason == nil)
   let check = root.appendingPathComponent("check.mp4")
   try web.attachments[later + "/1/video"]!.0.write(to: check)
   let computed = try VideoFacts(check)

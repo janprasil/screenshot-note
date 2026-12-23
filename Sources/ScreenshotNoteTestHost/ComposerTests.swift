@@ -114,10 +114,24 @@ private func contextBadgeTests(root: URL) throws {
   shown = choose(
     folder { ($0.includeImageText, $0.includeConsole) = (false, false) })
   assert(Set(shown.keys) == [0, 1] && !shown[0]!.contains(errors), "text and console off: \(shown)")
-  shown = choose(folder { $0.redactHeaders = ["X-Added-Later"] })
-  assert(Set(shown.keys) == [1, 2], "browser context without the redaction of the folder: \(shown)")
   assert(choose(all).count == 3, "back in the first folder")
-  print("PASS: the context badge shows what the chosen folder would get and changes with the folder")
+  // The global setting limits the folder; the open window follows it.
+  func global(_ change: (inout ContextPolicy) -> Void) -> [Int: String] {
+    var setting = everyPart
+    change(&setting)
+    setGlobalContext(setting)
+    NotificationCenter.default.post(name: .globalContextChanged, object: nil)
+    return badges()
+  }
+  defer { setGlobalContext(everyPart) }
+  shown = global { ($0.includeApp, $0.includeConsole) = (false, false) }
+  assert(Set(shown.keys) == [0, 2] && !shown[0]!.contains(errors), "app and console off globally: \(shown)")
+  shown = global { $0.redactHeaders = ["X-Added-Later"] }
+  assert(Set(shown.keys) == [1, 2], "browser context without the redaction: \(shown)")
+  assert(global { _ in }.count == 3, "everything on again")
+  print(
+    "PASS: the context badge shows what the chosen folder would get and changes with the folder and the global setting"
+  )
 }
 
 func captureControlTests(compose: Composer, remove: NSButton, topic: Topic, deleteRoot: URL) {

@@ -253,7 +253,7 @@ PASS: elements sidecar uploads with the video, skipped without it, over the limi
 PASS: elements sidecar downloads to assets/<name>.elements.json and goes away with the cloud copy
 PASS: elements sidecar exports to assets/ by folder policy with or without page context, without texts, and goes with removed context
 PASS: an element sidecar without page context has the context badge that removes it
-PASS: the context badge shows what the chosen folder would get and changes with the folder
+PASS: the context badge shows what the chosen folder would get and changes with the folder and the global setting
 PASS: a failed element sidecar removal keeps the context, sn:track only when the sidecar goes out, every file next to an image takes its asset name
 PASS: CLI parser accepts valid actions and old switches, refuses unknown, repeated and invalid arguments
 PASS: CLI socket is private, answers one request, refuses bad requests and cancels on disconnect
@@ -300,6 +300,8 @@ PASS: videos an old web did not take are sent once the web takes them; a marker 
 PASS: changed annotations of a cloud video send the layer and key frames, not the video; removed ones are deleted, burned ones replaced by a clean video
 PASS: a Mac without the original downloads the cloud version with its layer, checked by hash, and follows changes
 PASS: the captured app is the window under a region or the frontmost one of a display, never this app
+PASS: the global context dialog keeps every name to hide; a folder offers only the parts that are on globally
+PASS: the global context setting limits every folder, reaches cloud folders only when confirmed, and starts from the folders without widening one or losing a name
 PASS: a cloud folder policy stored before the Mac switches reads them as off, a local one as on
 PASS: image text has pixel positions, reading order and the contract's limits
 PASS: a quick save waits for the text without holding the app and is not lost by quitting

@@ -17,6 +17,9 @@ if CommandLine.arguments.contains(where: {
     file: fm.temporaryDirectory.appendingPathComponent("sn-index-" + UUID().uuidString + ".json"))
   TemplateDefaults.shared = TemplateDefaults(
     store: UserDefaults(suiteName: "sn-test-" + UUID().uuidString)!, connection: { nil })
+  // Everything is collected, so that a test of a folder sees only the switches of that folder.
+  GlobalContext.defaults = UserDefaults(suiteName: "sn-test-" + UUID().uuidString)!
+  setGlobalContext(everyPart)
 }
 /// Runs an async suite when `flag` is given and never returns then: no Dock icon, exit 0 on success, 1 on failure.
 /// `timeout` ends a stuck run with a readable error before the caller's own timeout.
@@ -125,6 +128,7 @@ if CommandLine.arguments.contains("--self-test") {
   let markdown = liveMarkdownTests()
   markdownToolbarTests()
   modalDialogTests(interactiveUITests: interactiveUITests)
+  contextDialogTests()
   pickerAndAlertTests()
   menuIconTests()
   editingMenuTests(markdown: markdown)

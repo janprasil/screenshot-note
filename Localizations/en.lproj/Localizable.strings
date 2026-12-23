@@ -676,12 +676,12 @@
 "folders.settings.context.app" = "app and system";
 "folders.settings.context.appAndSystem" = "App and system info";
 "folders.settings.context.browserScreenshotsSavedWithout" = "Screenshots are saved without context.";
-"folders.settings.context.collectedFirst" = "These settings decide what gets into a saved note, not what the app collects while you are making it. What is not turned on in the folder you save the note to stays on this Mac and does not get into the note.";
+"folders.settings.context.collectedFirst" = "Choose what of the collected context gets into the notes in this folder. The rest stays on this Mac. What is collected at all is set in Settings → Context; only the parts turned on there are listed here.";
 "folders.settings.context.consolePageErrors" = "Console and page errors";
 "folders.settings.context.consoleRequestsElementMapChrome" = "App and system info, the text from the image and the steps of a recording, for a Chrome page also the console, requests and element map, saved next to the screenshot.";
 "folders.settings.context.consoleRequestsElementMapUploaded" = "App and system info, the text from the image, the steps of a recording, and the console, requests and element map of a Chrome page are uploaded to the cloud as screenshot attachments. This setting applies to this Mac only.";
 "folders.settings.context.cookiesTokensAlwaysHidden" = "cookies and tokens always hidden";
-"folders.settings.context.defaultSensitiveHeadersParameters" = "Default sensitive headers and parameters are always hidden. Separate entries with commas.";
+"folders.settings.context.defaultSensitiveHeadersParameters" = "Default sensitive headers and parameters are always hidden. Separate entries with commas; the lists apply to all folders.";
 "folders.settings.context.defaultTitle" = "Default title: %@";
 "folders.settings.context.elementsText" = "elements with text";
 "folders.settings.context.elementsWithoutText" = "elements without text";
@@ -693,6 +693,7 @@
 "folders.settings.context.network" = "network";
 "folders.settings.context.networkBodies" = "network with bodies";
 "folders.settings.context.networkRequestsResponses" = "Network (requests and responses)";
+"folders.settings.context.offInSettings" = "All parts of the context are off in Settings → Context.";
 "folders.settings.context.onlyWhenBodyRecording" = "Only when body recording is on in the extension. Sensitive keys are hidden.";
 "folders.settings.context.pageAddressOnly" = "Page address only";
 "folders.settings.context.pageElementMap" = "Page element map";
@@ -1056,6 +1057,15 @@
 "settings.quickAccessScreenCapture" = "Quick access to screen capture.";
 "settings.settings" = "Settings";
 "settings.updates" = "Updates";
+
+/* settings.context: SettingsController+Context.swift */
+"settings.context.applyEverywhere" = "Apply to all folders with context on";
+"settings.context.applyEverywhereNoUploads" = "All folders with context on take over this setting. No cloud folder starts uploading anything new. Folders with context off do not change.";
+"settings.context.applyEverywhereTitle" = "Apply to all folders with context on?";
+"settings.context.applyEverywhereUploads" = "All folders with context on take over this setting; folders with context off do not change. These cloud folders will start uploading more than now, in total:";
+"settings.context.tooManyNames" = "There are more than 200 headers or parameters to hide, which the Chrome extension cannot handle. Until you shorten the list in Settings → Context, the app does not collect the page context.";
+"settings.context.whatIsCollected" = "The app does not collect what you turn off here, neither for a screenshot nor for a recording. Each folder decides what is saved and sent. A part you turn on is also turned on in local folders with context. Cloud folders do not change.";
+"settings.context.whatNotesCanHave" = "What the app collects for screenshots and recordings.";
 
 /* settings.shortcuts: ShortcutSettings.swift */
 "settings.shortcuts.clickShortcutPressNew" = "Click a shortcut, then press a new combination.";

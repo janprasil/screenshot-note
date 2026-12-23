@@ -397,15 +397,17 @@ private func textLines(_ context: [String: Any]) -> [String]? {
         }, "queued attachments")
     return (directory, (try? Data(contentsOf: file)).map(json))
   }
-  var redacting = ContextPolicy()
+  var redacting = everyPart
   redacting.redactHeaders = ["X-Tenant"]
+  setGlobalContext(redacting)
   try shot("u.png", edited)
   try shot("w.png", secret, bundle: bundle)
   let sent = try upload("u.png", redacting)
   try check(
     textLines(sent.context ?? [:]) == ["Visible message"] && (sent.context?["mac"] as? [String: Any])?["app"] != nil,
     "uploaded context: \(sent.context ?? [:])")
-  try check(try upload("w.png", redacting).context == nil, "browser context without the folder's redaction uploaded")
+  try check(try upload("w.png", redacting).context == nil, "browser context without the redaction uploaded")
+  setGlobalContext(everyPart)
   try check(cloudAttachmentAllowed(sent.directory, index: 1, folder: folder), "queued context passes its own policy")
   func parts(_ context: [String: Any]?) -> Set<String>? { (context?["mac"] as? [String: Any]).map { Set($0.keys) } }
   try check(parts(try upload("u.png", noApp).context) == ["text"], "upload without app and system")

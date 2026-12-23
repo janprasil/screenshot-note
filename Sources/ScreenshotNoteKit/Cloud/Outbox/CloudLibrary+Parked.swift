@@ -213,7 +213,7 @@ extension CloudLibrary {
     policy.includeBodies = true
     var names = ContextPolicy()
     if let folder = job.manifest.folder_id {
-      let current = CloudContextPolicies.policy(folder)
+      let current = CloudContextPolicies.effective(folder)
       policy.includeApp = current.enabled && current.includeApp
       policy.includeImageText = current.enabled && current.includeImageText
       policy.includeSteps = current.enabled && current.includeSteps

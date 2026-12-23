@@ -323,7 +323,7 @@ final class VideoElementRecording: @unchecked Sendable {
   private var windows: [(at: Double, rect: CGRect)]
   private var timer: DispatchSourceTimer?
 
-  /// `policy` is `ContextPolicy.collected`; `outgoingElements` leaves out what the folder of the note does not take.
+  /// `policy` is `GlobalContext.collected`; `outgoingElements` leaves out what the folder of the note does not take.
   static func start(
     policy: ContextPolicy?, browser: BrowserWindow?, target: RecordingTarget, bridge: BrowserBridge = .shared
   ) -> VideoElementRecording? {

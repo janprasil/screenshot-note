@@ -186,6 +186,8 @@ final class Composer: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     NotificationCenter.default.addObserver(
       self, selector: #selector(updateShotArrows), name: NSView.boundsDidChangeNotification,
       object: thumbnailScroll.contentView)
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(refreshBadges), name: .globalContextChanged, object: nil)
     for (arrow, symbol, label, x) in [
       (previousShots, "chevron.left", L("session.previousScreenshots"), CGFloat(14)),
       (nextShots, "chevron.right", L("session.nextScreenshots"), CGFloat(750)),

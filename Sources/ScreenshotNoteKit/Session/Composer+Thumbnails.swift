@@ -49,8 +49,8 @@ extension Composer {
     // Called after every change of the images, edits included.
     refreshBadges()
   }
-  /// Context and playback badges for the chosen folder, again once the text of the images is read: it may be all that goes out.
-  func refreshBadges() {
+  /// Context and playback badges for the chosen folder and the global setting, again once the text of the images is read: it may be all that goes out.
+  @objc func refreshBadges() {
     showBadges()
     draft.prepareImageText(root: root, limit: 60) { [weak self] in self?.showBadges() }
   }

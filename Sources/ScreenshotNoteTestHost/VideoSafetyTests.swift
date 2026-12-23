@@ -930,6 +930,7 @@ import AppKit
   try deliver(broken)
   kept("quitting")
   expect(replies == [true], "and goes on after the delivery: \(replies)")
+  app.recordingMac = ["app": ["name": "Left"]]
   try deliver(broken)
   expect(replies.count == 1, "only once")
 
@@ -977,6 +978,13 @@ import AppKit
   expect(
     found.notes == 3 && videos.count == 3 && videos.contains(hevc) && videos.contains(live),
     "leftovers become unsaved notes: \(found) \(videos.map(\.count))")
+  let apps = notes.flatMap { note in
+    note.draft.contexts?.values.compactMap { file -> String? in
+      let mac = (try? Data(contentsOf: note.root.appendingPathComponent(file))).map { json($0)["mac"] }
+      return ((mac as? [String: Any])?["app"] as? [String: String])?["name"]
+    } ?? []
+  }
+  expect(apps == ["Left"], "the Mac part waits for the folder of the note: \(apps)")
   expect(
     found.unreadable == 1 && Set(trashed) == [bad, damaged + ".mp4"],
     "a file that cannot be played goes to the Trash, also an original next to its cloud version: \(trashed)")

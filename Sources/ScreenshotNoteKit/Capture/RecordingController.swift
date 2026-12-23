@@ -322,8 +322,6 @@ final class RecordingController {
   var onTarget: ((CGRect, Bool) -> Void)?
   /// Whether the recording needs a cloud version (its folder syncs to the cloud); asked once the target is chosen.
   var makesCloudVersion: () -> Bool = { false }
-  /// Whether the folder of the recording takes `mac.steps`; asked when the recording starts.
-  var recordsSteps: () -> Bool = { false }
   private var clicks: ClickRecorder?
   /// Finished video: the result, or an error (cancelled = nil).
   var onFinish: ((Result<RecordingResult, Error>?) -> Void)?
@@ -450,7 +448,7 @@ final class RecordingController {
         cloudOutput: makesCloudVersion() ? output.deletingPathExtension().appendingPathExtension("cloud.mp4") : nil,
         width: size.width, height: size.height, limit: durationLimit, region: area)
       recorder.onFailure = { [weak self] _ in Task { @MainActor in self?.stop() } }
-      let clicks = area.map { ClickRecorder(area: $0, steps: recordsSteps(), trackedApp: elementTrack?.pid) }
+      let clicks = area.map { ClickRecorder(area: $0, trackedApp: elementTrack?.pid) }
       clicks?.start()
       try await recorder.begin(filter: filter, sourceRect: source)
       guard live() else {

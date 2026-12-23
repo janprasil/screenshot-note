@@ -114,6 +114,15 @@ func isMacOnlyContext(_ object: [String: Any]) -> Bool {
   object["format"] as? String == "screenshot-note-context"
     && Set(object.keys).isSubset(of: ["format", "version", "capturedAt", "mac"])
 }
+/// The context without its browser part, for a target whose rules that part was not collected under; nil without a Mac part.
+func macOnlyContext(_ data: Data) -> Data? {
+  guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], object["mac"] != nil else {
+    return nil
+  }
+  return try? JSONSerialization.data(
+    withJSONObject: object.filter { ["format", "version", "capturedAt", "mac"].contains($0.key) },
+    options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+}
 /// The context as it goes out (export, upload and sending alike): the Mac part by the folder policy. `text` gets the text in
 /// the file and returns the one that goes out; it is called only while the switch is on. Text in a draft may describe an
 /// earlier version of the image, only a queued job has its own. Returns nil when nothing may go out: a context without a

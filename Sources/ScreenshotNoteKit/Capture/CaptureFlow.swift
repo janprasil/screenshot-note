@@ -34,9 +34,6 @@ extension AppDelegate {
       VideoElementRecording.start(folder: self?.recordingFolder(request), browser: browser, target: target)
     }
     recording.makesCloudVersion = { [weak self] in self?.recordingFolder(request)?.cloudFolderID != nil }
-    recording.recordsSteps = { [weak self] in
-      self?.recordingFolder(request)?.effectiveContextPolicy?.includeSteps == true
-    }
     bestEffort("recordings folder") { try fm.createDirectory(at: recordingsRoot, withIntermediateDirectories: true) }
     recording.start(
       output: recordingsRoot.appendingPathComponent(UUID().uuidString + ".mp4"),
@@ -195,11 +192,15 @@ extension AppDelegate {
     let browser = recordingBrowser
     recordingBrowser = nil
     let context = PendingCaptureContext.start(topic: folder, windowMs: window, target: { browser })
-    let policy = folder?.effectiveContextPolicy
-    let app = policy?.includeApp == true ? recordingMac : [:]
+    // The draft keeps the whole Mac part: `outgoingContext` leaves out what the folder the note is saved to does not take.
+    let app = recordingMac
     var mac = app
-    if let policy, policy.includeSteps { mac["steps"] = macSteps(recorded.steps, names: policy.includeTargetNames) }
+    mac["steps"] = macSteps(recorded.steps, names: true)
     recordingMac = [:]
+    // Right away, so that a recording whose delivery fails has it on the next launch.
+    if let files = CaptureContextFiles.combining(nil, mac: mac, text: false) {
+      bestEffort("recording context write") { try files.write(besides: poster) }
+    }
     deliveringRecording = true
     let deliver = { (files: CaptureContextFiles?) in
       self.deliveringRecording = false
@@ -224,16 +225,16 @@ extension AppDelegate {
           root = copy.1
           self.applyRequestedTopic(request?.folderID, to: &draft)
         }
-        // The context was collected under the rules of `folder`; another target (discarded draft, changed folder) does not get it.
+        // The browser part was collected under the rules of `folder`; another target (discarded draft, changed folder) does not get it.
+        let browser = draft.topic?.id == folder?.id ? files : nil
         let attached =
-          draft.topic?.id == folder?.id
-          ? CaptureContextFiles.combining(files, mac: mac, text: false).flatMap {
+          CaptureContextFiles.combining(browser, mac: mac, text: false).flatMap {
             // A full browser bundle is worth more than the steps.
             $0.context.count <= maxContextBytes
-              ? $0 : CaptureContextFiles.combining(files, mac: app, text: false)
+              ? $0 : CaptureContextFiles.combining(browser, mac: app, text: false)
           }.map { files in
             bestEffort("recording context write") { try files.write(besides: poster) }
-          } ?? false : false
+          } ?? false
         // The element sidecar too: it was made under the policy of `folder`; another target does not take it along.
         let foreign = draft.topic?.id != folder?.id ? videoElementsSidecar(poster) : nil
         let target = root.appendingPathComponent(poster.lastPathComponent)
@@ -309,6 +310,7 @@ extension AppDelegate {
       let image = root.appendingPathComponent(UUID().uuidString + ".png")
       let holding = videos[0].deletingLastPathComponent()
       let restored = bestEffort("recording recovery") {
+        var draft = Draft(images: [image.lastPathComponent], comment: "", topic: Topics.initialTopic)
         // Only an empty holding folder goes.
         defer { if holding.path != folder.path { rmdir(holding.path) } }
         guard let video = videos.first(where: { recordingFromFile($0) != nil }) else {
@@ -320,11 +322,17 @@ extension AppDelegate {
           try fm.createDirectory(at: root, withIntermediateDirectories: true)
           let poster = video.deletingPathExtension()
           if fm.fileExists(atPath: poster.path), readVideoInfo(videoSidecars(poster)[1]) != nil {
-            // Context and element positions were made for the folder of the recording; an unsaved note may go elsewhere.
+            // Browser context and element positions were made for the folder of the recording; an unsaved note may go elsewhere.
             for (source, target) in zip([poster] + videoSidecars(poster).prefix(2), [image] + videoSidecars(image)) {
               try fm.copyItem(at: source, to: target)
             }
             try copyVideoClicks(videoClicksFile(poster), to: videoClicksFile(image))
+            if let context = (try? Data(contentsOf: contextSidecars(poster)[0])).flatMap(macOnlyContext),
+              fm.createFile(
+                atPath: contextSidecars(image)[0].path, contents: context, attributes: [.posixPermissions: 0o600])
+            {
+              draft.contexts = [image.lastPathComponent: contextSidecars(image)[0].lastPathComponent]
+            }
           } else if var recorded = recordingFromFile(video) {
             recorded.video = root.appendingPathComponent("recording.mp4")
             try fm.copyItem(at: video, to: recorded.video)
@@ -333,7 +341,7 @@ extension AppDelegate {
           // The layer goes along without page data, for the same reason.
           try VideoLayerFiles.read(poster: poster)?.outgoing(poster, pageData: false, names: false, track: false)
             .write(to: videoLayer(image))
-          try stage(Draft(images: [image.lastPathComponent], comment: "", topic: Topics.initialTopic), root: root)
+          try stage(draft, root: root)
         } catch {
           try? fm.removeItem(at: root)
           throw error

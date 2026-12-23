@@ -676,7 +676,7 @@
 "folders.settings.context.app" = "aplikace a systém";
 "folders.settings.context.appAndSystem" = "Údaje o aplikaci a systému";
 "folders.settings.context.browserScreenshotsSavedWithout" = "Snímky se uloží bez kontextu.";
-"folders.settings.context.collectedFirst" = "Toto nastavení určuje, co se dostane do uložené poznámky, ne co aplikace při její tvorbě zaznamená. Co složka, do které poznámku uložíte, nemá zapnuté, zůstane na tomto Macu a do poznámky se nedostane.";
+"folders.settings.context.collectedFirst" = "Toto nastavení určuje, co se dostane do uložené poznámky, ne co aplikace při její tvorbě zaznamená. Co složka, do které poznámku uložíš, nemá zapnuté, zůstane na tomto Macu a do poznámky se nedostane.";
 "folders.settings.context.consolePageErrors" = "Konzole a chyby stránky";
 "folders.settings.context.consoleRequestsElementMapChrome" = "Údaje o aplikaci a systému, text z obrázku a kroky v nahrávce, u stránky v Chromu i konzole, requesty a mapa prvků, uložené vedle snímku.";
 "folders.settings.context.consoleRequestsElementMapUploaded" = "Údaje o aplikaci a systému, text z obrázku, kroky v nahrávce a u stránky v Chromu konzole, requesty a mapa prvků se nahrají do cloudu jako přílohy snímku. Nastavení platí jen na tomto Macu.";

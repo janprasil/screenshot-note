@@ -27,8 +27,8 @@ final class Composer: NSObject, NSWindowDelegate, NSTextFieldDelegate {
   let titleField = CenteredTextField()
   let comment = SessionCommentField()
   var buttons: [NSButton] = []
-  // Context summary per image; read once, the file can be tens of MiB.
-  var contextSummaries: [String: ContextSummary?] = [:]
+  // What the badge of each image shows and for which folder rules; read once, the file can be tens of MiB.
+  var contextSummaries: [String: (policy: ContextPolicy?, saved: Bool, summary: ContextSummary?)] = [:]
   let thumbnails = NSView()
   let thumbnailScroll = NSScrollView()
   let previousShots = ShotArrowButton()
@@ -306,6 +306,7 @@ final class Composer: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     }
     refreshSubfolder()
     refreshPreviousSessions()
+    refreshBadges()
   }
   /// The folder's current state (subfolder tree from the server), not the copy saved in the draft.
   var liveTopic: Topic? {

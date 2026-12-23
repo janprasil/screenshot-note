@@ -50,7 +50,74 @@ func composerImageTests(topic: Topic, topicRoot: URL) throws -> (compose: Compos
   assert(
     !fm.fileExists(atPath: videoElementsSidecar(deleteRoot.appendingPathComponent("v.png")).path) && !hasContextBadge())
   print("PASS: an element sidecar without page context has the context badge that removes it")
+  try contextBadgeTests(root: topicRoot.appendingPathComponent("badges"))
   return (compose, deleteRoot, remove)
+}
+
+/// The badge says what the chosen folder would get of the context of each image.
+private func contextBadgeTests(root: URL) throws {
+  try fm.createDirectory(at: root, withIntermediateDirectories: true)
+  let bundle = CaptureContextFiles(
+    bundle: Data(
+      #"{"format":"screenshot-note-context","version":1,"policy":{},"page":{"url":"https://a.test/"},"summary":{"consoleErrors":2}}"#
+        .utf8))!
+  let mac = ["app": ["name": "Preview"]]
+  let text = textPNG(["Visible message"])
+  let files: [(String, CaptureContextFiles?)] = [
+    ("page.png", .combining(bundle, mac: mac, text: true)), ("app.png", .combining(nil, mac: mac, text: false)),
+    ("text.png", .combining(nil, mac: [:], text: true)), ("none.png", nil),
+  ]
+  for (name, context) in files {
+    let image = root.appendingPathComponent(name)
+    try (name == "text.png" ? text : Data([1])).write(to: image)
+    try context?.write(besides: image)
+  }
+  func folder(_ change: (inout ContextPolicy) -> Void) -> Topic {
+    let id = UUID().uuidString
+    var topic = Topic(
+      id: id, name: id, detail: "", folder: root.appendingPathComponent(id).path, combined: false, combinedFile: "N.md")
+    var policy = ContextPolicy()
+    change(&policy)
+    topic.contextPolicy = policy
+    return topic
+  }
+  let all = folder { _ in }
+  let note = Composer(
+    draft: Draft(
+      images: files.map(\.0), comment: "", title: "", topic: all,
+      contexts: Dictionary(uniqueKeysWithValues: files.compactMap { $1 == nil ? nil : ($0, $0 + ".context.json") })),
+    root: root)
+  note.show(present: false)
+  func badges() -> [Int: String] {
+    let found = note.thumbnails.subviews.compactMap { $0 as? NSButton }.filter {
+      $0.action == #selector(Composer.showContextMenu(_:))
+    }
+    return Dictionary(uniqueKeysWithValues: found.map { ($0.tag, $0.toolTip ?? "") })
+  }
+  /// The badges after the folder is chosen in the window.
+  func choose(_ topic: Topic) -> [Int: String] {
+    note.availableTopics = [topic]
+    note.topicPicker.removeAllItems()
+    note.topicPicker.addItem(withTitle: topic.name)
+    note.changeTopic()
+    return badges()
+  }
+  // Text that nobody has read yet does not hold the window up; here it is read.
+  _ = ImageText.shared.text(of: text, by: .now() + 60)
+  let errors = LF("browser.errors", 2)
+  var shown = choose(all)
+  assert(Set(shown.keys) == [0, 1, 2] && shown[0]!.contains(errors) && shown[1]!.contains("Preview"), "\(shown)")
+  shown = choose(folder { $0.enabled = false })
+  assert(shown.isEmpty, "a folder with the context off: \(shown)")
+  shown = choose(folder { $0.includeApp = false })
+  assert(Set(shown.keys) == [0, 2], "app off: \(shown)")
+  shown = choose(
+    folder { ($0.includeImageText, $0.includeConsole) = (false, false) })
+  assert(Set(shown.keys) == [0, 1] && !shown[0]!.contains(errors), "text and console off: \(shown)")
+  shown = choose(folder { $0.redactHeaders = ["X-Added-Later"] })
+  assert(Set(shown.keys) == [1, 2], "browser context without the redaction of the folder: \(shown)")
+  assert(choose(all).count == 3, "back in the first folder")
+  print("PASS: the context badge shows what the chosen folder would get and changes with the folder")
 }
 
 func captureControlTests(compose: Composer, remove: NSButton, topic: Topic, deleteRoot: URL) {

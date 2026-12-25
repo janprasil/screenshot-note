@@ -607,9 +607,13 @@ extension CloudLibrary {
       // Of a page context trimmed again; the job keeps its own file.
       let copy = directory.appendingPathComponent(".sending-" + item.filename)
       defer { try? fm.removeItem(at: copy) }
-      guard CloudAttachment.validKind(item.kind),
+      let covered =
         !item.isContext || cloudAttachmentAllowed(directory, index: item.index, folder: job.manifest.folder_id)
-      else { continue }
+      let recording =
+        ((job.pendingVideos ?? []) + (job.heldVideos ?? [])).contains(item.index)
+        || attachments.contains { $0.index == item.index && $0.kind == "video" }
+      // Like in `enqueue`: without the names to hide only the Mac part of a recording goes.
+      guard CloudAttachment.validKind(item.kind), covered || (recording && item.kind == "context") else { continue }
       if ["elements", "annotations"].contains(item.kind),
         !pageDataAllowed(file, kind: item.kind, folder: job.manifest.folder_id)
       {
@@ -628,9 +632,9 @@ extension CloudLibrary {
         // A part may have been switched off after queueing. The queued file and its hash stay: what goes out is made
         // from them for each attempt, so a relaunch has nothing to repair.
         let policy = CloudContextPolicies.effective(folder)
-        guard let allowed = item.kind == "har" ? data : outgoingContext(data, policy: policy, text: { $0 }) else {
-          continue
-        }
+        guard policy.enabled, let source = covered ? data : macOnlyContext(data),
+          let allowed = item.kind == "har" ? source : outgoingContext(source, policy: policy, text: { $0 })
+        else { continue }
         try allowed.write(to: copy)
         guard restrictContextFile(copy, har: item.kind == "har", policy: policy),
           let trimmed = try? Data(contentsOf: copy)

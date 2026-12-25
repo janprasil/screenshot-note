@@ -219,7 +219,7 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
     view.addSubview(contextCaption)
     contextCaption.lineBreakMode = .byTruncatingTail
     contextButton = styledButton(
-      L("folders.settings.contextSettingsEllipsis"), symbol: "slider.horizontal.3",
+      L("common.contextSettingsEllipsis"), symbol: "slider.horizontal.3",
       frame: NSRect(x: 476, y: 98, width: 192, height: 34),
       target: self, action: #selector(editContext))
     view.addSubview(contextButton)

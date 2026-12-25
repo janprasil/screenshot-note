@@ -309,13 +309,20 @@ struct ContextPolicy: Codable, Equatable {
   }
   /// The extension takes `maxNames` per list and leaves out the rest without a word, so with more it is not asked at all.
   var fitsExtension: Bool { redactHeaders.count <= Self.maxNames && redactQueryParams.count <= Self.maxNames }
-  /// One switch per part; bodies belong to network and element texts to elements.
-  static var parts: [WritableKeyPath<ContextPolicy, Bool>] {
+  /// One switch per part with its title, in the order of the settings; bodies belong to network and element texts to elements.
+  static var titledParts: [(part: WritableKeyPath<ContextPolicy, Bool>, title: String)] {
     [
-      \.includeConsole, \.includeNetwork, \.includeBodies, \.includeElements, \.includeElementText, \.includeApp,
-      \.includeImageText, \.includeSteps,
+      (\.includeConsole, L("common.context.consolePageErrors")),
+      (\.includeNetwork, L("common.context.networkRequestsResponses")),
+      (\.includeBodies, L("common.context.requestResponseBodies")),
+      (\.includeElements, L("common.context.pageElementMap")),
+      (\.includeElementText, L("common.context.includingElementText")),
+      (\.includeApp, L("common.context.appAndSystem")),
+      (\.includeImageText, L("common.context.textFromImage")),
+      (\.includeSteps, L("common.context.recordingSteps")),
     ]
   }
+  static let parts = titledParts.map(\.part)
   var hasParts: Bool { Self.parts.contains { self[keyPath: $0] } }
   /// Bodies and element texts are off without the part they belong to.
   var normalized: ContextPolicy {
@@ -371,8 +378,11 @@ enum GlobalContext {
     return policy
   }
   /// Once after the update that brought the global setting; folders stay as they are.
-  static func migrate() { if stored == nil { store(merged()) } }
-  private static func store(_ policy: ContextPolicy) { defaults.set(try? JSONEncoder().encode(policy), forKey: key) }
+  static func migrate() { if stored == nil { bestEffort("global context migration") { try store(merged()) } } }
+  /// Throws rather than remove the stored setting: without one everything folders have on would be collected.
+  private static func store(_ policy: ContextPolicy) throws {
+    defaults.set(try JSONEncoder().encode(policy), forKey: key)
+  }
 
   /// Saves the setting. In folders with the context on, a part switched off goes off, and one switched on goes on only in
   /// local folders: a cloud folder starts to upload it only through `everywhere`. Folders with the context off stay as they are.
@@ -409,7 +419,7 @@ enum GlobalContext {
       let changed = updated(policy, cloud: true, everywhere: everywhere && known.contains(folder))
       if changed != policy { CloudContextPolicies.set(changed, for: folder) }
     }
-    store(new)
+    try store(new)
     NotificationCenter.default.post(name: .globalContextChanged, object: nil)
   }
   /// Cloud folders that `save(_:everywhere:)` would make upload more than now, with everything they would upload then.

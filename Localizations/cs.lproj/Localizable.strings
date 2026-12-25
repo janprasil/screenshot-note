@@ -502,6 +502,7 @@
 "common.about" = "O aplikaci";
 "common.aboutScreenshotNoteEllipsis" = "O aplikaci Screenshot Note…";
 "common.aiSessionTitlesArent" = "AI názvy relací zatím nejsou dostupné.";
+"common.apply" = "Použít";
 "common.applyTemplate" = "Použít šablonu";
 "common.bold" = "Tučné písmo";
 "common.browserConnection" = "Propojení s prohlížečem";
@@ -525,6 +526,26 @@
 "common.connectionNotVerifiedTry" = "Připojení nelze ověřit. Zkus to později znovu.";
 "common.console" = "konzole";
 "common.context" = "Kontext";
+"common.context.app" = "aplikace a systém";
+"common.context.appAndSystem" = "Údaje o aplikaci a systému";
+"common.context.consolePageErrors" = "Konzole a chyby stránky";
+"common.context.cookiesTokensAlwaysHidden" = "cookies a tokeny vždy skryté";
+"common.context.elementsText" = "prvky s texty";
+"common.context.elementsWithoutText" = "prvky bez textů";
+"common.context.imageText" = "text z obrázku";
+"common.context.includingElementText" = "Včetně textů prvků";
+"common.context.network" = "network";
+"common.context.networkBodies" = "network s těly";
+"common.context.networkRequestsResponses" = "Network (requesty a odpovědi)";
+"common.context.onlyWhenBodyRecording" = "Jen když je v rozšíření zapnuté nahrávání těl. Citlivé klíče se skryjí.";
+"common.context.pageAddressOnly" = "Jen adresa stránky";
+"common.context.pageElementMap" = "Mapa prvků stránky";
+"common.context.recordingSteps" = "Kroky v nahrávce (kliknutí a přepnutí aplikací)";
+"common.context.recordingStepsHelp" = "Na co se ve videu kliklo a ve které aplikaci. Názvy prvků se řídí nastavením textů prvků. Text zapsaný do polí se nikdy nečte.";
+"common.context.requestResponseBodies" = "Těla requestů a odpovědí";
+"common.context.steps" = "kroky v nahrávce";
+"common.context.textFromImage" = "Text z obrázku (rozpozná se na tomto Macu)";
+"common.contextSettingsEllipsis" = "Nastavení kontextu…";
 "common.continue" = "Pokračovat";
 "common.createNewNote" = "Vytvořit novou poznámku.";
 "common.defaultFolder" = "Výchozí složka";
@@ -609,7 +630,6 @@
 "folders.settings.aiTitlesNeedActive" = "AI názvy potřebují aktivní cloudový tarif nebo zkušební období.";
 "folders.settings.aiTitlesWorkOnly" = "AI názvy fungují jen u cloudové složky. Nejdřív složku synchronizuj s cloudem.";
 "folders.settings.allSessionsOneMarkdown" = "Všechny relace v jednom Markdownu";
-"folders.settings.apply" = "Použít";
 "folders.settings.askBeforeDeletingCloud" = "Ptát se před smazáním v cloudu";
 "folders.settings.attachBrowserContext" = "Přikládat kontext";
 "folders.settings.chooseEllipsis" = "Vybrat…";
@@ -618,7 +638,6 @@
 "folders.settings.cloud" = "Cloud";
 "folders.settings.cloudFolder" = "Cloudová složka";
 "folders.settings.configurationSaved" = "Konfigurace byla uložena.";
-"folders.settings.contextSettingsEllipsis" = "Nastavení kontextu…";
 "folders.settings.defaultFolderNewSessions" = "Výchozí složka pro nové relace";
 "folders.settings.defaultTitleEllipsis" = "Výchozí název…";
 "folders.settings.defaultTitleTemplates" = "Výchozí název a šablony";
@@ -669,41 +688,15 @@
 "folders.settings.uploadsSessionsCloudTurns" = "Nahraje relace do cloudu a změní složku na cloudovou.";
 
 /* folders.settings.context: FolderSettingsWindow+Context.swift */
-"folders.settings.context.additionalHeadersHide" = "Další hlavičky ke skrytí";
-"folders.settings.context.additionalSensitiveQueryParameters" = "Další citlivé query parametry";
 "folders.settings.context.aiTitlesSetTeam" = "AI názvy nastavuje vlastník nebo správce týmu.";
-"folders.settings.context.always" = "Vždy zapnuto";
-"folders.settings.context.app" = "aplikace a systém";
-"folders.settings.context.appAndSystem" = "Údaje o aplikaci a systému";
 "folders.settings.context.browserScreenshotsSavedWithout" = "Snímky se uloží bez kontextu.";
 "folders.settings.context.collectedFirst" = "Vyber, co ze zaznamenaného kontextu se dostane do poznámek v této složce. Zbytek zůstane na tomto Macu. Co se vůbec zaznamenává, nastavíš v Nastavení → Kontext, tady jsou jen části, které tam máš zapnuté.";
-"folders.settings.context.consolePageErrors" = "Konzole a chyby stránky";
 "folders.settings.context.consoleRequestsElementMapChrome" = "Údaje o aplikaci a systému, text z obrázku a kroky v nahrávce, u stránky v Chromu i konzole, requesty a mapa prvků, uložené vedle snímku.";
 "folders.settings.context.consoleRequestsElementMapUploaded" = "Údaje o aplikaci a systému, text z obrázku, kroky v nahrávce a u stránky v Chromu konzole, requesty a mapa prvků se nahrají do cloudu jako přílohy snímku. Nastavení platí jen na tomto Macu.";
-"folders.settings.context.cookiesTokensAlwaysHidden" = "cookies a tokeny vždy skryté";
-"folders.settings.context.defaultSensitiveHeadersParameters" = "Výchozí citlivé hlavičky a parametry se skryjí vždy. Seznamy odděluj čárkou, platí pro všechny složky.";
 "folders.settings.context.defaultTitle" = "Výchozí název: %@";
-"folders.settings.context.elementsText" = "prvky s texty";
-"folders.settings.context.elementsWithoutText" = "prvky bez textů";
-"folders.settings.context.extensionAlwaysHides" = "Rozšíření to skryje vždy.";
-"folders.settings.context.hideAuthorizationHeadersTokens" = "Skrýt autorizační hlavičky a tokeny";
-"folders.settings.context.hideCookieValues" = "Skrýt hodnoty cookies";
-"folders.settings.context.imageText" = "text z obrázku";
-"folders.settings.context.includingElementText" = "Včetně textů prvků";
-"folders.settings.context.network" = "network";
-"folders.settings.context.networkBodies" = "network s těly";
-"folders.settings.context.networkRequestsResponses" = "Network (requesty a odpovědi)";
 "folders.settings.context.offInSettings" = "Všechny části kontextu jsou vypnuté v Nastavení → Kontext.";
-"folders.settings.context.onlyWhenBodyRecording" = "Jen když je v rozšíření zapnuté nahrávání těl. Citlivé klíče se skryjí.";
-"folders.settings.context.pageAddressOnly" = "Jen adresa stránky";
-"folders.settings.context.pageElementMap" = "Mapa prvků stránky";
-"folders.settings.context.recordingSteps" = "Kroky v nahrávce (kliknutí a přepnutí aplikací)";
-"folders.settings.context.recordingStepsHelp" = "Na co se ve videu kliklo a ve které aplikaci. Názvy prvků se řídí nastavením textů prvků. Text zapsaný do polí se nikdy nečte.";
-"folders.settings.context.requestResponseBodies" = "Těla requestů a odpovědí";
-"folders.settings.context.steps" = "kroky v nahrávce";
 "folders.settings.context.suggestsTitleAiNew" = "U nových relací bez názvu navrhne název AI. Ruční název má vždy přednost.";
 "folders.settings.context.teamOwnerAdminChanges" = "Výchozí název týmové složky mění vlastník nebo správce týmu.";
-"folders.settings.context.textFromImage" = "Text z obrázku (rozpozná se na tomto Macu)";
 "folders.settings.context.uploadedCloud" = "Nahrává se do cloudu: %@";
 "folders.settings.context.usedWhenSessionNo" = "Použije se, když relace nemá název. Prázdná hodnota převezme globální výchozí název.";
 
@@ -1059,10 +1052,17 @@
 "settings.updates" = "Aktualizace";
 
 /* settings.context: SettingsController+Context.swift */
+"settings.context.additionalHeadersHide" = "Další hlavičky ke skrytí";
+"settings.context.additionalSensitiveQueryParameters" = "Další citlivé query parametry";
+"settings.context.always" = "Vždy zapnuto";
 "settings.context.applyEverywhere" = "Použít ve všech složkách s kontextem";
 "settings.context.applyEverywhereNoUploads" = "Všechny složky se zapnutým kontextem převezmou toto nastavení. Žádná cloudová složka nezačne nahrávat nic nového. Složky s vypnutým kontextem se nezmění.";
 "settings.context.applyEverywhereTitle" = "Použít ve všech složkách se zapnutým kontextem?";
 "settings.context.applyEverywhereUploads" = "Všechny složky se zapnutým kontextem převezmou toto nastavení, složky s vypnutým kontextem se nezmění. Tyto cloudové složky začnou nahrávat víc než teď, celkem:";
+"settings.context.defaultSensitiveHeadersParameters" = "Výchozí citlivé hlavičky a parametry se skryjí vždy. Seznamy odděluj čárkou, platí pro všechny složky.";
+"settings.context.extensionAlwaysHides" = "Rozšíření to skryje vždy.";
+"settings.context.hideAuthorizationHeadersTokens" = "Skrýt autorizační hlavičky a tokeny";
+"settings.context.hideCookieValues" = "Skrýt hodnoty cookies";
 "settings.context.tooManyNames" = "Ke skrytí je víc než 200 hlaviček nebo parametrů, tolik rozšíření pro Chrome neumí. Dokud seznam v Nastavení → Kontext nezkrátíš, aplikace kontext stránky nezaznamenává.";
 "settings.context.whatIsCollected" = "Co tu vypneš, aplikace při snímku ani nahrávce nezaznamená. Co se uloží a odešle, určuje každá složka. Část, kterou zapneš, se zapne i v místních složkách s kontextem. Cloudové složky se nezmění.";
 "settings.context.whatNotesCanHave" = "Co aplikace zaznamená při snímku a nahrávce.";

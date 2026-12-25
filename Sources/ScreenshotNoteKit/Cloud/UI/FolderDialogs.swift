@@ -132,9 +132,7 @@ enum FolderDialogs {
         }
         // Browser context goes to the cloud only with consent; an earlier choice for the cloud folder applies.
         if let id = target.cloudFolderID, !CloudContextPolicies.has(id) {
-          var policy = source.contextPolicy ?? ContextPolicy()
-          if policy.enabled { policy.enabled = confirmMovedContext(source) }
-          CloudContextPolicies.set(policy, for: id)
+          CloudContextPolicies.set(await movedContextPolicy(source) { confirmMovedContext(source) }, for: id)
         }
         if !(try await FolderTransfers.shared.move(source, to: target, ask: leaveOut)) {
           showError(
@@ -198,6 +196,15 @@ enum FolderDialogs {
     {
       do { _ = try await folders.setDefaultTitle(moved, title) } catch { folders.notify(error.localizedDescription) }
     }
+  }
+  /// The context setting for the cloud folder of a moved one, on only with consent. Without a question when the global
+  /// setting collects nothing: turning it on later must not start uploads nobody agreed to.
+  @MainActor static func movedContextPolicy(
+    _ source: Topic, confirm: @MainActor () async -> Bool
+  ) async -> ContextPolicy {
+    var policy = source.contextPolicy ?? ContextPolicy()
+    if policy.enabled { policy.enabled = GlobalContext.collected == nil ? false : await confirm() }
+    return policy
   }
   @MainActor private static func confirmMovedContext(_ source: Topic) -> Bool {
     ask(

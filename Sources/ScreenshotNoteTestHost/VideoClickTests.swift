@@ -1160,6 +1160,42 @@ private func picture(_ width: Int, _ height: Int) -> CGImage {
     let mac = web.attachments[id + "/1/context"].map { json($0.0)["mac"] as? [String: Any] ?? [:] }
     problems.expect(mac.map { Set($0.keys) } == ["app"], "steps sent after they were switched off: \(mac ?? [:])")
   }
+  // A name to hide added after queueing: the page stays here, the Mac part of the recording goes; of an image nothing.
+  try await inCloud("names", capable) { web in
+    let policies = CloudContextPolicies.defaults, global = GlobalContext.policy
+    CloudContextPolicies.defaults = UserDefaults(suiteName: "sn-test-" + UUID().uuidString)!
+    defer {
+      CloudContextPolicies.defaults = policies
+      setGlobalContext(global)
+    }
+    CloudContextPolicies.set(ContextPolicy(), for: web.topic.cloudFolderID!)
+    try web.item("a.png", mp4, cloud: standard)
+    try cloudFixturePNG(0.7).write(to: web.shots.appendingPathComponent("b.png"))
+    let bundle = CaptureContextFiles(
+      bundle: Data(
+        #"{"format":"screenshot-note-context","version":1,"page":{"url":"https://a.test/"},"har":{"log":{}}}"#.utf8))!
+    for name in ["a.png", "b.png"] {
+      try CaptureContextFiles.combining(bundle, mac: ["app": ["name": "Mail"]], text: false)!
+        .write(besides: web.shots.appendingPathComponent(name))
+    }
+    let id = try web.library.enqueue(
+      Draft(images: ["a.png", "b.png"], comment: "", title: "Names", topic: web.topic), root: web.shots,
+      folders: [web.topic]
+    )
+    .uuidString.lowercased()
+    var strict = global
+    strict.redactHeaders = ["X-Added-Later"]
+    setGlobalContext(strict)
+    await web.library.sync()
+    await web.finishVideos()
+    let context = web.attachments[id + "/1/context"].map { json($0.0) }
+    problems.expect(
+      context?["page"] == nil && (context?["mac"] as? [String: Any])?["app"] != nil,
+      "a recording with a name added after queueing: \(context ?? [:])")
+    problems.expect(
+      !web.sent(id).contains { $0.hasSuffix("/har") || $0 == "2/context" },
+      "sent without the redaction: \(web.sent(id))")
+  }
   problems.report(
     "PASS: clicks reach only a web that announces them, the switch never sends the video again, and steps switched off after queueing stay here"
   )

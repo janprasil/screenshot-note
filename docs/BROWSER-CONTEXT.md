@@ -57,7 +57,7 @@ A capture gets, by the global setting, the optional key `mac` in `context.json`,
 
 - A cloud folder's context policy applies only on this Mac (`CloudContextPolicies` in UserDefaults). It is off by default and switching it on shows a warning.
 - A queued job carries `attachments: [{index, kind: "context"|"har", bytes, sha256}]` only for new screenshots. The files `<index>.context.json` and `<index>.har` sit next to the PNG in the job. The attachment cap is 16 MiB.
-- Context is trimmed to the target folder's policy. If the bundle's `policy` lacks any of the global `redactHeaders` and `redactQueryParams`, neither the context nor the HAR is uploaded; of a recording only the Mac part goes. A context without a browser has nothing to redact and passes.
+- Context is trimmed to the target folder's policy. If the bundle's `policy` lacks any of the global `redactHeaders` and `redactQueryParams`, neither the context nor the HAR is uploaded; of a recording only the Mac part goes, also when the name was added after queueing. A context without a browser has nothing to redact and passes.
 - Upload: after the session commit, `PUT /api/v1/sessions/{id}/attachments/{index}/{kind}` (`x-bytes`, `x-sha256`). A retried job sends the attachments again; the server only confirms an identical hash.
 - Session detail lists `attachments: [{kind, bytes, sha256, path}]` per image. The Mac stores an empty list as nil, so fingerprints of older sessions do not change.
 - Folder sync writes attachments to `assets/<name>.context.json` and `.har` (0600) and their hashes into the session index. A removed attachment is deleted only when it came from the cloud.

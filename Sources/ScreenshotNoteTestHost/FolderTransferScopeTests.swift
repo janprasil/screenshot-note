@@ -861,8 +861,10 @@ import AppKit
     assert(before.count > 3 && previousText(f).contains("New template"), "the template was not applied")
     await resume(f)
     assert(f.uploaded() == ["One", "Three", "Two"], "\(f.uploaded())")
-    assert(f.target.name == "Renamed" && f.target.detail == "New description", "\(f.target)")
-    assert(f.target.markdownTemplate == f.local[0].markdownTemplate)
+    // The combined one stands for an earlier cloud folder with settings of its own: they stay, as after any merge.
+    assert(f.target.name == (combined ? "Notes" : "Renamed"), f.target.name)
+    assert(f.target.detail == (combined ? "" : "New description"), f.target.detail)
+    assert(f.target.markdownTemplate == (combined ? nil : f.local[0].markdownTemplate))
     let policy = CloudContextPolicies.policy(f.folderID)
     assert(policy.enabled && !policy.includeNetwork && !policy.includeBodies, "\(policy)")
     // Only the refused part of the context is reported, no note counts as edited.

@@ -41,7 +41,6 @@ final class ClickRecorder {
     }
   }
   private let area: CGRect
-  private let recordsSteps: Bool
   private let trackedApp: pid_t?
   private let appAt: (NSPoint) -> App?
   private let lookup: (pid_t, CGPoint) -> ClickTarget?
@@ -52,15 +51,13 @@ final class ClickRecorder {
   private var observer: NSObjectProtocol?
 
   /// `area`: the recorded area in global points with the origin top left.
-  /// `steps`: whether the folder wants `mac.steps`; without it no app or element is looked at.
   /// `trackedApp`: the browser with an element track, which knows its elements better.
   init(
-    area: CGRect, steps: Bool, trackedApp: pid_t? = nil,
+    area: CGRect, trackedApp: pid_t? = nil,
     appAt: @escaping (NSPoint) -> App? = ClickRecorder.app(at:),
     lookup: @escaping (pid_t, CGPoint) -> ClickTarget? = accessibilityTarget(pid:at:)
   ) {
     self.area = area
-    recordsSteps = steps
     self.trackedApp = trackedApp
     self.appAt = appAt
     self.lookup = lookup
@@ -71,7 +68,6 @@ final class ClickRecorder {
     monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] in
       self?.handle($0)
     }
-    guard recordsSteps else { return }
     activated(NSWorkspace.shared.frontmostApplication, at: hostSeconds())
     observer = NSWorkspace.shared.notificationCenter.addObserver(
       forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
@@ -89,7 +85,7 @@ final class ClickRecorder {
     if let app { activated((app.processIdentifier, app.localizedName), at: time) }
   }
   func activated(_ app: App, at time: Double) {
-    guard recordsSteps, app.pid != ProcessInfo.processInfo.processIdentifier else { return }
+    guard app.pid != ProcessInfo.processInfo.processIdentifier else { return }
     events.append(Event(at: time, app: app))
   }
   /// An event of the global monitor: without a window its location is on the screen, origin bottom left.
@@ -97,7 +93,7 @@ final class ClickRecorder {
     let place = event.locationInWindow
     let point = CGPoint(x: place.x, y: primaryHeight - place.y)
     guard area.contains(point) else { return }
-    let app = recordsSteps ? appAt(place) : nil
+    let app = appAt(place)
     let index = events.count
     events.append(
       Event(
@@ -138,12 +134,10 @@ final class ClickRecorder {
         t: t, x: min(Int(place.x * Double(recording.width)), recording.width - 1),
         y: min(Int(place.y * Double(recording.height)), recording.height - 1), button: place.button)
       clicks.append(click)
-      if recordsSteps {
-        steps.append(
-          RecordedStep(
-            t: t, app: name, click: click, target: targets[index],
-            inTrack: trackedApp != nil && event.app?.pid == trackedApp))
-      }
+      steps.append(
+        RecordedStep(
+          t: t, app: name, click: click, target: targets[index],
+          inTrack: trackedApp != nil && event.app?.pid == trackedApp))
     }
     if clicks.count > VideoAnnotations.clicks {
       NSLog("Recorded clicks over the limit left out: \(clicks.count - VideoAnnotations.clicks)")

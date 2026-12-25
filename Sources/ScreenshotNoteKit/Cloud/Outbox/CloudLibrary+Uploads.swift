@@ -311,14 +311,20 @@ extension CloudLibrary {
       try data.write(to: staging.appendingPathComponent("\(index + 1).png"), options: .atomic)
       images.append(.init(index: index + 1, bytes: data.count, sha256: sessionFingerprint(data)))
       // Original screenshots already have attachments on the server; new ones get them per the folder policy.
-      // Context captured without the target folder's custom redaction is not sent at all (not even HAR).
+      // Context captured without the target folder's custom redaction is not sent (not even HAR), only the Mac part of a recording.
       let sides = contextSidecars(root.appendingPathComponent(filename))
-      if withContext, index >= (base?.count ?? 0), policy.map({ contextRedactionCovers(sides[0], policy: $0) }) ?? true
-      {
-        for (kind, source) in zip(["context", "har"], sides) where fm.fileExists(atPath: source.path) {
+      if withContext, index >= (base?.count ?? 0) {
+        let covered = policy.map { contextRedactionCovers(sides[0], policy: $0) } ?? true
+        let video = fm.fileExists(atPath: videoSidecars(root.appendingPathComponent(filename))[0].path)
+        for (kind, source) in zip(["context", "har"], sides)
+        where fm.fileExists(atPath: source.path) && (covered || (video && kind == "context")) {
           let staged = staging.appendingPathComponent("\(index + 1)." + (kind == "har" ? "har" : "context.json"))
           // An attachment over the cloud limit is skipped; the screenshot is saved without it.
           guard var raw = try? boundedData(source, max: CloudAttachment.limit) else { continue }
+          if !covered {
+            guard let mac = macOnlyContext(raw) else { continue }
+            raw = mac
+          }
           if kind == "context" {
             guard
               let shown = withoutHiddenElementText(
@@ -329,7 +335,6 @@ extension CloudLibrary {
           if kind == "context", let policy {
             // `data` is this image re-encoded with the same pixels; the text is looked up by the bytes of the draft.
             let image = root.appendingPathComponent(filename)
-            let video = fm.fileExists(atPath: videoSidecars(image)[0].path)
             guard
               let context = try outgoingContext(
                 raw, policy: policy,

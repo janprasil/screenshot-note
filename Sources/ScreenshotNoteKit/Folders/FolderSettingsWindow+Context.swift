@@ -79,9 +79,11 @@ extension TopicSettings {
           ? L("folders.settings.context.suggestsTitleAiNew")
           : L("folders.settings.context.aiTitlesSetTeam")) + (setting.map { "\n" + Self.aiTitleQuota($0) } ?? "")
     contextToggle.toolTip =
-      cloud
-      ? L("folders.settings.context.consoleRequestsElementMapUploaded")
-      : L("folders.settings.context.consoleRequestsElementMapChrome")
+      L(
+        cloud
+          ? "folders.settings.context.consoleRequestsElementMapUploaded"
+          : "folders.settings.context.consoleRequestsElementMapChrome") + "\n"
+      + L("folders.settings.context.recordingsCollected")
   }
   @objc func toggleContext() {
     if contextToggle.state == .on, editingCloud, !confirmCloudContext() {
@@ -161,7 +163,9 @@ extension TopicSettings {
     }
     let alert = NSAlert()
     alert.messageText = L("common.context")
-    alert.informativeText = L("folders.settings.context.defaultSensitiveHeadersParameters")
+    alert.informativeText =
+      L("folders.settings.context.recordingsCollected") + "\n\n"
+      + L("folders.settings.context.defaultSensitiveHeadersParameters")
     alert.accessoryView = view
     alert.addButton(withTitle: L("folders.settings.apply"))
     alert.addButton(withTitle: L("common.cancel"))

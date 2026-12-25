@@ -218,7 +218,7 @@ func annotationUndoShortcutTests(image: NSImage) {
   defer { for item in commands { item.target = nil } }
   // The menu matches ⇧⌘Z only in an event made from a key code; which key is Z depends on the keyboard layout.
   func press(redo: Bool = false) {
-    let event = (0..<50).lazy.compactMap { code -> NSEvent? in
+    let event = (CGKeyCode(0)..<50).lazy.compactMap { code -> NSEvent? in
       let key = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true)
       key?.flags = redo ? [.maskCommand, .maskShift] : .maskCommand
       return key.flatMap { NSEvent(cgEvent: $0) }

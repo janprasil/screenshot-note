@@ -90,6 +90,8 @@ next to personal ones, personal first.
   library when the user is owner/admin of a team: personal cloud or that team. A new
   team folder is created with `owner_id`; merging matches names only within the chosen
   library. Members without the manager role move into their personal cloud only.
+- **Settings window.** A form without unsaved changes follows the cloud. Saving one loaded before the cloud settings
+  changed is a conflict like a 409: the new values are shown and nothing is sent.
 - **First appearance.** A new team folder goes through the same flow as a new
   personal cloud folder (one parent directory, one by one, or later = cloud only).
 - **Per-device mapping.** Each member's Mac (and each account on one Mac) maps the

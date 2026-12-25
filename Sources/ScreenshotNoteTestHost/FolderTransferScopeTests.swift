@@ -767,9 +767,9 @@ import AppKit
   moving.local = kept
   AcceptingUploadStub.limit = nil
   await plans.resume(library: moving.library, folders: moving.folders, local: moving.local)
-  assert(
-    moving.target.folder == moving.notes.path && moving.uploaded() == ["One"]
-      && plans.target(of: moving.local[0], folders: moving.folders) == nil)
+  assert(moving.uploaded() == ["One"], "\(moving.uploaded()) \(moving.folders.lastError ?? "")")
+  assert(moving.target.folder == moving.notes.path, "directory: " + moving.target.folder)
+  assert(plans.target(of: moving.local[0], folders: moving.folders) == nil, "a finished move still shown")
   print("PASS: the target of an unfinished folder move is not offered or given another directory, also after a restart")
 
   // An outage in the middle of a move opens no message (a modal one would crash here) and the next pass finishes it.
@@ -793,9 +793,9 @@ import AppKit
   AcceptingUploadStub.limit = nil
   await outage.start()
   await back.resume(library: outage.library, folders: outage.folders, local: outage.local)
-  assert(
-    back.target(of: stopped, folders: outage.folders) == nil && outage.target.folder == outage.notes.path
-      && outage.uploaded() == ["Bugs/Two", "One"], "\(outage.uploaded())")
+  assert(outage.uploaded() == ["Bugs/Two", "One"], "\(outage.uploaded()) \(outage.folders.lastError ?? "")")
+  assert(outage.target.folder == outage.notes.path, "directory: " + outage.target.folder)
+  assert(back.target(of: stopped, folders: outage.folders) == nil, "a finished reconnection still shown")
   // An error that a retry cannot fix is still reported.
   do {
     _ = try await FolderDialogs.untilRetry(stopped, folders: outage.folders, transfers: back) {

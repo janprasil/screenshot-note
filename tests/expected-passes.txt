@@ -203,6 +203,8 @@ PASS: staging per iPhone: a re-export drops superseded parts, abandoned batches 
 PASS: the receive HUD gets progress and the result with its notices; each delivered file carries its item key so removing it frees the item
 PASS: capture link accepts only the build scheme, capture host and one session UUID
 PASS: bare and HTML 404 on context attachment download, session move and trash are transient; only the API not_found is final
+PASS: context goes to the local trash, back and away for good with its image, under the original names
+PASS: a note restored without its context is repaired, hand-edited files stay and a missing file is not chased
 PASS: orphan detail checks rotate: 20 undecided sessions do not block the rest, a deleted one is handled on the next pass
 PASS: a session moved to .trash stays there when the web trash fails transiently, a later pass sends it again after a backoff, and a lost response is adopted from the trash list
 PASS: attachment removals finish only on the API not_found; bare and HTML 404 and 409 retry after backoff, 400 and 403 park with Retry and Discard, indices queued in flight stay

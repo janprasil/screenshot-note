@@ -91,6 +91,14 @@ extension CloudFolders {
     SessionIndex.shared.put(record)
     return record
   }
+  /// Versions before #262 renamed a restored image and left its context under the old name.
+  private func adoptLeftContext(_ record: SessionRecord, assets: URL) {
+    for image in record.images {
+      let old = (image as NSString).deletingPathExtension.replacingOccurrences(
+        of: " [0-9]+$", with: "", options: .regularExpression)
+      moveLeftContext(record, old + "." + (image as NSString).pathExtension, in: assets, to: assets, as: image)
+    }
+  }
   @MainActor func download(
     _ item: RemoteNoteList.Note, topic: Topic, base: URL, endpoint: CloudEndpoint, token: String
   ) async throws {
@@ -231,6 +239,14 @@ extension CloudFolders {
         flat
         ? imageHome(saved, base: base).appendingPathComponent("assets")
         : saved.directory.appendingPathComponent("assets")
+      let incomplete = !present(saved)
+      if incomplete { adoptLeftContext(saved, assets: folderAssets) }
+      // An incomplete note looked edited and got a _cloud.md; once it takes over the cloud version, an untouched one goes.
+      func removeCloudCopy() {
+        let copy = markdown.deletingLastPathComponent().appendingPathComponent(stem + "_cloud.md")
+        guard incomplete, let hash = saved.cloudCopy, fileHash(copy) == hash else { return }
+        bestEffort("cloud copy removal") { try recycle(copy) }
+      }
       var names: [String] = []
       for i in data.indices {
         names.append(
@@ -240,8 +256,13 @@ extension CloudFolders {
               ? uniqueName(stem + "-\(i+1)") { assetStemTaken(folderAssets, $0) || names.contains($0 + ".png") }
                 + ".png" : "\(i+1).png"))
       }
+      // A missing attachment is not an edit: it is downloaded again next to its image.
       let unmodified =
-        !saved.files.isEmpty && saved.files.allSatisfy { fileHash(fileURL(saved, $0.key, base: base)) == $0.value }
+        !saved.files.isEmpty
+        && saved.files.allSatisfy {
+          let url = fileURL(saved, $0.key, base: base)
+          return fileHash(url) == $0.value || (sidecar($0.key) && !fm.fileExists(atPath: url.path))
+        }
       if unmodified, saved.shas == shas,
         !flat
           || fileHash(markdown)
@@ -272,6 +293,7 @@ extension CloudFolders {
         same.imageTemplate = note.image_template
         same.imageComments = cloudImageComments(note, images: names)
         index.put(same)
+        removeCloudCopy()
         return
       }
       if flat && unmodified {
@@ -291,6 +313,7 @@ extension CloudFolders {
         }
         index.put(finished(markdown, body, names, files))
         writeSessionTag(markdown, lower)
+        removeCloudCopy()
         return
       }
       // The edited local copy stays; the cloud version goes next to it as <name>_cloud.md.
@@ -352,6 +375,10 @@ extension CloudFolders {
       kept.cloudCopy = sessionFingerprint(text)
       kept.render = cloudRenderVersion
       kept.files.merge(sides) { _, b in b }
+      // What stays missing in assets/ is no longer waited for, otherwise every sync would download the note again.
+      kept.files = kept.files.filter {
+        !$0.key.hasPrefix("assets/") || fm.fileExists(atPath: fileURL(kept, $0.key, base: base).path)
+      }
       index.put(kept)
       return
     }

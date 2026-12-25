@@ -3,7 +3,7 @@ import AppKit
 @testable import ScreenshotNoteKit
 
 /// Issue #273: the open Settings window and folder settings changed on the web or on another Mac.
-@MainActor func folderSettingsTests() async throws {
+@MainActor private func folderSettingsScenario() async throws {
   let root = fm.temporaryDirectory.appendingPathComponent("sn-folder-settings-" + UUID().uuidString)
   let notes = root.appendingPathComponent("notes")
   try fm.createDirectory(at: notes, withIntermediateDirectories: true)
@@ -79,5 +79,17 @@ import AppKit
   assert(sent == 1 && remote["markdown_template"] as? String == template, "a newer cloud value replaced")
   assert(settings.template == template && settings.detail.stringValue == "Mine", settings.detail.stringValue)
   assert(settings.saveStatus.stringValue == L("cloud.folders.changedAnotherMacNew"), settings.saveStatus.stringValue)
+}
+
+/// On the real main thread with a running loop: the controls wait for it.
+@MainActor func folderSettingsTests() {
+  var done = false
+  Task { @MainActor in
+    do { try await folderSettingsScenario() } catch { fatalError("\(error)") }
+    done = true
+  }
+  let until = Date().addingTimeInterval(60)
+  while !done && Date() < until { RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.05)) }
+  assert(done, "folder settings did not finish")
   print("PASS: an open folder settings window shows newer cloud settings and never saves old values over them")
 }

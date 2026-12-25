@@ -126,6 +126,7 @@ if CommandLine.arguments.contains("--self-test") {
   markdownToolbarTests()
   modalDialogTests(interactiveUITests: interactiveUITests)
   pickerAndAlertTests()
+  MainActor.assumeIsolated { folderSettingsTests() }
   menuIconTests()
   editingMenuTests(markdown: markdown)
   let rectangle = try annotationModelTests(drawing: drawing, data: data, root: root)

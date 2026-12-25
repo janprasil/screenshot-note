@@ -2,7 +2,7 @@ import AppKit
 import ImageIO
 
 enum Tool: Int, Codable { case pen, arrow, ellipse, rectangle, text, select, crop, element }
-struct Mark: Codable {
+struct Mark: Codable, Equatable {
   var tool: Tool
   var points: [NSPoint]
   var color: NSColor

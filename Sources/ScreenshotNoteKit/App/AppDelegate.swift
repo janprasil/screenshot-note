@@ -63,6 +63,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     if !isExportingDesign && !CommandLine.arguments.contains(where: { $0.hasSuffix("-test") }) {
       pinLegacyDestination()
       if !showGuide { Topics.prepareLocalDirectories() }
+      GlobalContext.migrate()
+      if !GlobalContext.policy.fitsExtension { notifyLater(L("settings.context.tooManyNames")) }
     }
     sessionIsOpen = { [weak self] in self.map { $0.composer != nil || $0.capturing } ?? false }
     installEditingMenu()

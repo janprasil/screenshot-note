@@ -181,18 +181,23 @@ func finish(
   }
   do {
     // Browser context goes only to local folders; for cloud folders it is dropped (the upload comes later).
-    let policy = draft.topic?.effectiveContextPolicy
+    let policy = draft.topic?.ownContextPolicy
     let keepContext = policy != nil
     let textDeadline = DispatchTime.now() + ImageText.saveWait
     func copyContext(_ image: String, as filename: String) throws {
       guard let policy, draft.contexts?[image] != nil else { return }
       let sources = contextSidecars(root.appendingPathComponent(image))
       let targets = assetContextFiles(assets, filename)
+      // Without all the redaction only the Mac part of a recording goes, like the upload. What a saved note already
+      // has in this folder stays.
+      let covered = previous?.imported[image] != nil || contextRedactionCovers(sources[0], policy: policy)
       if fm.fileExists(atPath: sources[0].path), !fm.fileExists(atPath: targets[0].path) {
         // The text is read from the exported image; a video has none.
         let video = fm.fileExists(atPath: videoSidecars(root.appendingPathComponent(image))[0].path)
-        let stored = withoutHiddenElementText(
-          try Data(contentsOf: sources[0]), annotations: annotationSidecar(root.appendingPathComponent(image)))
+        let raw = try Data(contentsOf: sources[0])
+        let stored = (covered ? raw : video ? macOnlyContext(raw) : nil).flatMap {
+          withoutHiddenElementText($0, annotations: annotationSidecar(root.appendingPathComponent(image)))
+        }
         let context = try stored.flatMap { data in
           try outgoingContext(data, policy: policy) { text in
             if keepsText { return text }
@@ -211,7 +216,7 @@ func finish(
           if !restrictContextFile(targets[0], har: false, policy: policy) { try fm.removeItem(at: targets[0]) }
         }
       }
-      if fm.fileExists(atPath: sources[1].path), !fm.fileExists(atPath: targets[1].path) {
+      if covered, fm.fileExists(atPath: sources[1].path), !fm.fileExists(atPath: targets[1].path) {
         try fm.copyItem(at: sources[1], to: targets[1])
         copied.append(targets[1])
         if !restrictContextFile(targets[1], har: true, policy: policy) { try fm.removeItem(at: targets[1]) }
@@ -237,7 +242,7 @@ func finish(
     func outgoingLayer(_ image: String, track: Bool) throws -> VideoLayerFiles? {
       let poster = root.appendingPathComponent(image)
       return try VideoLayerFiles.read(poster: poster)?.outgoing(
-        poster, policy: draft.topic?.effectiveContextPolicy, track: track)
+        poster, policy: draft.topic?.ownContextPolicy, track: track)
     }
     func copyLayer(_ image: String, as filename: String) throws {
       let targets = assetVideoLayer(assets, filename)
@@ -279,7 +284,7 @@ func finish(
           cleanedLayers[originalName] = try outgoingLayer(
             image,
             track: hasOutgoingElements(
-              root.appendingPathComponent(image), policy: draft.topic?.effectiveContextPolicy))
+              root.appendingPathComponent(image), policy: draft.topic?.ownContextPolicy))
         }
         imageNames.append(originalName)
         continue
@@ -301,8 +306,8 @@ func finish(
     let captions = draft.images.map {
       captionWithElements(
         draft.imageNotes?[$0] ?? "", image: root.appendingPathComponent($0),
-        pageData: draft.topic?.effectiveContextPolicy?.includeElements == true && draft.contexts?[$0] != nil,
-        names: draft.topic?.effectiveContextPolicy?.includeElementText == true)
+        pageData: draft.topic?.ownContextPolicy?.includeElements == true && draft.contexts?[$0] != nil,
+        names: draft.topic?.ownContextPolicy?.includeElementText == true)
     }
     let rendered = screenshotsWithContext(
       imageNames, captions, assets: assets, without: Set(removedContext.keys), imageTemplate: draft.topic?.imageTemplate

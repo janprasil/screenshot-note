@@ -448,7 +448,11 @@ final class RecordingController {
         cloudOutput: makesCloudVersion() ? output.deletingPathExtension().appendingPathExtension("cloud.mp4") : nil,
         width: size.width, height: size.height, limit: durationLimit, region: area)
       recorder.onFailure = { [weak self] _ in Task { @MainActor in self?.stop() } }
-      let clicks = area.map { ClickRecorder(area: $0, trackedApp: elementTrack?.pid) }
+      let context = GlobalContext.policy
+      let clicks = area.map {
+        ClickRecorder(
+          area: $0, trackedApp: elementTrack?.pid, steps: context.includeSteps, names: context.includeTargetNames)
+      }
       clicks?.start()
       try await recorder.begin(filter: filter, sourceRect: source)
       guard live() else {

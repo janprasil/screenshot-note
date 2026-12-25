@@ -28,6 +28,8 @@ PASS: Czech/English system-language resolution, complete translation catalogs, b
 PASS: default regression checks opened no visible windows
 PASS: default templates stored locally when signed out and copied into new local and cloud folders
 PASS: directory picker, plain alert setup and confetti that Reduce Motion skips
+PASS: an alert with Cancel first cancels with Return and Esc in both languages
+PASS: folder settings show an unfinished move to the cloud in the list and in the detail
 PASS: status menu icons are 18 pt templates
 PASS: drawing/crop mouse interaction, tool cursors, transparent inline text alignment, formatting actions (modal UI tests run only with --interactive-ui-tests)
 PASS: extension manifests carry the downloaded revision, session_changed re-fetches and 3-way merges text, same-field conflicts park instead of overwriting web edits
@@ -44,6 +46,8 @@ PASS: folder transfer asks before the first request about a third level, refused
 PASS: folder transfer reports unrecognized parts, missing screenshots and unreadable files instead of skipping them
 PASS: folder transfer raises no alarm for own text and images, a deleted block or a _cloud copy; copied files upload both notes
 PASS: folder transfer finishes after notes were deleted, edited, moved or copied and directories renamed between attempts, without a silent omission
+PASS: the target of an unfinished folder move is not offered or given another directory, also after a restart
+PASS: a folder move interrupted by an outage continues without confirming a message
 PASS: heading fallback for edited and shifted blocks in shared Markdown, precise update keeps foreign text
 PASS: image transfers use a separate URLSession with a long resource timeout
 PASS: image-dependent editor dimensions and screen limits

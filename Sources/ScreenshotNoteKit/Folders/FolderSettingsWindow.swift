@@ -22,6 +22,10 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
   var editingID: String?
   let table = NSTableView()
   private let connection: () -> CloudConnection?
+  /// The move of a local folder to the cloud is not finished: it runs, or waits for its next attempt.
+  var isMoving: (Topic) -> Bool = {
+    FolderDialogs.working.contains($0.id) || FolderTransfers.shared.target(of: $0) != nil
+  }
   var signedIn: Bool { connection()?.ownerID != nil }
   var rows: [Topic] { list }
   // Design previews do not change the real default folder.
@@ -325,8 +329,9 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
     let team = topic.cloudTeam == true
     let icon = NSImageView(frame: NSRect(x: 10, y: 18, width: 24, height: 22))
     let copy = topic.detachedCopy == true
+    let moving = isMoving(topic)
     // While sync is being turned on: a spinner instead of the icon.
-    if FolderDialogs.working.contains(topic.id) {
+    if moving {
       let spinner = NSProgressIndicator(frame: NSRect(x: 13, y: 20, width: 18, height: 18))
       spinner.style = .spinning
       spinner.controlSize = .small
@@ -356,7 +361,7 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
     // An older nested folder has a warning instead of a description.
     let nested = Topics.overlapping(topic, among: list) != nil
     let secondary =
-      FolderDialogs.working.contains(topic.id)
+      moving
       ? L("folders.settings.turningSyncEllipsis")
       : nested
         ? L("folders.settings.nestedFolderChangeDirectory")
@@ -577,6 +582,8 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
       syncButton.trailingInset = 0
       syncMenuButton.isHidden = true
       syncCaption.stringValue = L("folders.settings.sessionsBeingMatchedCloud")
+    } else if let current, isMoving(current) {
+      syncCaption.stringValue = L("folders.settings.moveContinues")
     }
     syncButton.isEnabled = !working
     syncCaption.frame.origin.x = syncButton.isHidden ? 272 : 536

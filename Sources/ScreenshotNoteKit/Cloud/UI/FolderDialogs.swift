@@ -136,22 +136,31 @@ enum FolderDialogs {
           if policy.enabled { policy.enabled = confirmMovedContext(source) }
           CloudContextPolicies.set(policy, for: id)
         }
-        if !(try await FolderTransfers.shared.move(source, to: target, ask: leaveOut)) {
-          showError(
-            L(
-              "cloud.folderDialogs.moveWaitingAllNotes"
-            ))
-          continue
+        let done = try await untilRetry(source) {
+          try await FolderTransfers.shared.move(source, to: target, ask: leaveOut)
         }
-        await adoptSettings(source, target: target)
+        if done { await adoptSettings(source, target: target) }
       } catch is CancellationError {
       } catch { showError(error.localizedDescription) }
+    }
+  }
+  /// Runs a move; false = `FolderTransfers.resume` finishes it. That gets no modal message (nothing is retried under one),
+  /// the folder settings show the move. Errors a retry cannot fix are thrown.
+  @MainActor static func untilRetry(
+    _ source: Topic, folders: CloudFolders = .shared, transfers: FolderTransfers = .shared,
+    _ move: () async throws -> Bool
+  ) async throws -> Bool {
+    do { return try await move() } catch {
+      let status = (error as? CloudFailure)?.status ?? 0
+      guard error is URLError || status == 429 || status >= 500, transfers.target(of: source, folders: folders) != nil
+      else { throw error }
+      folders.lastError = error.localizedDescription
+      return false
     }
   }
   /// Items a transfer cannot upload; true = the rest goes to the cloud and they stay on this Mac.
   @MainActor static func confirmLeftOut(_ source: Topic, _ problems: [TransferProblem]) -> Bool {
     NSApp.activate(ignoringOtherApps: true)
-    // Cancel is the default button.
     let alert = makeAlert(
       LF("cloud.folderDialogs.someItemsCannotMove", source.displayName), L("cloud.folderDialogs.leftOutItemsStay"),
       buttons: [L("common.cancel"), L("cloud.folderDialogs.moveRest")])
@@ -208,13 +217,18 @@ enum FolderDialogs {
         ), buttons: [L("common.turnOn"), L("cloud.folderDialogs.dontUpload")]) == 0
   }
   @MainActor private static var dismissed = Set<UUID>()
-  /// Cloud folders without a local directory.
-  @MainActor static func unmappedFolders(_ folders: CloudFolders = .shared) -> [Topic] {
+  /// Cloud folders without a local directory; none while a move runs, its new cloud folder may not be in a plan yet.
+  @MainActor static func unmappedFolders(_ folders: CloudFolders = .shared, transfers: FolderTransfers = .shared)
+    -> [Topic]
+  {
+    guard working.isEmpty, !transfers.busy else { return [] }
+    let moving = transfers.targets(folders)
     // Folders waiting for reconnecting are not asked for a new directory.
     let repairing = Set(folders.repairCandidates.compactMap(\.formerCloudFolderID))
     // Folders detached on this Mac stay without a directory.
     return folders.topics.filter {
-      $0.folder.isEmpty && $0.cloudFolderID != nil && !repairing.contains($0.cloudFolderID!) && !folders.isDetached($0)
+      $0.folder.isEmpty && $0.cloudFolderID != nil && !repairing.contains($0.cloudFolderID!)
+        && !moving.contains($0.cloudFolderID!) && !folders.isDetached($0)
     }
   }
   /// A deferred directory choice is not offered again during this app run.
@@ -307,7 +321,10 @@ enum FolderDialogs {
     guard let c = CloudLibrary.shared.connection, let owner = c.ownerID else { return }
     let key = "repair-declined:" + sessionFingerprint(Data((c.endpoint + owner.uuidString).utf8))
     let declined = Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
-    let candidates = folders.repairCandidates.filter { !declined.contains($0.id) }
+    // A reconnection already under way continues without asking again.
+    let candidates = folders.repairCandidates.filter {
+      !declined.contains($0.id) && FolderTransfers.shared.target(of: $0, folders: folders) == nil
+    }
     guard !candidates.isEmpty else { return }
     let answer = FolderListDialog().run(
       title: L("cloud.folderDialogs.reconnectFoldersCloud"),
@@ -323,11 +340,8 @@ enum FolderDialogs {
         continue
       }
       do {
-        if !(try await folders.repair(topic, ask: { confirmLeftOut(topic, $0) })) {
-          showError(
-            L(
-              "cloud.folderDialogs.moveWaitingAllNotes"
-            ))
+        _ = try await untilRetry(topic, folders: folders) {
+          try await folders.repair(topic, ask: { confirmLeftOut(topic, $0) })
         }
       } catch is CancellationError {
         rejected.insert(topic.id)
@@ -374,8 +388,8 @@ enum FolderDialogs {
     }
   }
   /// Cloud folders without a local directory get one right after connecting.
-  @MainActor static func mapUnmapped(folders: CloudFolders = .shared) async {
-    let unmapped = unmappedFolders(folders)
+  @MainActor static func mapUnmapped(folders: CloudFolders = .shared, transfers: FolderTransfers = .shared) async {
+    let unmapped = unmappedFolders(folders, transfers: transfers)
     guard !unmapped.isEmpty else { return }
     // Parent folder set: subfolders without asking; if the directory is missing, it asks as before.
     if let root = cloudRoot, fm.fileExists(atPath: root.path) {
@@ -431,7 +445,11 @@ enum FolderDialogs {
     if mapped { await folders.refresh(CloudLibrary.shared.connection) }
   }
   /// Subfolders by name; collisions get a number suffix.
-  static func assign(_ topics: [Topic], root: URL, folders: CloudFolders) throws {
+  static func assign(_ topics: [Topic], root: URL, folders: CloudFolders, transfers: FolderTransfers = .shared) throws {
+    // setFolder refuses it too, but here that would look like a taken directory.
+    guard transfers.targets(folders).isDisjoint(with: topics.compactMap(\.cloudFolderID)) else {
+      throw CloudFailure(L("cloud.transfers.folderMoveRunning"))
+    }
     // The parent folder must not lie inside another folder, otherwise every subfolder would be nested.
     try Topics.validateParent(
       root, among: folders.allTopics.filter { !topics.map(\.id).contains($0.id) } + Topics.local)
@@ -668,25 +686,29 @@ enum FolderDialogs {
     return local ?? Topics.all.first
   }
   /// Turns sync back on for the local copy of an earlier cloud folder; sessions are matched by ID.
-  @MainActor static func resumeSync(_ local: Topic, folders: CloudFolders = .shared) async -> Bool {
+  /// `confirm` replaces the first question (tests without windows).
+  @MainActor static func resumeSync(
+    _ local: Topic, folders: CloudFolders = .shared, library: CloudLibrary = .shared,
+    transfers: FolderTransfers = .shared, confirm: (() -> Bool)? = nil
+  ) async -> Bool {
     guard folders.isStopped(local) else {
       if local.detachedCopy == true { showError(L("cloud.folderDialogs.teamFolderNoLonger")) }
       return false
     }
-    let choice = ask(
-      local.detachedCopy == true
-        ? LF("cloud.folderDialogs.syncFolderTeamAgain", local.name, local.formerCloudOwnerName ?? L("common.team"))
-        : LF("cloud.folderDialogs.syncFolderCloudAgain", local.name),
-      L(
-        "cloud.folderDialogs.sessionsNotCloudUploaded"
-      ), buttons: [L("common.sync"), L("common.cancel")], escape: true)
-    guard choice == 0, begin([local.id]) else { return false }
+    let confirmed =
+      confirm?()
+      ?? (ask(
+        local.detachedCopy == true
+          ? LF("cloud.folderDialogs.syncFolderTeamAgain", local.name, local.formerCloudOwnerName ?? L("common.team"))
+          : LF("cloud.folderDialogs.syncFolderCloudAgain", local.name),
+        L("cloud.folderDialogs.sessionsNotCloudUploaded"), buttons: [L("common.sync"), L("common.cancel")],
+        escape: true) == 0)
+    guard confirmed, begin([local.id]) else { return false }
     defer { end([local.id]) }
     do {
       try folders.resumeStopped(local)
-      if !(try await folders.repair(local, ask: { confirmLeftOut(local, $0) })) {
-        showError(
-          L("cloud.folderDialogs.moveWaitingAllNotes"))
+      _ = try await untilRetry(local, folders: folders, transfers: transfers) {
+        try await folders.repair(local, library: library, transfers: transfers, ask: { confirmLeftOut(local, $0) })
       }
     } catch {
       folders.restopStopped(local)

@@ -8,6 +8,9 @@ private struct FolderTransfer: Codable {
     var local: String? = nil
     // Cloud subfolder the session was sent to; nil = the root.
     var subfolder: UUID? = nil
+    // Text and images without the template, and the place in the folder; missing in a plan of an older version.
+    var content: String? = nil
+    var place: String? = nil
   }
   /// Cloud subfolder of a local directory; the ID is saved before the request, so a repeated one creates nothing twice.
   struct Folder: Codable {
@@ -15,7 +18,8 @@ private struct FolderTransfer: Codable {
     var id: UUID
     let inode: String?
   }
-  let source: Topic
+  // As it was at the last attempt; the user may edit the folder while its move waits.
+  var source: Topic
   let target: Topic
   let owner: UUID
   let origin: String
@@ -24,6 +28,19 @@ private struct FolderTransfer: Codable {
   var folders: [Folder]? = nil
   // Problems the user agreed to leave out.
   var accepted: [String]? = nil
+  // The folder at the start of the move, once its settings changed.
+  var original: Topic? = nil
+  /// The same local folder, also with settings edited since. A folder that has been in the cloud meanwhile is another one.
+  func continues(_ topic: Topic) -> Bool {
+    source.id == topic.id && source.formerCloudFolderID == topic.formerCloudFolderID
+      && source.detachedCopy == topic.detachedCopy
+  }
+}
+/// What tells a note apart from the others and from its changed version.
+private struct NotePrint {
+  let key: String
+  let content: String
+  let place: String
 }
 /// The transfer cannot go on without the user: something would be left out that they have not agreed to.
 struct TransferNeedsDecision: LocalizedError {
@@ -48,16 +65,50 @@ final class FolderTransfers {
     guard data.count <= 10_000_000 else { throw CloudFailure.invalid }
     try data.write(to: file, options: .atomic)
   }
-  private func key(_ session: PreviousSession, source: Topic) throws -> String {
-    var value = source.id + "\0" + session.target.path + "\0" + String(session.section) + "\0" + session.target.original
+  private func fingerprint(_ session: PreviousSession, source: Topic, plan: FolderTransfer) throws -> NotePrint {
+    let base = source.destination.path
+    let inside = session.target.path.hasPrefix(base + "/")
+    let relative = inside ? String(session.target.path.dropFirst(base.count)) : session.target.path
+    // Paths count from the directory the move started with, so a moved directory keeps its keys.
+    let path = inside ? (plan.original ?? plan.source).destination.path + relative : relative
+    var images = ""
     let assets = URL(fileURLWithPath: session.target.path).deletingLastPathComponent().appendingPathComponent("assets")
     for image in session.images {
       let url = assets.appendingPathComponent(image)
       let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
       guard size <= 100_000_000 else { throw CloudFailure.invalid }
-      value += "\0" + sessionFingerprint(try Data(contentsOf: url, options: .mappedIfSafe))
+      images += "\0" + sessionFingerprint(try Data(contentsOf: url, options: .mappedIfSafe))
     }
-    return sessionFingerprint(Data(value.utf8))
+    let section = String(session.section)
+    let key = source.id + "\0" + path + "\0" + section + "\0" + session.target.original + images
+    let captions = session.images.map { session.imageNotes[$0] ?? "" }
+    let content = ([session.title, session.comment] + captions + session.tags).joined(separator: "\0") + images
+    return NotePrint(
+      key: sessionFingerprint(Data(key.utf8)), content: sessionFingerprint(Data(content.utf8)),
+      place: relative + "\0" + section)
+  }
+  /// The waiting move goes on with the folder as the user changed it.
+  @MainActor private func takeOver(
+    _ source: Topic, plan: inout FolderTransfer, file: URL, target: UUID, folders: CloudFolders
+  ) throws {
+    let old = plan.source
+    if old.folder != source.folder {
+      try Topics.ensureVolume(source.folder)
+      try fm.createDirectory(at: source.destination, withIntermediateDirectories: true)
+      if fm.fileExists(atPath: old.folder) {
+        folders.notify(LF("cloud.transfers.directoryChanged", source.displayName, old.folder))
+      }
+    }
+    if old.contextPolicy != source.contextPolicy {
+      // Only what limits the context; sending more needs the user's consent for the cloud.
+      let wanted = source.contextPolicy ?? ContextPolicy()
+      let limited = CloudContextPolicies.policy(target).limited(by: wanted)
+      CloudContextPolicies.set(limited, for: target)
+      if limited != wanted { folders.notify(LF("cloud.transfers.contextChanged", source.displayName)) }
+    }
+    plan.original = plan.original ?? old
+    plan.source = source
+    try save(plan, to: file)
   }
   /// Session IDs already in the cloud folder the source used to belong to.
   private func cloudSessions(_ folder: UUID?) -> Set<String> {
@@ -197,9 +248,10 @@ final class FolderTransfers {
       let data = try Data(contentsOf: file)
       guard data.count <= 10_000_000 else { throw CloudFailure.invalid }
       plan = try JSONDecoder().decode(FolderTransfer.self, from: data)
-      guard plan.owner == owner, plan.origin == c.endpoint, plan.source == source,
-        plan.target.cloudFolderID == target.cloudFolderID
+      guard plan.owner == owner, plan.origin == c.endpoint, plan.continues(source),
+        plan.target.cloudFolderID == target.cloudFolderID, let id = target.cloudFolderID
       else { throw CloudFailure(L("cloud.transfers.anotherMoveAlreadyProgress")) }
+      if plan.source != source { try takeOver(source, plan: &plan, file: file, target: id, folders: folders) }
     } else {
       plan = FolderTransfer(source: source, target: target, owner: owner, origin: c.endpoint)
     }
@@ -216,21 +268,24 @@ final class FolderTransfers {
     }
     let (scope, known) = try scope(source, target: target, plan: plan, folders: folders)
     try agree(scope.problems)
-    var keys: [String] = []
     // Copies of one file share the session ID, so only the content tells them apart.
-    func entry(_ session: PreviousSession, _ fingerprint: String, among notes: [TransferScope.Note]) -> Int? {
-      let shared = notes.filter { $0.session.target.session == session.target.session }.count > 1
-      return
-        (shared
-        ? nil : plan.entries.firstIndex { $0.local != nil && $0.local == session.target.session })
-        ?? plan.entries.firstIndex { $0.key == fingerprint }
-    }
-    for note in scope.notes {
-      let fingerprint = try key(note.session, source: source)
-      keys.append(fingerprint)
-      if entry(note.session, fingerprint, among: scope.notes) == nil {
-        plan.entries.append(.init(key: fingerprint, id: UUID(), local: note.session.target.session))
+    func entry(_ index: Int, _ notes: [TransferScope.Note], _ prints: [NotePrint]) -> Int? {
+      let id = notes[index].session.target.session
+      let shared = notes.filter { $0.session.target.session == id }.count > 1
+      if !shared, let i = plan.entries.firstIndex(where: { $0.local != nil && $0.local == id }) { return i }
+      if let i = plan.entries.firstIndex(where: { $0.key == prints[index].key }) { return i }
+      // One of the copies changed: it stayed in its place, and no other note has that entry.
+      return plan.entries.firstIndex { item in
+        item.local != nil && item.local == id && item.place == prints[index].place
+          && !prints.contains { $0.key == item.key }
       }
+    }
+    let prints = try scope.notes.map { try fingerprint($0.session, source: source, plan: plan) }
+    for (index, note) in scope.notes.enumerated() where entry(index, scope.notes, prints) == nil {
+      plan.entries.append(
+        .init(
+          key: prints[index].key, id: UUID(), local: note.session.target.session, content: prints[index].content,
+          place: prints[index].place))
     }
     let ids = try await createSubfolders(
       scope, known: known, plan: &plan, file: file, target: target, library: library, folders: folders)
@@ -239,12 +294,14 @@ final class FolderTransfers {
     let queued = Dictionary(
       library.jobs().map { ($0.1.sessionID, $0.1.manifest.subfolder_id) }, uniquingKeysWith: { a, _ in a })
     for (index, note) in scope.notes.enumerated() {
-      let i = entry(note.session, keys[index], among: scope.notes)!
+      let i = entry(index, scope.notes, prints)!
       if !waiting(plan.entries[i].id) { continue }
       if let sent = queued[plan.entries[i].id] {
         plan.entries[i].subfolder = sent
       } else {
-        plan.entries[i].key = keys[index]
+        plan.entries[i].key = prints[index].key
+        plan.entries[i].content = prints[index].content
+        plan.entries[i].place = prints[index].place
         plan.entries[i].subfolder = note.directory.flatMap { ids[$0.path] }
       }
     }
@@ -254,7 +311,7 @@ final class FolderTransfers {
       guard library.connection?.ownerID == owner, library.connection?.endpoint == c.endpoint else {
         throw CloudFailure.invalid
       }
-      let entry = plan.entries[entry(session, keys[index], among: scope.notes)!]
+      let entry = plan.entries[entry(index, scope.notes, prints)!]
       if !waiting(entry.id) || queued.keys.contains(entry.id) { continue }
       let root = fm.temporaryDirectory.appendingPathComponent("sn-folder-transfer-" + UUID().uuidString)
       try fm.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -279,6 +336,8 @@ final class FolderTransfers {
     guard library.connection?.ownerID == owner, library.connection?.endpoint == c.endpoint else {
       throw CloudFailure.invalid
     }
+    // Edited in Settings during the upload: the next pass takes the change over first.
+    guard folders.otherTopics.first(where: { $0.id == source.id }).map({ $0 == source }) ?? true else { return false }
     // A new session or subfolder added during the move must be uploaded first.
     let (current, paired) = try self.scope(
       source, target: live(target, folders) ?? target, plan: plan, folders: folders)
@@ -286,12 +345,16 @@ final class FolderTransfers {
     guard current.directories.allSatisfy({ !$0.wanted || paired[$0.path] != nil }) else {
       throw CloudFailure(L("cloud.transfers.localFolderChangedDuring"))
     }
-    let matched = try current.notes.map { note -> (TransferScope.Note, FolderTransfer.Entry, Bool) in
-      let fingerprint = try key(note.session, source: source)
-      guard let i = entry(note.session, fingerprint, among: current.notes) else {
+    let now = try current.notes.map { try fingerprint($0.session, source: source, plan: plan) }
+    let matched = try current.notes.enumerated().map {
+      index, note -> (TransferScope.Note, FolderTransfer.Entry, Bool) in
+      guard let i = entry(index, current.notes, now) else {
         throw CloudFailure(L("cloud.transfers.localFolderChangedDuring"))
       }
-      return (note, plan.entries[i], plan.entries[i].key != fingerprint)
+      let item = plan.entries[i]
+      // The app itself rewrote the file with a new template: the note is the same.
+      let rendered = note.session.textFromIndex && item.content == now[index].content
+      return (note, item, item.key != now[index].key && !rendered)
     }
     // Entries of notes deleted or left out meanwhile hold nothing up.
     guard matched.allSatisfy({ !waiting($0.1.id) }) else { return false }
@@ -324,13 +387,22 @@ final class FolderTransfers {
   /// Cloud folder a local folder is still moving to: `resume` continues the move, also after a restart of the app.
   func target(of source: Topic, folders: CloudFolders = .shared) -> Topic? {
     // The plan of a finished move stays on the disk.
-    guard source.cloudFolderID == nil, !folders.migratedLocalIDs.contains(source.id),
-      let c = folders.currentConnection(), let owner = c.ownerID,
+    guard !folders.migratedLocalIDs.contains(source.id), let plan = plan(of: source, folders: folders) else {
+      return nil
+    }
+    return live(plan.target, folders)
+  }
+  private func plan(of source: Topic, folders: CloudFolders) -> FolderTransfer? {
+    guard source.cloudFolderID == nil, let c = folders.currentConnection(), let owner = c.ownerID,
       let data = try? Data(contentsOf: location(source, c)), data.count <= 10_000_000,
-      let plan = try? JSONDecoder().decode(FolderTransfer.self, from: data), plan.source == source,
+      let plan = try? JSONDecoder().decode(FolderTransfer.self, from: data), plan.continues(source),
       plan.owner == owner, plan.origin == c.endpoint
     else { return nil }
-    return live(plan.target, folders)
+    return plan
+  }
+  /// Name the folder had when its move started, also after the move finished.
+  func originalName(of source: Topic, folders: CloudFolders) -> String? {
+    plan(of: source, folders: folders).map { ($0.original ?? $0.source).name }
   }
   /// Targets of all unfinished moves. They get the directory of their local folder at the end and must not get another one.
   func targets(_ folders: CloudFolders = .shared) -> Set<UUID> {
@@ -355,11 +427,11 @@ final class FolderTransfers {
       guard let data = try? Data(contentsOf: file), data.count <= 10_000_000,
         let plan = try? JSONDecoder().decode(FolderTransfer.self, from: data), plan.owner == owner,
         plan.origin == c.endpoint,
-        local.contains(where: { $0 == plan.source })
+        let source = local.first(where: plan.continues)
       else { continue }
       do {
-        if try await move(plan.source, to: plan.target, library: library, folders: folders) {
-          await FolderDialogs.adoptSettings(plan.source, target: plan.target, folders: folders)
+        if try await move(source, to: plan.target, library: library, folders: folders) {
+          await FolderDialogs.adoptSettings(source, target: plan.target, folders: folders, transfers: self)
         }
       } catch let error as TransferNeedsDecision {
         // The next sync clears lastError; this message stays until the user decides.

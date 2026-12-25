@@ -119,7 +119,9 @@ enum FolderDialogs {
           return true
         }
         guard leaveOut(try FolderTransfers.shared.problems(source)) else { continue }
-        guard let target = try await destination(source.name) else { continue }
+        // A waiting move keeps its cloud folder, also when the local one has another name by now.
+        let waiting = FolderTransfers.shared.target(of: source)
+        guard let target = try await waiting == nil ? destination(source.name) : waiting else { continue }
         let different =
           try !target.folder.isEmpty
           && !Topics.sameDestination(Topics.checkedDestination(target.folder), Topics.checkedDestination(source.folder))
@@ -183,7 +185,9 @@ enum FolderDialogs {
     return alert
   }
   /// After a finished move the cloud folder takes over what the local one had set; a failure is only reported, the notes are moved.
-  @MainActor static func adoptSettings(_ source: Topic, target: Topic, folders: CloudFolders = .shared) async {
+  @MainActor static func adoptSettings(
+    _ source: Topic, target: Topic, folders: CloudFolders = .shared, transfers: FolderTransfers = .shared
+  ) async {
     // A new cloud folder takes over the local folder's settings.
     if let moved = folders.topics.first(where: { $0.cloudFolderID == target.cloudFolderID }),
       moved.detail.isEmpty, !moved.combined, moved.markdownTemplate == nil, moved.combinedTemplate == nil
@@ -203,6 +207,13 @@ enum FolderDialogs {
       }
       if settings != moved {
         do { _ = try await folders.update(settings) } catch { folders.notify(error.localizedDescription) }
+      }
+      // Renamed while the move waited; on its own, so that a taken name does not hold up the other settings.
+      if let name = transfers.originalName(of: source, folders: folders), name != source.name, moved.name == name,
+        var renamed = folders.topics.first(where: { $0.cloudFolderID == target.cloudFolderID })
+      {
+        renamed.name = source.name
+        do { _ = try await folders.update(renamed) } catch { folders.notify(error.localizedDescription) }
       }
     }
     // The local folder's default title moves to the cloud one if it has none of its own.

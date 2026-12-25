@@ -453,6 +453,8 @@
 /* cloud.transfers: FolderTransfers.swift */
 "cloud.transfers.anotherMoveAlreadyProgress" = "Another move is already in progress for this folder. Finish it first.";
 "cloud.transfers.cannotBeRead" = "Can’t be read.";
+"cloud.transfers.contextChanged" = "The context settings of “%@” changed during its move to the cloud. The cloud folder took over only what limits the context. Check it in the folder settings.";
+"cloud.transfers.directoryChanged" = "The move of “%@” continues with its new directory. Notes left in %@ that aren’t in the cloud yet stay there and aren’t part of the move.";
 "cloud.transfers.editedDuringMove" = "The move finished, but these notes changed meanwhile: %@. Your edit stays on this Mac only, the version from the cloud is next to it in a file ending with _cloud.md.";
 "cloud.transfers.folderMoveRunning" = "A folder move to the cloud is already running. It will finish on its own; the local folder stays available.";
 "cloud.transfers.localFolderChangedDuring" = "The local folder changed during the move. Run the move check again.";

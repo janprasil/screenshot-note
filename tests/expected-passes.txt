@@ -212,6 +212,7 @@ PASS: a key waiting for the phone's confirmation is never saved by other changes
 PASS: a Keychain item readable by any app is ignored and replaced by an app-only one
 PASS: AI title upload: empty title and immediate /ai-title only for AI folders, default title elsewhere
 PASS: content block: 404 reason blocked keeps files already in .trash, drops the index record, notifies once
+PASS: an open folder settings window shows newer cloud settings and never saves old values over them
 PASS: default title: folder → global → Screenshot, empty title only for AI folders, folder PUT for managers, account sync both ways
 PASS: display previews go out only without per-shot confirmation and show a card on the Mac
 PASS: idle connections without TLS do not lock out a paired iPhone

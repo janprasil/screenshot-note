@@ -211,6 +211,54 @@ func annotationWindowSizeTests() {
   assert(portrait.width >= 620 && landscape.width <= 1380 && portrait.height <= 815)
 }
 
+/// The video editor says that the MP4 does not contain the annotations as long as one of them is filled.
+func videoFillWarningTests(image: NSImage) {
+  let language = AppLanguage.override
+  defer { AppLanguage.override = language }
+  for (code, text) in [
+    ("en", "The MP4 file itself does not contain the annotations."), ("cs", "Samotný soubor MP4 anotace neobsahuje."),
+  ] {
+    AppLanguage.override = code
+    let editor = AnnotationEditor()
+    editor.isVideo = true
+    editor.makeWindow(width: 740, height: 531)
+    let canvas = DrawingView(image: image, frame: NSRect(x: 16, y: 65, width: 708, height: 400))
+    let frame = canvas.frame
+    editor.canvas = canvas
+    editor.window.contentView!.addSubview(canvas)
+    editor.width = AnnotationToolButton()
+    editor.size = AnnotationToolButton()
+    editor.styleButtons = (0..<3).map { _ in AnnotationToolButton() }
+    canvas.changed = { [weak editor] in editor?.sync() }
+    editor.addFillWarning()
+    let warning = editor.fillWarning!
+    canvas.marks = [.rectangle, .ellipse].map {
+      Mark(
+        tool: $0, points: [NSPoint(x: 50, y: 50), NSPoint(x: 250, y: 200)], color: .black, width: 4, text: "",
+        bold: false, italic: false, underline: false, fontSize: 28)
+    }
+    canvas.choose(0)
+    assert(warning.isHidden && canvas.frame == frame, "no fill, no warning")
+    editor.toggleFill()
+    let label = warning.subviews.compactMap { $0 as? NSTextField }.first
+    assert(!warning.isHidden && label?.stringValue == text, "\(label?.stringValue ?? "no text")")
+    assert(
+      warning.frame.maxY < canvas.frame.minY && warning.frame.minY >= frame.minY && canvas.frame.maxY == frame.maxY
+        && warning.frame.maxX <= 740, "the warning is not under the image: \(warning.frame) \(canvas.frame)")
+    // It stays with another shape selected and with another tool.
+    canvas.choose(1)
+    canvas.tool = .pen
+    canvas.choose(nil)
+    assert(!warning.isHidden)
+    canvas.choose(0)
+    canvas.delete(nil)
+    assert(warning.isHidden && canvas.frame == frame, "the last fill is gone")
+    canvas.undoChange()
+    assert(!warning.isHidden)
+  }
+  print("PASS: the video editor warns that the MP4 has no annotations as long as a shape is filled, in both languages")
+}
+
 func annotationCanvasTests(image: NSImage, rectangle: Mark, root: URL, interactiveUITests: Bool) throws {
   // Exercise mouse delivery and the actual formatting actions, not only model setters.
   let canvasPanel = ScreenshotPanel(

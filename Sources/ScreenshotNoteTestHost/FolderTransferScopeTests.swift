@@ -1159,6 +1159,37 @@ import AppKit
   log.allowed = true
   await later.value
   assert(log.shown == 3)
+
+  // A message or a dialog the refresh did not open does not hold it up either.
+  let app = AppDelegate()
+  try await answer("OK") {
+    app.refreshCloudFolders()
+    assert(app.nextFolderRefresh > Date(), "no refresh under a message")
+    try await Task.sleep(nanoseconds: 300_000_000)
+  } _: {
+    notifyLater("Message")
+    let until = Date().addingTimeInterval(15)
+    while NSApp.modalWindow == nil, Date() < until { try? await Task.sleep(nanoseconds: 10_000_000) }
+    while NSApp.modalWindow != nil { try? await Task.sleep(nanoseconds: 10_000_000) }
+  }
+
+  // The local folder edited between the dialogs of its move.
+  for created in [true, false] {
+    let f = try await TransferFixture(root.appendingPathComponent("edited-\(created)"))
+    let source = f.local[0]
+    var agreed = ContextPolicy()
+    agreed.includeNetwork = false
+    CloudContextPolicies.set(agreed, for: f.folderID)
+    var latest = source
+    latest.name = "Renamed"
+    latest.contextPolicy = ContextPolicy()
+    latest.contextPolicy!.includeConsole = false
+    await FolderDialogs.applyEdits(source, latest, to: f.target, created: created, folders: f.folders)
+    assert(f.target.name == (created ? "Renamed" : "Notes"), f.target.name)
+    var expected = agreed
+    expected.includeConsole = false
+    assert(CloudContextPolicies.policy(f.folderID) == expected, "\(CloudContextPolicies.policy(f.folderID))")
+  }
 }
 
 /// On the real main thread with a running loop: the dialogs are real windows.

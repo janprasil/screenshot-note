@@ -260,16 +260,10 @@ struct ContextPolicy: Codable, Equatable {
   }
   /// Names of clicked elements are element texts like those of the page.
   var includeTargetNames: Bool { includeElements && includeElementText }
-  /// This policy without anything the other folder's one does not allow, with the names of both.
+  /// This policy without any part the other one does not allow; the names to hide are global.
   func narrowed(to other: ContextPolicy) -> ContextPolicy {
     var result = self
-    let switches: [WritableKeyPath<ContextPolicy, Bool>] = [
-      \.enabled, \.includeConsole, \.includeNetwork, \.includeElements, \.includeElementText, \.includeBodies,
-      \.includeApp, \.includeImageText, \.includeSteps,
-    ]
-    for key in switches { result[keyPath: key] = result[keyPath: key] && other[keyPath: key] }
-    result.redactHeaders += other.redactHeaders.filter { !redactHeaders.contains($0) }
-    result.redactQueryParams += other.redactQueryParams.filter { !redactQueryParams.contains($0) }
+    for key in Self.parts + [\.enabled] { result[keyPath: key] = result[keyPath: key] && other[keyPath: key] }
     return result
   }
   /// Set when decoding policies of cloud folders: one stored before a Mac part existed must not start uploading it.

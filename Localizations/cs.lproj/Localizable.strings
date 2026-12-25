@@ -453,9 +453,12 @@
 /* cloud.transfers: FolderTransfers.swift */
 "cloud.transfers.anotherMoveAlreadyProgress" = "Pro tuto složku už je rozpracovaný jiný přesun. Nejprve jej dokonči.";
 "cloud.transfers.cannotBeRead" = "Nejde přečíst.";
+"cloud.transfers.contextChanged" = "Nastavení kontextu složky „%@“ se během přesunu do cloudu změnilo. Cloudová složka převzala jen to, co kontext omezuje. Zkontroluj ji v nastavení složky.";
+"cloud.transfers.directoryChanged" = "Přesun složky „%@“ pokračuje s novým adresářem. Poznámky, které zůstaly v %@ a ještě nejsou v cloudu, zůstanou tam a do cloudu se nepřesunou.";
 "cloud.transfers.editedDuringMove" = "Přesun je hotový, ale tyto poznámky se mezitím změnily: %@. Tvoje úprava zůstala jen na tomto Macu, verze z cloudu je vedle ní v souboru s koncovkou _cloud.md.";
 "cloud.transfers.folderMoveRunning" = "Přesun složky do cloudu už probíhá. Dokončí se sám, místní složka zůstává dostupná.";
 "cloud.transfers.localFolderChangedDuring" = "Obsah místní složky se během přesunu změnil. Spusť kontrolu přesunu znovu.";
+"cloud.transfers.nameKept" = "Složka „%@“ dostala během přesunu do cloudu nový název. Cloudová složka si nechává název „%@“. Změnit ho můžeš v nastavení složky.";
 "cloud.transfers.partNotRecognized" = "Část souboru se nepodařilo rozpoznat jako poznámku.";
 "cloud.transfers.screenshotMissing" = "Chybí snímek.";
 "cloud.transfers.subfolderNameNotAllowed" = "Cloud tento název podsložky nepovoluje.";

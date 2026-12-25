@@ -41,7 +41,8 @@ enum FolderDialogs {
     let index = popup.indexOfSelectedItem - (personal ? 1 : 0)
     return .some(index < 0 ? nil : teams[index])
   }
-  @MainActor static func destination(_ initial: String) async throws -> Topic? {
+  /// The chosen cloud folder and whether it was created now.
+  @MainActor static func destination(_ initial: String) async throws -> (Topic, Bool)? {
     await CloudFolders.shared.refresh(CloudLibrary.shared.connection)
     if let error = CloudFolders.shared.lastError { throw CloudFailure(error) }
     let teams = try await CloudFolders.shared.manageableTeams()
@@ -61,12 +62,12 @@ enum FolderDialogs {
           LF("cloud.folderDialogs.cloudFolderAlreadyExists", existing.name),
           L("cloud.folderDialogs.mergingAddsNotesFolder"),
           buttons: [L("cloud.folderDialogs.merge"), L("cloud.folderDialogs.rename"), L("common.skip")])
-        if choice == 0 { return existing }
+        if choice == 0 { return (existing, false) }
         guard choice == 1, let renamed = name(title) else { return nil }
         title = renamed
         continue
       }
-      do { return try await CloudFolders.shared.create(title, team: choice) } catch let error as CloudFailure
+      do { return (try await CloudFolders.shared.create(title, team: choice), true) } catch let error as CloudFailure
         where error.code == .folderNameTaken
       { await CloudFolders.shared.refresh(CloudLibrary.shared.connection) }
     }
@@ -119,7 +120,11 @@ enum FolderDialogs {
           return true
         }
         guard leaveOut(try FolderTransfers.shared.problems(source)) else { continue }
-        guard let target = try await destination(source.name) else { continue }
+        // A waiting move keeps its cloud folder, also when the local one has another name by now.
+        let waiting = FolderTransfers.shared.target(of: source)
+        guard
+          let (target, created) = try await waiting == nil ? destination(source.name) : waiting.map({ ($0, false) })
+        else { continue }
         let different =
           try !target.folder.isEmpty
           && !Topics.sameDestination(Topics.checkedDestination(target.folder), Topics.checkedDestination(source.folder))
@@ -137,7 +142,7 @@ enum FolderDialogs {
           CloudContextPolicies.set(policy, for: id)
         }
         let done = try await untilRetry(source) {
-          try await FolderTransfers.shared.move(source, to: target, ask: leaveOut)
+          try await FolderTransfers.shared.move(source, to: target, created: created, ask: leaveOut)
         }
         if done { await adoptSettings(source, target: target) }
       } catch is CancellationError {
@@ -183,7 +188,9 @@ enum FolderDialogs {
     return alert
   }
   /// After a finished move the cloud folder takes over what the local one had set; a failure is only reported, the notes are moved.
-  @MainActor static func adoptSettings(_ source: Topic, target: Topic, folders: CloudFolders = .shared) async {
+  @MainActor static func adoptSettings(
+    _ source: Topic, target: Topic, folders: CloudFolders = .shared, transfers: FolderTransfers = .shared
+  ) async {
     // A new cloud folder takes over the local folder's settings.
     if let moved = folders.topics.first(where: { $0.cloudFolderID == target.cloudFolderID }),
       moved.detail.isEmpty, !moved.combined, moved.markdownTemplate == nil, moved.combinedTemplate == nil
@@ -203,6 +210,18 @@ enum FolderDialogs {
       }
       if settings != moved {
         do { _ = try await folders.update(settings) } catch { folders.notify(error.localizedDescription) }
+      }
+    }
+    // Renamed while the move waited; on its own, so that a taken name does not hold up the other settings.
+    if let start = transfers.start(of: source, folders: folders), start.name != source.name,
+      var moved = folders.topics.first(where: { $0.cloudFolderID == target.cloudFolderID }), moved.name != source.name
+    {
+      // A folder that existed before the move, or was renamed on the web, keeps its name.
+      if start.created, moved.name == start.name {
+        moved.name = source.name
+        do { _ = try await folders.update(moved) } catch { folders.notify(error.localizedDescription) }
+      } else {
+        folders.notify(LF("cloud.transfers.nameKept", source.name, moved.name))
       }
     }
     // The local folder's default title moves to the cloud one if it has none of its own.

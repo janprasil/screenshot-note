@@ -93,6 +93,11 @@ next to personal ones, personal first.
 - **Unfinished move.** A move that waits (outage, restart) continues with the periodic sync and
   opens no message; the local folder shows it in Settings. Until it finishes, its cloud folder is
   never offered or given another directory; while any move runs, no directory is asked for.
+  Settings edited meanwhile are taken over by the next attempt (`takeOver`): a template the app rendered again is not
+  an edit of the notes, a moved directory keeps their identity. A new name goes only to a cloud folder the move created (`created` in
+  the plan); one that existed before, one renamed on the web and one from an older plan keep theirs and a message says so.
+  Context settings are only narrowed, widening them needs consent. A directory left behind is reported.
+  A finished plan is marked and dropped on sign-out: a folder local again goes back to its cloud folder only after asking.
 - **First appearance.** A new team folder goes through the same flow as a new
   personal cloud folder (one parent directory, one by one, or later = cloud only).
 - **Per-device mapping.** Each member's Mac (and each account on one Mac) maps the

@@ -12,6 +12,8 @@ import AppKit
   var creates: [String] = []
   /// Subfolder requests answered before the connection drops; the last one still reaches the server.
   var createLimit: Int?
+  /// Folder settings the app saved.
+  var settings: [String: Any] = [:]
   var signedIn = true
   /// Every run of the app is later than the back-off after a failed upload.
   var clock = Date()
@@ -60,20 +62,7 @@ import AppKit
     if path == "/api/v1/me" { return try cloudFixtureMe(c.ownerID!) }
     let data: Any
     if path == "/api/v1/folders" {
-      data = [
-        "data": [
-          [
-            "id": folderID.uuidString, "name": "Notes", "revision": "1", "combined": combined,
-            "combined_file": "All.md", "subfolders_revision": String(tree.count + 1),
-            "subfolders": tree.map {
-              [
-                "id": $0.id.uuidString, "folder_id": folderID.uuidString,
-                "parent_id": $0.parent.map { $0.uuidString as Any } ?? NSNull(), "name": $0.name, "revision": "1",
-              ]
-            },
-          ]
-        ]
-      ]
+      data = ["data": [folder()]]
     } else if path.contains("?") {
       let items = path.contains("state=trashed") ? [] : AcceptingUploadStub.manifests
       data = [
@@ -93,7 +82,9 @@ import AppKit
       data = [
         "data": [
           "id": id.uuidString, "title": manifest["title"]!, "comment": manifest["comment"]!,
-          "template": manifest["template"]!, "captions": manifest["captions"]!, "updated_at": "t1",
+          // A template saved for the folder applies to its sessions, as on the web.
+          "template": settings["markdown_template"] as? String ?? manifest["template"]!,
+          "captions": manifest["captions"]!, "updated_at": "t1",
           "created_at": "2026-03-01T10:00:00Z", "subfolder_id": manifest["subfolder_id"] ?? NSNull(),
           "location_revision": "1",
           "images": [["index": 1, "path": "/api/v1/sessions/" + id.uuidString.lowercased() + "/images/1"]],
@@ -102,7 +93,25 @@ import AppKit
     }
     return try JSONSerialization.data(withJSONObject: data)
   }
+  private func folder() -> [String: Any] {
+    let base: [String: Any] = [
+      "id": folderID.uuidString, "name": "Notes", "revision": "1", "combined": combined,
+      "combined_file": "All.md", "subfolders_revision": String(tree.count + 1),
+      "subfolders": tree.map {
+        [
+          "id": $0.id.uuidString, "folder_id": folderID.uuidString,
+          "parent_id": $0.parent.map { $0.uuidString as Any } ?? NSNull(), "name": $0.name, "revision": "1",
+        ]
+      },
+    ]
+    return base.merging(settings) { $1 }
+  }
   private func create(_ path: String, _ sent: [String: Any]) throws -> Data {
+    if path == "/api/v1/folders/" + folderID.uuidString.lowercased() {
+      settings = sent
+      settings["revision"] = "1"
+      return try JSONSerialization.data(withJSONObject: ["data": folder()])
+    }
     if path.hasSuffix("/move") {
       let i = AcceptingUploadStub.manifests.firstIndex { path.contains($0.0.uuidString.lowercased()) }!
       AcceptingUploadStub.manifests[i].1["subfolder_id"] = sent["subfolder_id"]
@@ -159,9 +168,9 @@ import AppKit
   func record(_ title: String) -> SessionRecord {
     SessionIndex.shared.all.first { $0.title == title && $0.file.contains("/" + base.lastPathComponent + "/") }!
   }
-  func transfer(_ answer: Bool? = nil) async throws -> Bool {
+  func transfer(_ answer: Bool? = nil, created: Bool = false) async throws -> Bool {
     try await FolderTransfers(directory: plans).move(
-      local[0], to: target, library: library, folders: folders,
+      local[0], to: target, created: created, library: library, folders: folders,
       ask: answer.map { value in
         { problems in
           self.asked += problems
@@ -804,4 +813,209 @@ import AppKit
     assertionFailure("refusal not reported")
   } catch { assert(error.localizedDescription == "refused") }
   print("PASS: a folder move interrupted by an outage continues without confirming a message")
+  try await editedWhileMovingTests(fixture)
+  try await finishedMoveTests(fixture)
+}
+
+/// Issue #265: settings of the local folder edited while its move waits are taken over and the move goes on.
+@MainActor private func editedWhileMovingTests(_ fixture: (String, Bool) async throws -> TransferFixture) async throws {
+  /// The next run of the app with a working server; the move goes on by itself.
+  func resume(_ f: TransferFixture) async {
+    AcceptingUploadStub.limit = nil
+    await f.start()
+    let plans = FolderTransfers(directory: f.plans)
+    assert(plans.target(of: f.local[0], folders: f.folders)?.cloudFolderID == f.folderID, "the edit ended the move")
+    assert(FolderDialogs.unmappedFolders(f.folders, transfers: plans).isEmpty, "offered after the edit")
+    await plans.resume(library: f.library, folders: f.folders, local: f.local)
+    assert(
+      f.folders.migratedLocalIDs == [f.local[0].id] && f.target.folder == f.local[0].folder,
+      "not finished: \(f.folders.lastError ?? "")")
+  }
+  func edit(_ f: TransferFixture, _ change: (inout Topic) -> Void) {
+    let previous = f.local[0]
+    change(&f.local[0])
+    rerenderFolder(f.local[0], previous: previous)
+  }
+  let policies = CloudContextPolicies.defaults
+  let suite = "sn-edited-while-moving-" + UUID().uuidString
+  CloudContextPolicies.defaults = UserDefaults(suiteName: suite)!
+  defer {
+    CloudContextPolicies.defaults.removePersistentDomain(forName: suite)
+    CloudContextPolicies.defaults = policies
+  }
+
+  /// The app's conflict copies after a move and two syncs.
+  func copies(_ f: TransferFixture) async -> [String] {
+    await f.folders.refresh(f.c)
+    await f.folders.refresh(f.c)
+    return f.snapshot().keys.filter { $0.contains("_cloud") }.sorted()
+  }
+  // A cloud folder the move created, for separate notes and for one file; then one that existed before,
+  // without settings and with settings of its own.
+  for (combined, earlier, created) in [
+    (false, false, true), (true, false, true), (false, false, false), (true, true, false),
+  ] {
+    func prepared(_ name: String) async throws -> TransferFixture {
+      let f = try await fixture("\(name)-\(combined)-\(earlier)-\(created)", earlier)
+      f.local[0].combined = combined
+      return f
+    }
+    func change(_ topic: inout Topic) {
+      topic.name = "Renamed"
+      topic.detail = "New description"
+      topic.markdownTemplate = "## {title}\n\nNew template\n\n{screenshots}\n\n{text}"
+      topic.contextPolicy = ContextPolicy()
+      topic.contextPolicy!.includeNetwork = false
+      topic.contextPolicy!.includeBodies = true
+    }
+    // What a move of a folder edited beforehand leaves behind.
+    let control = try await prepared("control")
+    change(&control.local[0])
+    for title in ["One", "Two", "Three"] { try control.save(title) }
+    let plain = try await control.transfer()
+    assert(plain)
+    await FolderDialogs.adoptSettings(control.local[0], target: control.target, folders: control.folders)
+    let expected = await copies(control)
+
+    let f = try await prepared("settings")
+    for title in ["One", "Two", "Three"] { try f.save(title) }
+    CloudContextPolicies.set(ContextPolicy(), for: f.folderID)
+    // One note is in the cloud, two wait in the queue.
+    AcceptingUploadStub.limit = 1
+    let waits = try await f.transfer(created: created)
+    assert(!waits && f.uploaded().count == 1)
+    edit(f, change)
+    assert(previousText(f).contains("New template"), "the template was not applied")
+    await resume(f)
+    assert(f.uploaded() == ["One", "Three", "Two"], "\(f.uploaded())")
+    // Only a folder the move created is renamed; an earlier one also keeps its own settings, as after any merge.
+    assert(f.target.name == (created ? "Renamed" : "Notes"), f.target.name)
+    assert(f.target.detail == (earlier ? "" : "New description") && f.target.combined == combined, f.target.detail)
+    assert(f.target.markdownTemplate == (earlier ? nil : f.local[0].markdownTemplate))
+    let policy = CloudContextPolicies.policy(f.folderID)
+    assert(policy.enabled && !policy.includeNetwork && !policy.includeBodies, "\(policy)")
+    // The refused part of the context and a name that stays are reported, no note counts as edited.
+    let kept = created ? [] : [LF("cloud.transfers.nameKept", "Renamed", "Notes")]
+    assert(f.folders.messages == [LF("cloud.transfers.contextChanged", "Renamed")] + kept, "\(f.folders.messages)")
+    let left = await copies(f)
+    // The earlier folder does not take the new template, so its version of the one file goes next to the local one.
+    assert(expected.isEmpty && left == (earlier ? ["All_cloud.md"] : []), "\(combined) \(earlier): \(left) \(expected)")
+    let titles = try previousSessions(for: f.target).map(\.title).sorted()
+    assert(titles == ["One", "Three", "Two"], "\(titles)")
+  }
+
+  // A created folder has the user's default templates and is still renamed, unless it got another name on the web.
+  // The plan of an older version does not know who created the folder, so the name stays.
+  for (name, result) in [("defaults", "Renamed"), ("web-name", "Web"), ("older-plan", "Notes")] {
+    let f = try await fixture(name, false)
+    if name == "defaults" { f.settings = ["markdown_template": "## {title}\n\n{screenshots}\n\n{text}"] }
+    await f.folders.refresh(f.c)
+    try f.save("One")
+    AcceptingUploadStub.limit = 0
+    let waits = try await f.transfer(created: true)
+    assert(!waits)
+    if name == "web-name" { f.settings = ["name": "Web", "revision": "2"] }
+    if name == "older-plan" { try dropPlanKey(f, "created") }
+    edit(f) { $0.name = "Renamed" }
+    await resume(f)
+    assert(f.uploaded() == ["One"] && f.target.name == result, "\(name): \(f.uploaded()) \(f.target.name)")
+    let kept = result == "Renamed" ? [] : [LF("cloud.transfers.nameKept", "Renamed", result)]
+    assert(f.folders.messages == kept, "\(name): \(f.folders.messages)")
+  }
+
+  // The directory was moved, one note has no session ID: nothing goes twice.
+  let moved = try await fixture("moved-directory", false)
+  for title in ["One", "Plain"] { try moved.save(title) }
+  let plain = moved.record("Plain")
+  try fm.removeItem(atPath: plain.file)
+  SessionIndex.shared.remove(plain)
+  // The oldest format, recognized without the index.
+  let image = "![Screenshot 1](<assets/" + plain.images[0] + ">)"
+  try moved.write("# Plain\n\n## Screenshot\n\n" + image + "\n\n## Comment\n\nPlain text\n", "Plain.md")
+  AcceptingUploadStub.limit = 1
+  _ = try await moved.transfer()
+  let elsewhere = moved.base.appendingPathComponent("elsewhere")
+  try fm.moveItem(at: moved.notes, to: elsewhere)
+  edit(moved) { $0.folder = elsewhere.path }
+  await resume(moved)
+  assert(moved.uploaded() == ["One", "Plain"] && moved.folders.messages.isEmpty, "\(moved.uploaded())")
+
+  // Another directory chosen, the old one stays: its notes are not lost and the user is told.
+  let other = try await fixture("other-directory", false)
+  try other.save("One")
+  AcceptingUploadStub.limit = 0
+  _ = try await other.transfer()
+  let files = other.snapshot()
+  edit(other) { $0.folder = other.base.appendingPathComponent("other").path }
+  await resume(other)
+  assert(other.uploaded() == ["One"] && other.snapshot() == files, "\(other.uploaded())")
+  assert(other.folders.messages == [LF("cloud.transfers.directoryChanged", "Notes", other.notes.path)])
+
+  // A copy shares the session ID with its original; rendering the original again does not make a third note.
+  let copied = try await fixture("copied-template", false)
+  try copied.save("One")
+  let original = URL(fileURLWithPath: copied.record("One").file)
+  try fm.copyItem(at: original, to: copied.notes.appendingPathComponent("Copy.md"))
+  AcceptingUploadStub.limit = 0
+  _ = try await copied.transfer()
+  edit(copied) { $0.markdownTemplate = "## {title}\n\nNew template\n\n{screenshots}\n\n{text}" }
+  await resume(copied)
+  assert(copied.uploaded() == ["One", "One"], "\(copied.uploaded())")
+
+  // Edited while the upload runs: that attempt does not finish with the old settings.
+  let during = try await fixture("during-upload", false)
+  try during.save("One")
+  during.library.didChange = { during.local[0].detail = "Edited" }
+  let finished = try await during.transfer()
+  assert(!finished && during.folders.migratedLocalIDs.isEmpty, "finished with the old settings")
+  during.library.didChange = nil
+  await resume(during)
+  assert(during.uploaded() == ["One"] && during.target.detail == "Edited", "\(during.target)")
+  print("PASS: a folder edited while its move waits is taken over: nothing goes twice, is lost or left out silently")
+}
+/// A plan as an older version wrote it.
+@MainActor private func dropPlanKey(_ f: TransferFixture, _ key: String) throws {
+  for file in try fm.contentsOfDirectory(at: f.plans, includingPropertiesForKeys: nil)
+  where file.pathExtension == "json" {
+    var plan = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! [String: Any]
+    assert(plan.removeValue(forKey: key) != nil, "not in the plan")
+    try JSONSerialization.data(withJSONObject: plan).write(to: file)
+  }
+}
+/// Signed out, kept as a local folder and signed in again: a reconnection finished earlier must not go on without asking.
+@MainActor private func finishedMoveTests(_ fixture: (String, Bool) async throws -> TransferFixture) async throws {
+  // The mark alone, then a plan of an older version without it; the folder unchanged and with other settings.
+  for (marked, edited) in [(true, false), (true, true), (false, false), (false, true)] {
+    let f = try await fixture("finished-\(marked)-\(edited)", false)
+    let transfers = FolderTransfers(directory: f.plans)
+    let elsewhere = FolderTransfers(directory: f.base.appendingPathComponent("no-plans"))
+    func signOutAndIn(_ note: String, _ plans: FolderTransfers) async throws {
+      f.signedIn = false
+      f.folders.activate(nil)
+      try f.folders.convertToLocal(owner: f.c.ownerID!, origin: f.c.endpoint, transfers: plans)
+      if edited { f.local[0].name = note + " folder" }
+      try f.save(note)
+      f.signedIn = true
+      await f.folders.refresh(f.c)
+    }
+    try f.save("One")
+    let moved = try await f.transfer()
+    assert(moved)
+    try await signOutAndIn("Two", transfers)
+    let back = try await f.folders.repair(f.folders.repairCandidates[0], library: f.library, transfers: transfers)
+    assert(back && f.uploaded() == ["One", "Two"], "\(f.uploaded())")
+    if !marked { try dropPlanKey(f, "finished") }
+    try await signOutAndIn("Three", marked ? elsewhere : transfers)
+    await transfers.resume(library: f.library, folders: f.folders, local: f.local)
+    assert(f.uploaded() == ["One", "Two"], "uploaded without asking (\(marked), \(edited)): \(f.uploaded())")
+    let offered = f.folders.repairCandidates
+    assert(offered.count == 1 && transfers.target(of: offered[0], folders: f.folders) == nil, "not offered")
+    let again = try await f.folders.repair(offered[0], library: f.library, transfers: transfers)
+    assert(again && f.uploaded() == ["One", "Three", "Two"], "\(f.uploaded())")
+  }
+  print("PASS: a finished folder move does not go on after signing out and in again; reconnecting is offered first")
+}
+@MainActor private func previousText(_ f: TransferFixture) -> String {
+  let files = ((try? fm.contentsOfDirectory(at: f.notes, includingPropertiesForKeys: nil)) ?? [])
+  return files.compactMap { try? String(contentsOf: $0, encoding: .utf8) }.joined()
 }

@@ -260,6 +260,18 @@ struct ContextPolicy: Codable, Equatable {
   }
   /// Names of clicked elements are element texts like those of the page.
   var includeTargetNames: Bool { includeElements && includeElementText }
+  /// This policy without anything the other one does not allow.
+  func narrowed(to other: ContextPolicy) -> ContextPolicy {
+    var result = self
+    let switches: [WritableKeyPath<ContextPolicy, Bool>] = [
+      \.enabled, \.includeConsole, \.includeNetwork, \.includeElements, \.includeElementText, \.includeBodies,
+      \.includeApp, \.includeImageText, \.includeSteps,
+    ]
+    for key in switches { result[keyPath: key] = result[keyPath: key] && other[keyPath: key] }
+    result.redactHeaders += other.redactHeaders.filter { !redactHeaders.contains($0) }
+    result.redactQueryParams += other.redactQueryParams.filter { !redactQueryParams.contains($0) }
+    return result
+  }
   /// Set when decoding policies of cloud folders: one stored before a Mac part existed must not start uploading it.
   static let cloudKey = CodingUserInfoKey(rawValue: "cloudContextPolicy")!
   // A missing or damaged field gets the default, so the whole folder list does not fail.

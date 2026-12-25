@@ -111,6 +111,58 @@ func pickerAndAlertTests() {
   print("PASS: directory picker, plain alert setup and confetti that Reduce Motion skips")
 }
 
+private final class ClickCounter: NSObject {
+  var clicks = 0
+  @objc func click() { clicks += 1 }
+}
+
+func cancelFirstAlertTests() {
+  let language = AppLanguage.override
+  defer { AppLanguage.override = language }
+  for next in ["en", "cs"] {
+    AppLanguage.override = next
+    let alert = FolderDialogs.leftOutAlert(
+      Topic(id: "a", name: "A", detail: "", folder: "/a", combined: false, combinedFile: ""),
+      [TransferProblem(path: "a/b/c", reason: .depth)])
+    alert.layout()
+    let list = (alert.accessoryView as? NSScrollView)?.documentView as? NSTextView
+    assert(list?.string.isEmpty == false && list?.acceptsFirstResponder == false, "the list takes Return in " + next)
+    let counter = ClickCounter()
+    alert.buttons[0].target = counter
+    alert.buttons[0].action = #selector(ClickCounter.click)
+    assert(alert.buttons[0].keyEquivalent == "\r", "Return in " + next)
+    let esc = NSEvent.keyEvent(
+      with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: alert.window.windowNumber,
+      context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!
+    assert(alert.window.performKeyEquivalent(with: esc) && counter.clicks == 1, "Esc in " + next)
+  }
+  print("PASS: the dialog about items that cannot move cancels with Return and Esc in both languages")
+}
+
+/// Issue #261: the folder list and detail show a move that waits for its next attempt.
+@MainActor func movingFolderStateTests() {
+  let c = cloudFixtureConnection()
+  let topic = Topic(id: "moving", name: "Moving", detail: "", folder: "/tmp/moving", combined: false, combinedFile: "")
+  let settings = TopicSettings(connection: { c })
+  settings.previewDefaultID = ""
+  settings.list = [topic]
+  settings.editingID = topic.id
+  func texts(_ view: NSView) -> [String] {
+    ((view as? NSTextField).map { [$0.stringValue] } ?? []) + view.subviews.flatMap(texts)
+  }
+  for moving in [false, true] {
+    settings.isMoving = { moving && $0.id == topic.id }
+    settings.show(present: false, reload: false)
+    let row = settings.tableView(settings.table, viewFor: nil, row: 0)!
+    assert(texts(row).contains(L("folders.settings.turningSyncEllipsis")) == moving, "\(texts(row))")
+    assert(row.subviews.contains { $0 is NSProgressIndicator } == moving)
+    assert((settings.syncCaption.stringValue == L("folders.settings.moveContinues")) == moving)
+    // A waiting move can be started again by hand.
+    assert(settings.syncButton.isEnabled)
+  }
+  print("PASS: folder settings show an unfinished move to the cloud in the list and in the detail")
+}
+
 func menuIconTests() {
   let menuImage = menuIcon("folder")
   assert(menuImage?.isTemplate == true && menuImage?.size == NSSize(width: 18, height: 18))

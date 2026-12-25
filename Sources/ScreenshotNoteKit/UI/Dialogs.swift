@@ -32,6 +32,7 @@ func chooseLibraryDirectory(prompt: String? = L("ui.choose"), message: String? =
 }
 
 /// Plain alert with buttons in order; `escape` gives the last button Esc, `onTop` shows it above floating panels.
+/// Cancel in the first place is the default button and takes Esc as well.
 func makeAlert(_ title: String, _ info: String = "", buttons: [String], escape: Bool = false, onTop: Bool = false)
   -> NSAlert
 {
@@ -40,6 +41,17 @@ func makeAlert(_ title: String, _ info: String = "", buttons: [String], escape: 
   alert.informativeText = info
   for button in buttons { alert.addButton(withTitle: button) }
   if escape { alert.buttons.last?.keyEquivalent = "\u{1b}" }
+  // AppKit gives a button titled "Cancel" Esc instead of Return and any other first button (also a translated Cancel) only Return.
+  if buttons.first == L("common.cancel"), let cancel = alert.buttons.first {
+    cancel.keyEquivalent = "\r"
+    let esc = NSButton(title: "", target: cancel, action: #selector(NSButton.performClick(_:)))
+    esc.keyEquivalent = "\u{1b}"
+    esc.isTransparent = true
+    esc.refusesFirstResponder = true
+    esc.setAccessibilityElement(false)
+    esc.frame = .zero
+    alert.window.contentView?.addSubview(esc)
+  }
   if onTop { alert.window.level = .modalPanel }
   return alert
 }

@@ -252,9 +252,12 @@ final class CloudFolders {
   /// Other folders for the directory check; local folders moved to the cloud do not count.
   var otherTopics: [Topic] { localTopics().filter { !migratedLocalIDs.contains($0.id) } + allTopics }
   /// `namedAfter`: the app named the directory after the folder (a rename on the web then renames it); otherwise the user chose it.
-  func setFolder(_ topic: Topic, path: String, namedAfter: String? = nil) throws {
+  func setFolder(_ topic: Topic, path: String, namedAfter: String? = nil, transfers: FolderTransfers = .shared) throws {
     guard let i = records.firstIndex(where: { matches($0, topic) && $0.unavailable != true }) else {
       throw CloudFailure.invalid
+    }
+    if records[i].folder.isEmpty, !path.isEmpty, transfers.targets(self).contains(records[i].id) {
+      throw CloudFailure(L("cloud.transfers.folderMoveRunning"))
     }
     // The new directory must not lie inside another folder or contain one.
     if !path.isEmpty {

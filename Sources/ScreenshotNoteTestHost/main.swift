@@ -130,6 +130,8 @@ if CommandLine.arguments.contains("--self-test") {
   modalDialogTests(interactiveUITests: interactiveUITests)
   contextDialogTests()
   pickerAndAlertTests()
+  cancelFirstAlertTests()
+  MainActor.assumeIsolated { movingFolderStateTests() }
   menuIconTests()
   editingMenuTests(markdown: markdown)
   let rectangle = try annotationModelTests(drawing: drawing, data: data, root: root)

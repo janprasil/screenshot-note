@@ -28,7 +28,7 @@ PASS: Czech/English system-language resolution, complete translation catalogs, b
 PASS: default regression checks opened no visible windows
 PASS: default templates stored locally when signed out and copied into new local and cloud folders
 PASS: directory picker, plain alert setup and confetti that Reduce Motion skips
-PASS: an alert with Cancel first cancels with Return and Esc in both languages
+PASS: the dialog about items that cannot move cancels with Return and Esc in both languages
 PASS: folder settings show an unfinished move to the cloud in the list and in the detail
 PASS: status menu icons are 18 pt templates
 PASS: drawing/crop mouse interaction, tool cursors, transparent inline text alignment, formatting actions (modal UI tests run only with --interactive-ui-tests)

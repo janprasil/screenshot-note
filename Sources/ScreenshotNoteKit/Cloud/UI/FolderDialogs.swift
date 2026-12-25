@@ -161,6 +161,9 @@ enum FolderDialogs {
   /// Items a transfer cannot upload; true = the rest goes to the cloud and they stay on this Mac.
   @MainActor static func confirmLeftOut(_ source: Topic, _ problems: [TransferProblem]) -> Bool {
     NSApp.activate(ignoringOtherApps: true)
+    return leftOutAlert(source, problems).runModal() == .alertSecondButtonReturn
+  }
+  static func leftOutAlert(_ source: Topic, _ problems: [TransferProblem]) -> NSAlert {
     let alert = makeAlert(
       LF("cloud.folderDialogs.someItemsCannotMove", source.displayName), L("cloud.folderDialogs.leftOutItemsStay"),
       buttons: [L("common.cancel"), L("cloud.folderDialogs.moveRest")])
@@ -170,12 +173,14 @@ enum FolderDialogs {
     scroll.borderType = .bezelBorder
     if let text = scroll.documentView as? NSTextView {
       text.isEditable = false
+      // Selectable text would get the focus and swallow Return.
+      text.isSelectable = false
       text.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
       text.textColor = .labelColor
       text.string = problems.map { $0.path + "\n    " + $0.reason.text }.joined(separator: "\n")
     }
     alert.accessoryView = scroll
-    return alert.runModal() == .alertSecondButtonReturn
+    return alert
   }
   /// After a finished move the cloud folder takes over what the local one had set; a failure is only reported, the notes are moved.
   @MainActor static func adoptSettings(_ source: Topic, target: Topic, folders: CloudFolders = .shared) async {

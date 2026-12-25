@@ -121,8 +121,12 @@ func cancelFirstAlertTests() {
   defer { AppLanguage.override = language }
   for next in ["en", "cs"] {
     AppLanguage.override = next
-    let alert = makeAlert("t", buttons: [L("common.cancel"), "b"])
+    let alert = FolderDialogs.leftOutAlert(
+      Topic(id: "a", name: "A", detail: "", folder: "/a", combined: false, combinedFile: ""),
+      [TransferProblem(path: "a/b/c", reason: .depth)])
     alert.layout()
+    let list = (alert.accessoryView as? NSScrollView)?.documentView as? NSTextView
+    assert(list?.string.isEmpty == false && list?.acceptsFirstResponder == false, "the list takes Return in " + next)
     let counter = ClickCounter()
     alert.buttons[0].target = counter
     alert.buttons[0].action = #selector(ClickCounter.click)
@@ -132,7 +136,7 @@ func cancelFirstAlertTests() {
       context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!
     assert(alert.window.performKeyEquivalent(with: esc) && counter.clicks == 1, "Esc in " + next)
   }
-  print("PASS: an alert with Cancel first cancels with Return and Esc in both languages")
+  print("PASS: the dialog about items that cannot move cancels with Return and Esc in both languages")
 }
 
 /// Issue #261: the folder list and detail show a move that waits for its next attempt.

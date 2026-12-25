@@ -51,6 +51,10 @@ final class ImageText: @unchecked Sendable {
     contextLog.notice("image text not ready in time, saved without it (\(count, privacy: .public) since launch)")
     return nil
   }
+  /// The text when it is already read; does not wait or start anything.
+  func known(of image: Data) -> [String: Any]? {
+    job(image, starts: false).flatMap { $0.done.wait(timeout: .now()) == .success ? $0.text : nil }
+  }
   /// Reads the `wanted` images in the background, one in memory at a time; `then` runs on the main queue once, after `limit`
   /// at the latest.
   func prepare(

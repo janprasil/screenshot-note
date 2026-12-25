@@ -193,19 +193,14 @@ func finish(
       let covered = previous?.imported[image] != nil || contextRedactionCovers(sources[0], policy: policy)
       if fm.fileExists(atPath: sources[0].path), !fm.fileExists(atPath: targets[0].path) {
         // The text is read from the exported image; a video has none.
-        let video = fm.fileExists(atPath: videoSidecars(root.appendingPathComponent(image))[0].path)
-        let raw = try Data(contentsOf: sources[0])
-        let stored = (covered ? raw : video ? macOnlyContext(raw) : nil).flatMap {
-          withoutHiddenElementText($0, annotations: annotationSidecar(root.appendingPathComponent(image)))
-        }
-        let context = try stored.flatMap { data in
-          try outgoingContext(data, policy: policy) { text in
-            if keepsText { return text }
-            return video
-              ? nil
-              : ImageText.shared.text(
-                of: try Data(contentsOf: assets.appendingPathComponent(filename)), by: textDeadline)
-          }
+        let context = try draftContext(
+          Data(contentsOf: sources[0]), image: root.appendingPathComponent(image), policy: policy, covered: covered
+        ) { video, text in
+          if keepsText { return text }
+          return video
+            ? nil
+            : ImageText.shared.text(
+              of: try Data(contentsOf: assets.appendingPathComponent(filename)), by: textDeadline)
         }
         if let context {
           guard fm.createFile(atPath: targets[0].path, contents: context, attributes: [.posixPermissions: 0o600]) else {

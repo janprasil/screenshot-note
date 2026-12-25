@@ -9,16 +9,21 @@ private struct UploadStatus: Decodable {
 }
 /// Trims an attachment by the folder policy (rewrites the JSON in place); false = skip the attachment.
 func restrictContextFile(_ url: URL, har: Bool, policy: ContextPolicy) -> Bool {
-  if har && !policy.includeNetwork { return false }
-  guard let data = try? Data(contentsOf: url),
-    var object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-  else { return false }
-  // The file is rewritten only on a real change, otherwise the bytes and hash stay.
+  guard let data = try? Data(contentsOf: url), let output = restrictedContext(data, har: har, policy: policy) else {
+    return false
+  }
+  return output == data || (try? output.write(to: url, options: .atomic)) != nil
+}
+/// The same for data; nil = nothing of it may go out.
+func restrictedContext(_ data: Data, har: Bool, policy: ContextPolicy) -> Data? {
+  if har && !policy.includeNetwork { return nil }
+  guard var object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+  // Rewritten only on a real change, otherwise the bytes and hash stay.
   var changed = false
   if har {
     guard !policy.includeBodies, var log = object["log"] as? [String: Any],
       let entries = log["entries"] as? [[String: Any]]
-    else { return true }
+    else { return data }
     log["entries"] = entries.map { entry -> [String: Any] in
       var entry = entry
       if var request = entry["request"] as? [String: Any], request.removeValue(forKey: "postData") != nil {
@@ -82,10 +87,20 @@ func restrictContextFile(_ url: URL, har: Bool, policy: ContextPolicy) -> Bool {
       changed = true
     }
   }
-  guard changed else { return true }
   // Sorted: trimmed again for another attempt it has the same hash.
-  guard let output = try? JSONSerialization.data(withJSONObject: object, options: .sortedKeys) else { return false }
-  return (try? output.write(to: url, options: .atomic)) != nil
+  return changed ? try? JSONSerialization.data(withJSONObject: object, options: .sortedKeys) : data
+}
+/// The context of an image in a draft (`raw`) as the folder of the note gets it; the export, the upload and the badge in the
+/// note window share it. Without all the redaction (not `covered`) only the Mac part of a recording is left.
+/// `restrictedContext` then trims the browser part.
+func draftContext(
+  _ raw: Data, image: URL, policy: ContextPolicy, covered: Bool, text: (_ video: Bool, Any?) throws -> Any?
+) rethrows -> Data? {
+  let video = fm.fileExists(atPath: videoSidecars(image)[0].path)
+  guard let part = covered ? raw : video ? macOnlyContext(raw) : nil,
+    let shown = withoutHiddenElementText(part, annotations: annotationSidecar(image))
+  else { return nil }
+  return try outgoingContext(shown, policy: policy) { try text(video, $0) }
 }
 /// The custom headers and query parameters to hide must already be in the policy the extension captured the context with.
 func contextRedactionCovers(_ bundle: URL, policy: ContextPolicy) -> Bool {
@@ -341,24 +356,13 @@ extension CloudLibrary {
           let staged = staging.appendingPathComponent("\(index + 1)." + (kind == "har" ? "har" : "context.json"))
           // An attachment over the cloud limit is skipped; the screenshot is saved without it.
           guard var raw = try? boundedData(source, max: CloudAttachment.limit) else { continue }
-          if !covered {
-            guard let mac = macOnlyContext(raw) else { continue }
-            raw = mac
-          }
-          if kind == "context" {
-            guard
-              let shown = withoutHiddenElementText(
-                raw, annotations: annotationSidecar(root.appendingPathComponent(filename)))
-            else { continue }
-            raw = shown
-          }
           if kind == "context", let policy {
             // `data` is this image re-encoded with the same pixels; the text is looked up by the bytes of the draft.
             let image = root.appendingPathComponent(filename)
             guard
-              let context = try outgoingContext(
-                raw, policy: policy,
-                text: { _ in
+              let context = try draftContext(
+                raw, image: image, policy: policy, covered: covered,
+                text: { video, _ in
                   video ? nil : ImageText.shared.text(of: try Data(contentsOf: image), by: textDeadline)
                 })
             else { continue }

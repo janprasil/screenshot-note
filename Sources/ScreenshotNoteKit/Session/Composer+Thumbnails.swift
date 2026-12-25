@@ -35,25 +35,6 @@ extension Composer {
       remove.tag = i
       remove.toolTip = L("session.thumbnails.removeScreenshotSession")
       thumbnails.addSubview(remove)
-      let video = videoSidecars(root.appendingPathComponent(image))
-      let info = fm.fileExists(atPath: video[0].path) ? readVideoInfo(video[1]) : nil
-      // With a video the context badge gets less room; playback always has 84 points. An element sidecar without
-      // page context (the capture failed) gets the badge too: its menu is the only way to remove the sidecar.
-      let context =
-        draft.contexts?[image] != nil
-          || fm.fileExists(atPath: videoElementsSidecar(root.appendingPathComponent(image)).path)
-        ? contextBadge(image, index: i, maxWidth: info == nil ? 180 : 92) : nil
-      if let context { thumbnails.addSubview(context) }
-      if let info {
-        let x = CGFloat(i) * 238 + 8 + (context.map { $0.frame.width + 6 } ?? 0)
-        let badge = styledButton(
-          videoDuration(info.durationMs), symbol: "play.rectangle", frame: NSRect(x: x, y: 194, width: 84, height: 24),
-          target: self, action: #selector(playVideo(_:)))
-        badge.tag = i
-        badge.toolTip = LF("session.thumbnails.videoPlay", videoDuration(info.durationMs))
-        badge.setAccessibilityLabel(badge.toolTip)
-        thumbnails.addSubview(badge)
-      }
     }
     if draft.images.isEmpty {
       thumbnails.addSubview(
@@ -66,7 +47,48 @@ extension Composer {
     updatePreviousAvailability()
     updateShotArrows()
     // Called after every change of the images, edits included.
-    draft.prepareImageText(root: root)
+    refreshBadges()
+  }
+  /// Context and playback badges for the chosen folder and the global setting, again once the text of the images is read: it may be all that goes out.
+  @objc func refreshBadges() {
+    showBadges()
+    draft.prepareImageText(root: root, limit: 60) { [weak self] in self?.showBadges() }
+  }
+  private func showBadges() {
+    for case let badge as NSButton in thumbnails.subviews
+    where [#selector(showContextMenu(_:)), #selector(playVideo(_:))].contains(badge.action) {
+      badge.removeFromSuperview()
+    }
+    for (i, image) in draft.images.enumerated() {
+      let video = videoSidecars(root.appendingPathComponent(image))
+      let info = fm.fileExists(atPath: video[0].path) ? readVideoInfo(video[1]) : nil
+      // With a video the context badge gets less room; playback always has 84 points.
+      let context = contextBadge(image, index: i, maxWidth: info == nil ? 180 : 92)
+      if let context { thumbnails.addSubview(context) }
+      guard let info else { continue }
+      let x = CGFloat(i) * 238 + 8 + (context.map { $0.frame.width + 6 } ?? 0)
+      let badge = styledButton(
+        videoDuration(info.durationMs), symbol: "play.rectangle", frame: NSRect(x: x, y: 194, width: 84, height: 24),
+        target: self, action: #selector(playVideo(_:)))
+      badge.tag = i
+      badge.toolTip = LF("session.thumbnails.videoPlay", videoDuration(info.durationMs))
+      badge.setAccessibilityLabel(badge.toolTip)
+      thumbnails.addSubview(badge)
+    }
+  }
+  /// The context of an image as it would go out with the chosen folder, by the rules of the export and the upload.
+  private func outgoingSummary(_ image: String, policy: ContextPolicy?) -> ContextSummary? {
+    let url = root.appendingPathComponent(image)
+    guard draft.contexts?[image] != nil,
+      let raw = try? boundedData(contextSidecars(url)[0], max: maxContextBytes)
+    else { return nil }
+    // What a saved note already has stays in it.
+    if draft.previous?.imported[image] != nil { return ContextSummary(raw) }
+    guard let policy else { return nil }
+    return draftContext(
+      raw, image: url, policy: policy, covered: contextRedactionCovers(contextSidecars(url)[0], policy: policy),
+      text: { video, _ in video ? nil : (try? Data(contentsOf: url)).flatMap(ImageText.shared.known) }
+    ).flatMap { restrictedContext($0, har: false, policy: policy) }.flatMap(ContextSummary.init)
   }
   /// Arrows only when the screenshots do not fit; the left one is off at the start, the right one at the end.
   @objc func updateShotArrows() {
@@ -151,15 +173,26 @@ extension Composer {
     AnnotatedVideoDialog().run(poster: poster, layer: layer, info: info)
     window.makeKeyAndOrderFront(nil)
   }
-  /// Context badge: just "Context", error counts in the tooltip, a click opens a menu with removal.
-  private func contextBadge(_ image: String, index: Int, maxWidth: CGFloat = 188) -> AppButton {
-    if contextSummaries[image] == nil {
-      contextSummaries[image] =
-        (try? boundedData(
-          root.appendingPathComponent(image).appendingPathExtension("context.json"), max: maxContextBytes)).flatMap(
-          ContextSummary.init)
+  /// Context badge: just "Context", error counts in the tooltip, a click opens a menu with removal. Only for a context of which
+  /// the chosen folder takes something. An element sidecar without page context (the capture failed) gets it too: its menu is
+  /// the only way to remove the sidecar.
+  private func contextBadge(_ image: String, index: Int, maxWidth: CGFloat = 188) -> AppButton? {
+    let policy = (Topics.all.first { $0.id == draft.topic?.id } ?? draft.topic)?.effectiveContextPolicy
+    let summary: ContextSummary?
+    let saved = draft.previous?.imported[image] != nil
+    if let known = contextSummaries[image], known.policy == policy, known.saved == saved,
+      // Its text may have been read since.
+      known.summary != nil || policy?.includeImageText != true
+    {
+      summary = known.summary
+    } else {
+      summary = outgoingSummary(image, policy: policy)
+      contextSummaries[image] = (policy, saved, summary)
     }
-    let summary = contextSummaries[image] ?? nil
+    guard
+      summary != nil
+        || policy?.includeElements == true && hasOutgoingElements(root.appendingPathComponent(image), policy: policy)
+    else { return nil }
     let title = L("common.context")
     let width = min(
       maxWidth,
@@ -178,7 +211,7 @@ extension Composer {
     guard draft.images.indices.contains(sender.tag) else { return }
     let menu = NSMenu()
     menu.autoenablesItems = false
-    if let summary = contextSummaries[draft.images[sender.tag]] ?? nil {
+    if let summary = contextSummaries[draft.images[sender.tag]]?.summary {
       let info = NSMenuItem(
         title: summary.mac ?? (summary.url.isEmpty ? L("common.browserContext") : summary.url), action: nil,
         keyEquivalent: "")

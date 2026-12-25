@@ -8,8 +8,8 @@ extension SettingsController {
       let alert = makeAlert(
         L("common.context"),
         L("settings.context.whatIsCollected") + "\n\n"
-          + L("folders.settings.context.defaultSensitiveHeadersParameters"),
-        buttons: [L("folders.settings.apply"), L("common.cancel"), L("settings.context.applyEverywhere")])
+          + L("settings.context.defaultSensitiveHeadersParameters"),
+        buttons: [L("common.apply"), L("common.cancel"), L("settings.context.applyEverywhere")])
       alert.accessoryView = form.view
       let choice = alert.runModal()
       guard choice != .alertSecondButtonReturn else { return }
@@ -25,7 +25,7 @@ extension SettingsController {
   private func confirmEverywhere(_ setting: ContextPolicy) -> Bool {
     ask(
       L("settings.context.applyEverywhereTitle"), everywhereInfo(GlobalContext.newUploads(setting)),
-      buttons: [L("folders.settings.apply"), L("common.cancel")]) == 0
+      buttons: [L("common.apply"), L("common.cancel")]) == 0
   }
 }
 func everywhereInfo(_ uploads: [(folder: Topic, policy: ContextPolicy)]) -> String {
@@ -65,13 +65,13 @@ final class GlobalContextForm {
       view.addSubview(button)
       let lock = NSImageView(frame: NSRect(x: width - 18, y: y + 2, width: 16, height: 16))
       lock.image = NSImage(
-        systemSymbolName: "lock.fill", accessibilityDescription: L("folders.settings.context.always"))
+        systemSymbolName: "lock.fill", accessibilityDescription: L("settings.context.always"))
       lock.contentTintColor = AppPalette.secondary
-      lock.toolTip = L("folders.settings.context.extensionAlwaysHides")
+      lock.toolTip = L("settings.context.extensionAlwaysHides")
       view.addSubview(lock)
     }
-    locked(L("folders.settings.context.hideCookieValues"), 172)
-    locked(L("folders.settings.context.hideAuthorizationHeadersTokens"), 148)
+    locked(L("settings.context.hideCookieValues"), 172)
+    locked(L("settings.context.hideAuthorizationHeadersTokens"), 148)
     func field(_ input: NSTextField, _ title: String, _ values: [String], _ y: CGFloat, placeholder: String) {
       view.addSubview(designLabel(title, NSRect(x: 0, y: y + 26, width: width, height: 18), size: 12, weight: .medium))
       input.stringValue = values.joined(separator: ", ")
@@ -81,10 +81,10 @@ final class GlobalContextForm {
       view.addSubview(input)
     }
     field(
-      headers, L("folders.settings.context.additionalHeadersHide"), policy.redactHeaders, 76,
+      headers, L("settings.context.additionalHeadersHide"), policy.redactHeaders, 76,
       placeholder: "X-Tenant-Id, X-Customer")
     field(
-      params, L("folders.settings.context.additionalSensitiveQueryParameters"), policy.redactQueryParams, 8,
+      params, L("settings.context.additionalSensitiveQueryParameters"), policy.redactQueryParams, 8,
       placeholder: "email, phone")
     if warning > 0 {
       let label = NSTextField(wrappingLabelWithString: L("settings.context.tooManyNames"))

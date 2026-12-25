@@ -117,7 +117,7 @@ extension TopicSettings {
     let rows = ContextPartsView(contextPolicy, offered: GlobalContext.policy)
     let alert = makeAlert(
       L("common.context"), L("folders.settings.context.collectedFirst"),
-      buttons: [L("folders.settings.apply"), L("common.cancel")])
+      buttons: [L("common.apply"), L("common.cancel")])
     alert.accessoryView = rows
     if alert.runModal() == .alertFirstButtonReturn {
       rows.apply(to: &contextPolicy)
@@ -143,14 +143,7 @@ extension TopicSettings {
 final class ContextPartsView: NSView {
   private(set) var boxes: [(part: WritableKeyPath<ContextPolicy, Bool>, button: NSButton)] = []
   init(_ policy: ContextPolicy, offered: ContextPolicy? = nil, width: CGFloat = 420) {
-    // In the order of `ContextPolicy.parts`.
-    let titles = [
-      L("folders.settings.context.consolePageErrors"), L("folders.settings.context.networkRequestsResponses"),
-      L("folders.settings.context.requestResponseBodies"), L("folders.settings.context.pageElementMap"),
-      L("folders.settings.context.includingElementText"), L("folders.settings.context.appAndSystem"),
-      L("folders.settings.context.textFromImage"), L("folders.settings.context.recordingSteps"),
-    ]
-    let rows = zip(ContextPolicy.parts, titles).filter { offered?[keyPath: $0.0] ?? true }
+    let rows = ContextPolicy.titledParts.filter { offered?[keyPath: $0.part] ?? true }
     super.init(frame: NSRect(x: 0, y: 0, width: width, height: CGFloat(rows.count) * 24))
     for (index, (part, title)) in rows.enumerated() {
       let button = NSButton(checkboxWithTitle: title, target: self, action: #selector(update))
@@ -158,8 +151,8 @@ final class ContextPartsView: NSView {
       let indent: CGFloat = part == \.includeBodies || part == \.includeElementText ? 20 : 0
       button.frame = NSRect(
         x: indent, y: frame.height - 22 - CGFloat(index) * 24, width: width - indent - 24, height: 20)
-      if part == \.includeBodies { button.toolTip = L("folders.settings.context.onlyWhenBodyRecording") }
-      if part == \.includeSteps { button.toolTip = L("folders.settings.context.recordingStepsHelp") }
+      if part == \.includeBodies { button.toolTip = L("common.context.onlyWhenBodyRecording") }
+      if part == \.includeSteps { button.toolTip = L("common.context.recordingStepsHelp") }
       addSubview(button)
       boxes.append((part, button))
     }
@@ -181,18 +174,18 @@ func contextPolicySummary(_ policy: ContextPolicy) -> String {
   let parts = [
     policy.includeConsole ? L("common.console") : nil,
     policy.includeNetwork
-      ? (policy.includeBodies ? L("folders.settings.context.networkBodies") : L("folders.settings.context.network"))
+      ? (policy.includeBodies ? L("common.context.networkBodies") : L("common.context.network"))
       : nil,
     policy.includeElements
       ? (policy.includeElementText
-        ? L("folders.settings.context.elementsText") : L("folders.settings.context.elementsWithoutText")) : nil,
-    policy.includeApp ? L("folders.settings.context.app") : nil,
-    policy.includeImageText ? L("folders.settings.context.imageText") : nil,
-    policy.includeSteps ? L("folders.settings.context.steps") : nil,
+        ? L("common.context.elementsText") : L("common.context.elementsWithoutText")) : nil,
+    policy.includeApp ? L("common.context.app") : nil,
+    policy.includeImageText ? L("common.context.imageText") : nil,
+    policy.includeSteps ? L("common.context.steps") : nil,
   ].compactMap { $0 }
   let what =
     parts.isEmpty
-    ? L("folders.settings.context.pageAddressOnly")
+    ? L("common.context.pageAddressOnly")
     : parts.joined(separator: ", ").prefix(1).uppercased() + parts.joined(separator: ", ").dropFirst()
-  return what + " · " + L("folders.settings.context.cookiesTokensAlwaysHidden")
+  return what + " · " + L("common.context.cookiesTokensAlwaysHidden")
 }

@@ -98,7 +98,7 @@ final class SettingsController: NSObject {
     }
     view.addSubview(
       styledButton(
-        L("folders.settings.contextSettingsEllipsis"),
+        L("common.contextSettingsEllipsis"),
         frame: NSRect(x: 446, y: 260 + lower, width: 186, height: 34), target: self,
         action: #selector(editGlobalContext)))
     let topics = styledButton(

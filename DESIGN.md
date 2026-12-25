@@ -13,7 +13,7 @@ A calm, native Mac workspace for collecting visual context. Screenshots provide 
 - First-run guide: one window with six steps (welcome, permissions, shortcuts, Cloud Library, default folder, finish), step dots in the footer, Back on the left and the main action on the right. Permission rows show a Required/Optional pill and turn into a green “Allowed” state live. It resumes at the saved step after a relaunch and can be reopened from Settings.
 - Stop syncing: the green “Synced with cloud” button is a split button; its chevron menu has “Sync Now” and “Stop Syncing on This Mac…”. The confirmation uses the `icloud.slash` icon (orange with unsent changes), a default-off “Also delete from the cloud” checkbox for personal folders and “Send Changes First” when online. A detached team copy shows `person.2.slash` in secondary tint and “Detached copy”.
 - Folder lists in sync dialogs: one bordered card, each row with a storage icon badge, the folder name and its storage kind (team, personal cloud, this Mac only) underneath.
-- Settings: plain rows for folders, keyboard shortcuts, iPhone (when the iPhone link is built in), launch at login, browser connection, capture sound and updates (when the build has an update feed).
+- Settings: plain rows for folders, keyboard shortcuts, iPhone (when the iPhone link is built in), context (what is collected for all folders, in a dialog), launch at login, browser connection, capture sound and updates (when the build has an update feed).
 - Annotation editor: one icon toolbar, neutral image canvas and a common action row.
 - Markdown editor: a restrained formatting toolbar and an uncluttered writing surface.
 

@@ -170,7 +170,7 @@ import AppKit
   snapshot.contextPolicy = disabled.contextPolicy
   try check(snapshot.effectiveContextPolicy == nil, "draft snapshot policy wins over the stored cloud policy")
 
-  try globalContextTests()
+  try await globalContextTests()
   try check(
     contextPolicySummary(ContextPolicy())
       == "Konzole, network, prvky s texty, aplikace a systém, text z obrázku, kroky v nahrávce · cookies a tokeny vždy skryté",
@@ -505,7 +505,7 @@ func setGlobalContext(_ policy: ContextPolicy) {
   GlobalContext.defaults.set(try! JSONEncoder().encode(policy), forKey: GlobalContext.key)
 }
 /// The global setting: what is collected, what it changes in folders, and the first one made from the folders.
-@MainActor private func globalContextTests() throws {
+@MainActor private func globalContextTests() async throws {
   var problems = Problems()
   let previous = (GlobalContext.defaults, CloudContextPolicies.defaults)
   let suites = [UUID().uuidString, UUID().uuidString].map { "ScreenshotNoteTests." + $0 }
@@ -554,7 +554,19 @@ func setGlobalContext(_ policy: ContextPolicy) {
   setGlobalContext(nothing())
   problems.expect(
     GlobalContext.collected == nil && whole.effectiveContextPolicy == nil, "collected although every part is off")
+  // Moving a folder to the cloud: nothing to agree to, so nothing is agreed.
+  var asked = 0
+  func moved(_ topic: Topic) async -> ContextPolicy {
+    await FolderDialogs.movedContextPolicy(topic) {
+      asked += 1
+      return true
+    }
+  }
+  let silent = await moved(whole)
+  problems.expect(asked == 0 && !silent.enabled, "asked about context that is not collected")
   setGlobalContext(nothing { $0.includeConsole = true })
+  let agreed = await moved(whole)
+  problems.expect(asked == 1 && agreed.enabled, "context goes to the cloud without a question")
   problems.expect(
     folder("off", policy { $0.enabled = false }).effectiveContextPolicy == nil
       && GlobalContext.collected?.includeConsole == true, "the global setting without a folder that takes it")

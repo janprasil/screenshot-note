@@ -131,6 +131,8 @@ extension TopicSettings {
     list = Topics.all
     let clean = !hasUnsavedChanges
     if let saved = list.first(where: { $0.id == editingID }) {
+      // The cloud may have changed under the dialog of the global setting; the form is not marked as loaded with old values.
+      if clean, changedInCloud { return load(saved) }
       contextPolicy =
         saved.cloudFolderID.map { CloudContextPolicies.policy($0) } ?? saved.contextPolicy ?? ContextPolicy()
     }

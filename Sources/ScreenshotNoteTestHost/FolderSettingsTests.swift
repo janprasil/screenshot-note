@@ -79,5 +79,14 @@ import AppKit
   assert(sent == 1 && remote["markdown_template"] as? String == template, "a newer cloud value replaced")
   assert(settings.template == template && settings.detail.stringValue == "Mine", settings.detail.stringValue)
   assert(settings.saveStatus.stringValue == L("cloud.folders.changedAnotherMacNew"), settings.saveStatus.stringValue)
+
+  // The cloud changes while the form cannot follow it (under the dialog of the global context setting), then that one is saved.
+  settings.window.orderOut(nil)
+  change(["description": "Under the dialog"])
+  await refresh()
+  settings.window.orderFront(nil)
+  assert(settings.detail.stringValue == "Mine", "the form followed the cloud")
+  settings.globalContextChanged()
+  assert(settings.detail.stringValue == "Under the dialog", settings.detail.stringValue)
   print("PASS: an open folder settings window shows newer cloud settings and never saves old values over them")
 }

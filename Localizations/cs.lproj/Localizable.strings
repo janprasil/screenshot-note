@@ -396,6 +396,9 @@
 "cloud.settings.uploadingNotesEllipsis" = "Nahrávám poznámky…";
 "cloud.settings.uploadsPersonalFoldersPaused" = "Nahrávání do osobních složek je pozastavené.";
 "cloud.settings.uploadsPersonalFoldersPausedTeam" = "Nahrávání do osobních složek je pozastavené, týmové složky se nahrávají dál.";
+"cloud.settings.videoWaitsHot" = "Video čeká s přípravou k nahrání, až Mac vychladne.";
+"cloud.settings.videoWaitsLowPower" = "Video čeká s přípravou k nahrání na vypnutí režimu nízké spotřeby.";
+"cloud.settings.videoWaitsRecording" = "Video čeká s přípravou k nahrání na konec nahrávání obrazovky.";
 "cloud.settings.waitingUpload" = "Čeká na nahrání: %ld";
 
 /* cloud.share: CloudLibrary+Share.swift, CloudTests.swift */

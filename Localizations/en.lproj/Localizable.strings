@@ -396,6 +396,9 @@
 "cloud.settings.uploadingNotesEllipsis" = "Uploading notes…";
 "cloud.settings.uploadsPersonalFoldersPaused" = "Uploads to personal folders are paused.";
 "cloud.settings.uploadsPersonalFoldersPausedTeam" = "Uploads to personal folders are paused; team folders keep uploading.";
+"cloud.settings.videoWaitsHot" = "A video is waiting for the Mac to cool down before it is prepared for upload.";
+"cloud.settings.videoWaitsLowPower" = "A video is waiting for Low Power Mode to turn off before it is prepared for upload.";
+"cloud.settings.videoWaitsRecording" = "A video is waiting for the recording to finish before it is prepared for upload.";
 "cloud.settings.waitingUpload" = "Waiting to upload: %ld";
 
 /* cloud.share: CloudLibrary+Share.swift, CloudTests.swift */

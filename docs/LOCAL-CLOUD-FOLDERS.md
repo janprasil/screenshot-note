@@ -216,7 +216,8 @@ in and its clean recording in `<poster>.frames/original/`; the next edit moves t
   the unreadable queued items instead of uploading the note and deleting the originals.
 - After the commit such a job moves to `Cloud Outbox/.videos/`, so it holds neither the session nor its edits. A missing
   cloud version is encoded there with background priority; it does not hold up videos that are ready. Encoding waits
-  while a recording runs, in Low Power Mode, on a hot Mac and on battery under 20 %. Each video has its own back-off;
+  while a recording runs, in Low Power Mode and on a hot Mac, and the Cloud Library window says so; the battery level
+  does not matter. Each video has its own back-off;
   after three failed encodings or a rejection by the web (also `invalid_video`) it is given up. Network and server
   errors never give it up.
 - A video rejected by the web stays next to its note with a message, on an older web also with a marker. In a folder

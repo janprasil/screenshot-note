@@ -65,12 +65,7 @@ final class FolderTransfers {
     guard data.count <= 10_000_000 else { throw CloudFailure.invalid }
     try data.write(to: file, options: .atomic)
   }
-  private func fingerprint(_ session: PreviousSession, source: Topic, plan: FolderTransfer) throws -> NotePrint {
-    let base = source.destination.path
-    let inside = session.target.path.hasPrefix(base + "/")
-    let relative = inside ? String(session.target.path.dropFirst(base.count)) : session.target.path
-    // Paths count from the directory the move started with, so a moved directory keeps its keys.
-    let path = inside ? (plan.original ?? plan.source).destination.path + relative : relative
+  private func fingerprint(_ session: PreviousSession, source: Topic) throws -> NotePrint {
     var images = ""
     let assets = URL(fileURLWithPath: session.target.path).deletingLastPathComponent().appendingPathComponent("assets")
     for image in session.images {
@@ -80,12 +75,13 @@ final class FolderTransfers {
       images += "\0" + sessionFingerprint(try Data(contentsOf: url, options: .mappedIfSafe))
     }
     let section = String(session.section)
-    let key = source.id + "\0" + path + "\0" + section + "\0" + session.target.original + images
+    let key = source.id + "\0" + session.target.path + "\0" + section + "\0" + session.target.original + images
     let captions = session.images.map { session.imageNotes[$0] ?? "" }
     let content = ([session.title, session.comment] + captions + session.tags).joined(separator: "\0") + images
     return NotePrint(
       key: sessionFingerprint(Data(key.utf8)), content: sessionFingerprint(Data(content.utf8)),
-      place: relative + "\0" + section)
+      place: SessionIndex.key(URL(fileURLWithPath: session.target.path))
+        .dropFirst(SessionIndex.key(source.destination).count) + "\0" + section)
   }
   /// The waiting move goes on with the folder as the user changed it.
   @MainActor private func takeOver(
@@ -274,13 +270,14 @@ final class FolderTransfers {
       let shared = notes.filter { $0.session.target.session == id }.count > 1
       if !shared, let i = plan.entries.firstIndex(where: { $0.local != nil && $0.local == id }) { return i }
       if let i = plan.entries.firstIndex(where: { $0.key == prints[index].key }) { return i }
-      // One of the copies changed: it stayed in its place, and no other note has that entry.
+      // A changed copy stayed in its place; a note without a session ID stayed there also when the whole directory moved.
+      // No other note may have that entry.
       return plan.entries.firstIndex { item in
-        item.local != nil && item.local == id && item.place == prints[index].place
+        item.local == id && item.place == prints[index].place && (id != nil || item.content == prints[index].content)
           && !prints.contains { $0.key == item.key }
       }
     }
-    let prints = try scope.notes.map { try fingerprint($0.session, source: source, plan: plan) }
+    let prints = try scope.notes.map { try fingerprint($0.session, source: source) }
     for (index, note) in scope.notes.enumerated() where entry(index, scope.notes, prints) == nil {
       plan.entries.append(
         .init(
@@ -345,7 +342,7 @@ final class FolderTransfers {
     guard current.directories.allSatisfy({ !$0.wanted || paired[$0.path] != nil }) else {
       throw CloudFailure(L("cloud.transfers.localFolderChangedDuring"))
     }
-    let now = try current.notes.map { try fingerprint($0.session, source: source, plan: plan) }
+    let now = try current.notes.map { try fingerprint($0.session, source: source) }
     let matched = try current.notes.enumerated().map {
       index, note -> (TransferScope.Note, FolderTransfer.Entry, Bool) in
       guard let i = entry(index, current.notes, now) else {

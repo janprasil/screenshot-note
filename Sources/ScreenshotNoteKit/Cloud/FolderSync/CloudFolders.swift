@@ -104,7 +104,7 @@ struct RemoteNoteStamp: Decodable {
   let revision: FlexibleString?
 }
 final class CloudFolders {
-  static let shared = CloudFolders()
+  static var shared = CloudFolders()
   let file: URL
   let currentConnection: () -> CloudConnection?
   private let localTopics: () -> [Topic]

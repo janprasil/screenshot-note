@@ -74,6 +74,8 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
   let mode = NSPopUpButton()
   // Form state after the folder loaded; a difference means unsaved changes.
   private var loadedForm: [String]?
+  // The folder as the form shows it; the list may already hold newer cloud settings.
+  private var loadedTopic: Topic?
   // Turning on the AI title waits for the server; meanwhile the toggle keeps the chosen value.
   var pendingAITitle: (id: String, value: Bool)?
   // AI settings and the folder limit are requested at most once per window opening; an error allows another request.
@@ -288,7 +290,9 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
       table.reloadData()
       return
     }
-    if list.contains(where: { $0.id == editingID }) {
+    if let topic = list.first(where: { $0.id == editingID }) {
+      // Not under a dialog: its answer would put the old values back into the reloaded form.
+      if changedInCloud, !hasUnsavedChanges, NSApp.modalWindow == nil { load(topic) }
       reloadTable()
       updateMode()
     } else {
@@ -406,7 +410,20 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
       imageTemplate ?? "", policy, cloud ? "" : (defaultTitleValue ?? ""), pendingDefault ? "1" : "",
     ]
   }
-  func markLoaded() { loadedForm = formState() }
+  func markLoaded() {
+    loadedForm = formState()
+    loadedTopic = list.first { $0.id == editingID }
+  }
+  /// The cloud settings changed on another Mac or on the web since the form was loaded.
+  var changedInCloud: Bool {
+    func settings(_ topic: Topic?) -> [String?] {
+      [
+        topic?.name, topic?.detail, topic?.combined.description, topic?.combinedFile, topic?.markdownTemplate,
+        topic?.combinedTemplate, topic?.commentTemplate, topic?.imageTemplate,
+      ]
+    }
+    return editingCloud && settings(loadedTopic) != settings(list.first { $0.id == editingID })
+  }
   var hasUnsavedChanges: Bool {
     guard !isExportingDesign, let loadedForm else { return false }
     return formState() != loadedForm
@@ -666,6 +683,13 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
         refreshCloud()
         return
       }
+      func conflict(_ message: String) {
+        list = Topics.all
+        reloadFolders()
+        showStatus(message, warning: true)
+      }
+      // The server cannot tell: the revision sent is the new one, the form has the old values.
+      if changedInCloud { return conflict(L("cloud.folders.changedAnotherMacNew")) }
       var changed = original
       changed.name = title
       changed.detail = detail.stringValue
@@ -681,6 +705,7 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
           original, template: changed.markdownTemplate, file: changed.combinedTemplate,
           comment: changed.commentTemplate, image: changed.imageTemplate)
       else { return }
+      if changedInCloud { return conflict(L("cloud.folders.changedAnotherMacNew")) }
       do { if original.folder != path { try CloudFolders.shared.setFolder(original, path: path) } } catch {
         showError(error.localizedDescription)
         return
@@ -713,9 +738,7 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
           self.showStatus(L("folders.settings.configurationSaved"))
           self.refreshCloud()
         } catch let failure as CloudFailure where failure.code == .folderConflict {
-          self.list = Topics.all
-          self.reloadFolders()
-          self.showStatus(failure.message, warning: true)
+          conflict(failure.message)
         } catch {
           self.saveStatus.stringValue = ""
           showError(error.localizedDescription)

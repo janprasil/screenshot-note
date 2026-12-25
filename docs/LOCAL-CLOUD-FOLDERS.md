@@ -106,6 +106,8 @@ next to personal ones, personal first.
   description, templates, file mode and default title of the local folder, except what was changed on the web meanwhile.
   An existing one, also when an older plan does not say who created it, keeps its own, even empty ones; one message names
   what differs and says that the cloud applies. Context settings stay on this Mac.
+- **Settings window.** A form without unsaved changes follows the cloud. Saving one loaded before the cloud settings
+  changed is a conflict like a 409: the new values are shown and nothing is sent.
 - **First appearance.** A new team folder goes through the same flow as a new
   personal cloud folder (one parent directory, one by one, or later = cloud only).
 - **Per-device mapping.** Each member's Mac (and each account on one Mac) maps the

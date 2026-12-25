@@ -82,7 +82,9 @@ import AppKit
       data = [
         "data": [
           "id": id.uuidString, "title": manifest["title"]!, "comment": manifest["comment"]!,
-          "template": manifest["template"]!, "captions": manifest["captions"]!, "updated_at": "t1",
+          // A template saved for the folder applies to its sessions, as on the web.
+          "template": settings["markdown_template"] as? String ?? manifest["template"]!,
+          "captions": manifest["captions"]!, "updated_at": "t1",
           "created_at": "2026-03-01T10:00:00Z", "subfolder_id": manifest["subfolder_id"] ?? NSNull(),
           "location_revision": "1",
           "images": [["index": 1, "path": "/api/v1/sessions/" + id.uuidString.lowercased() + "/images/1"]],
@@ -891,10 +893,10 @@ import AppKit
     // Only the refused part of the context is reported, no note counts as edited.
     assert(f.folders.messages == [LF("cloud.transfers.contextChanged", "Renamed")], "\(f.folders.messages)")
     let left = await copies(f)
-    assert(left == expected, "combined \(combined), earlier \(earlier): \(left), without the edit \(expected)")
+    // The earlier folder does not take the new template, so its version of the one file goes next to the local one.
+    assert(expected.isEmpty && left == (earlier ? ["All_cloud.md"] : []), "\(combined) \(earlier): \(left) \(expected)")
     let titles = try previousSessions(for: f.target).map(\.title).sorted()
     assert(titles == ["One", "Three", "Two"], "\(titles)")
-    print("copies combined=\(combined) earlier=\(earlier): \(left)")
   }
 
   // The directory was moved, one note has no session ID: nothing goes twice.

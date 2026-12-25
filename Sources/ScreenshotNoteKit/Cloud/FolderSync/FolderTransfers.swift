@@ -418,9 +418,10 @@ final class FolderTransfers {
     else { return nil }
     return plan
   }
-  /// Name the folder had when its move started and whether the move created the cloud folder, also after it finished.
-  func start(of source: Topic, folders: CloudFolders) -> (name: String, created: Bool)? {
-    plan(of: source, folders: folders).map { (($0.original ?? $0.source).name, $0.created == true) }
+  /// The start of a move, also after it finished: the local folder's name, the cloud folder as it was then and whether the
+  /// move created it.
+  func start(of source: Topic, folders: CloudFolders) -> (name: String, target: Topic, created: Bool)? {
+    plan(of: source, folders: folders).map { (($0.original ?? $0.source).name, $0.target, $0.created == true) }
   }
   /// Targets of all unfinished moves. They get the directory of their local folder at the end and must not get another one.
   func targets(_ folders: CloudFolders = .shared) -> Set<UUID> {

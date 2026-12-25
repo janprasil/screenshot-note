@@ -458,9 +458,14 @@
 "cloud.transfers.editedDuringMove" = "The move finished, but these notes changed meanwhile: %@. Your edit stays on this Mac only, the version from the cloud is next to it in a file ending with _cloud.md.";
 "cloud.transfers.folderMoveRunning" = "A folder move to the cloud is already running. It will finish on its own; the local folder stays available.";
 "cloud.transfers.localFolderChangedDuring" = "The local folder changed during the move. Run the move check again.";
-"cloud.transfers.nameKept" = "“%@” got a new name during its move to the cloud. Its cloud folder keeps the name “%@”. You can rename it in the folder settings.";
 "cloud.transfers.partNotRecognized" = "Part of the file wasn’t recognized as a note.";
 "cloud.transfers.screenshotMissing" = "A screenshot is missing.";
+"cloud.transfers.settingDefaultTitle" = "default title";
+"cloud.transfers.settingDescription" = "description";
+"cloud.transfers.settingFile" = "shared file";
+"cloud.transfers.settingName" = "name";
+"cloud.transfers.settingTemplates" = "templates";
+"cloud.transfers.settingsKept" = "“%@” has different settings in the cloud than on this Mac: %@. The cloud settings apply.";
 "cloud.transfers.subfolderNameNotAllowed" = "The cloud doesn’t allow this subfolder name.";
 "cloud.transfers.waitingForDecision" = "The move of “%@” is waiting for you: some items can’t be moved. Start the move again.";
 

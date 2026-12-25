@@ -187,50 +187,75 @@ enum FolderDialogs {
     alert.accessoryView = scroll
     return alert
   }
-  /// After a finished move the cloud folder takes over what the local one had set; a failure is only reported, the notes are moved.
+  /// After a finished move: a cloud folder the move created takes over the settings of the local one, an existing one keeps
+  /// its own and the user is told what differs (ADR 0012). A failure is only reported, the notes are moved.
   @MainActor static func adoptSettings(
     _ source: Topic, target: Topic, folders: CloudFolders = .shared, transfers: FolderTransfers = .shared
   ) async {
-    // A new cloud folder takes over the local folder's settings.
-    if let moved = folders.topics.first(where: { $0.cloudFolderID == target.cloudFolderID }),
-      moved.detail.isEmpty, !moved.combined, moved.markdownTemplate == nil, moved.combinedTemplate == nil
-    {
-      var settings = moved
-      settings.detail = source.detail
-      settings.combined = source.combined
-      settings.combinedFile = source.combinedFile
-      settings.markdownTemplate = source.markdownTemplate
-      settings.combinedTemplate = source.combinedTemplate
-      // Item templates only in place of inherited defaults; custom templates of the target folder stay.
-      if moved.commentTemplate == nil || moved.commentTemplate == TemplateDefaults.shared.comment {
-        settings.commentTemplate = source.commentTemplate
+    guard let start = transfers.start(of: source, folders: folders) else { return }
+    // Only the list of folders: a waiting move goes on before the periodic refresh.
+    await folders.refresh(folders.currentConnection(), folders: [])
+    func current() -> Topic? { folders.topics.first { $0.cloudFolderID == target.cloudFolderID } }
+    func report(_ error: Error) { folders.notify(error.localizedDescription) }
+    if start.created {
+      for last in [false, true] {
+        guard let moved = current() else { return }
+        var settings = moved
+        /// Not what was changed on the web since the move created the folder.
+        func take<T: Equatable>(_ key: WritableKeyPath<Topic, T>) {
+          if moved[keyPath: key] == start.target[keyPath: key] { settings[keyPath: key] = source[keyPath: key] }
+        }
+        take(\.detail)
+        take(\.combined)
+        take(\.combinedFile)
+        take(\.markdownTemplate)
+        take(\.combinedTemplate)
+        take(\.commentTemplate)
+        take(\.imageTemplate)
+        if settings == moved { break }
+        do {
+          _ = try await folders.update(settings)
+          break
+        } catch let error as CloudFailure where error.code == .folderConflict && !last {
+          // Changed on the web just now; `update` has loaded the new values.
+        } catch { report(error) }
       }
-      if moved.imageTemplate == nil || moved.imageTemplate == TemplateDefaults.shared.image {
-        settings.imageTemplate = source.imageTemplate
-      }
-      if settings != moved {
-        do { _ = try await folders.update(settings) } catch { folders.notify(error.localizedDescription) }
-      }
-    }
-    // Renamed while the move waited; on its own, so that a taken name does not hold up the other settings.
-    if let start = transfers.start(of: source, folders: folders), start.name != source.name,
-      var moved = folders.topics.first(where: { $0.cloudFolderID == target.cloudFolderID }), moved.name != source.name
-    {
-      // A folder that existed before the move, or was renamed on the web, keeps its name.
-      if start.created, moved.name == start.name {
+      // Renamed while the move waited; on its own, so that a taken name does not hold up the other settings.
+      if var moved = current(), start.name != source.name, moved.name == start.name {
         moved.name = source.name
-        do { _ = try await folders.update(moved) } catch { folders.notify(error.localizedDescription) }
-      } else {
-        folders.notify(LF("cloud.transfers.nameKept", source.name, moved.name))
+        do { _ = try await folders.update(moved) } catch { report(error) }
+      }
+      if let moved = current(), let title = source.defaultTitle, moved.defaultTitle == start.target.defaultTitle,
+        title != moved.defaultTitle
+      {
+        do { _ = try await folders.setDefaultTitle(moved, title) } catch { report(error) }
       }
     }
-    // The local folder's default title moves to the cloud one if it has none of its own.
-    if let title = source.defaultTitle,
-      let moved = folders.topics.first(where: { $0.cloudFolderID == target.cloudFolderID }),
-      moved.defaultTitle == nil, moved.canManageCloudFolder
-    {
-      do { _ = try await folders.setDefaultTitle(moved, title) } catch { folders.notify(error.localizedDescription) }
+    guard let moved = current() else { return }
+    // Another name chosen in the dialog of the move is not a difference.
+    let named = start.name != source.name || source.formerCloudFolderID == moved.cloudFolderID
+    let different = settingsDifferences(source, moved, name: named)
+    if !different.isEmpty {
+      folders.notify(LF("cloud.transfers.settingsKept", moved.displayName, different.joined(separator: ", ")))
     }
+  }
+  /// What of the settings is not the same, by the names for the user; a missing template is the built-in one.
+  private static func settingsDifferences(_ local: Topic, _ cloud: Topic, name: Bool) -> [String] {
+    func templates(_ topic: Topic) -> [String] {
+      [
+        topic.markdownTemplate ?? defaultMarkdownTemplate, topic.commentTemplate ?? defaultCommentTemplate,
+        topic.imageTemplate ?? defaultImageTemplate,
+        topic.combined ? topic.combinedTemplate ?? defaultCombinedTemplate : "",
+      ]
+    }
+    let mode = local.combined != cloud.combined || local.combined && local.combinedFile != cloud.combinedFile
+    return [
+      (name && local.name != cloud.name, L("cloud.transfers.settingName")),
+      (local.detail != cloud.detail, L("cloud.transfers.settingDescription")),
+      (mode, L("cloud.transfers.settingFile")),
+      (templates(local) != templates(cloud), L("cloud.transfers.settingTemplates")),
+      (local.defaultTitle != cloud.defaultTitle, L("cloud.transfers.settingDefaultTitle")),
+    ].filter(\.0).map(\.1)
   }
   @MainActor private static func confirmMovedContext(_ source: Topic) -> Bool {
     ask(

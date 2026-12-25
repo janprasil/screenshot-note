@@ -14,6 +14,8 @@ import AppKit
   var createLimit: Int?
   /// Folder settings the app saved.
   var settings: [String: Any] = [:]
+  /// Runs before the server takes the settings: a change on the web at that moment.
+  var beforeSaving: (() -> Void)?
   var signedIn = true
   /// Every run of the app is later than the back-off after a failed upload.
   var clock = Date()
@@ -108,9 +110,18 @@ import AppKit
   }
   private func create(_ path: String, _ sent: [String: Any]) throws -> Data {
     if path == "/api/v1/folders/" + folderID.uuidString.lowercased() {
-      settings = sent
-      settings["revision"] = "1"
+      beforeSaving?()
+      let revision = settings["revision"] as? String ?? "1"
+      guard sent["revision"] as? String == revision else {
+        throw CloudFailure("changed", status: 409, code: .folderConflict)
+      }
+      settings = sent.merging(["default_title": settings["default_title"] ?? NSNull()]) { $1 }
+      settings["revision"] = String(Int(revision)! + 1)
       return try JSONSerialization.data(withJSONObject: ["data": folder()])
+    }
+    if path.hasSuffix("/default-title") {
+      settings["default_title"] = sent["default_title"]
+      return try JSONSerialization.data(withJSONObject: ["data": sent])
     }
     if path.hasSuffix("/move") {
       let i = AcceptingUploadStub.manifests.firstIndex { path.contains($0.0.uuidString.lowercased()) }!
@@ -815,6 +826,7 @@ import AppKit
   print("PASS: a folder move interrupted by an outage continues without confirming a message")
   try await editedWhileMovingTests(fixture)
   try await finishedMoveTests(fixture)
+  try await mergedSettingsTests(fixture)
 }
 
 /// Issue #265: settings of the local folder edited while its move waits are taken over and the move goes on.
@@ -872,9 +884,11 @@ import AppKit
     let control = try await prepared("control")
     change(&control.local[0])
     for title in ["One", "Two", "Three"] { try control.save(title) }
-    let plain = try await control.transfer()
+    let plain = try await control.transfer(created: created)
     assert(plain)
-    await FolderDialogs.adoptSettings(control.local[0], target: control.target, folders: control.folders)
+    await FolderDialogs.adoptSettings(
+      control.local[0], target: control.target, folders: control.folders,
+      transfers: FolderTransfers(directory: control.plans))
     let expected = await copies(control)
 
     let f = try await prepared("settings")
@@ -888,14 +902,14 @@ import AppKit
     assert(previousText(f).contains("New template"), "the template was not applied")
     await resume(f)
     assert(f.uploaded() == ["One", "Three", "Two"], "\(f.uploaded())")
-    // Only a folder the move created is renamed; an earlier one also keeps its own settings, as after any merge.
+    // Only a folder the move created takes over the settings; an earlier one keeps its own, also empty ones.
     assert(f.target.name == (created ? "Renamed" : "Notes"), f.target.name)
-    assert(f.target.detail == (earlier ? "" : "New description") && f.target.combined == combined, f.target.detail)
-    assert(f.target.markdownTemplate == (earlier ? nil : f.local[0].markdownTemplate))
+    assert(f.target.detail == (created ? "New description" : "") && f.target.combined == combined, f.target.detail)
+    assert(f.target.markdownTemplate == (created ? f.local[0].markdownTemplate : nil))
     let policy = CloudContextPolicies.policy(f.folderID)
     assert(policy.enabled && !policy.includeNetwork && !policy.includeBodies, "\(policy)")
-    // The refused part of the context and a name that stays are reported, no note counts as edited.
-    let kept = created ? [] : [LF("cloud.transfers.nameKept", "Renamed", "Notes")]
+    // The refused part of the context and settings that stay are reported, no note counts as edited.
+    let kept = created ? [] : [keptSettings("Notes", "Name", "Description", "Templates")]
     assert(f.folders.messages == [LF("cloud.transfers.contextChanged", "Renamed")] + kept, "\(f.folders.messages)")
     let left = await copies(f)
     // The earlier folder does not take the new template, so its version of the one file goes next to the local one.
@@ -919,7 +933,7 @@ import AppKit
     edit(f) { $0.name = "Renamed" }
     await resume(f)
     assert(f.uploaded() == ["One"] && f.target.name == result, "\(name): \(f.uploaded()) \(f.target.name)")
-    let kept = result == "Renamed" ? [] : [LF("cloud.transfers.nameKept", "Renamed", result)]
+    let kept = result == "Renamed" ? [] : [keptSettings(result, "Name")]
     assert(f.folders.messages == kept, "\(name): \(f.folders.messages)")
   }
 
@@ -966,7 +980,7 @@ import AppKit
   let during = try await fixture("during-upload", false)
   try during.save("One")
   during.library.didChange = { during.local[0].detail = "Edited" }
-  let finished = try await during.transfer()
+  let finished = try await during.transfer(created: true)
   assert(!finished && during.folders.migratedLocalIDs.isEmpty, "finished with the old settings")
   during.library.didChange = nil
   await resume(during)
@@ -1014,6 +1028,104 @@ import AppKit
     assert(again && f.uploaded() == ["One", "Three", "Two"], "\(f.uploaded())")
   }
   print("PASS: a finished folder move does not go on after signing out and in again; reconnecting is offered first")
+}
+private func keptSettings(_ folder: String, _ names: String...) -> String {
+  let keys = names.map { "cloud.transfers.setting" + $0 }
+  return LF("cloud.transfers.settingsKept", folder, keys.map { L($0) }.joined(separator: ", "))
+}
+/// Issue #272: whose settings apply after a move.
+@MainActor private func mergedSettingsTests(_ fixture: (String, Bool) async throws -> TransferFixture) async throws {
+  let template = { (title: String) in "## " + title + " {title}\n\n{screenshots}\n\n{text}" }
+  func move(_ name: String, created: Bool, _ prepare: (TransferFixture) -> Void) async throws -> TransferFixture {
+    let f = try await fixture(name, false)
+    prepare(f)
+    await f.folders.refresh(f.c)
+    try f.save("One")
+    let done = try await f.transfer(created: created)
+    assert(done, name)
+    return f
+  }
+  func adopt(_ f: TransferFixture) async {
+    await FolderDialogs.adoptSettings(
+      f.local[0], target: f.target, folders: f.folders, transfers: FolderTransfers(directory: f.plans))
+  }
+  func change(_ topic: inout Topic) {
+    topic.detail = "Local"
+    topic.combinedFile = "Local.md"
+    topic.markdownTemplate = template("Local")
+    topic.defaultTitle = "Local title"
+  }
+  // The account's default templates came with the creation, they are not the folder's own settings.
+  let new = try await move("settings-created", created: true) {
+    $0.settings = ["markdown_template": template("Default"), "combined_template": "# {folderName}\n\n{sessions}\n"]
+    change(&$0.local[0])
+  }
+  await adopt(new)
+  assert(
+    new.target.detail == "Local" && new.target.markdownTemplate == template("Local")
+      && new.target.combinedTemplate == nil && new.target.defaultTitle == "Local title", "\(new.target)")
+  assert(new.folders.messages.isEmpty, "\(new.folders.messages)")
+
+  // Changed on the web before the settings are taken over, and right when they are saved: the newer value stays.
+  for late in [false, true] {
+    let web = try await move("settings-web-\(late)", created: true) { change(&$0.local[0]) }
+    let edit = {
+      web.settings["description"] = "Web"
+      web.settings["default_title"] = "Web title"
+      web.settings["revision"] = "7"
+      web.beforeSaving = nil
+    }
+    if late { web.beforeSaving = edit } else { edit() }
+    await adopt(web)
+    assert(
+      web.target.detail == "Web" && web.target.defaultTitle == "Web title"
+        && web.target.markdownTemplate == template("Local"), "\(late): \(web.target)")
+    assert(
+      web.folders.messages == [keptSettings("Notes", "Description", "DefaultTitle")], "\(late): \(web.folders.messages)"
+    )
+  }
+
+  // An existing folder keeps its settings, also empty ones; nothing is sent.
+  for own in [false, true] {
+    let old = try await move("settings-existing-\(own)", created: false) {
+      if own { $0.settings = ["description": "Cloud", "combined": true, "default_title": "Cloud title"] }
+      change(&$0.local[0])
+    }
+    let before = old.target
+    old.beforeSaving = { assertionFailure("settings of an existing folder sent") }
+    await adopt(old)
+    assert(
+      old.target.detail == before.detail && old.target.markdownTemplate == nil && old.target.combined == own
+        && old.target.defaultTitle == (own ? "Cloud title" : nil), "\(old.target)")
+    let kept =
+      own
+      ? keptSettings("Notes", "Description", "File", "Templates", "DefaultTitle")
+      : keptSettings("Notes", "Description", "Templates", "DefaultTitle")
+    assert(old.folders.messages == [kept], "\(old.folders.messages)")
+  }
+  // The same settings, only written differently: nothing to say.
+  let same = try await move("settings-same", created: false) {
+    $0.settings = ["markdown_template": defaultMarkdownTemplate]
+  }
+  await adopt(same)
+  assert(same.folders.messages.isEmpty, "\(same.folders.messages)")
+
+  // Reconnecting after a sign-out during which the local copy was edited.
+  let back = try await move("settings-reconnected", created: false) { _ in }
+  back.signedIn = false
+  back.folders.activate(nil)
+  try back.folders.convertToLocal(
+    owner: back.c.ownerID!, origin: back.c.endpoint, transfers: FolderTransfers(directory: back.plans))
+  back.local[0].name = "Offline"
+  back.local[0].detail = "Offline"
+  back.signedIn = true
+  await back.folders.refresh(back.c)
+  let done = try await back.folders.repair(
+    back.folders.repairCandidates[0], library: back.library, transfers: FolderTransfers(directory: back.plans))
+  assert(done && back.target.name == "Notes" && back.target.detail.isEmpty)
+  assert(back.folders.messages == [keptSettings("Notes", "Name", "Description")], "\(back.folders.messages)")
+  print(
+    "PASS: a cloud folder the move created takes over the local settings, an existing one keeps its own and says so")
 }
 @MainActor private func previousText(_ f: TransferFixture) -> String {
   let files = ((try? fm.contentsOfDirectory(at: f.notes, includingPropertiesForKeys: nil)) ?? [])

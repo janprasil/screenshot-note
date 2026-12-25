@@ -2,6 +2,7 @@ Browser bridge self-test passed
 Capture context self-test passed
 PASS: _cloud/_template copies are rewritten only when unchanged since the app wrote them; edited copies are kept
 PASS: filled rectangle and ellipse cover the image, are grabbed inside, persist and undo
+PASS: ⌘Z and ⇧⌘Z in the annotation editor undo and redo shapes, fill and crop; in a text they undo typing
 PASS: {comments} rendering for 0/1/N comments in local time, default template without trailing junk, parsing with and without comments
 PASS: 12 screenshots, per-image notes, draft remapping, custom template roundtrip, literal tokens and mixed legacy/new sessions
 PASS: 401 or revoked/expired credentials switch to a re-pair state and stop requests; folder refresh honours Retry-After and backs off

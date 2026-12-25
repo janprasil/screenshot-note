@@ -598,6 +598,12 @@ final class AnnotationEditor: ModalDialog {
     sync()
   }
   @objc func undoMark() { canvas.undoChange() }
+  private lazy var undoManager: AnnotationUndoManager = {
+    let manager = AnnotationUndoManager()
+    manager.editor = self
+    return manager
+  }()
+  func windowWillReturnUndoManager(_ window: NSWindow) -> UndoManager? { undoManager }
 
   /// Esc and Enter while selecting an element belong to the element editor, not to the window buttons.
   func elementKey(_ code: UInt16) -> Bool {

@@ -34,6 +34,46 @@ extension CloudLibrary {
   }
   private func videoKey(_ directory: URL, _ index: Int) -> String { "video:\(directory.lastPathComponent):\(index)" }
 
+  // MARK: Announcement
+
+  /// Tells the web which videos will still come, so that it does not show their posters as screenshots.
+  @MainActor func announceVideos(endpoint: CloudEndpoint, token: String) async {
+    guard webVideo?.pending == true else { return }
+    for (directory, job) in videoJobs()
+    where belongs(job.endpoint, job.ownerID) && !stopped(job.manifest.folder_id, job.sessionID) {
+      for index in job.pendingVideos ?? [] {
+        let key = videoKey(directory, index)
+        // Sent or refused while the previous request ran.
+        guard !announcedVideos.contains(key), refusedVideos[key] == nil,
+          readJob(directory, strict: false)?.pendingVideos?.contains(index) == true
+        else { continue }
+        if await markVideo(index, job, "PUT", endpoint: endpoint, token: token) { announcedVideos.insert(key) }
+      }
+    }
+  }
+  /// The video will not come. shortcut: a failed request is not repeated, the web drops the mark after 72 hours.
+  @MainActor private func withdrawVideo(_ index: Int, _ directory: URL, _ job: CloudJob) async {
+    announcedVideos.remove(videoKey(directory, index))
+    guard webVideo?.pending == true, belongs(job.endpoint, job.ownerID), let c = connection,
+      let endpoint = CloudEndpoint(c.endpoint)
+    else { return }
+    await markVideo(index, job, "DELETE", endpoint: endpoint, token: c.token)
+  }
+  /// The item is given by the hash of its image, its position may have changed. An error never holds up the video.
+  @discardableResult @MainActor private func markVideo(
+    _ index: Int, _ job: CloudJob, _ method: String, endpoint: CloudEndpoint, token: String
+  ) async -> Bool {
+    guard let sha = job.manifest.images.first(where: { $0.index == index })?.sha256 else { return false }
+    let path = "/api/v1/sessions/\(job.sessionID.uuidString.lowercased())/pending-videos/\(sha)"
+    do {
+      _ = try await CloudTransport.shared.request(endpoint, path, method: method, token: token)
+      return true
+    } catch {
+      stateLog.error("video mark failed: \(error.localizedDescription, privacy: .private)")
+      return false
+    }
+  }
+
   // MARK: Two lanes
 
   /// Sends what is ready and has the rest computed; started after a queue pass and by the periodic refresh.
@@ -69,12 +109,14 @@ extension CloudLibrary {
       do {
         if stopped(job.manifest.folder_id, job.sessionID) {
           try stopVideos(directory, job)
+          for index in job.pendingVideos ?? [] { await withdrawVideo(index, directory, job) }
         } else if webVideo?.chunked == true, job.heldVideos != nil {
           try releaseHeldVideos(directory, job)
           await dropGoneMarker(directory, endpoint: endpoint, token: c.token)
         }
       } catch { lastError = Self.unparkedReason(job.manifest.title, error) }
     }
+    await announceVideos(endpoint: endpoint, token: c.token)
     encodePendingVideos()
     var tried = Set<String>()
     while let (directory, index) = nextVideo(ready: true, except: tried) {
@@ -174,7 +216,12 @@ extension CloudLibrary {
         guard final || (ours && failureCount(key: key) >= 3) else { return true }
         outcome = trashed ? .gone(message) : .refused(message)
       }
+      let job = readJob(directory, strict: false)
       try finish(index, directory, outcome)
+      switch outcome {
+      case .refused, .gone: if let job { await withdrawVideo(index, directory, job) }
+      case .sent, .waits: break
+      }
     } catch {
       // Only the job's own files: a job that cannot be parked or written stays and is tried again.
       guard fm.fileExists(atPath: directory.path), let job = readJob(directory, strict: false) else { return true }

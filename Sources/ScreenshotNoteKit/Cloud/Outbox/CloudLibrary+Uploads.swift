@@ -540,6 +540,7 @@ extension CloudLibrary {
     // New session without a title (AI folder): the AI title is awaited before download, alongside other jobs.
     if job.heldVideos != nil || fm.fileExists(atPath: jobVideo(directory, 1).deletingLastPathComponent().path) {
       try setVideosAside(directory, job)
+      await announceVideos(endpoint: endpoint, token: c.token)
     } else {
       try fm.removeItem(at: directory)
     }

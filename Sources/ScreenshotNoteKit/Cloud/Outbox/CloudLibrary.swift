@@ -146,6 +146,8 @@ final class CloudLibrary {
   var savedVideo: (UUID, String) -> SavedVideo? = { CloudFolders.shared.savedVideo($0, image: $1) }
   /// Videos refused in this run whose job still waits for its other videos before it goes to Parked.
   var refusedVideos: [String: String] = [:]
+  /// Videos the web knows will come; asked again after a relaunch, the web only confirms a mark it has.
+  var announcedVideos = Set<String>()
   var videoWait: @Sendable (TimeInterval) async throws -> Void = {
     try await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000))
   }

@@ -52,6 +52,7 @@ runSuite("--folder-safety-self-test", "Folder safety test") { @MainActor in
   try libraryFolderTests()
   try await subfolderTests()
   try await notFoundTransientTests()
+  try await restoredContextTests()
   try await outboxNotFoundTests()
   outboxDispositionTableTests()
   writeParkedReasonTests()

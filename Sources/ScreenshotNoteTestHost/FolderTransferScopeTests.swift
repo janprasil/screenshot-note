@@ -976,7 +976,55 @@ import AppKit
   during.library.didChange = nil
   await resume(during)
   assert(during.uploaded() == ["One"] && during.target.detail == "Edited", "\(during.target)")
+
+  // Edited while the running move asks about something new: the same, and the answer is not asked for again.
+  let asking = try await fixture("during-question", false)
+  try asking.save("One")
+  asking.library.didChange = { _ = try? asking.directory("a:b") }
+  let answered = try await FolderTransfers(directory: asking.plans).move(
+    asking.local[0], to: asking.target, library: asking.library, folders: asking.folders
+  ) { problems in
+    assert(problems.map(\.key) == ["name:a:b"], "\(problems.map(\.key))")
+    asking.local[0].detail = "Edited"
+    return true
+  }
+  assert(!answered && asking.folders.migratedLocalIDs.isEmpty, "finished with the settings from before the question")
+  asking.library.didChange = nil
+  await resume(asking)
+  assert(asking.uploaded() == ["One"] && asking.target.detail == "Edited", "\(asking.target)")
+  assert(asking.folders.messages.isEmpty, "\(asking.folders.messages)")
+  try await globalContextWhileMovingTests(fixture, resume)
   print("PASS: a folder edited while its move waits is taken over: nothing goes twice, is lost or left out silently")
+}
+/// The global context setting changes also the folder whose move waits. A part switched off is off in the cloud folder too,
+/// one switched on goes there only after "Apply everywhere".
+@MainActor private func globalContextWhileMovingTests(
+  _ fixture: (String, Bool) async throws -> TransferFixture, _ resume: (TransferFixture) async -> Void
+) async throws {
+  defer { setGlobalContext(everyPart) }
+  var without = everyPart
+  without.includeNetwork = false
+  without = without.normalized
+  for (name, before, after, everywhere) in [
+    ("off", everyPart, without, false), ("on", without, everyPart, false), ("everywhere", without, everyPart, true),
+  ] {
+    setGlobalContext(before)
+    let f = try await fixture("global-context-" + name, false)
+    for title in ["One", "Two"] { try f.save(title) }
+    f.local[0].contextPolicy = before
+    CloudContextPolicies.set(before, for: f.folderID)
+    AcceptingUploadStub.limit = 1
+    let waits = try await f.transfer()
+    assert(!waits)
+    try GlobalContext.save(
+      after, everywhere: everywhere, local: f.local, cloud: f.folders.topics, storeLocal: { f.local = $0 })
+    assert(f.local[0].contextPolicy?.includeNetwork == after.includeNetwork)
+    await resume(f)
+    assert(f.uploaded() == ["One", "Two"], "\(name): \(f.uploaded())")
+    assert(CloudContextPolicies.effective(f.folderID).includeNetwork == everywhere, name)
+    let told = name == "on" ? [LF("cloud.transfers.contextChanged", "Notes")] : []
+    assert(f.folders.messages == told, "\(name): \(f.folders.messages)")
+  }
 }
 @MainActor private func previousText(_ f: TransferFixture) -> String {
   let files = ((try? fm.contentsOfDirectory(at: f.notes, includingPropertiesForKeys: nil)) ?? [])

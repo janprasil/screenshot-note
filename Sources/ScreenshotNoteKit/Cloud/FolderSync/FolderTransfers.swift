@@ -102,10 +102,10 @@ final class FolderTransfers {
         folders.notify(LF("cloud.transfers.directoryChanged", source.displayName, old.folder))
       }
     }
-    if old.contextPolicy != source.contextPolicy {
+    let wanted = source.contextPolicy ?? ContextPolicy()
+    if (old.contextPolicy ?? ContextPolicy()) != wanted {
       // Only what limits the context; sending more needs the user's consent for the cloud.
-      let wanted = source.contextPolicy ?? ContextPolicy()
-      let limited = CloudContextPolicies.policy(target).limited(by: wanted)
+      let limited = CloudContextPolicies.policy(target).narrowed(to: wanted)
       CloudContextPolicies.set(limited, for: target)
       if limited != wanted { folders.notify(LF("cloud.transfers.contextChanged", source.displayName)) }
     }
@@ -354,6 +354,8 @@ final class FolderTransfers {
     var (current, paired) = try self.scope(
       source, target: live(target, folders) ?? target, plan: plan, folders: folders)
     while try await agree(current.problems) {
+      // The answer stays in the plan, the next pass has nobody to ask.
+      try save(plan, to: file)
       guard !settingsChanged() else { return false }
       (current, paired) = try self.scope(
         source, target: live(target, folders) ?? target, plan: plan, folders: folders)

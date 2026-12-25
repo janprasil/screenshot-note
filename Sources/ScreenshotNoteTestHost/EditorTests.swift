@@ -347,6 +347,8 @@ func videoFillWarningTests(image: NSImage) {
     assert(warning.isHidden && canvas.frame == frame, "the last fill is gone")
     canvas.undoChange()
     assert(!warning.isHidden)
+    canvas.redoChange()
+    assert(warning.isHidden && canvas.frame == frame, "redo removes the fill again")
   }
   print("PASS: the video editor warns that the MP4 has no annotations as long as a shape is filled, in both languages")
 }

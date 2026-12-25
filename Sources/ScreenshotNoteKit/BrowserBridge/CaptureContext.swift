@@ -260,8 +260,8 @@ struct ContextPolicy: Codable, Equatable {
   }
   /// Names of clicked elements are element texts like those of the page.
   var includeTargetNames: Bool { includeElements && includeElementText }
-  /// This policy without anything the other one does not allow.
-  func limited(by other: ContextPolicy) -> ContextPolicy {
+  /// This policy without anything the other folder's one does not allow, with the names of both.
+  func narrowed(to other: ContextPolicy) -> ContextPolicy {
     var result = self
     let switches: [WritableKeyPath<ContextPolicy, Bool>] = [
       \.enabled, \.includeConsole, \.includeNetwork, \.includeElements, \.includeElementText, \.includeBodies,

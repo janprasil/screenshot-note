@@ -219,6 +219,9 @@ in and its clean recording in `<poster>.frames/original/`; the next edit moves t
   while a recording runs, in Low Power Mode, on a hot Mac and on battery under 20 %. Each video has its own back-off;
   after three failed encodings or a rejection by the web (also `invalid_video`) it is given up. Network and server
   errors never give it up.
+- A web with `pending` in its limits is told after the commit which videos will still come (`announceVideos`, by the
+  sha256 of the image) and shows them as videos being uploaded. The mark ends with the video, when the app gives it up or
+  its sync stops (`withdrawVideo`), and on the web after 72 hours at the latest. Without the field nothing is sent.
 - A video rejected by the web stays next to its note with a message, on an older web also with a marker. In a folder
   without a directory on this Mac the job holds the only copy and goes to Parked.
 - Attachments already sent stay in the job (`sent`) until it ends, so Save Locally returns every video, the page context

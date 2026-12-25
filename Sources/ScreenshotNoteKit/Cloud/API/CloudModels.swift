@@ -61,6 +61,8 @@ struct CloudVideoLimits: Equatable {
   var chunked = true
   /// The web takes `clicks` in the annotation layer (ADR 0010); an older one refuses the whole file.
   var clicks = false
+  /// The web takes a mark of a video that will come later (`pending-videos`).
+  var pending = false
 
   /// A web before ADR 0009.
   static let old = CloudVideoLimits(
@@ -88,7 +90,8 @@ extension CloudVideoLimits {
     else { return nil }
     self.init(
       maxBytes: bytes, partBytes: part, maxDurationMs: duration, maxSide: side, maxFrames: frames,
-      elementsMaxBytes: elementBytes, elementsMaxFrames: elementFrames, clicks: values["clicks"]?.flag == true)
+      elementsMaxBytes: elementBytes, elementsMaxFrames: elementFrames, clicks: values["clicks"]?.flag == true,
+      pending: values["pending"]?.flag == true)
   }
 }
 

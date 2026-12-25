@@ -269,6 +269,7 @@ PASS: a refused video keeps the draft, a parked job returns the original and a m
 PASS: a download never replaces or deletes a local video over 50 MB
 PASS: an original whose session is never downloaded goes to the folder when sync stops, otherwise to Parked
 PASS: a waiting video that cannot be encoded is parked after three attempts without blocking the others; server errors back off and stay visible
+PASS: the web knows about a video on its way until it arrives, is refused or its sync stops
 PASS: an unreadable or partly copied original is neither deleted nor taken for done
 PASS: a video the web did not take leaves a marker with its session and item until the session is gone
 PASS: an older app refuses an outbox job with originals and leaves it alone; purging a session takes its original along

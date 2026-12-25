@@ -202,6 +202,98 @@ private func filledShapeTests(drawing: DrawingView) throws {
   print("PASS: filled rectangle and ellipse cover the image, are grabbed inside, persist and undo")
 }
 
+/// ⌘Z and ⇧⌘Z go through the Edit menu and the editor's window; in a text being edited they undo typing.
+func annotationUndoShortcutTests(image: NSImage) {
+  let editor = AnnotationEditor()
+  editor.makeWindow(width: 620, height: 420)
+  let window = editor.window!
+  let canvas = DrawingView(image: image, frame: NSRect(x: 0, y: 0, width: 600, height: 400))
+  editor.canvas = canvas
+  window.contentView!.addSubview(canvas)
+  window.makeFirstResponder(canvas)
+  let full = canvas.viewport
+  // The window is never shown, so it is not the key window where the menu looks for its target.
+  let commands = NSApp.mainMenu!.items[1].submenu!.items.prefix(2)
+  for item in commands { item.target = window }
+  defer { for item in commands { item.target = nil } }
+  // The menu matches ⇧⌘Z only in an event made from a key code; which key is Z depends on the keyboard layout.
+  func press(redo: Bool = false) {
+    let event = (CGKeyCode(0)..<50).lazy.compactMap { code -> NSEvent? in
+      let key = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true)
+      key?.flags = redo ? [.maskCommand, .maskShift] : .maskCommand
+      return key.flatMap { NSEvent(cgEvent: $0) }
+    }.first { $0.charactersIgnoringModifiers?.lowercased() == "z" }!
+    _ = NSApp.mainMenu!.performKeyEquivalent(with: event)
+  }
+  func mouse(_ type: NSEvent.EventType, _ point: NSPoint) -> NSEvent {
+    NSEvent.mouseEvent(
+      with: type, location: canvas.convert(point, to: nil), modifierFlags: [], timestamp: 0,
+      windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+  }
+  func draw(_ tool: Tool, from: NSPoint = NSPoint(x: 90, y: 100), to: NSPoint = NSPoint(x: 210, y: 180)) {
+    canvas.tool = tool
+    canvas.mouseDown(with: mouse(.leftMouseDown, from))
+    canvas.mouseDragged(with: mouse(.leftMouseDragged, to))
+    canvas.mouseUp(with: mouse(.leftMouseUp, to))
+  }
+  draw(.rectangle)
+  canvas.filled = true
+  canvas.updateSelected()
+  draw(.crop, from: NSPoint(x: 20, y: 20), to: NSPoint(x: 320, y: 220))
+  let cropped = canvas.viewport
+  assert(canvas.marks.map(\.filled) == [true] && cropped != full)
+  press()
+  assert(canvas.viewport == full && canvas.marks.map(\.filled) == [true], "⌘Z takes back the crop")
+  press()
+  assert(canvas.marks.map(\.filled) == [false], "⌘Z takes back the fill")
+  press()
+  assert(canvas.marks.isEmpty, "⌘Z takes back the shape")
+  press(redo: true)
+  assert(canvas.marks.map(\.filled) == [false])
+  // Selecting is not a change.
+  canvas.mouseDown(with: mouse(.leftMouseDown, NSPoint(x: 90, y: 140)))
+  canvas.mouseUp(with: mouse(.leftMouseUp, NSPoint(x: 90, y: 140)))
+  assert(canvas.selected == 0)
+  press(redo: true)
+  assert(canvas.marks.map(\.filled) == [true] && canvas.viewport == full)
+  press(redo: true)
+  assert(canvas.viewport == cropped)
+  press(redo: true)
+  assert(canvas.viewport == cropped && canvas.marks.count == 1)
+  // A new change ends redo, also after it is taken back itself.
+  press()
+  draw(.ellipse, from: NSPoint(x: 300, y: 100), to: NSPoint(x: 400, y: 200))
+  press(redo: true)
+  assert(canvas.marks.map(\.tool) == [.rectangle, .ellipse] && canvas.viewport == full)
+  press()
+  press(redo: true)
+  press(redo: true)
+  assert(canvas.marks.map(\.tool) == [.rectangle, .ellipse] && canvas.viewport == full)
+  // In the middle of a drag nothing is taken back.
+  canvas.tool = .arrow
+  canvas.mouseDown(with: mouse(.leftMouseDown, NSPoint(x: 90, y: 300)))
+  press()
+  canvas.mouseUp(with: mouse(.leftMouseUp, NSPoint(x: 210, y: 300)))
+  assert(canvas.marks.map(\.tool) == [.rectangle, .ellipse, .arrow])
+  // A text being edited: the shortcuts belong to its typing.
+  canvas.mouseDown(with: mouse(.leftMouseDown, NSPoint(x: 420, y: 300)))
+  canvas.mouseUp(with: mouse(.leftMouseUp, NSPoint(x: 420, y: 300)))
+  canvas.tool = .text
+  canvas.mouseDown(with: mouse(.leftMouseDown, NSPoint(x: 420, y: 300)))
+  let text = canvas.inline!
+  assert(window.firstResponder === text)
+  text.insertText("abc", replacementRange: NSRange(location: 0, length: 0))
+  press()
+  assert(canvas.inline === text && text.string.isEmpty && canvas.marks.count == 4, "⌘Z in a text: \(text.string)")
+  press(redo: true)
+  assert(text.string == "abc")
+  canvas.finishText()
+  press()
+  press()
+  assert(canvas.marks.map(\.tool) == [.rectangle, .ellipse, .arrow], "⌘Z after typing takes back the text")
+  print("PASS: ⌘Z and ⇧⌘Z in the annotation editor undo and redo shapes, fill and crop; in a text they undo typing")
+}
+
 func annotationWindowSizeTests() {
   let portrait = annotationWindowSize(
     image: NSSize(width: 600, height: 1200), available: NSSize(width: 1440, height: 900))

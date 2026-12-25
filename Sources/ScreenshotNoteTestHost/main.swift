@@ -137,6 +137,7 @@ if CommandLine.arguments.contains("--self-test") {
   menuIconTests()
   editingMenuTests(markdown: markdown)
   let rectangle = try annotationModelTests(drawing: drawing, data: data, root: root)
+  annotationUndoShortcutTests(image: image)
   annotationWindowSizeTests()
   videoFillWarningTests(image: image)
   try annotationCanvasTests(image: image, rectangle: rectangle, root: root, interactiveUITests: interactiveUITests)

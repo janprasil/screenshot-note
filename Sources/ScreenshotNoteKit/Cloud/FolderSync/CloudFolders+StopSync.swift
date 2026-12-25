@@ -274,7 +274,7 @@ extension CloudFolders {
   /// Reconnecting: local sessions are uploaded through the existing move path, cloud ones are downloaded.
   @MainActor func repair(
     _ source: Topic, library: CloudLibrary = .shared, transfers: FolderTransfers = .shared,
-    ask: (([TransferProblem]) -> Bool)? = nil
+    ask: (([TransferProblem]) async -> Bool)? = nil
   ) async throws -> Bool {
     guard
       let target = topics.first(where: { $0.cloudFolderID != nil && $0.cloudFolderID == source.formerCloudFolderID })

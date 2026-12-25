@@ -31,6 +31,23 @@ func chooseLibraryDirectory(prompt: String? = L("ui.choose"), message: String? =
   return nil
 }
 
+/// Opens a dialog from the run loop and waits for the answer. A dialog opened directly in a task blocks the main queue,
+/// so uploads and all other work of the main actor stand still until it closes. The other side of that: folders and
+/// the connection can change while the dialog is open, so the caller checks them again after the answer.
+/// In the default mode only: it never opens over another modal dialog, it waits until that one closes.
+@MainActor func showModal<T>(_ dialog: @escaping @MainActor () -> T) async -> T {
+  let allowed = FolderDialogs.allowed
+  while true {
+    let answer: T? = await withCheckedContinuation { done in
+      RunLoop.main.perform(inModes: [.default]) {
+        MainActor.assumeIsolated { done.resume(returning: allowed() ? .some(dialog()) : nil) }
+      }
+    }
+    if let answer { return answer }
+    try? await Task.sleep(nanoseconds: 500_000_000)
+  }
+}
+
 /// Plain alert with buttons in order; `escape` gives the last button Esc, `onTop` shows it above floating panels.
 /// Cancel in the first place is the default button and takes Esc as well.
 func makeAlert(_ title: String, _ info: String = "", buttons: [String], escape: Bool = false, onTop: Bool = false)

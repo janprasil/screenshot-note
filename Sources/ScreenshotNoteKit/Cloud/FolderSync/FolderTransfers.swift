@@ -8,7 +8,9 @@ private struct FolderTransfer: Codable {
     var local: String? = nil
     // Cloud subfolder the session was sent to; nil = the root.
     var subfolder: UUID? = nil
-    // Text and images without the template, and the place in the folder; missing in a plan of an older version.
+    // The block as it is in the file, its values without the template, and its place in the folder;
+    // missing in a plan of an older version.
+    var text: String? = nil
     var content: String? = nil
     var place: String? = nil
   }
@@ -39,6 +41,7 @@ private struct FolderTransfer: Codable {
 /// What tells a note apart from the others and from its changed version.
 private struct NotePrint {
   let key: String
+  let text: String
   let content: String
   let place: String
 }
@@ -79,7 +82,9 @@ final class FolderTransfers {
     let captions = session.images.map { session.imageNotes[$0] ?? "" }
     let content = ([session.title, session.comment] + captions + session.tags).joined(separator: "\0") + images
     return NotePrint(
-      key: sessionFingerprint(Data(key.utf8)), content: sessionFingerprint(Data(content.utf8)),
+      key: sessionFingerprint(Data(key.utf8)),
+      text: sessionFingerprint(Data((session.target.original + images).utf8)),
+      content: sessionFingerprint(Data(content.utf8)),
       place: SessionIndex.key(URL(fileURLWithPath: session.target.path))
         .dropFirst(SessionIndex.key(source.destination).count) + "\0" + section)
   }
@@ -281,7 +286,8 @@ final class FolderTransfers {
     for (index, note) in scope.notes.enumerated() where entry(index, scope.notes, prints) == nil {
       plan.entries.append(
         .init(
-          key: prints[index].key, id: UUID(), local: note.session.target.session, content: prints[index].content,
+          key: prints[index].key, id: UUID(), local: note.session.target.session, text: prints[index].text,
+          content: prints[index].content,
           place: prints[index].place))
     }
     let ids = try await createSubfolders(
@@ -297,6 +303,7 @@ final class FolderTransfers {
         plan.entries[i].subfolder = sent
       } else {
         plan.entries[i].key = prints[index].key
+        plan.entries[i].text = prints[index].text
         plan.entries[i].content = prints[index].content
         plan.entries[i].place = prints[index].place
         plan.entries[i].subfolder = note.directory.flatMap { ids[$0.path] }
@@ -349,9 +356,11 @@ final class FolderTransfers {
         throw CloudFailure(L("cloud.transfers.localFolderChangedDuring"))
       }
       let item = plan.entries[i]
-      // The app itself rewrote the file with a new template: the note is the same.
-      let rendered = note.session.textFromIndex && item.content == now[index].content
-      return (note, item, item.key != now[index].key && !rendered)
+      // The same note in a moved directory, or rewritten by the app itself with a new template.
+      let same =
+        item.text == now[index].text && item.place == now[index].place
+        || note.session.textFromIndex && item.content == now[index].content
+      return (note, item, item.key != now[index].key && !same)
     }
     // Entries of notes deleted or left out meanwhile hold nothing up.
     guard matched.allSatisfy({ !waiting($0.1.id) }) else { return false }

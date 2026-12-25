@@ -93,6 +93,10 @@ next to personal ones, personal first.
 - **Unfinished move.** A move that waits (outage, restart) continues with the periodic sync and
   opens no message; the local folder shows it in Settings. Until it finishes, its cloud folder is
   never offered or given another directory; while any move runs, no directory is asked for.
+  Settings edited meanwhile are taken over by the next attempt (`takeOver`): a template the app rendered again is not
+  an edit of the notes, a moved directory keeps their identity. A new name goes only to a cloud folder the move created (`created` in
+  the plan); one that existed before, one renamed on the web and one from an older plan keep theirs and a message says so.
+  Context settings are only narrowed, widening them needs consent. A directory left behind is reported.
 - **Dialogs of the periodic refresh.** They open through `showModal`, outside the refresh task, so uploads
   and downloads go on under them. One is open at a time, none over a capture or another modal dialog (it waits).
   Folders and the connection can change meanwhile: an answer applies only to what the question was about, the rest

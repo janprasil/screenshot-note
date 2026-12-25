@@ -34,6 +34,8 @@ private struct FolderTransfer: Codable {
   var original: Topic? = nil
   // The move created its cloud folder. Missing in a plan of an older version: the folder may have existed.
   var created: Bool? = nil
+  // The move is done; the plan stays only for `start(of:)`. Missing in a plan of an older version.
+  var finished: Bool? = nil
   /// The same local folder, also with settings edited since. A folder that has been in the cloud meanwhile is another one.
   func continues(_ topic: Topic) -> Bool {
     source.id == topic.id && source.formerCloudFolderID == topic.formerCloudFolderID
@@ -247,11 +249,16 @@ final class FolderTransfers {
       NotificationCenter.default.post(name: .cloudFoldersChanged, object: nil)
     }
     let file = location(source, c)
-    var plan: FolderTransfer
+    var saved: FolderTransfer?
     if fm.fileExists(atPath: file.path) {
       let data = try Data(contentsOf: file)
       guard data.count <= 10_000_000 else { throw CloudFailure.invalid }
-      plan = try JSONDecoder().decode(FolderTransfer.self, from: data)
+      saved = try JSONDecoder().decode(FolderTransfer.self, from: data)
+    }
+    var plan: FolderTransfer
+    // A folder that is local again after a finished move starts a new one.
+    if let saved, saved.finished != true {
+      plan = saved
       guard plan.owner == owner, plan.origin == c.endpoint, plan.continues(source),
         plan.target.cloudFolderID == target.cloudFolderID, let id = target.cloudFolderID
       else { throw CloudFailure(L("cloud.transfers.anotherMoveAlreadyProgress")) }
@@ -389,6 +396,8 @@ final class FolderTransfers {
     plan.accepted = nil
     try save(plan, to: file)
     try folders.finishTransfer(source, to: target)
+    plan.finished = true
+    bestEffort("finished move mark") { try save(plan, to: file) }
     let edited = matched.filter(\.2).map(\.0.session.title)
     if !edited.isEmpty { folders.notify(LF("cloud.transfers.editedDuringMove", edited.joined(separator: ", "))) }
     return true
@@ -396,9 +405,9 @@ final class FolderTransfers {
   /// Cloud folder a local folder is still moving to: `resume` continues the move, also after a restart of the app.
   func target(of source: Topic, folders: CloudFolders = .shared) -> Topic? {
     // The plan of a finished move stays on the disk.
-    guard !folders.migratedLocalIDs.contains(source.id), let plan = plan(of: source, folders: folders) else {
-      return nil
-    }
+    guard !folders.migratedLocalIDs.contains(source.id), let plan = plan(of: source, folders: folders),
+      plan.finished != true
+    else { return nil }
     return live(plan.target, folders)
   }
   private func plan(of source: Topic, folders: CloudFolders) -> FolderTransfer? {
@@ -418,11 +427,14 @@ final class FolderTransfers {
     Set(folders.otherTopics.compactMap { target(of: $0, folders: folders)?.cloudFolderID })
   }
   /// Drops pending moves to a cloud folder; local source folders stay local.
-  func dropPlans(target: UUID) {
+  func dropPlans(target: UUID) { dropPlans { $0.target.cloudFolderID == target } }
+  /// Drops plans of folders that were in the cloud and are local again. An older version left a finished plan without a mark.
+  func dropPlans(sources: Set<String>) { dropPlans { sources.contains($0.source.id) } }
+  private func dropPlans(_ matches: (FolderTransfer) -> Bool) {
     for file in ((try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? [])
     where file.pathExtension == "json" {
       guard let data = try? Data(contentsOf: file), data.count <= 10_000_000,
-        let plan = try? JSONDecoder().decode(FolderTransfer.self, from: data), plan.target.cloudFolderID == target
+        let plan = try? JSONDecoder().decode(FolderTransfer.self, from: data), matches(plan)
       else { continue }
       try? fm.removeItem(at: file)
     }
@@ -435,7 +447,7 @@ final class FolderTransfers {
     for file in files where file.pathExtension == "json" {
       guard let data = try? Data(contentsOf: file), data.count <= 10_000_000,
         let plan = try? JSONDecoder().decode(FolderTransfer.self, from: data), plan.owner == owner,
-        plan.origin == c.endpoint,
+        plan.origin == c.endpoint, plan.finished != true,
         let source = local.first(where: plan.continues)
       else { continue }
       do {

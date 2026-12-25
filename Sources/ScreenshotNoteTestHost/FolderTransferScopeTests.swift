@@ -814,6 +814,7 @@ import AppKit
   } catch { assert(error.localizedDescription == "refused") }
   print("PASS: a folder move interrupted by an outage continues without confirming a message")
   try await editedWhileMovingTests(fixture)
+  try await finishedMoveTests(fixture)
 }
 
 /// Issue #265: settings of the local folder edited while its move waits are taken over and the move goes on.
@@ -914,13 +915,7 @@ import AppKit
     let waits = try await f.transfer(created: true)
     assert(!waits)
     if name == "web-name" { f.settings = ["name": "Web", "revision": "2"] }
-    if name == "older-plan" {
-      let files = try fm.contentsOfDirectory(at: f.plans, includingPropertiesForKeys: nil)
-      let file = files.first { $0.pathExtension == "json" }!
-      var plan = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! [String: Any]
-      assert(plan.removeValue(forKey: "created") != nil, "not in the plan")
-      try JSONSerialization.data(withJSONObject: plan).write(to: file)
-    }
+    if name == "older-plan" { try dropPlanKey(f, "created") }
     edit(f) { $0.name = "Renamed" }
     await resume(f)
     assert(f.uploaded() == ["One"] && f.target.name == result, "\(name): \(f.uploaded()) \(f.target.name)")
@@ -977,6 +972,48 @@ import AppKit
   await resume(during)
   assert(during.uploaded() == ["One"] && during.target.detail == "Edited", "\(during.target)")
   print("PASS: a folder edited while its move waits is taken over: nothing goes twice, is lost or left out silently")
+}
+/// A plan as an older version wrote it.
+@MainActor private func dropPlanKey(_ f: TransferFixture, _ key: String) throws {
+  for file in try fm.contentsOfDirectory(at: f.plans, includingPropertiesForKeys: nil)
+  where file.pathExtension == "json" {
+    var plan = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! [String: Any]
+    assert(plan.removeValue(forKey: key) != nil, "not in the plan")
+    try JSONSerialization.data(withJSONObject: plan).write(to: file)
+  }
+}
+/// Signed out, kept as a local folder and signed in again: a reconnection finished earlier must not go on without asking.
+@MainActor private func finishedMoveTests(_ fixture: (String, Bool) async throws -> TransferFixture) async throws {
+  // The mark alone, then a plan of an older version without it; the folder unchanged and with other settings.
+  for (marked, edited) in [(true, false), (true, true), (false, false), (false, true)] {
+    let f = try await fixture("finished-\(marked)-\(edited)", false)
+    let transfers = FolderTransfers(directory: f.plans)
+    let elsewhere = FolderTransfers(directory: f.base.appendingPathComponent("no-plans"))
+    func signOutAndIn(_ note: String, _ plans: FolderTransfers) async throws {
+      f.signedIn = false
+      f.folders.activate(nil)
+      try f.folders.convertToLocal(owner: f.c.ownerID!, origin: f.c.endpoint, transfers: plans)
+      if edited { f.local[0].name = note + " folder" }
+      try f.save(note)
+      f.signedIn = true
+      await f.folders.refresh(f.c)
+    }
+    try f.save("One")
+    let moved = try await f.transfer()
+    assert(moved)
+    try await signOutAndIn("Two", transfers)
+    let back = try await f.folders.repair(f.folders.repairCandidates[0], library: f.library, transfers: transfers)
+    assert(back && f.uploaded() == ["One", "Two"], "\(f.uploaded())")
+    if !marked { try dropPlanKey(f, "finished") }
+    try await signOutAndIn("Three", marked ? elsewhere : transfers)
+    await transfers.resume(library: f.library, folders: f.folders, local: f.local)
+    assert(f.uploaded() == ["One", "Two"], "uploaded without asking (\(marked), \(edited)): \(f.uploaded())")
+    let offered = f.folders.repairCandidates
+    assert(offered.count == 1 && transfers.target(of: offered[0], folders: f.folders) == nil, "not offered")
+    let again = try await f.folders.repair(offered[0], library: f.library, transfers: transfers)
+    assert(again && f.uploaded() == ["One", "Three", "Two"], "\(f.uploaded())")
+  }
+  print("PASS: a finished folder move does not go on after signing out and in again; reconnecting is offered first")
 }
 @MainActor private func previousText(_ f: TransferFixture) -> String {
   let files = ((try? fm.contentsOfDirectory(at: f.notes, includingPropertiesForKeys: nil)) ?? [])

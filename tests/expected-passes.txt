@@ -49,6 +49,7 @@ PASS: folder transfer finishes after notes were deleted, edited, moved or copied
 PASS: the target of an unfinished folder move is not offered or given another directory, also after a restart
 PASS: a folder move interrupted by an outage continues without confirming a message
 PASS: a folder edited while its move waits is taken over: nothing goes twice, is lost or left out silently
+PASS: a finished folder move does not go on after signing out and in again; reconnecting is offered first
 PASS: heading fallback for edited and shifted blocks in shared Markdown, precise update keeps foreign text
 PASS: image transfers use a separate URLSession with a long resource timeout
 PASS: image-dependent editor dimensions and screen limits

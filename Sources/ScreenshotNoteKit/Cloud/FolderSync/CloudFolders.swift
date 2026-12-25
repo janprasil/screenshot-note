@@ -409,8 +409,9 @@ final class CloudFolders {
   }
   /// After signing out, the account's cloud folders become local; directories, files and the index stay.
   /// Hidden team folders stay as a record so they continue after returning to the team.
-  @discardableResult func convertToLocal(owner: UUID, origin: String, only: Set<UUID>? = nil) throws -> [String: String]
-  {
+  @discardableResult func convertToLocal(
+    owner: UUID, origin: String, only: Set<UUID>? = nil, transfers: FolderTransfers = .shared
+  ) throws -> [String: String] {
     guard readable else { throw CloudFailure.invalid }
     // On sign-out team folders stay as a hidden record with the mapping; after signing in they continue without a reconnect.
     let chosen = records.filter { record in
@@ -432,6 +433,8 @@ final class CloudFolders {
     try Topics.validateDestinations(local + remaining.map(\.topic))
     try saveLocal(local)
     try persist(remaining)
+    // Local folders again: their finished moves must not go on after the next sign-in.
+    transfers.dropPlans(sources: Set(mapping.values).union(chosen.flatMap { $0.migratedLocalIDs ?? [] }))
     NotificationCenter.default.post(name: .cloudFoldersChanged, object: nil)
     return mapping
   }

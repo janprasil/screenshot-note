@@ -991,7 +991,7 @@ import AppKit
   try asking.save("One")
   asking.library.didChange = { _ = try? asking.directory("a:b") }
   let answered = try await FolderTransfers(directory: asking.plans).move(
-    asking.local[0], to: asking.target, library: asking.library, folders: asking.folders
+    asking.local[0], to: asking.target, created: true, library: asking.library, folders: asking.folders
   ) { problems in
     assert(problems.map(\.key) == ["name:a:b"], "\(problems.map(\.key))")
     asking.local[0].detail = "Edited"

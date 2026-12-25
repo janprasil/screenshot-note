@@ -30,7 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   /// Since when the session in the window has been open; a fixed date, so the library does not change when nothing changed.
   var remoteOpenSince: (id: String, date: Date)?
   private var folderTimer: Timer?
-  private var nextFolderRefresh = Date.distantPast
+  private(set) var nextFolderRefresh = Date.distantPast
   let recording = RecordingController()
   /// Where `autosave` keeps the open note.
   var draftBackup = recoveryRoot
@@ -205,13 +205,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   private var folderDialogsAllowed: Bool {
     dialogsAllowed && !capturing && !deliveringRecording && recording.state == .idle
   }
-  /// The periodic refresh is asking about folders; the next one only uploads and downloads.
+  /// A refresh is asking about folders; the next one only uploads and downloads.
   private var askingAboutFolders = false
   // Choosing what to sync in the Cloud Library window replaces the folder dialogs after pairing.
   var dialogsAllowed: Bool { NSApp.modalWindow == nil && !onboarding.isVisible && !cloudSettings.choosingSync }
+  /// Uploads and downloads go on under any modal dialog, only questions and notices wait until it closes.
   func refreshCloudFolders() {
-    // Of all modal dialogs only the folder ones keep the refresh going.
-    guard NSApp.modalWindow == nil || askingAboutFolders else { return }
     // Five-second tick; does not wait for folder downloads, snoozing keeps the dialog to once a day.
     if canNotifySyncBlock { SyncBlockNotice.shared.present() }
     CloudFolders.shared.activate(CloudLibrary.shared.connection)

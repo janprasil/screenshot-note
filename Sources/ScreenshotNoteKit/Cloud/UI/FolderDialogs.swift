@@ -43,7 +43,8 @@ enum FolderDialogs {
     let index = popup.indexOfSelectedItem - (personal ? 1 : 0)
     return .some(index < 0 ? nil : teams[index])
   }
-  @MainActor static func destination(_ initial: String) async throws -> Topic? {
+  /// The chosen cloud folder and whether it was created now.
+  @MainActor static func destination(_ initial: String) async throws -> (Topic, Bool)? {
     // The answers belong to the pairing they were given in.
     let pairing = CloudLibrary.shared.connection?.id
     func samePairing() throws {
@@ -78,7 +79,7 @@ enum FolderDialogs {
         if choice == 0 {
           // Deleted on the web while the dialog was open: the name is free now.
           guard let current = CloudFolders.shared.topics.first(where: { $0.id == existing.id }) else { continue }
-          return current
+          return (current, false)
         }
         let taken = title
         guard choice == 1, let renamed = await showModal({ name(taken) }) else { return nil }
@@ -86,7 +87,7 @@ enum FolderDialogs {
         title = renamed
         continue
       }
-      do { return try await CloudFolders.shared.create(title, team: choice) } catch let error as CloudFailure
+      do { return (try await CloudFolders.shared.create(title, team: choice), true) } catch let error as CloudFailure
         where error.code == .folderNameTaken
       { await CloudFolders.shared.refresh(CloudLibrary.shared.connection) }
     }
@@ -145,7 +146,7 @@ enum FolderDialogs {
         }
         guard await leaveOut(try FolderTransfers.shared.problems(source)) else { continue }
         guard CloudLibrary.shared.connection?.id == pairing else { return }
-        guard let target = try await destination(source.name) else { continue }
+        guard let (target, created) = try await destination(source.name) else { continue }
         let different =
           try !target.folder.isEmpty
           && !Topics.sameDestination(Topics.checkedDestination(target.folder), Topics.checkedDestination(source.folder))
@@ -167,6 +168,7 @@ enum FolderDialogs {
         await moveFinished()
         guard CloudLibrary.shared.connection?.id == pairing else { return }
         guard let latest = current(id) else { continue }
+        await applyEdits(source, latest, to: target, created: created)
         let done = try await untilRetry(latest) {
           try await FolderTransfers.shared.move(latest, to: target, ask: leaveOut)
         }
@@ -174,6 +176,22 @@ enum FolderDialogs {
       } catch is CancellationError {
       } catch { await showModal { showError(error.localizedDescription) } }
     }
+  }
+  /// The local folder was edited while the dialogs of its move were open: a cloud folder created with its name gets the
+  /// new one, and the browser context for the cloud is only narrowed; more of it needs consent.
+  @MainActor static func applyEdits(
+    _ source: Topic, _ latest: Topic, to target: Topic, created: Bool, folders: CloudFolders = .shared
+  ) async {
+    if let id = target.cloudFolderID, latest.contextPolicy != source.contextPolicy {
+      let policy = CloudContextPolicies.policy(id)
+      CloudContextPolicies.set(policy.narrowed(to: latest.contextPolicy ?? ContextPolicy()), for: id)
+    }
+    guard created, latest.name != source.name, target.name == source.name,
+      var renamed = folders.topics.first(where: { $0.cloudFolderID == target.cloudFolderID }),
+      renamed.name == source.name
+    else { return }
+    renamed.name = latest.name
+    do { _ = try await folders.update(renamed) } catch { folders.notify(error.localizedDescription) }
   }
   /// Runs a move; false = `FolderTransfers.resume` finishes it. That gets no modal message (nothing is retried under one),
   /// the folder settings show the move. Errors a retry cannot fix are thrown.
@@ -591,9 +609,7 @@ enum FolderDialogs {
     let alert = missingAlert(topic, capture: capture)
     let response = alert.runModal()
     /// The folder as it is now; the directory may have come back or changed while a dialog was open.
-    func current() -> Topic? {
-      Topics.all.first { $0.id == topic.id } ?? folders.allTopics.first { $0.id == topic.id }
-    }
+    func current() -> Topic? { (Topics.all + folders.allTopics).first { $0.id == topic.id } }
     func resolved() -> Bool { current().map { !isMissing($0, folders: folders) || $0.folder != topic.folder } ?? true }
     let choice = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
     // The last button is Later or Cancel.
@@ -624,7 +640,7 @@ enum FolderDialogs {
       return nil
     }
     NotificationCenter.default.post(name: .cloudFoldersChanged, object: nil)
-    return Topics.all.first { $0.id == topic.id } ?? folders.allTopics.first { $0.id == topic.id } ?? topic
+    return current() ?? topic
   }
   /// Content of the "Stop syncing on this Mac" confirmation; buttons in dialog order.
   struct StopSyncPrompt {

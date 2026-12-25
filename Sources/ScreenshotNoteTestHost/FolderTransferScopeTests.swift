@@ -12,6 +12,8 @@ import AppKit
   var creates: [String] = []
   /// Subfolder requests answered before the connection drops; the last one still reaches the server.
   var createLimit: Int?
+  /// Folder settings the app saved.
+  var settings: [String: Any] = [:]
   var signedIn = true
   /// Every run of the app is later than the back-off after a failed upload.
   var clock = Date()
@@ -60,20 +62,7 @@ import AppKit
     if path == "/api/v1/me" { return try cloudFixtureMe(c.ownerID!) }
     let data: Any
     if path == "/api/v1/folders" {
-      data = [
-        "data": [
-          [
-            "id": folderID.uuidString, "name": "Notes", "revision": "1", "combined": combined,
-            "combined_file": "All.md", "subfolders_revision": String(tree.count + 1),
-            "subfolders": tree.map {
-              [
-                "id": $0.id.uuidString, "folder_id": folderID.uuidString,
-                "parent_id": $0.parent.map { $0.uuidString as Any } ?? NSNull(), "name": $0.name, "revision": "1",
-              ]
-            },
-          ]
-        ]
-      ]
+      data = ["data": [folder()]]
     } else if path.contains("?") {
       let items = path.contains("state=trashed") ? [] : AcceptingUploadStub.manifests
       data = [
@@ -102,7 +91,25 @@ import AppKit
     }
     return try JSONSerialization.data(withJSONObject: data)
   }
+  private func folder() -> [String: Any] {
+    let base: [String: Any] = [
+      "id": folderID.uuidString, "name": "Notes", "revision": "1", "combined": combined,
+      "combined_file": "All.md", "subfolders_revision": String(tree.count + 1),
+      "subfolders": tree.map {
+        [
+          "id": $0.id.uuidString, "folder_id": folderID.uuidString,
+          "parent_id": $0.parent.map { $0.uuidString as Any } ?? NSNull(), "name": $0.name, "revision": "1",
+        ]
+      },
+    ]
+    return base.merging(settings) { $1 }
+  }
   private func create(_ path: String, _ sent: [String: Any]) throws -> Data {
+    if path == "/api/v1/folders/" + folderID.uuidString.lowercased() {
+      settings = sent
+      settings["revision"] = "2"
+      return try JSONSerialization.data(withJSONObject: ["data": folder()])
+    }
     if path.hasSuffix("/move") {
       let i = AcceptingUploadStub.manifests.firstIndex { path.contains($0.0.uuidString.lowercased()) }!
       AcceptingUploadStub.manifests[i].1["subfolder_id"] = sent["subfolder_id"]
@@ -934,6 +941,39 @@ import AppKit
   log.allowed = true
   await later.value
   assert(log.shown == 3)
+
+  // A message or a dialog the refresh did not open does not hold it up either.
+  let app = AppDelegate()
+  try await answer("OK") {
+    app.refreshCloudFolders()
+    assert(app.nextFolderRefresh > Date(), "no refresh under a message")
+    try await Task.sleep(nanoseconds: 300_000_000)
+  } _: {
+    notifyLater("Message")
+    let until = Date().addingTimeInterval(15)
+    while NSApp.modalWindow == nil, Date() < until { try? await Task.sleep(nanoseconds: 10_000_000) }
+    while NSApp.modalWindow != nil { try? await Task.sleep(nanoseconds: 10_000_000) }
+  }
+
+  // The local folder edited between the dialogs of its move.
+  for created in [true, false] {
+    let f = try await TransferFixture(root.appendingPathComponent("edited-\(created)"))
+    let source = f.local[0]
+    var agreed = ContextPolicy()
+    agreed.includeNetwork = false
+    CloudContextPolicies.set(agreed, for: f.folderID)
+    var latest = source
+    latest.name = "Renamed"
+    latest.contextPolicy = ContextPolicy()
+    latest.contextPolicy!.includeConsole = false
+    latest.contextPolicy!.redactHeaders = ["x-secret"]
+    await FolderDialogs.applyEdits(source, latest, to: f.target, created: created, folders: f.folders)
+    assert(f.target.name == (created ? "Renamed" : "Notes"), f.target.name)
+    var expected = agreed
+    expected.includeConsole = false
+    expected.redactHeaders = ["x-secret"]
+    assert(CloudContextPolicies.policy(f.folderID) == expected, "\(CloudContextPolicies.policy(f.folderID))")
+  }
 }
 
 /// On the real main thread with a running loop: the dialogs are real windows.

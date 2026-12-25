@@ -58,8 +58,8 @@ func applyCaptureTexts(_ request: CaptureRequest?, image: String, to draft: inou
   }
 }
 
-/// Message without blocking the caller (the alert is modal).
-func notifyLater(_ message: String) { DispatchQueue.main.async { showError(message) } }
+/// Message without blocking the caller or the uploads (the alert is modal).
+func notifyLater(_ message: String) { Task { @MainActor in await showModal { showError(message) } } }
 
 /// Unsaved sessions from "save now"; outside temporary files so the system does not delete them.
 let unsavedQuickRoot = draftRoot.deletingLastPathComponent().appendingPathComponent("Unsaved", isDirectory: true)

@@ -12,6 +12,8 @@ import AppKit
   var creates: [String] = []
   /// Subfolder requests answered before the connection drops; the last one still reaches the server.
   var createLimit: Int?
+  /// Folder settings the app saved.
+  var settings: [String: Any] = [:]
   var signedIn = true
   /// Every run of the app is later than the back-off after a failed upload.
   var clock = Date()
@@ -60,20 +62,7 @@ import AppKit
     if path == "/api/v1/me" { return try cloudFixtureMe(c.ownerID!) }
     let data: Any
     if path == "/api/v1/folders" {
-      data = [
-        "data": [
-          [
-            "id": folderID.uuidString, "name": "Notes", "revision": "1", "combined": combined,
-            "combined_file": "All.md", "subfolders_revision": String(tree.count + 1),
-            "subfolders": tree.map {
-              [
-                "id": $0.id.uuidString, "folder_id": folderID.uuidString,
-                "parent_id": $0.parent.map { $0.uuidString as Any } ?? NSNull(), "name": $0.name, "revision": "1",
-              ]
-            },
-          ]
-        ]
-      ]
+      data = ["data": [folder()]]
     } else if path.contains("?") {
       let items = path.contains("state=trashed") ? [] : AcceptingUploadStub.manifests
       data = [
@@ -102,7 +91,25 @@ import AppKit
     }
     return try JSONSerialization.data(withJSONObject: data)
   }
+  private func folder() -> [String: Any] {
+    let base: [String: Any] = [
+      "id": folderID.uuidString, "name": "Notes", "revision": "1", "combined": combined,
+      "combined_file": "All.md", "subfolders_revision": String(tree.count + 1),
+      "subfolders": tree.map {
+        [
+          "id": $0.id.uuidString, "folder_id": folderID.uuidString,
+          "parent_id": $0.parent.map { $0.uuidString as Any } ?? NSNull(), "name": $0.name, "revision": "1",
+        ]
+      },
+    ]
+    return base.merging(settings) { $1 }
+  }
   private func create(_ path: String, _ sent: [String: Any]) throws -> Data {
+    if path == "/api/v1/folders/" + folderID.uuidString.lowercased() {
+      settings = sent
+      settings["revision"] = "2"
+      return try JSONSerialization.data(withJSONObject: ["data": folder()])
+    }
     if path.hasSuffix("/move") {
       let i = AcceptingUploadStub.manifests.firstIndex { path.contains($0.0.uuidString.lowercased()) }!
       AcceptingUploadStub.manifests[i].1["subfolder_id"] = sent["subfolder_id"]
@@ -804,4 +811,181 @@ import AppKit
     assertionFailure("refusal not reported")
   } catch { assert(error.localizedDescription == "refused") }
   print("PASS: a folder move interrupted by an outage continues without confirming a message")
+}
+
+/// Clicks a button of the dialog opened by `ask`, after `work` ran under it.
+@MainActor private func answer(
+  _ title: String, after work: @escaping @MainActor () async throws -> Void, _ ask: @MainActor () async -> Void
+) async throws {
+  func buttons(_ view: NSView) -> [NSButton] {
+    ((view as? NSButton).map { [$0] } ?? []) + view.subviews.flatMap(buttons)
+  }
+  var stuck = false
+  // Ends a dialog that holds up the click below, and one that should not have opened at all.
+  let timeout = Timer(timeInterval: 10, repeats: true) { _ in
+    stuck = true
+    NSApp.abortModal()
+  }
+  RunLoop.main.add(timeout, forMode: .modalPanel)
+  defer { timeout.invalidate() }
+  let click = Task { @MainActor in
+    while NSApp.modalWindow == nil { try await Task.sleep(nanoseconds: 10_000_000) }
+    let window = NSApp.modalWindow!
+    try await work()
+    assert(NSApp.modalWindow === window, "another dialog opened over the first one")
+    buttons(window.contentView!).first { $0.title == title }!.performClick(nil)
+  }
+  await ask()
+  assert(!stuck, "work stands still under the dialog, or a dialog opened that should not")
+  try await click.value
+}
+
+@MainActor private final class DialogLog {
+  var allowed = false
+  var open = 0
+  var most = 0
+  var shown = 0
+  /// Stands for a modal dialog: a nested loop in the modal mode.
+  func show() {
+    open += 1
+    shown += 1
+    most = max(most, open)
+    let until = Date().addingTimeInterval(0.3)
+    while Date() < until { RunLoop.main.run(mode: .modalPanel, before: until) }
+    open -= 1
+  }
+}
+
+/// Issue #264: uploads go on under a folder dialog and every answer is checked against the folders as they are then.
+@MainActor private func folderDialogUploads() async throws {
+  let root = fm.temporaryDirectory.appendingPathComponent("sn-folder-dialogs-" + UUID().uuidString)
+  try fm.createDirectory(at: root, withIntermediateDirectories: true)
+  let previousIndex = SessionIndex.shared
+  SessionIndex.shared = SessionIndex(file: root.appendingPathComponent("index.json"))
+  let config = URLSessionConfiguration.ephemeral
+  config.protocolClasses = [AcceptingUploadStub.self]
+  let saved = (CloudTransport.shared.session, CloudTransport.shared.transferSession)
+  CloudTransport.shared.session = URLSession(configuration: config)
+  CloudTransport.shared.transferSession = CloudTransport.shared.session
+  let parent = FolderDialogs.cloudRoot
+  FolderDialogs.cloudRoot = nil
+  defer {
+    FolderDialogs.cloudRoot = parent
+    (CloudTransport.shared.session, CloudTransport.shared.transferSession) = saved
+    SessionIndex.shared = previousIndex
+    try? fm.removeItem(at: root)
+  }
+
+  // Under the question where to keep a cloud folder, a move uploads a note and gives the folder its directory.
+  let f = try await TransferFixture(root.appendingPathComponent("dialog"))
+  try f.save("One")
+  let plans = FolderTransfers(directory: f.plans)
+  try await answer(L("common.eachSeparatelyEllipsis")) {
+    let done = try await f.transfer()
+    assert(done && f.uploaded() == ["One"], "\(f.uploaded())")
+  } _: {
+    await FolderDialogs.mapUnmapped(folders: f.folders, transfers: plans)
+  }
+  assert(f.target.folder == f.notes.path, "directory: " + f.target.folder)
+
+  // A deletion that joins the batch while the question is open is never confirmed with it.
+  let index = SessionIndex.shared
+  let one = f.record("One")
+  for held in [true, false] {
+    func ask() async {
+      if held {
+        await FolderDialogs.resolveHeld(folders: f.folders)
+      } else {
+        await FolderDialogs.confirmDeletes(folders: f.folders)
+      }
+    }
+    func waiting(_ record: SessionRecord) -> SessionRecord {
+      var record = record
+      record.held = held ? true : nil
+      record.askDelete = held ? nil : true
+      return record
+    }
+    func states() -> [Bool] { index.all.filter(\.isCloud).map { $0.confirmed == true } }
+    // The refresh after an answer uses the shared (signed-out) library.
+    f.folders.activate(f.c)
+    index.put(waiting(one))
+    var two = waiting(one)
+    two.id = UUID().uuidString.lowercased()
+    try await answer(L("cloud.folderDialogs.moveTrash")) {
+      index.put(two)
+    } _: {
+      await ask()
+    }
+    assert(states() == [false, false], "confirmed without asking: \(states())")
+    try await answer(L("cloud.folderDialogs.moveTrash")) {
+    } _: {
+      await ask()
+    }
+    assert(states() == [true, true], "not confirmed: \(states())")
+    index.remove(two)
+    index.put(one)
+  }
+
+  // One dialog at a time, and none while the caller does not allow it (a capture is running).
+  let log = DialogLog()
+  async let first: Void = showModal { log.show() }
+  while log.open == 0 { try await Task.sleep(nanoseconds: 10_000_000) }
+  async let second: Void = showModal { log.show() }
+  _ = await (first, second)
+  assert(log.shown == 2 && log.most == 1, "\(log.most) dialogs at once")
+  let later = Task { @MainActor in
+    await FolderDialogs.$allowed.withValue({ log.allowed }) { await showModal { log.show() } }
+  }
+  try await Task.sleep(nanoseconds: 700_000_000)
+  assert(log.shown == 2, "a dialog opened when not allowed")
+  log.allowed = true
+  await later.value
+  assert(log.shown == 3)
+
+  // A message or a dialog the refresh did not open does not hold it up either.
+  let app = AppDelegate()
+  try await answer("OK") {
+    app.refreshCloudFolders()
+    assert(app.nextFolderRefresh > Date(), "no refresh under a message")
+    try await Task.sleep(nanoseconds: 300_000_000)
+  } _: {
+    notifyLater("Message")
+    let until = Date().addingTimeInterval(15)
+    while NSApp.modalWindow == nil, Date() < until { try? await Task.sleep(nanoseconds: 10_000_000) }
+    while NSApp.modalWindow != nil { try? await Task.sleep(nanoseconds: 10_000_000) }
+  }
+
+  // The local folder edited between the dialogs of its move.
+  for created in [true, false] {
+    let f = try await TransferFixture(root.appendingPathComponent("edited-\(created)"))
+    let source = f.local[0]
+    var agreed = ContextPolicy()
+    agreed.includeNetwork = false
+    CloudContextPolicies.set(agreed, for: f.folderID)
+    var latest = source
+    latest.name = "Renamed"
+    latest.contextPolicy = ContextPolicy()
+    latest.contextPolicy!.includeConsole = false
+    latest.contextPolicy!.redactHeaders = ["x-secret"]
+    await FolderDialogs.applyEdits(source, latest, to: f.target, created: created, folders: f.folders)
+    assert(f.target.name == (created ? "Renamed" : "Notes"), f.target.name)
+    var expected = agreed
+    expected.includeConsole = false
+    expected.redactHeaders = ["x-secret"]
+    assert(CloudContextPolicies.policy(f.folderID) == expected, "\(CloudContextPolicies.policy(f.folderID))")
+  }
+}
+
+/// On the real main thread with a running loop: the dialogs are real windows.
+@MainActor func folderDialogUploadTests() {
+  var done = false
+  Task { @MainActor in
+    do { try await folderDialogUploads() } catch { fatalError("\(error)") }
+    done = true
+  }
+  let until = Date().addingTimeInterval(90)
+  while !done && Date() < until { RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.05)) }
+  assert(done, "folder dialogs did not finish")
+  print(
+    "PASS: uploads go on under a folder dialog, one opens at a time and an answer applies only to what it was about")
 }

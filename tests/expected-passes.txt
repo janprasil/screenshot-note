@@ -30,6 +30,7 @@ PASS: default templates stored locally when signed out and copied into new local
 PASS: directory picker, plain alert setup and confetti that Reduce Motion skips
 PASS: the dialog about items that cannot move cancels with Return and Esc in both languages
 PASS: folder settings show an unfinished move to the cloud in the list and in the detail
+PASS: uploads go on under a folder dialog, one opens at a time and an answer applies only to what it was about
 PASS: status menu icons are 18 pt templates
 PASS: drawing/crop mouse interaction, tool cursors, transparent inline text alignment, formatting actions (modal UI tests run only with --interactive-ui-tests)
 PASS: extension manifests carry the downloaded revision, session_changed re-fetches and 3-way merges text, same-field conflicts park instead of overwriting web edits

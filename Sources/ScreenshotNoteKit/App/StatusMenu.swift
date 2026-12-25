@@ -108,7 +108,7 @@ extension AppDelegate {
   @objc func stopRecording() { recording.stop() }
   @objc func openCloudSettings() { cloudSettings.show() }
   @objc func openSyncBlock() { SyncBlockNotice.shared.present(force: true) }
-  @objc func openParked() { Task { @MainActor in FolderDialogs.resolveParked() } }
+  @objc func openParked() { Task { @MainActor in await showModal { FolderDialogs.resolveParked() } } }
   @objc func openMissing() { Task { @MainActor in await FolderDialogs.resolveMissing(manual: true) } }
   @objc func preferences() { settings.show() }
   @objc func aboutApp() { AboutController.shared.show() }

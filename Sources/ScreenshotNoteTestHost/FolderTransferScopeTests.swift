@@ -901,6 +901,8 @@ import AppKit
 
   // The directory was moved, one note has no session ID: nothing goes twice.
   let moved = try await fixture("moved-directory", false)
+  // Without the index a note is recognized by the folder's template.
+  moved.local[0].markdownTemplate = defaultMarkdownTemplate
   for title in ["One", "Plain"] { try moved.save(title) }
   let plain = moved.record("Plain")
   let content = try Data(contentsOf: URL(fileURLWithPath: plain.file))

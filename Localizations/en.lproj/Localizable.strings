@@ -280,7 +280,6 @@
 "cloud.folderDialogs.moveRest" = "Move the Rest";
 "cloud.folderDialogs.moveThemWebTrash" = "Move them to the web Trash? They can be restored for 30 days.";
 "cloud.folderDialogs.moveTrash" = "Move to Trash";
-"cloud.folderDialogs.moveWaitingAllNotes" = "The move is waiting for all notes to be confirmed as uploaded. The local folder stays available and the move will be retried.";
 "cloud.folderDialogs.newSessionScreenshots" = "New session with screenshots.";
 "cloud.folderDialogs.notFindFreeDirectory" = "Could not find a free directory for “%@”.";
 "cloud.folderDialogs.openPlans" = "Open plans";
@@ -639,6 +638,7 @@
 "folders.settings.localFolder" = "Local folder";
 "folders.settings.makeDefaultFolder" = "Make default folder";
 "folders.settings.markdownTemplateEllipsis" = "Markdown template…";
+"folders.settings.moveContinues" = "The move to the cloud isn’t finished yet. It continues on its own.";
 "folders.settings.nestedFolderChangeDirectory" = "Nested folder · change directory";
 "folders.settings.newFolder" = "New folder";
 "folders.settings.newFolderIsntSaved" = "The new folder isn't saved yet.";

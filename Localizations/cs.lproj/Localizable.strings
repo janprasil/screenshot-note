@@ -280,7 +280,6 @@
 "cloud.folderDialogs.moveRest" = "Přesunout zbytek";
 "cloud.folderDialogs.moveThemWebTrash" = "Přesunout je do Koše na webu? Lze je obnovit 30 dní.";
 "cloud.folderDialogs.moveTrash" = "Přesunout do Koše";
-"cloud.folderDialogs.moveWaitingAllNotes" = "Přesun čeká na potvrzené nahrání všech poznámek. Místní složka zůstává dostupná a přesun se zkusí znovu.";
 "cloud.folderDialogs.newSessionScreenshots" = "Nová relace se snímky.";
 "cloud.folderDialogs.notFindFreeDirectory" = "Pro „%@“ se nepodařilo najít volný adresář.";
 "cloud.folderDialogs.openPlans" = "Otevřít tarify";
@@ -639,6 +638,7 @@
 "folders.settings.localFolder" = "Lokální složka";
 "folders.settings.makeDefaultFolder" = "Nastavit jako výchozí složku";
 "folders.settings.markdownTemplateEllipsis" = "Šablona Markdownu…";
+"folders.settings.moveContinues" = "Přesun do cloudu ještě není hotový. Pokračuje sám.";
 "folders.settings.nestedFolderChangeDirectory" = "Vnořená složka · změň adresář";
 "folders.settings.newFolder" = "Nová složka";
 "folders.settings.newFolderIsntSaved" = "Nová složka ještě není uložená.";

@@ -321,6 +321,21 @@ final class FolderTransfers {
     if !edited.isEmpty { folders.notify(LF("cloud.transfers.editedDuringMove", edited.joined(separator: ", "))) }
     return true
   }
+  /// Cloud folder a local folder is still moving to: `resume` continues the move, also after a restart of the app.
+  func target(of source: Topic, folders: CloudFolders = .shared) -> Topic? {
+    // The plan of a finished move stays on the disk.
+    guard source.cloudFolderID == nil, !folders.migratedLocalIDs.contains(source.id),
+      let c = folders.currentConnection(), let owner = c.ownerID,
+      let data = try? Data(contentsOf: location(source, c)), data.count <= 10_000_000,
+      let plan = try? JSONDecoder().decode(FolderTransfer.self, from: data), plan.source == source,
+      plan.owner == owner, plan.origin == c.endpoint
+    else { return nil }
+    return live(plan.target, folders)
+  }
+  /// Targets of all unfinished moves. They get the directory of their local folder at the end and must not get another one.
+  func targets(_ folders: CloudFolders = .shared) -> Set<UUID> {
+    Set(folders.otherTopics.compactMap { target(of: $0, folders: folders)?.cloudFolderID })
+  }
   /// Drops pending moves to a cloud folder; local source folders stay local.
   func dropPlans(target: UUID) {
     for file in ((try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? [])

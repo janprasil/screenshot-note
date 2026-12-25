@@ -4,7 +4,6 @@ import AppKit
 
 /// A local folder, its cloud target and a server that keeps subfolders and uploaded sessions.
 @MainActor private final class TransferFixture {
-  struct Offline: Error {}
   let base: URL
   let c = cloudFixtureConnection()
   let folderID = UUID()
@@ -112,7 +111,7 @@ import AppKit
       ])
     }
     guard path.hasSuffix("/subfolders") else { throw CloudFailure("unexpected " + path, status: 400) }
-    if let createLimit, creates.count > createLimit { throw Offline() }
+    if let createLimit, creates.count > createLimit { throw URLError(.notConnectedToInternet) }
     let id = UUID(uuidString: sent["id"] as! String)!
     let parent = (sent["parent_id"] as? String).flatMap(UUID.init(uuidString:))
     let name = sent["name"] as! String
@@ -129,7 +128,7 @@ import AppKit
       tree.append((id, parent, name))
     }
     // The subfolder exists, only the answer got lost.
-    if creates.count - 1 == createLimit { throw Offline() }
+    if creates.count - 1 == createLimit { throw URLError(.notConnectedToInternet) }
     return try JSONSerialization.data(withJSONObject: [
       "data": [
         "id": id.uuidString, "folder_id": folderID.uuidString,
@@ -722,4 +721,87 @@ import AppKit
   print(
     "PASS: folder transfer finishes after notes were deleted, edited, moved or copied and directories renamed between attempts, without a silent omission"
   )
+
+  // Issue #261: the cloud folder of an unfinished move is never offered or given another directory.
+  let moving = try await fixture("moving")
+  try moving.save("One")
+  let parent = moving.base.appendingPathComponent("parent")
+  try fm.createDirectory(at: parent, withIntermediateDirectories: true)
+  let savedRoot = FolderDialogs.cloudRoot
+  FolderDialogs.cloudRoot = parent
+  defer { FolderDialogs.cloudRoot = savedRoot }
+  var plans = FolderTransfers(directory: moving.plans)
+  func offered() -> [UUID] {
+    FolderDialogs.unmappedFolders(moving.folders, transfers: plans).compactMap(\.cloudFolderID)
+  }
+  assert(offered() == [moving.folderID] && plans.target(of: moving.local[0], folders: moving.folders) == nil)
+  // The cloud folder exists, its plan is not written yet.
+  assert(FolderDialogs.begin([moving.local[0].id]))
+  assert(offered().isEmpty, "offered before the move started")
+  FolderDialogs.end([moving.local[0].id])
+  AcceptingUploadStub.limit = 0
+  let waits = try await moving.transfer()
+  assert(!waits)
+  for run in ["after an outage", "after a restart"] {
+    assert(offered().isEmpty, "offered " + run)
+    assert(
+      plans.target(of: moving.local[0], folders: moving.folders)?.cloudFolderID == moving.folderID, "not shown " + run)
+    await FolderDialogs.mapUnmapped(folders: moving.folders, transfers: plans)
+    assert(moving.target.folder.isEmpty, "assigned silently " + run)
+    for assign in [
+      { try moving.folders.setFolder(moving.target, path: parent.path + "/Own", transfers: plans) },
+      { try FolderDialogs.assign([moving.target], root: parent, folders: moving.folders, transfers: plans) },
+    ] {
+      do {
+        try assign()
+        assertionFailure("assigned " + run)
+      } catch { assert(error.localizedDescription == L("cloud.transfers.folderMoveRunning"), "\(error)") }
+    }
+    await moving.start()
+    plans = FolderTransfers(directory: moving.plans)
+  }
+  // Without its local folder nothing continues the move, so the cloud folder is offered like any other.
+  let kept = moving.local
+  moving.local = []
+  assert(offered() == [moving.folderID])
+  moving.local = kept
+  AcceptingUploadStub.limit = nil
+  await plans.resume(library: moving.library, folders: moving.folders, local: moving.local)
+  assert(moving.uploaded() == ["One"], "\(moving.uploaded()) \(moving.folders.lastError ?? "")")
+  assert(moving.target.folder == moving.notes.path, "directory: " + moving.target.folder)
+  assert(plans.target(of: moving.local[0], folders: moving.folders) == nil, "a finished move still shown")
+  print("PASS: the target of an unfinished folder move is not offered or given another directory, also after a restart")
+
+  // An outage in the middle of a move opens no message (a modal one would crash here) and the next pass finishes it.
+  let outage = try await fixture("outage")
+  try outage.save("One")
+  _ = try await outage.transfer()
+  let stopped = try outage.folders.stopSync(outage.target)!
+  let back = FolderTransfers(directory: outage.base.appendingPathComponent("transfers-back"))
+  try outage.save("Two", in: "Bugs")
+  outage.createLimit = -1
+  let accepted = await FolderDialogs.resumeSync(
+    stopped, folders: outage.folders, library: outage.library, transfers: back, confirm: { true })
+  assert(accepted && !outage.folders.isStopped(stopped) && FolderDialogs.working.isEmpty)
+  assert(outage.folders.lastError != nil && back.target(of: stopped, folders: outage.folders) != nil)
+  outage.createLimit = nil
+  AcceptingUploadStub.limit = 0
+  let again = try await FolderDialogs.untilRetry(stopped, folders: outage.folders, transfers: back) {
+    try await outage.folders.repair(stopped, library: outage.library, transfers: back)
+  }
+  assert(!again && back.target(of: stopped, folders: outage.folders) != nil)
+  AcceptingUploadStub.limit = nil
+  await outage.start()
+  await back.resume(library: outage.library, folders: outage.folders, local: outage.local)
+  assert(outage.uploaded() == ["Bugs/Two", "One"], "\(outage.uploaded()) \(outage.folders.lastError ?? "")")
+  assert(outage.target.folder == outage.notes.path, "directory: " + outage.target.folder)
+  assert(back.target(of: stopped, folders: outage.folders) == nil, "a finished reconnection still shown")
+  // An error that a retry cannot fix is still reported.
+  do {
+    _ = try await FolderDialogs.untilRetry(stopped, folders: outage.folders, transfers: back) {
+      throw CloudFailure("refused", status: 403)
+    }
+    assertionFailure("refusal not reported")
+  } catch { assert(error.localizedDescription == "refused") }
+  print("PASS: a folder move interrupted by an outage continues without confirming a message")
 }

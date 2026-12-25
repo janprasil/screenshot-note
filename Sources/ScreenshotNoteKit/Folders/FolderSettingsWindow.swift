@@ -219,7 +219,7 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
     view.addSubview(contextCaption)
     contextCaption.lineBreakMode = .byTruncatingTail
     contextButton = styledButton(
-      L("folders.settings.contextSettingsEllipsis"), symbol: "slider.horizontal.3",
+      L("common.contextSettingsEllipsis"), symbol: "slider.horizontal.3",
       frame: NSRect(x: 476, y: 98, width: 192, height: 34),
       target: self, action: #selector(editContext))
     view.addSubview(contextButton)
@@ -260,6 +260,8 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
       self, selector: #selector(foldersChanged), name: .cloudFoldersChanged, object: nil)
     NotificationCenter.default.addObserver(
       self, selector: #selector(syncWorkChanged), name: .folderSyncWorkChanged, object: nil)
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(globalContextChanged), name: .globalContextChanged, object: nil)
     // The top of the form goes up by lift; the context and default title at the bottom then have room above the line.
     for child in view.subviews + sidebar.subviews
     where child !== sidebar && child.frame.minY >= 150 && child.autoresizingMask.isEmpty {
@@ -399,7 +401,7 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
       imageTemplate ?? "", policy, cloud ? "" : (defaultTitleValue ?? ""), pendingDefault ? "1" : "",
     ]
   }
-  private func markLoaded() { loadedForm = formState() }
+  func markLoaded() { loadedForm = formState() }
   var hasUnsavedChanges: Bool {
     guard !isExportingDesign, let loadedForm else { return false }
     return formState() != loadedForm

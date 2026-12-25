@@ -502,6 +502,7 @@
 "common.about" = "About";
 "common.aboutScreenshotNoteEllipsis" = "About Screenshot Note…";
 "common.aiSessionTitlesArent" = "AI session titles aren’t available yet.";
+"common.apply" = "Apply";
 "common.applyTemplate" = "Apply template";
 "common.bold" = "Bold";
 "common.browserConnection" = "Browser connection";
@@ -525,6 +526,26 @@
 "common.connectionNotVerifiedTry" = "The connection could not be verified. Try again later.";
 "common.console" = "console";
 "common.context" = "Context";
+"common.context.app" = "app and system";
+"common.context.appAndSystem" = "App and system info";
+"common.context.consolePageErrors" = "Console and page errors";
+"common.context.cookiesTokensAlwaysHidden" = "cookies and tokens always hidden";
+"common.context.elementsText" = "elements with text";
+"common.context.elementsWithoutText" = "elements without text";
+"common.context.imageText" = "text from the image";
+"common.context.includingElementText" = "Including element text";
+"common.context.network" = "network";
+"common.context.networkBodies" = "network with bodies";
+"common.context.networkRequestsResponses" = "Network (requests and responses)";
+"common.context.onlyWhenBodyRecording" = "Only when body recording is on in the extension. Sensitive keys are hidden.";
+"common.context.pageAddressOnly" = "Page address only";
+"common.context.pageElementMap" = "Page element map";
+"common.context.recordingSteps" = "Steps of a recording (clicks and app switches)";
+"common.context.recordingStepsHelp" = "What was clicked in a video and in which app. Names of the clicked elements follow the element text setting. Text typed into fields is never read.";
+"common.context.requestResponseBodies" = "Request and response bodies";
+"common.context.steps" = "recording steps";
+"common.context.textFromImage" = "Text from the image (recognized on this Mac)";
+"common.contextSettingsEllipsis" = "Context settings…";
 "common.continue" = "Continue";
 "common.createNewNote" = "Create a new note.";
 "common.defaultFolder" = "Default folder";
@@ -609,7 +630,6 @@
 "folders.settings.aiTitlesNeedActive" = "AI titles need an active cloud plan or trial.";
 "folders.settings.aiTitlesWorkOnly" = "AI titles work only for cloud folders. Sync the folder with the cloud first.";
 "folders.settings.allSessionsOneMarkdown" = "All sessions in one Markdown file";
-"folders.settings.apply" = "Apply";
 "folders.settings.askBeforeDeletingCloud" = "Ask before deleting in the cloud";
 "folders.settings.attachBrowserContext" = "Attach context";
 "folders.settings.chooseEllipsis" = "Choose…";
@@ -618,7 +638,6 @@
 "folders.settings.cloud" = "Cloud";
 "folders.settings.cloudFolder" = "Cloud folder";
 "folders.settings.configurationSaved" = "Configuration saved.";
-"folders.settings.contextSettingsEllipsis" = "Context settings…";
 "folders.settings.defaultFolderNewSessions" = "Default folder for new sessions";
 "folders.settings.defaultTitleEllipsis" = "Default title…";
 "folders.settings.defaultTitleTemplates" = "Default title and templates";
@@ -669,40 +688,15 @@
 "folders.settings.uploadsSessionsCloudTurns" = "Uploads the sessions to the cloud and turns this into a cloud folder.";
 
 /* folders.settings.context: FolderSettingsWindow+Context.swift */
-"folders.settings.context.additionalHeadersHide" = "Additional headers to hide";
-"folders.settings.context.additionalSensitiveQueryParameters" = "Additional sensitive query parameters";
 "folders.settings.context.aiTitlesSetTeam" = "AI titles are set by the team owner or an admin.";
-"folders.settings.context.always" = "Always on";
-"folders.settings.context.app" = "app and system";
-"folders.settings.context.appAndSystem" = "App and system info";
 "folders.settings.context.browserScreenshotsSavedWithout" = "Screenshots are saved without context.";
-"folders.settings.context.consolePageErrors" = "Console and page errors";
+"folders.settings.context.collectedFirst" = "Choose what of the collected context gets into the notes in this folder. The rest stays on this Mac. What is collected at all is set in Settings → Context; only the parts turned on there are listed here.";
 "folders.settings.context.consoleRequestsElementMapChrome" = "App and system info, the text from the image and the steps of a recording, for a Chrome page also the console, requests and element map, saved next to the screenshot.";
 "folders.settings.context.consoleRequestsElementMapUploaded" = "App and system info, the text from the image, the steps of a recording, and the console, requests and element map of a Chrome page are uploaded to the cloud as screenshot attachments. This setting applies to this Mac only.";
-"folders.settings.context.cookiesTokensAlwaysHidden" = "cookies and tokens always hidden";
-"folders.settings.context.defaultSensitiveHeadersParameters" = "Default sensitive headers and parameters are always hidden. Separate entries with commas.";
 "folders.settings.context.defaultTitle" = "Default title: %@";
-"folders.settings.context.elementsText" = "elements with text";
-"folders.settings.context.elementsWithoutText" = "elements without text";
-"folders.settings.context.extensionAlwaysHides" = "The extension always hides this.";
-"folders.settings.context.hideAuthorizationHeadersTokens" = "Hide authorization headers and tokens";
-"folders.settings.context.hideCookieValues" = "Hide cookie values";
-"folders.settings.context.imageText" = "text from the image";
-"folders.settings.context.includingElementText" = "Including element text";
-"folders.settings.context.network" = "network";
-"folders.settings.context.networkBodies" = "network with bodies";
-"folders.settings.context.networkRequestsResponses" = "Network (requests and responses)";
-"folders.settings.context.onlyWhenBodyRecording" = "Only when body recording is on in the extension. Sensitive keys are hidden.";
-"folders.settings.context.pageAddressOnly" = "Page address only";
-"folders.settings.context.pageElementMap" = "Page element map";
-"folders.settings.context.recordingSteps" = "Steps of a recording (clicks and app switches)";
-"folders.settings.context.recordingStepsHelp" = "What was clicked in a video and in which app. Names of the clicked elements follow the element text setting. Text typed into fields is never read.";
-"folders.settings.context.recordingsCollected" = "This setting decides what of a recording gets into a saved note. App and system info and the steps are first collected while recording and stay on this Mac until you save the note to a folder that has them turned on.";
-"folders.settings.context.requestResponseBodies" = "Request and response bodies";
-"folders.settings.context.steps" = "recording steps";
+"folders.settings.context.offInSettings" = "All parts of the context are off in Settings → Context.";
 "folders.settings.context.suggestsTitleAiNew" = "Suggests a title with AI for new sessions without one. A title you type always wins.";
 "folders.settings.context.teamOwnerAdminChanges" = "The team owner or an admin changes the default title of a team folder.";
-"folders.settings.context.textFromImage" = "Text from the image (recognized on this Mac)";
 "folders.settings.context.uploadedCloud" = "Uploaded to the cloud: %@";
 "folders.settings.context.usedWhenSessionNo" = "Used when a session has no title. Leave it empty to use the global default title.";
 
@@ -1056,6 +1050,22 @@
 "settings.quickAccessScreenCapture" = "Quick access to screen capture.";
 "settings.settings" = "Settings";
 "settings.updates" = "Updates";
+
+/* settings.context: SettingsController+Context.swift */
+"settings.context.additionalHeadersHide" = "Additional headers to hide";
+"settings.context.additionalSensitiveQueryParameters" = "Additional sensitive query parameters";
+"settings.context.always" = "Always on";
+"settings.context.applyEverywhere" = "Apply to all folders with context on";
+"settings.context.applyEverywhereNoUploads" = "All folders with context on take over this setting. No cloud folder starts uploading anything new. Folders with context off do not change.";
+"settings.context.applyEverywhereTitle" = "Apply to all folders with context on?";
+"settings.context.applyEverywhereUploads" = "All folders with context on take over this setting; folders with context off do not change. These cloud folders will start uploading more than now, in total:";
+"settings.context.defaultSensitiveHeadersParameters" = "Default sensitive headers and parameters are always hidden. Separate entries with commas; the lists apply to all folders.";
+"settings.context.extensionAlwaysHides" = "The extension always hides this.";
+"settings.context.hideAuthorizationHeadersTokens" = "Hide authorization headers and tokens";
+"settings.context.hideCookieValues" = "Hide cookie values";
+"settings.context.tooManyNames" = "There are more than 200 headers or parameters to hide, which the Chrome extension cannot handle. Until you shorten the list in Settings → Context, the app does not collect the page context.";
+"settings.context.whatIsCollected" = "The app does not collect what you turn off here, neither for a screenshot nor for a recording. Each folder decides what is saved and sent. A part you turn on is also turned on in local folders with context. Cloud folders do not change.";
+"settings.context.whatNotesCanHave" = "What the app collects for screenshots and recordings.";
 
 /* settings.shortcuts: ShortcutSettings.swift */
 "settings.shortcuts.clickShortcutPressNew" = "Click a shortcut, then press a new combination.";

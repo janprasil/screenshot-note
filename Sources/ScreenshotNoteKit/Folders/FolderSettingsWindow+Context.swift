@@ -26,13 +26,17 @@ extension TopicSettings {
     let aiY = y - 74
     contextToggle.state = contextPolicy.enabled ? .on : .off
     contextToggle.isEnabled = editingManaged || cloud
-    contextButton.isEnabled = contextPolicy.enabled && (editingManaged || cloud)
+    // Only what is on in the global setting too.
+    let effective = contextPolicy.limited(by: GlobalContext.policy)
+    contextButton.isEnabled = effective.enabled && (editingManaged || cloud)
     contextCaption.stringValue =
-      contextPolicy.enabled
+      effective.enabled
       ? (cloud
-        ? LF("folders.settings.context.uploadedCloud", contextPolicySummary(contextPolicy))
-        : contextPolicySummary(contextPolicy))
-      : L("folders.settings.context.browserScreenshotsSavedWithout")
+        ? LF("folders.settings.context.uploadedCloud", contextPolicySummary(effective))
+        : contextPolicySummary(effective))
+      : L(
+        contextPolicy.enabled
+          ? "folders.settings.context.offInSettings" : "folders.settings.context.browserScreenshotsSavedWithout")
     // An older server does not know the setting (nil); the toggle is then hidden.
     let current = list.first { $0.id == editingID }
     // A local folder shows the toggle dimmed with a help icon; a cloud folder hides it only for an old server.
@@ -83,7 +87,7 @@ extension TopicSettings {
         cloud
           ? "folders.settings.context.consoleRequestsElementMapUploaded"
           : "folders.settings.context.consoleRequestsElementMapChrome") + "\n"
-      + L("folders.settings.context.recordingsCollected")
+      + L("folders.settings.context.collectedFirst")
   }
   @objc func toggleContext() {
     if contextToggle.state == .on, editingCloud, !confirmCloudContext() {
@@ -108,98 +112,61 @@ extension TopicSettings {
         "common.eachChromeScreenshotUploads"
       ), buttons: [L("common.turnOn"), L("common.cancel")]) == 0
   }
-  /// Dialog showing what is attached and what is hidden; the extension always hides locked items.
+  /// What of the collected context the folder takes; what is collected and hidden is in Settings (`editGlobalContext`).
   @objc func editContext() {
-    let policy = contextPolicy
-    let width: CGFloat = 420
-    let view = NSView(frame: NSRect(x: 0, y: 0, width: width, height: 394))
-    func box(_ title: String, _ on: Bool, _ y: CGFloat, indent: CGFloat = 0, locked: Bool = false) -> NSButton {
-      let button = NSButton(checkboxWithTitle: title, target: nil, action: nil)
-      button.state = on ? .on : .off
-      button.frame = NSRect(x: indent, y: y, width: width - indent - 24, height: 20)
-      button.isEnabled = !locked
-      view.addSubview(button)
-      if locked {
-        let lock = NSImageView(frame: NSRect(x: width - 18, y: y + 2, width: 16, height: 16))
-        lock.image = NSImage(
-          systemSymbolName: "lock.fill", accessibilityDescription: L("folders.settings.context.always"))
-        lock.contentTintColor = AppPalette.secondary
-        lock.toolTip = L("folders.settings.context.extensionAlwaysHides")
-        view.addSubview(lock)
-      }
-      return button
-    }
-    func field(_ title: String, _ values: [String], _ y: CGFloat, placeholder: String) -> NSTextField {
-      view.addSubview(designLabel(title, NSRect(x: 0, y: y + 26, width: width, height: 18), size: 12, weight: .medium))
-      let input = NSTextField(string: values.joined(separator: ", "))
-      input.placeholderString = placeholder
-      input.frame = NSRect(x: 0, y: y, width: width, height: 24)
-      view.addSubview(input)
-      return input
-    }
-    let console = box(L("folders.settings.context.consolePageErrors"), policy.includeConsole, 372)
-    let network = box(L("folders.settings.context.networkRequestsResponses"), policy.includeNetwork, 348)
-    let bodies = box(L("folders.settings.context.requestResponseBodies"), policy.includeBodies, 324, indent: 20)
-    bodies.toolTip = L("folders.settings.context.onlyWhenBodyRecording")
-    let elements = box(L("folders.settings.context.pageElementMap"), policy.includeElements, 300)
-    let texts = box(L("folders.settings.context.includingElementText"), policy.includeElementText, 276, indent: 20)
-    let app = box(L("folders.settings.context.appAndSystem"), policy.includeApp, 252)
-    let imageText = box(L("folders.settings.context.textFromImage"), policy.includeImageText, 228)
-    let steps = box(L("folders.settings.context.recordingSteps"), policy.includeSteps, 204)
-    steps.toolTip = L("folders.settings.context.recordingStepsHelp")
-    _ = box(L("folders.settings.context.hideCookieValues"), true, 172, locked: true)
-    _ = box(L("folders.settings.context.hideAuthorizationHeadersTokens"), true, 148, locked: true)
-    let headers = field(
-      L("folders.settings.context.additionalHeadersHide"), policy.redactHeaders, 76,
-      placeholder: "X-Tenant-Id, X-Customer")
-    let params = field(
-      L("folders.settings.context.additionalSensitiveQueryParameters"), policy.redactQueryParams, 8,
-      placeholder: "email, phone")
-    let link = ContextDependency(network: network, bodies: bodies, elements: elements, texts: texts)
-    link.update()
-    for button in [network, elements] {
-      button.target = link
-      button.action = #selector(ContextDependency.update)
-    }
-    let alert = NSAlert()
-    alert.messageText = L("common.context")
-    alert.informativeText =
-      L("folders.settings.context.recordingsCollected") + "\n\n"
-      + L("folders.settings.context.defaultSensitiveHeadersParameters")
-    alert.accessoryView = view
-    alert.addButton(withTitle: L("folders.settings.apply"))
-    alert.addButton(withTitle: L("common.cancel"))
+    let rows = ContextPartsView(contextPolicy, offered: GlobalContext.policy)
+    let alert = makeAlert(
+      L("common.context"), L("folders.settings.context.collectedFirst"),
+      buttons: [L("common.apply"), L("common.cancel")])
+    alert.accessoryView = rows
     if alert.runModal() == .alertFirstButtonReturn {
-      contextPolicy.includeConsole = console.state == .on
-      contextPolicy.includeNetwork = network.state == .on
-      contextPolicy.includeBodies = bodies.state == .on
-      contextPolicy.includeElements = elements.state == .on
-      contextPolicy.includeElementText = texts.state == .on
-      contextPolicy.includeApp = app.state == .on
-      contextPolicy.includeImageText = imageText.state == .on
-      contextPolicy.includeSteps = steps.state == .on
-      contextPolicy.redactHeaders = ContextPolicy.names([headers.stringValue])
-      contextPolicy.redactQueryParams = ContextPolicy.names([params.stringValue])
+      rows.apply(to: &contextPolicy)
       applyCloudContext()
       updateContext()
     }
-    withExtendedLifetime(link) {}
     window.makeKeyAndOrderFront(nil)
+  }
+  /// The global setting may have changed the folders; other unsaved changes in the form stay.
+  @objc func globalContextChanged() {
+    list = Topics.all
+    let clean = !hasUnsavedChanges
+    if let saved = list.first(where: { $0.id == editingID }) {
+      contextPolicy =
+        saved.cloudFolderID.map { CloudContextPolicies.policy($0) } ?? saved.contextPolicy ?? ContextPolicy()
+    }
+    if clean { markLoaded() }
+    updateContext()
   }
 }
 
-/// Bodies depend on network, texts on the element map.
-final class ContextDependency: NSObject {
-  let network: NSButton, bodies: NSButton, elements: NSButton, texts: NSButton
-  init(network: NSButton, bodies: NSButton, elements: NSButton, texts: NSButton) {
-    self.network = network
-    self.bodies = bodies
-    self.elements = elements
-    self.texts = texts
+/// Switches of the context parts, the same for the global setting and for a folder; a part missing in `offered` has no row.
+final class ContextPartsView: NSView {
+  private(set) var boxes: [(part: WritableKeyPath<ContextPolicy, Bool>, button: NSButton)] = []
+  init(_ policy: ContextPolicy, offered: ContextPolicy? = nil, width: CGFloat = 420) {
+    let rows = ContextPolicy.titledParts.filter { offered?[keyPath: $0.part] ?? true }
+    super.init(frame: NSRect(x: 0, y: 0, width: width, height: CGFloat(rows.count) * 24))
+    for (index, (part, title)) in rows.enumerated() {
+      let button = NSButton(checkboxWithTitle: title, target: self, action: #selector(update))
+      button.state = policy[keyPath: part] ? .on : .off
+      let indent: CGFloat = part == \.includeBodies || part == \.includeElementText ? 20 : 0
+      button.frame = NSRect(
+        x: indent, y: frame.height - 22 - CGFloat(index) * 24, width: width - indent - 24, height: 20)
+      if part == \.includeBodies { button.toolTip = L("common.context.onlyWhenBodyRecording") }
+      if part == \.includeSteps { button.toolTip = L("common.context.recordingStepsHelp") }
+      addSubview(button)
+      boxes.append((part, button))
+    }
+    update()
   }
-  @objc func update() {
-    bodies.isEnabled = network.state == .on
-    texts.isEnabled = elements.state == .on
+  required init?(coder: NSCoder) { fatalError() }
+  /// Bodies depend on network, texts on the element map.
+  @objc private func update() {
+    func button(_ part: WritableKeyPath<ContextPolicy, Bool>) -> NSButton? { boxes.first { $0.part == part }?.button }
+    button(\.includeBodies)?.isEnabled = button(\.includeNetwork)?.state == .on
+    button(\.includeElementText)?.isEnabled = button(\.includeElements)?.state == .on
+  }
+  func apply(to policy: inout ContextPolicy) {
+    for (part, button) in boxes { policy[keyPath: part] = button.state == .on }
   }
 }
 /// Short policy description under the toggle.
@@ -207,18 +174,18 @@ func contextPolicySummary(_ policy: ContextPolicy) -> String {
   let parts = [
     policy.includeConsole ? L("common.console") : nil,
     policy.includeNetwork
-      ? (policy.includeBodies ? L("folders.settings.context.networkBodies") : L("folders.settings.context.network"))
+      ? (policy.includeBodies ? L("common.context.networkBodies") : L("common.context.network"))
       : nil,
     policy.includeElements
       ? (policy.includeElementText
-        ? L("folders.settings.context.elementsText") : L("folders.settings.context.elementsWithoutText")) : nil,
-    policy.includeApp ? L("folders.settings.context.app") : nil,
-    policy.includeImageText ? L("folders.settings.context.imageText") : nil,
-    policy.includeSteps ? L("folders.settings.context.steps") : nil,
+        ? L("common.context.elementsText") : L("common.context.elementsWithoutText")) : nil,
+    policy.includeApp ? L("common.context.app") : nil,
+    policy.includeImageText ? L("common.context.imageText") : nil,
+    policy.includeSteps ? L("common.context.steps") : nil,
   ].compactMap { $0 }
   let what =
     parts.isEmpty
-    ? L("folders.settings.context.pageAddressOnly")
+    ? L("common.context.pageAddressOnly")
     : parts.joined(separator: ", ").prefix(1).uppercased() + parts.joined(separator: ", ").dropFirst()
-  return what + " · " + L("folders.settings.context.cookiesTokensAlwaysHidden")
+  return what + " · " + L("common.context.cookiesTokensAlwaysHidden")
 }

@@ -284,7 +284,7 @@ PASS: links, folder and cloud keep the annotation layer; unfinished and unsendab
 PASS: Save Locally of a parked video brings its clean original with the annotation layer and its link
 PASS: a transferred folder takes the annotation layer along
 PASS: the annotation layer stays with its video in a transferred subfolder and follows its note
-PASS: a video recovered on launch keeps its annotation layer without page data
+PASS: a video recovered on launch keeps its annotation layer
 PASS: key frames get an annotation saved with a removed context; over 500 annotations are refused, not cut
 PASS: page data that could not be removed is reported with its file
 PASS: the video player reads annotations to VoiceOver and asks before closing stops an export
@@ -299,6 +299,8 @@ PASS: videos an old web did not take are sent once the web takes them; a marker 
 PASS: changed annotations of a cloud video send the layer and key frames, not the video; removed ones are deleted, burned ones replaced by a clean video
 PASS: a Mac without the original downloads the cloud version with its layer, checked by hash, and follows changes
 PASS: the captured app is the window under a region or the frontmost one of a display, never this app
+PASS: the global context dialog keeps every name to hide; a folder offers only the parts that are on globally
+PASS: the global context setting limits every folder, reaches cloud folders only when confirmed, and starts from the folders without widening one or losing a name
 PASS: a cloud folder policy stored before the Mac switches reads them as off, a local one as on
 PASS: image text has pixel positions, reading order and the contract's limits
 PASS: a quick save waits for the text without holding the app and is not lost by quitting
@@ -318,7 +320,7 @@ PASS: a clicked element comes from the track at its time or from Accessibility; 
 PASS: rings have the contract's place, size, opacity and color over time, for both buttons
 PASS: clicks in the annotations JSON follow the contract's limits, scale with the video and wait for the web's capability
 PASS: steps follow their folder switch on every way out, names of elements the one of element texts; a stored cloud policy has them off
-PASS: the folder a recording is saved to decides about its app and steps, in files, Markdown and upload, whatever folder it started in
+PASS: the folder a screenshot or a recording is saved to decides about every part of its context, in files, Markdown and upload, whatever folder it started in
 PASS: the context callout of a video lists its first 10 steps as inline code and survives reopening
 PASS: a new recording has its rings on, only in the layer; export with annotations differs only while a ring is visible
 PASS: the rings are switched per video without touching the video, poster, key frames or annotations, and never lost

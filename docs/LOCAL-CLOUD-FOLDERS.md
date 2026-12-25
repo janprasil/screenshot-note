@@ -240,5 +240,5 @@ in and its clean recording in `<poster>.frames/original/`; the next edit moves t
   original up to its last ten-second fragment, becomes the item.
 - A recording lies in `Recordings/` in the app's support folder until a note has it. When it cannot be added, it stays
   there and the user gets the file; it also stays when the note has no backup yet. Quitting first finishes a running
-  recording. On launch, a recording left there becomes an unsaved note (without the browser context and element positions); one
-  that cannot be played goes to the Trash with a message. Files of the user in that folder stay.
+  recording. On launch, a recording left there becomes an unsaved note; one that cannot be
+  played goes to the Trash with a message. Files of the user in that folder stay.

@@ -99,21 +99,22 @@ import AppKit
     [CloudAttachment].self, from: JSONSerialization.data(withJSONObject: try job(big).1["attachments"] ?? []))
   try check(bigItems.map(\.kind) == ["context"], "oversized attachment is skipped, the session still queues")
   try har.write(to: sides[1])
-  // Custom redaction of the target folder that the context does not cover: attachments are skipped, the session is saved.
-  var strict = ContextPolicy()
+  // Names to hide that the context does not cover: attachments are skipped, the session is saved.
+  var strict = everyPart
   strict.redactHeaders = ["X-Tenant"]
-  CloudContextPolicies.set(strict, for: folder)
+  setGlobalContext(strict)
   let strictJob = try lib.enqueue(
     Draft(images: ["b.png"], comment: "", title: "Strict", topic: topic), root: root, folders: [topic])
-  try check(try job(strictJob).1["attachments"] == nil, "context without the folder's custom redaction is not uploaded")
-  CloudContextPolicies.set(ContextPolicy(), for: folder)
+  try check(try job(strictJob).1["attachments"] == nil, "context without the custom redaction is not uploaded")
+  setGlobalContext(everyPart)
   // Sending checks the current policy again: a job from before the redaction is not sent once it is added.
   try check(
     cloudAttachmentAllowed(onDir, index: 2, folder: folder) && cloudAttachmentAllowed(onDir, index: 2, folder: nil),
     "queued attachment passes the current policy")
-  CloudContextPolicies.set(strict, for: folder)
+  setGlobalContext(strict)
   try check(
     !cloudAttachmentAllowed(onDir, index: 2, folder: folder), "redaction added after queueing blocks the upload")
+  setGlobalContext(everyPart)
   var disabled = ContextPolicy()
   disabled.enabled = false
   CloudContextPolicies.set(disabled, for: folder)
@@ -207,7 +208,7 @@ func cloudAttachmentPolicyTests() throws {
   let context = dir.appendingPathComponent("c.json")
   let har = dir.appendingPathComponent("h.har")
   try Data(
-    #"{"format":"screenshot-note-context","version":1,"console":[{"kind":"error","message":"x"}],"summary":{"failedRequests":[{"url":"https://s/t"}]},"elements":[{"selector":"a","name":"secret","text":"t"}]}"#
+    #"{"format":"screenshot-note-context","version":1,"policy":{"includeConsole":true,"includeNetwork":true,"includeBodies":true,"redactHeaders":["X-Other"],"redactQueryParams":["token","mine"]},"capture":{"rect":[0,0,1,1]},"console":[{"kind":"error","message":"x"}],"summary":{"consoleErrors":1,"requestCount":2,"failedRequests":[{"url":"https://s/t"}]},"trimmed":{"bodies":true,"console":3,"network":4},"elements":[{"selector":"a","name":"secret","text":"t"}]}"#
       .utf8
   ).write(to: context)
   try Data(
@@ -226,10 +227,27 @@ func cloudAttachmentPolicyTests() throws {
   try check(
     !c.contains("\"message\"") && !c.contains("secret") && c.contains("\"selector\""),
     "console and element texts are stripped")
-  try check(!h.contains("pw") && !h.contains("body") && h.contains("\"size\""), "HAR bodies are stripped")
+  // What was collected for other folders does not show either.
+  var object = json(try Data(contentsOf: context))
+  func part(_ key: String) -> NSDictionary { object[key] as? NSDictionary ?? [:] }
+  try check(
+    part("policy") == [
+      "includeConsole": false, "includeNetwork": true, "includeBodies": false, "redactHeaders": ["X-Other"],
+      "redactQueryParams": ["token", "mine"],
+    ] && object["capture"] != nil, "policy of the file: \(part("policy"))")
+  try check(
+    part("summary")["consoleErrors"] as? Int == 0 && part("summary")["requestCount"] as? Int == 2
+      && part("trimmed") == ["bodies": false, "console": 0, "network": 4], "counts of the file: \(object)")
+  try check(!h.contains("pw") && !h.contains("\"body\"") && h.contains("\"size\":0"), "HAR bodies are stripped")
   policy.includeNetwork = false
   try check(!restrictContextFile(har, har: true, policy: policy), "HAR is skipped without network")
-  // The target folder's custom headers and parameters must be in the capture policy (case-insensitive).
+  policy.includeElements = false
+  try check(restrictContextFile(context, har: false, policy: policy), "restricted again")
+  object = json(try Data(contentsOf: context))
+  try check(
+    object["capture"] == nil && part("summary")["requestCount"] as? Int == 0
+      && (part("summary")["failedRequests"] as? [Any])?.isEmpty == true, "network and elements off: \(object)")
+  // The custom headers and parameters must be in the capture policy (case-insensitive).
   let bundle = dir.appendingPathComponent("p.json")
   try Data(
     #"{"format":"screenshot-note-context","version":1,"policy":{"redactHeaders":["x-tenant"],"redactQueryParams":["token","email"]}}"#

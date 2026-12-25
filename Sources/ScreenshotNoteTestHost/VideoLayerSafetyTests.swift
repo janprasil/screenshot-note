@@ -322,7 +322,7 @@ import AppKit
   tree.restore()
   report("PASS: the annotation layer stays with its video in a transferred subfolder and follows its note")
 
-  // Launch recovery takes the layer along, without page data: the note may go to another folder.
+  // Launch recovery takes the layer along; the folder the note is saved to decides about its page data.
   let left = root.appendingPathComponent("left")
   let held = try item(left.appendingPathComponent(UUID().uuidString), UUID().uuidString + ".png", annotated: true)
   var found = try VideoLayerFiles.read(poster: held)!
@@ -338,9 +338,9 @@ import AppKit
     recovered == (1, 0, 0) && recoveredLayer?.overlay != nil
       && recoveredLayer?.annotations?.annotations.map(\.comment) == ["first"],
     "a recovered video has its layer: \(recovered)")
-  expect(recoveredLayer?.annotations?.annotations.contains { $0.element != nil } == false, "without page data")
+  expect(recoveredLayer?.annotations?.annotations.contains { $0.element != nil } == true, "with page data")
   expect(try fm.contentsOfDirectory(atPath: left.path).isEmpty, "and nothing is left behind")
-  report("PASS: a video recovered on launch keeps its annotation layer without page data")
+  report("PASS: a video recovered on launch keeps its annotation layer")
 
   // A new annotation that the poster does not show, saved together with a removed context: the key frames have it too.
   let hidden = folder("hidden")

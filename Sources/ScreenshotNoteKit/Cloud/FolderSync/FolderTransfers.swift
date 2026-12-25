@@ -32,6 +32,8 @@ private struct FolderTransfer: Codable {
   var accepted: [String]? = nil
   // The folder at the start of the move, once its settings changed.
   var original: Topic? = nil
+  // The move created its cloud folder. Missing in a plan of an older version: the folder may have existed.
+  var created: Bool? = nil
   /// The same local folder, also with settings edited since. A folder that has been in the cloud meanwhile is another one.
   func continues(_ topic: Topic) -> Bool {
     source.id == topic.id && source.formerCloudFolderID == topic.formerCloudFolderID
@@ -227,9 +229,10 @@ final class FolderTransfers {
     folders.topics.first { $0.cloudFolderID == target.cloudFolderID && $0.cloudOwnerID == target.cloudOwnerID }
   }
   /// `ask`: may these items stay on this Mac only? Without it (in the background) such a transfer waits for the user.
+  /// `created`: the cloud folder was created for this move; a waiting move keeps what its plan says.
   @MainActor @discardableResult func move(
-    _ source: Topic, to requested: Topic, library: CloudLibrary = .shared, folders: CloudFolders = .shared,
-    ask: (([TransferProblem]) -> Bool)? = nil
+    _ source: Topic, to requested: Topic, created: Bool = false, library: CloudLibrary = .shared,
+    folders: CloudFolders = .shared, ask: (([TransferProblem]) -> Bool)? = nil
   ) async throws -> Bool {
     guard !busy else {
       throw CloudFailure(L("cloud.transfers.folderMoveRunning"))
@@ -254,7 +257,7 @@ final class FolderTransfers {
       else { throw CloudFailure(L("cloud.transfers.anotherMoveAlreadyProgress")) }
       if plan.source != source { try takeOver(source, plan: &plan, file: file, target: id, folders: folders) }
     } else {
-      plan = FolderTransfer(source: source, target: target, owner: owner, origin: c.endpoint)
+      plan = FolderTransfer(source: source, target: target, owner: owner, origin: c.endpoint, created: created)
     }
     func agree(_ problems: [TransferProblem]) throws {
       let new = problems.filter { plan.accepted?.contains($0.key) != true }
@@ -406,9 +409,9 @@ final class FolderTransfers {
     else { return nil }
     return plan
   }
-  /// Name the folder had when its move started, also after the move finished.
-  func originalName(of source: Topic, folders: CloudFolders) -> String? {
-    plan(of: source, folders: folders).map { ($0.original ?? $0.source).name }
+  /// Name the folder had when its move started and whether the move created the cloud folder, also after it finished.
+  func start(of source: Topic, folders: CloudFolders) -> (name: String, created: Bool)? {
+    plan(of: source, folders: folders).map { (($0.original ?? $0.source).name, $0.created == true) }
   }
   /// Targets of all unfinished moves. They get the directory of their local folder at the end and must not get another one.
   func targets(_ folders: CloudFolders = .shared) -> Set<UUID> {

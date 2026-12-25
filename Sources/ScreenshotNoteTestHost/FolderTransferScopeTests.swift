@@ -168,9 +168,9 @@ import AppKit
   func record(_ title: String) -> SessionRecord {
     SessionIndex.shared.all.first { $0.title == title && $0.file.contains("/" + base.lastPathComponent + "/") }!
   }
-  func transfer(_ answer: Bool? = nil) async throws -> Bool {
+  func transfer(_ answer: Bool? = nil, created: Bool = false) async throws -> Bool {
     try await FolderTransfers(directory: plans).move(
-      local[0], to: target, library: library, folders: folders,
+      local[0], to: target, created: created, library: library, folders: folders,
       ask: answer.map { value in
         { problems in
           self.asked += problems
@@ -849,10 +849,13 @@ import AppKit
     await f.folders.refresh(f.c)
     return f.snapshot().keys.filter { $0.contains("_cloud") }.sorted()
   }
-  // A new cloud folder for separate notes and for one file, and an earlier cloud folder with settings of its own.
-  for (combined, earlier) in [(false, false), (true, false), (true, true)] {
+  // A cloud folder the move created, for separate notes and for one file; then one that existed before,
+  // without settings and with settings of its own.
+  for (combined, earlier, created) in [
+    (false, false, true), (true, false, true), (false, false, false), (true, true, false),
+  ] {
     func prepared(_ name: String) async throws -> TransferFixture {
-      let f = try await fixture(name + (combined ? "-combined" : "") + (earlier ? "-earlier" : ""), earlier)
+      let f = try await fixture("\(name)-\(combined)-\(earlier)-\(created)", earlier)
       f.local[0].combined = combined
       return f
     }
@@ -878,25 +881,51 @@ import AppKit
     CloudContextPolicies.set(ContextPolicy(), for: f.folderID)
     // One note is in the cloud, two wait in the queue.
     AcceptingUploadStub.limit = 1
-    let waits = try await f.transfer()
+    let waits = try await f.transfer(created: created)
     assert(!waits && f.uploaded().count == 1)
     edit(f, change)
     assert(previousText(f).contains("New template"), "the template was not applied")
     await resume(f)
     assert(f.uploaded() == ["One", "Three", "Two"], "\(f.uploaded())")
-    // Settings of an earlier cloud folder stay, as after any merge.
-    assert(f.target.name == (earlier ? "Notes" : "Renamed"), f.target.name)
+    // Only a folder the move created is renamed; an earlier one also keeps its own settings, as after any merge.
+    assert(f.target.name == (created ? "Renamed" : "Notes"), f.target.name)
     assert(f.target.detail == (earlier ? "" : "New description") && f.target.combined == combined, f.target.detail)
     assert(f.target.markdownTemplate == (earlier ? nil : f.local[0].markdownTemplate))
     let policy = CloudContextPolicies.policy(f.folderID)
     assert(policy.enabled && !policy.includeNetwork && !policy.includeBodies, "\(policy)")
-    // Only the refused part of the context is reported, no note counts as edited.
-    assert(f.folders.messages == [LF("cloud.transfers.contextChanged", "Renamed")], "\(f.folders.messages)")
+    // The refused part of the context and a name that stays are reported, no note counts as edited.
+    let kept = created ? [] : [LF("cloud.transfers.nameKept", "Renamed", "Notes")]
+    assert(f.folders.messages == [LF("cloud.transfers.contextChanged", "Renamed")] + kept, "\(f.folders.messages)")
     let left = await copies(f)
     // The earlier folder does not take the new template, so its version of the one file goes next to the local one.
     assert(expected.isEmpty && left == (earlier ? ["All_cloud.md"] : []), "\(combined) \(earlier): \(left) \(expected)")
     let titles = try previousSessions(for: f.target).map(\.title).sorted()
     assert(titles == ["One", "Three", "Two"], "\(titles)")
+  }
+
+  // A created folder has the user's default templates and is still renamed, unless it got another name on the web.
+  // The plan of an older version does not know who created the folder, so the name stays.
+  for (name, result) in [("defaults", "Renamed"), ("web-name", "Web"), ("older-plan", "Notes")] {
+    let f = try await fixture(name, false)
+    if name == "defaults" { f.settings = ["markdown_template": "## {title}\n\n{screenshots}\n\n{text}"] }
+    await f.folders.refresh(f.c)
+    try f.save("One")
+    AcceptingUploadStub.limit = 0
+    let waits = try await f.transfer(created: true)
+    assert(!waits)
+    if name == "web-name" { f.settings = ["name": "Web", "revision": "2"] }
+    if name == "older-plan" {
+      let files = try fm.contentsOfDirectory(at: f.plans, includingPropertiesForKeys: nil)
+      let file = files.first { $0.pathExtension == "json" }!
+      var plan = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! [String: Any]
+      assert(plan.removeValue(forKey: "created") != nil, "not in the plan")
+      try JSONSerialization.data(withJSONObject: plan).write(to: file)
+    }
+    edit(f) { $0.name = "Renamed" }
+    await resume(f)
+    assert(f.uploaded() == ["One"] && f.target.name == result, "\(name): \(f.uploaded()) \(f.target.name)")
+    let kept = result == "Renamed" ? [] : [LF("cloud.transfers.nameKept", "Renamed", result)]
+    assert(f.folders.messages == kept, "\(name): \(f.folders.messages)")
   }
 
   // The directory was moved, one note has no session ID: nothing goes twice.

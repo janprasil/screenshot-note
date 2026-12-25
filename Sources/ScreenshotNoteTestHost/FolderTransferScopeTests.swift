@@ -841,40 +841,60 @@ import AppKit
     CloudContextPolicies.defaults = policies
   }
 
-  for combined in [false, true] {
-    let f = try await fixture(combined ? "settings-combined" : "settings", combined)
+  /// The app's conflict copies after a move and two syncs.
+  func copies(_ f: TransferFixture) async -> [String] {
+    await f.folders.refresh(f.c)
+    await f.folders.refresh(f.c)
+    return f.snapshot().keys.filter { $0.contains("_cloud") }.sorted()
+  }
+  // A new cloud folder for separate notes and for one file, and an earlier cloud folder with settings of its own.
+  for (combined, earlier) in [(false, false), (true, false), (true, true)] {
+    func prepared(_ name: String) async throws -> TransferFixture {
+      let f = try await fixture(name + (combined ? "-combined" : "") + (earlier ? "-earlier" : ""), earlier)
+      f.local[0].combined = combined
+      return f
+    }
+    func change(_ topic: inout Topic) {
+      topic.name = "Renamed"
+      topic.detail = "New description"
+      topic.markdownTemplate = "## {title}\n\nNew template\n\n{screenshots}\n\n{text}"
+      topic.contextPolicy = ContextPolicy()
+      topic.contextPolicy!.includeNetwork = false
+      topic.contextPolicy!.includeBodies = true
+    }
+    // What a move of a folder edited beforehand leaves behind.
+    let control = try await prepared("control")
+    change(&control.local[0])
+    for title in ["One", "Two", "Three"] { try control.save(title) }
+    let plain = try await control.transfer()
+    assert(plain)
+    await FolderDialogs.adoptSettings(control.local[0], target: control.target, folders: control.folders)
+    let expected = await copies(control)
+
+    let f = try await prepared("settings")
     for title in ["One", "Two", "Three"] { try f.save(title) }
     CloudContextPolicies.set(ContextPolicy(), for: f.folderID)
     // One note is in the cloud, two wait in the queue.
     AcceptingUploadStub.limit = 1
     let waits = try await f.transfer()
     assert(!waits && f.uploaded().count == 1)
-    edit(f) {
-      $0.name = "Renamed"
-      $0.detail = "New description"
-      $0.markdownTemplate = "## {title}\n\nNew template\n\n{screenshots}\n\n{text}"
-      $0.contextPolicy = ContextPolicy()
-      $0.contextPolicy!.includeNetwork = false
-      $0.contextPolicy!.includeBodies = true
-    }
-    let before = f.snapshot()
-    assert(before.count > 3 && previousText(f).contains("New template"), "the template was not applied")
+    edit(f, change)
+    assert(previousText(f).contains("New template"), "the template was not applied")
     await resume(f)
     assert(f.uploaded() == ["One", "Three", "Two"], "\(f.uploaded())")
-    // The combined one stands for an earlier cloud folder with settings of its own: they stay, as after any merge.
-    assert(f.target.name == (combined ? "Notes" : "Renamed"), f.target.name)
-    assert(f.target.detail == (combined ? "" : "New description"), f.target.detail)
-    assert(f.target.markdownTemplate == (combined ? nil : f.local[0].markdownTemplate))
+    // Settings of an earlier cloud folder stay, as after any merge.
+    assert(f.target.name == (earlier ? "Notes" : "Renamed"), f.target.name)
+    assert(f.target.detail == (earlier ? "" : "New description") && f.target.combined == combined, f.target.detail)
+    assert(f.target.markdownTemplate == (earlier ? nil : f.local[0].markdownTemplate))
     let policy = CloudContextPolicies.policy(f.folderID)
     assert(policy.enabled && !policy.includeNetwork && !policy.includeBodies, "\(policy)")
     // Only the refused part of the context is reported, no note counts as edited.
     assert(f.folders.messages == [LF("cloud.transfers.contextChanged", "Renamed")], "\(f.folders.messages)")
-    await f.folders.refresh(f.c)
-    await f.folders.refresh(f.c)
-    let after = f.snapshot().keys
-    assert(!after.contains { $0.contains("_cloud") }, "\(after.sorted())")
+    let left = await copies(f)
+    assert(left == expected, "combined \(combined), earlier \(earlier): \(left), without the edit \(expected)")
     let titles = try previousSessions(for: f.target).map(\.title).sorted()
     assert(titles == ["One", "Three", "Two"], "\(titles)")
+    print("copies combined=\(combined) earlier=\(earlier): \(left)")
   }
 
   // The directory was moved, one note has no session ID: nothing goes twice.

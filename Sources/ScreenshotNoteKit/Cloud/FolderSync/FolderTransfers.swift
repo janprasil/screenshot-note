@@ -177,7 +177,7 @@ final class FolderTransfers {
   /// `ask`: may these items stay on this Mac only? Without it (in the background) such a transfer waits for the user.
   @MainActor @discardableResult func move(
     _ source: Topic, to requested: Topic, library: CloudLibrary = .shared, folders: CloudFolders = .shared,
-    ask: (([TransferProblem]) -> Bool)? = nil
+    ask: (([TransferProblem]) async -> Bool)? = nil
   ) async throws -> Bool {
     guard !busy else {
       throw CloudFailure(L("cloud.transfers.folderMoveRunning"))
@@ -203,19 +203,23 @@ final class FolderTransfers {
     } else {
       plan = FolderTransfer(source: source, target: target, owner: owner, origin: c.endpoint)
     }
-    func agree(_ problems: [TransferProblem]) throws {
+    /// true = the user was asked, the folder may have changed meanwhile.
+    func agree(_ problems: [TransferProblem]) async throws -> Bool {
       let new = problems.filter { plan.accepted?.contains($0.key) != true }
-      guard !new.isEmpty else { return }
+      guard !new.isEmpty else { return false }
       guard let ask else { throw TransferNeedsDecision(folder: source.displayName, problems: new) }
-      guard ask(new) else { throw CancellationError() }
+      guard await ask(new) else { throw CancellationError() }
       plan.accepted = (plan.accepted ?? []) + new.map(\.key)
+      return true
     }
     // Notes from the plan were there; without the directory nothing can be said about them.
     guard plan.entries.isEmpty || fm.fileExists(atPath: source.destination.path) else {
       throw CloudFailure(L("common.folderNoLongerExists"))
     }
-    let (scope, known) = try scope(source, target: target, plan: plan, folders: folders)
-    try agree(scope.problems)
+    var (scope, known) = try scope(source, target: target, plan: plan, folders: folders)
+    while try await agree(scope.problems) {
+      (scope, known) = try self.scope(source, target: live(target, folders) ?? target, plan: plan, folders: folders)
+    }
     var keys: [String] = []
     // Copies of one file share the session ID, so only the content tells them apart.
     func entry(_ session: PreviousSession, _ fingerprint: String, among notes: [TransferScope.Note]) -> Int? {
@@ -280,9 +284,12 @@ final class FolderTransfers {
       throw CloudFailure.invalid
     }
     // A new session or subfolder added during the move must be uploaded first.
-    let (current, paired) = try self.scope(
+    var (current, paired) = try self.scope(
       source, target: live(target, folders) ?? target, plan: plan, folders: folders)
-    try agree(current.problems)
+    while try await agree(current.problems) {
+      (current, paired) = try self.scope(
+        source, target: live(target, folders) ?? target, plan: plan, folders: folders)
+    }
     guard current.directories.allSatisfy({ !$0.wanted || paired[$0.path] != nil }) else {
       throw CloudFailure(L("cloud.transfers.localFolderChangedDuring"))
     }

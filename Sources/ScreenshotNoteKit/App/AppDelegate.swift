@@ -83,7 +83,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     CloudFolders.shared.onDeviceForbidden = verify
     CloudLibrary.shared.onDeviceForbidden = verify
-    SessionIndex.onWriteFailure = { message in DispatchQueue.main.async { showError(message) } }
+    SessionIndex.onWriteFailure = { message in Task { @MainActor in await showModal { showError(message) } } }
     // A draft backup from the last run (crash, force quit) comes back as an unfinished note.
     do {
       if try restoreRecoveredDraft() {
@@ -110,7 +110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if failure.team {
           if let shown = teamQuotaShown[failure.message], Date().timeIntervalSince(shown) < 3600 { return }
           teamQuotaShown[failure.message] = Date()
-          showError(failure.message)
+          Task { @MainActor in await showModal { showError(failure.message) } }
           return
         }
         // Only stored here; the refresh tick shows the dialog when nothing is being captured or edited.
@@ -129,6 +129,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     folderTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
       self?.refreshCloudFolders()
     }
+    // Uploads are retried also while a folder dialog is open.
+    if let folderTimer { RunLoop.main.add(folderTimer, forMode: .modalPanel) }
     NotificationCenter.default.addObserver(forName: .cloudConnectionActivated, object: nil, queue: .main) {
       [weak self] _ in
       // Only after refreshConnection finishes (connecting is already false).
@@ -199,12 +201,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }()
   /// Folder sync dialogs are not shown over another modal window or during the guide.
   /// The sync paused notice does not interrupt capturing, editing or recording.
-  var canNotifySyncBlock: Bool {
-    dialogsAllowed && composer == nil && !capturing && !deliveringRecording && recording.state == .idle
+  var canNotifySyncBlock: Bool { folderDialogsAllowed && composer == nil }
+  private var folderDialogsAllowed: Bool {
+    dialogsAllowed && !capturing && !deliveringRecording && recording.state == .idle
   }
+  /// The periodic refresh is asking about folders; the next one only uploads and downloads.
+  private var askingAboutFolders = false
   // Choosing what to sync in the Cloud Library window replaces the folder dialogs after pairing.
   var dialogsAllowed: Bool { NSApp.modalWindow == nil && !onboarding.isVisible && !cloudSettings.choosingSync }
   func refreshCloudFolders() {
+    // Of all modal dialogs only the folder ones keep the refresh going.
+    guard NSApp.modalWindow == nil || askingAboutFolders else { return }
     // Five-second tick; does not wait for folder downloads, snoozing keeps the dialog to once a day.
     if canNotifySyncBlock { SyncBlockNotice.shared.present() }
     CloudFolders.shared.activate(CloudLibrary.shared.connection)
@@ -224,36 +231,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       // After an error, folders wait for Retry-After or a growing backoff.
       if Date() >= CloudFolders.shared.retryAt { await CloudFolders.shared.refresh(library.connection) }
       await TemplateDefaults.shared.refresh()
-      if self.dialogsAllowed { await FolderDialogs.resolveHeld() }
-      if self.dialogsAllowed { await FolderDialogs.confirmDeletes() }
-      if self.composer == nil, self.dialogsAllowed { await FolderDialogs.resolveMissing() }
-      if self.composer == nil, self.dialogsAllowed { FolderDialogs.resolveDeleted() }
-      if self.composer == nil, self.dialogsAllowed, CloudFolders.shared.lastError == nil {
-        await FolderDialogs.offerRepair()
+      guard !self.askingAboutFolders else { return }
+      self.askingAboutFolders = true
+      defer { self.askingAboutFolders = false }
+      // A dialog whose turn comes during a capture or in another modal dialog waits for its end.
+      await FolderDialogs.$allowed.withValue({ [weak self] in self?.folderDialogsAllowed ?? false }) {
+        if self.folderDialogsAllowed { await FolderDialogs.resolveHeld() }
+        if self.folderDialogsAllowed { await FolderDialogs.confirmDeletes() }
       }
-      if self.composer == nil, self.dialogsAllowed, CloudFolders.shared.lastError == nil {
-        await FolderDialogs.mapUnmapped()
-      }
-      // After each Mac connection, offers to upload local folders; without a plan it waits until one is active.
-      if self.composer == nil, self.dialogsAllowed, CloudFolders.shared.lastError == nil, !FolderTransfers.shared.busy,
-        CloudFolders.shared.canMoveToCloud, let c = CloudLibrary.shared.connection, let owner = c.ownerID,
-        !Topics.local.isEmpty
-      {
-        let key = FolderDialogs.transferOfferKey(c, owner: owner)
-        if !UserDefaults.standard.bool(forKey: key) {
-          let local = Topics.local
-          let answer = FolderListDialog().run(
-            title: L("common.syncLocalFoldersCloud"),
-            message: L(
-              "common.selectedFoldersUploadedCloud"
-            ),
-            folders: local, checkboxes: true, buttons: [L("common.sync"), L("common.notNow")])
-          UserDefaults.standard.set(true, forKey: key)
-          let chosen = zip(local, answer.checked).filter { $0.1 }.map(\.0)
-          if answer.choice == 0, !chosen.isEmpty { await FolderDialogs.move(chosen, confirm: false) }
-        }
+      await FolderDialogs.$allowed.withValue({ [weak self] in self?.canNotifySyncBlock ?? false }) {
+        await self.askAboutFolders()
       }
     }
+  }
+  @MainActor private func askAboutFolders() async {
+    if canNotifySyncBlock { await FolderDialogs.resolveMissing() }
+    if canNotifySyncBlock { await FolderDialogs.resolveDeleted() }
+    if canNotifySyncBlock, CloudFolders.shared.lastError == nil { await FolderDialogs.offerRepair() }
+    if canNotifySyncBlock, CloudFolders.shared.lastError == nil { await FolderDialogs.mapUnmapped() }
+    // After each Mac connection, offers to upload local folders; without a plan it waits until one is active.
+    guard canNotifySyncBlock, CloudFolders.shared.lastError == nil, !FolderTransfers.shared.busy,
+      CloudFolders.shared.canMoveToCloud, let c = CloudLibrary.shared.connection, let owner = c.ownerID,
+      !Topics.local.isEmpty
+    else { return }
+    let key = FolderDialogs.transferOfferKey(c, owner: owner)
+    guard !UserDefaults.standard.bool(forKey: key) else { return }
+    let local = Topics.local
+    let answer = await showModal {
+      FolderListDialog().run(
+        title: L("common.syncLocalFoldersCloud"), message: L("common.selectedFoldersUploadedCloud"),
+        folders: local, checkboxes: true, buttons: [L("common.sync"), L("common.notNow")])
+    }
+    UserDefaults.standard.set(true, forKey: key)
+    let chosen = zip(local, answer.checked).filter { $0.1 }.map(\.0)
+    if answer.choice == 0, !chosen.isEmpty { await FolderDialogs.move(chosen, confirm: false, pairing: c.id) }
   }
   func applicationWillTerminate(_ notification: Notification) {
     Self.cliServer.stop()

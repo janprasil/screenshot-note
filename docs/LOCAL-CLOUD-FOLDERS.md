@@ -93,6 +93,10 @@ next to personal ones, personal first.
 - **Unfinished move.** A move that waits (outage, restart) continues with the periodic sync and
   opens no message; the local folder shows it in Settings. Until it finishes, its cloud folder is
   never offered or given another directory; while any move runs, no directory is asked for.
+- **Dialogs of the periodic refresh.** They open through `showModal`, outside the refresh task, so uploads
+  and downloads go on under them. One is open at a time, none over a capture or another modal dialog (it waits).
+  Folders and the connection can change meanwhile: an answer applies only to what the question was about, the rest
+  is asked about next time.
 - **First appearance.** A new team folder goes through the same flow as a new
   personal cloud folder (one parent directory, one by one, or later = cloud only).
 - **Per-device mapping.** Each member's Mac (and each account on one Mac) maps the

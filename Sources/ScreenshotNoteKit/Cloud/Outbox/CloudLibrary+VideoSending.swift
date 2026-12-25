@@ -43,11 +43,15 @@ extension CloudLibrary {
     where belongs(job.endpoint, job.ownerID) && !stopped(job.manifest.folder_id, job.sessionID) {
       for index in job.pendingVideos ?? [] {
         let key = videoKey(directory, index)
-        // Sent or refused while the previous request ran.
-        guard !announcedVideos.contains(key), refusedVideos[key] == nil,
-          readJob(directory, strict: false)?.pendingVideos?.contains(index) == true
+        /// False = sent, refused or stopped while a request ran.
+        func waits() -> Bool {
+          refusedVideos[key] == nil && readJob(directory, strict: false)?.pendingVideos?.contains(index) == true
+        }
+        guard !announcedVideos.contains(key), waits(),
+          await markVideo(index, job, "PUT", endpoint: endpoint, token: token)
         else { continue }
-        if await markVideo(index, job, "PUT", endpoint: endpoint, token: token) { announcedVideos.insert(key) }
+        // The DELETE of a video that ended meanwhile may have come before this mark.
+        if waits() { announcedVideos.insert(key) } else { await withdrawVideo(index, directory, job) }
       }
     }
   }

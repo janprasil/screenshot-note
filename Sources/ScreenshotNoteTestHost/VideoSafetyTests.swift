@@ -572,6 +572,31 @@ import AppKit
     expect(web.pending.isEmpty, "stopped sync takes it back: \(web.requests)")
     web.gate.paused = false
   }
+  // The video ends while the web is still answering its announcement.
+  for refused in [true, false] {
+    try await inCloud("pending-late-\(refused)") { web in
+      web.limits = VideoCloud.limits
+      web.limits?["pending"] = true
+      web.gate.paused = true
+      try web.item("a.png", hevc)
+      web.before = { method, path in
+        guard method == "PUT", path.contains("/pending-videos/") else { return nil }
+        for (directory, _) in web.library.videoJobs() {
+          if refused {
+            web.library.refusedVideos["video:\(directory.lastPathComponent):1"] = "refused"
+          } else {
+            try? fm.removeItem(at: directory)
+          }
+        }
+        return nil
+      }
+      try await web.save(["a.png"], "Late", synced: false)
+      expect(web.requests.contains { $0.hasPrefix("PUT ") }, "announced: \(web.requests)")
+      expect(web.pending.isEmpty, "the mark stays without a video (\(refused)): \(web.requests)")
+      web.library.refusedVideos = [:]
+      web.gate.paused = false
+    }
+  }
   finish("PASS: the web knows about a video on its way until it arrives, is refused or its sync stops")
 
   // Placing next to the downloaded image.

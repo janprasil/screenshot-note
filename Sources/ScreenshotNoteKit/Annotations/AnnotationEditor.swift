@@ -575,7 +575,7 @@ final class AnnotationEditor: ModalDialog {
     ])
     (row.views[0] as? NSImageView)?.contentTintColor = .systemOrange
     (row.views[1] as? NSTextField)?.font = .systemFont(ofSize: 13, weight: .medium)
-    row.spacing = 6
+    row.spacing = 8
     row.translatesAutoresizingMaskIntoConstraints = true
     row.frame = NSRect(origin: NSPoint(x: 20, y: canvas.frame.minY), size: row.fittingSize)
     row.isHidden = true

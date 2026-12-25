@@ -901,14 +901,13 @@ import AppKit
 
   // The directory was moved, one note has no session ID: nothing goes twice.
   let moved = try await fixture("moved-directory", false)
-  // Without the index a note is recognized by the folder's template.
-  moved.local[0].markdownTemplate = defaultMarkdownTemplate
   for title in ["One", "Plain"] { try moved.save(title) }
   let plain = moved.record("Plain")
-  let content = try Data(contentsOf: URL(fileURLWithPath: plain.file))
   try fm.removeItem(atPath: plain.file)
-  try content.write(to: URL(fileURLWithPath: plain.file))
   SessionIndex.shared.remove(plain)
+  // The oldest format, recognized without the index.
+  let image = "![Screenshot 1](<assets/" + plain.images[0] + ">)"
+  try moved.write("# Plain\n\n## Screenshot\n\n" + image + "\n\n## Comment\n\nPlain text\n", "Plain.md")
   AcceptingUploadStub.limit = 1
   _ = try await moved.transfer()
   let elsewhere = moved.base.appendingPathComponent("elsewhere")

@@ -130,6 +130,7 @@ if CommandLine.arguments.contains("--self-test") {
   editingMenuTests(markdown: markdown)
   let rectangle = try annotationModelTests(drawing: drawing, data: data, root: root)
   annotationWindowSizeTests()
+  videoFillWarningTests(image: image)
   try annotationCanvasTests(image: image, rectangle: rectangle, root: root, interactiveUITests: interactiveUITests)
   print(
     "PASS: drawing/crop mouse interaction, tool cursors, transparent inline text alignment, formatting actions (modal UI tests run only with --interactive-ui-tests)"

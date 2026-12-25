@@ -119,6 +119,7 @@ final class AnnotationEditor: ModalDialog {
   let colors = ModalColorWell()
   var width: NSButton!
   var fill: NSButton?
+  private(set) var fillWarning: NSView?
   var size: NSButton!
   var textControls: [NSView] = []
   var styleButtons: [NSButton] = []
@@ -279,6 +280,7 @@ final class AnnotationEditor: ModalDialog {
     }
     canvas.changed = { [weak self] in self?.sync() }
     window.contentView!.addSubview(canvas)
+    if isVideo { addFillWarning() }
     if note {
       addNotePanel(frame: NSRect(x: w - 16 - notePanel, y: 65, width: notePanel, height: h - 131), text: caption)
     }
@@ -514,6 +516,7 @@ final class AnnotationEditor: ModalDialog {
 
   func sync() {
     guard canvas != nil else { return }
+    updateFillWarning()
     for (i, b) in toolButtons.enumerated() {
       b.state = tools[i] == canvas.tool ? .on : .off
       b.needsDisplay = true
@@ -562,19 +565,30 @@ final class AnnotationEditor: ModalDialog {
     canvas.filled.toggle()
     canvas.updateSelected()
     sync()
-    // A fill looks like a redaction, but the recording itself keeps what is under it.
-    if isVideo, canvas.filled, let fill {
-      let note = NSTextField(labelWithString: L("annotations.video.fileWithoutAnnotations"))
-      note.sizeToFit()
-      note.setFrameOrigin(NSPoint(x: 12, y: 10))
-      let popover = NSPopover()
-      popover.behavior = .transient
-      popover.contentViewController = NSViewController()
-      popover.contentViewController!.view = NSView(
-        frame: NSRect(x: 0, y: 0, width: note.frame.width + 24, height: note.frame.height + 20))
-      popover.contentViewController!.view.addSubview(note)
-      popover.show(relativeTo: fill.bounds, of: fill, preferredEdge: .minY)
-    }
+  }
+  /// A fill looks like a redaction, but the recording itself keeps what is under it: said all the time a video has one.
+  func addFillWarning() {
+    let row = NSStackView(views: [
+      NSImageView(
+        image: NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: nil) ?? NSImage()),
+      NSTextField(labelWithString: L("annotations.video.fileWithoutAnnotations")),
+    ])
+    (row.views[0] as? NSImageView)?.contentTintColor = .systemOrange
+    (row.views[1] as? NSTextField)?.font = .systemFont(ofSize: 13, weight: .medium)
+    row.spacing = 8
+    row.translatesAutoresizingMaskIntoConstraints = true
+    row.frame = NSRect(origin: NSPoint(x: 20, y: canvas.frame.minY), size: row.fittingSize)
+    row.isHidden = true
+    window.contentView!.addSubview(row)
+    fillWarning = row
+  }
+  private func updateFillWarning() {
+    guard let fillWarning, fillWarning.isHidden == canvas.marks.contains(where: \.filled) else { return }
+    fillWarning.isHidden.toggle()
+    // The row takes its place from the image.
+    let height = (fillWarning.frame.height + 8) * (fillWarning.isHidden ? -1 : 1)
+    canvas.frame.origin.y += height
+    canvas.frame.size.height -= height
   }
   @objc func sizeMenu() {
     if let value = AnnotationValuePicker().run(

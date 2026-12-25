@@ -555,18 +555,18 @@ func setGlobalContext(_ policy: ContextPolicy) {
   problems.expect(
     GlobalContext.collected == nil && whole.effectiveContextPolicy == nil, "collected although every part is off")
   // Moving a folder to the cloud: nothing to agree to, so nothing is agreed.
-  var asked = 0
+  var questions = 0
   func moved(_ topic: Topic) async -> ContextPolicy {
     await FolderDialogs.movedContextPolicy(topic) {
-      asked += 1
+      questions += 1
       return true
     }
   }
   let silent = await moved(whole)
-  problems.expect(asked == 0 && !silent.enabled, "asked about context that is not collected")
+  problems.expect(questions == 0 && !silent.enabled, "asked about context that is not collected")
   setGlobalContext(nothing { $0.includeConsole = true })
   let agreed = await moved(whole)
-  problems.expect(asked == 1 && agreed.enabled, "context goes to the cloud without a question")
+  problems.expect(questions == 1 && agreed.enabled, "context goes to the cloud without a question")
   problems.expect(
     folder("off", policy { $0.enabled = false }).effectiveContextPolicy == nil
       && GlobalContext.collected?.includeConsole == true, "the global setting without a folder that takes it")

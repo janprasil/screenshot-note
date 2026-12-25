@@ -107,7 +107,7 @@ final class FolderTransfers {
     if old.contextPolicy != source.contextPolicy {
       // Only what limits the context; sending more needs the user's consent for the cloud.
       let wanted = source.contextPolicy ?? ContextPolicy()
-      let limited = CloudContextPolicies.policy(target).limited(by: wanted)
+      let limited = CloudContextPolicies.policy(target).narrowed(to: wanted)
       CloudContextPolicies.set(limited, for: target)
       if limited != wanted { folders.notify(LF("cloud.transfers.contextChanged", source.displayName)) }
     }

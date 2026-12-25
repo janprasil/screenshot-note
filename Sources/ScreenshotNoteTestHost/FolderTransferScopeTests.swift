@@ -1085,6 +1085,15 @@ private func keptSettings(_ folder: String, _ names: String...) -> String {
     )
   }
 
+  // The default title is saved without a revision, so the server would not refuse the older value.
+  let title = try await move("settings-title", created: true) { $0.local[0].defaultTitle = "Local title" }
+  title.settings["default_title"] = "Web title"
+  title.settings["revision"] = "7"
+  await adopt(title)
+  assert(title.target.defaultTitle == "Web title", title.target.defaultTitle ?? "none")
+  assert(title.settings["default_title"] as? String == "Web title", "a newer title replaced")
+  assert(title.folders.messages == [keptSettings("Notes", "DefaultTitle")], "\(title.folders.messages)")
+
   // An existing folder keeps its settings, also empty ones; nothing is sent.
   for own in [false, true] {
     let old = try await move("settings-existing-\(own)", created: false) {

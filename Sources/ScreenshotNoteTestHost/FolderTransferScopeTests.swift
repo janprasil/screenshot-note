@@ -922,6 +922,7 @@ import AppKit
   // One dialog at a time, and none while the caller does not allow it (a capture is running).
   let log = DialogLog()
   async let first: Void = showModal { log.show() }
+  while log.open == 0 { try await Task.sleep(nanoseconds: 10_000_000) }
   async let second: Void = showModal { log.show() }
   _ = await (first, second)
   assert(log.shown == 2 && log.most == 1, "\(log.most) dialogs at once")

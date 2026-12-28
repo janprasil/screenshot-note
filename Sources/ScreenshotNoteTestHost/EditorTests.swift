@@ -458,6 +458,8 @@ func annotationCanvasTests(image: NSImage, rectangle: Mark, root: URL, interacti
       popup.setFrameOrigin(NSPoint(x: -10000, y: -10000))
       let button = buttons[4]
       let click = Timer(timeInterval: 0.05, repeats: false) { _ in
+        // The modal loop must leave the panel under its button instead of centering it.
+        assert(popup.frame.origin == NSPoint(x: -10000, y: -10000), "value picker moved to \(popup.frame.origin)")
         button.performClick(nil)
         pickerClicked = true
       }

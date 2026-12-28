@@ -28,6 +28,8 @@ func sessionSearch(_ choices: [SessionChoice], query: String) -> [Int] {
 final class ChoiceRow: AppButton {
   override var isFlipped: Bool { false }
   override func hitTest(_ point: NSPoint) -> NSView? { bounds.contains(convert(point, from: superview)) ? self : nil }
+  /// A row that cannot be chosen must not light up like one that can.
+  override func mouseEntered(with event: NSEvent) { if isEnabled { super.mouseEntered(with: event) } }
 }
 final class SessionChoiceDialog: ModalDialog {
   enum Deletion: Equatable { case one(Int), all }

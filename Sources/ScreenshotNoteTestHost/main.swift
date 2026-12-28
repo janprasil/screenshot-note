@@ -125,6 +125,7 @@ if CommandLine.arguments.contains("--self-test") {
   let markdown = liveMarkdownTests()
   markdownToolbarTests()
   modalDialogTests(interactiveUITests: interactiveUITests)
+  recordingDimTests(interactiveUITests: interactiveUITests)
   pickerAndAlertTests()
   menuIconTests()
   editingMenuTests(markdown: markdown)

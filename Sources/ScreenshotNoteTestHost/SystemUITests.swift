@@ -88,6 +88,36 @@ func modalDialogTests(interactiveUITests: Bool) {
   print("PASS: modal dialog panel setup; closing the window stops the modal loop and keeps the window")
 }
 
+func recordingDimTests(interactiveUITests: Bool) {
+  // The rest of the recorded screen and the other screens, never the region itself.
+  let screen = CGRect(x: 0, y: 0, width: 1000, height: 800), other = CGRect(x: 1000, y: 100, width: 500, height: 400)
+  let region = CGRect(x: 100, y: 200, width: 300, height: 250)
+  let strips = RecordingDim.strips(of: screen, around: region)
+  func area(_ rects: [CGRect]) -> CGFloat { rects.reduce(0) { $0 + $1.width * $1.height } }
+  func overlaps(_ a: CGRect, _ b: CGRect) -> Bool { !a.intersection(b).isEmpty }
+  assert(
+    strips.count == 4 && area(strips) == area([screen]) - area([region])
+      && strips.allSatisfy { strip in
+        screen.contains(strip) && !overlaps(strip, region) && strips.filter { overlaps($0, strip) }.count == 1
+      }, "\(strips)")
+  assert(RecordingDim.strips(of: screen, around: screen).isEmpty)
+  assert(RecordingDim.strips(of: other, around: region) == [other])
+  // A region in the corner has nothing on two sides.
+  assert(RecordingDim.strips(of: screen, around: CGRect(x: 0, y: 0, width: 300, height: 250)).count == 2)
+  if interactiveUITests, let main = NSScreen.screens.first?.frame {
+    // The strip at the top reaches under the menu bar; AppKit must not push it down over the region.
+    let region = main.insetBy(dx: 200, dy: 200)
+    let dim = RecordingDim(around: region, screens: [main])
+    let frames = dim.windows.map(\.frame)
+    assert(frames == RecordingDim.strips(of: main, around: region), "dimming moved to \(frames)")
+    assert(dim.windows.allSatisfy { $0.isVisible && $0.ignoresMouseEvents })
+    let windows = dim.windows
+    dim.close()
+    assert(windows.allSatisfy { !$0.isVisible })
+  }
+  print("PASS: dimming covers everything outside the recorded region and nothing of it")
+}
+
 func pickerAndAlertTests() {
   let start = fm.temporaryDirectory
   let picker = directoryPanel(message: "m", start: start)

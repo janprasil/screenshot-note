@@ -568,9 +568,9 @@ final class PendingCaptureContext: @unchecked Sendable {
     guard let policy, policy.fitsExtension, let target else { return nil }
     return bridge.startPages(target: target, policy: policy.protocolJSON)
   }
-  /// How long a finished recording waits for its context. A long recording has a large bundle, so it gets up to 3 s more
-  /// once it is arriving; a browser that does not answer holds the video for 2 s, like an element track.
-  static func patience(pages: Bool) -> TimeInterval { pages ? 5 : 1 }
+  /// How long a finished recording waits for its context. The extension builds the bundle of a long recording for up to
+  /// 2 s before it sends anything, so it gets 5 s to start and up to 3 s more once the bundle is arriving.
+  static func patience(pages: Bool) -> TimeInterval { pages ? 8 : 1 }
   /// The deadline also covers interactive region selection; after the capture only `wait(upTo:)` waits.
   init(
     bridge: BrowserBridge, target: [String: Any]?, policy: [String: Any]? = nil, pages: PageRecordingRequest? = nil,
@@ -580,7 +580,7 @@ final class PendingCaptureContext: @unchecked Sendable {
     let bounds = target?["windowBounds"] as? [String: CGFloat]
     Task.detached {
       let data = await bridge.request(
-        policy: policy, target: target, pages: pages, timeout: pages == nil ? timeout : 2, grace: pages == nil ? 0 : 3,
+        policy: policy, target: target, pages: pages, timeout: pages == nil ? timeout : 5, grace: pages == nil ? 0 : 3,
         accept: { bundleMatches($0, bounds: bounds) })
       if data == nil { contextLog.notice("no matching bundle from the extension") }
       self.finish(data.flatMap(CaptureContextFiles.init(bundle:)))

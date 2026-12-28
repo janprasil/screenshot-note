@@ -70,6 +70,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       if !GlobalContext.policy.fitsExtension {
         Task { @MainActor in await showModal { showError(L("settings.context.tooManyNames")) } }
       }
+      if !automated, CloudContextPolicies.announcesPages() { notifyLater(L("app.cloudContextVideoPages")) }
     }
     sessionIsOpen = { [weak self] in self.map { $0.composer != nil || $0.capturing } ?? false }
     installEditingMenu()

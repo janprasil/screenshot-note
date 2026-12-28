@@ -505,6 +505,14 @@ enum CloudContextPolicies {
   }
   static func effective(_ folder: UUID) -> ContextPolicy { policy(folder).limited(by: GlobalContext.policy) }
   static func has(_ folder: UUID) -> Bool { all[folder.uuidString.lowercased()] != nil }
+  /// True once, on the first launch of a version that uploads all pages of a video, when a cloud folder already had context
+  /// on. Who turns it on later reads about the pages in the confirmation.
+  static func announcesPages() -> Bool {
+    let shown = "CloudContextPagesAnnounced"
+    guard !defaults.bool(forKey: shown) else { return false }
+    defaults.set(true, forKey: shown)
+    return all.values.contains { $0.enabled }
+  }
   static func set(_ policy: ContextPolicy, for folder: UUID) {
     var value = all
     value[folder.uuidString.lowercased()] = policy

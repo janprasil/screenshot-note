@@ -1,0 +1,212 @@
+{
+  "format": "screenshot-note-context",
+  "version": 1,
+  "capturedAt": "2026-12-28T10:00:32.000Z",
+  "extensionVersion": "0.0.0-fixture",
+  "page": {
+    "url": "https://docs.example.org/help",
+    "title": "Nápověda",
+    "userAgent": "fixture",
+    "language": "cs",
+    "geometry": {
+      "screenX": 100,
+      "screenY": 50,
+      "outerWidth": 1200,
+      "outerHeight": 800,
+      "innerWidth": 0,
+      "innerHeight": 0,
+      "devicePixelRatio": 0,
+      "scrollX": 0,
+      "scrollY": 0
+    }
+  },
+  "policy": {
+    "includeConsole": false,
+    "includeNetwork": true,
+    "includeBodies": false,
+    "includeElements": false,
+    "includeElementText": true,
+    "redactCookies": true,
+    "redactAuthHeaders": true,
+    "redactHeaders": [],
+    "redactQueryParams": [
+      "token",
+      "access_token",
+      "refresh_token",
+      "id_token",
+      "code",
+      "state",
+      "key",
+      "api_key",
+      "apikey",
+      "password",
+      "secret",
+      "signature",
+      "sig",
+      "session",
+      "jwt",
+      "sid",
+      "phpsessid",
+      "ticket"
+    ],
+    "redactBodyKeys": [
+      "password",
+      "passwd",
+      "secret",
+      "token",
+      "access_token",
+      "refresh_token",
+      "authorization",
+      "api_key",
+      "apikey"
+    ],
+    "maxBodyBytes": 65536,
+    "windowMs": 38000
+  },
+  "recording": {
+    "startedAt": 1798452000000,
+    "durationMs": 30000
+  },
+  "pages": [
+    {
+      "id": "page_1",
+      "url": "https://shop.example.com/login",
+      "title": "Přihlášení",
+      "visible": [
+        [
+          0,
+          9000
+        ]
+      ],
+      "summary": {
+        "consoleErrors": 0,
+        "consoleWarnings": 0,
+        "uncaughtErrors": 0,
+        "failedCount": 0,
+        "requestCount": 0
+      }
+    },
+    {
+      "id": "page_2",
+      "url": "https://shop.example.com/orders",
+      "title": "Objednávky",
+      "visible": [
+        [
+          9000,
+          12000
+        ]
+      ],
+      "summary": {
+        "consoleErrors": 0,
+        "consoleWarnings": 0,
+        "uncaughtErrors": 0,
+        "failedCount": 1,
+        "requestCount": 1
+      }
+    },
+    {
+      "id": "page_3",
+      "url": "https://shop.example.com/orders/42?token=%5Bredacted%5D&view=notes",
+      "title": "Objednávka 42",
+      "visible": [
+        [
+          12000,
+          15000
+        ],
+        [
+          20000,
+          24000
+        ]
+      ],
+      "summary": {
+        "consoleErrors": 0,
+        "consoleWarnings": 0,
+        "uncaughtErrors": 0,
+        "failedCount": 0,
+        "requestCount": 2
+      }
+    },
+    {
+      "id": "page_4",
+      "url": "https://docs.example.org/help",
+      "title": "Nápověda",
+      "visible": [
+        [
+          15000,
+          20000
+        ],
+        [
+          26000,
+          30000
+        ]
+      ],
+      "summary": {
+        "consoleErrors": 0,
+        "consoleWarnings": 0,
+        "uncaughtErrors": 0,
+        "failedCount": 0,
+        "requestCount": 0
+      }
+    }
+  ],
+  "summary": {
+    "consoleErrors": 0,
+    "consoleWarnings": 0,
+    "uncaughtErrors": 0,
+    "failedRequests": [
+      {
+        "method": "GET",
+        "url": "https://shop.example.com/api/orders",
+        "status": 500
+      }
+    ],
+    "requestCount": 3
+  },
+  "console": [],
+  "mac": {
+    "steps": {
+      "items": [
+        {
+          "t": 0,
+          "kind": "app",
+          "app": "Google Chrome"
+        },
+        {
+          "t": 9000,
+          "kind": "page",
+          "pageref": "page_2"
+        },
+        {
+          "t": 11500,
+          "kind": "click",
+          "button": "left",
+          "app": "Google Chrome",
+          "target": {
+            "role": "link",
+            "name": "Objednávka 42"
+          }
+        },
+        {
+          "t": 12000,
+          "kind": "page",
+          "pageref": "page_3"
+        },
+        {
+          "t": 15000,
+          "kind": "page",
+          "pageref": "page_4"
+        },
+        {
+          "t": 20000,
+          "kind": "page",
+          "pageref": "page_3"
+        },
+        {
+          "t": 26000,
+          "kind": "page",
+          "pageref": "page_4"
+        }
+      ]
+    }
+  }
+}

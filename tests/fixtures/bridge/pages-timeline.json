@@ -1,0 +1,191 @@
+{
+  "start": {
+    "type": "pages.start",
+    "id": "rec-1",
+    "target": {
+      "windowBounds": {
+        "x": 100,
+        "y": 50,
+        "width": 1200,
+        "height": 800
+      }
+    }
+  },
+  "request": {
+    "type": "capture.request",
+    "id": "req-1",
+    "target": {
+      "windowBounds": {
+        "x": 100,
+        "y": 50,
+        "width": 1200,
+        "height": 800
+      }
+    },
+    "policy": {
+      "includeElements": false,
+      "windowMs": 38000
+    },
+    "recording": {
+      "id": "rec-1",
+      "startedAt": 1798452000000,
+      "durationMs": 30000
+    }
+  },
+  "events": [
+    {
+      "t": -5000,
+      "type": "active",
+      "tab": 1,
+      "document": "A",
+      "url": "https://shop.example.com/login",
+      "title": "Přihlášení"
+    },
+    {
+      "t": -1500,
+      "type": "console",
+      "tab": 1,
+      "document": "A",
+      "level": "error",
+      "args": [
+        "before the video"
+      ]
+    },
+    {
+      "t": 2000,
+      "type": "console",
+      "tab": 1,
+      "document": "A",
+      "level": "error",
+      "args": [
+        "Wrong password"
+      ]
+    },
+    {
+      "t": 9000,
+      "type": "address",
+      "tab": 1,
+      "document": "A",
+      "url": "https://shop.example.com/orders",
+      "title": "Objednávky"
+    },
+    {
+      "t": 9500,
+      "type": "request",
+      "tab": 1,
+      "document": "A",
+      "id": "r1",
+      "method": "GET",
+      "url": "https://shop.example.com/api/orders",
+      "resourceType": "xmlhttprequest",
+      "status": 500,
+      "durationMs": 120
+    },
+    {
+      "t": 11800,
+      "type": "request",
+      "tab": 1,
+      "id": "r2",
+      "method": "GET",
+      "url": "https://shop.example.com/orders/42?token=abc",
+      "resourceType": "main_frame",
+      "status": 200,
+      "durationMs": 150
+    },
+    {
+      "t": 12000,
+      "type": "document",
+      "tab": 1,
+      "document": "B",
+      "url": "https://shop.example.com/orders/42?token=abc",
+      "title": "Objednávka 42"
+    },
+    {
+      "t": 12400,
+      "type": "error",
+      "tab": 1,
+      "document": "B",
+      "message": "TypeError: total is undefined"
+    },
+    {
+      "t": 15000,
+      "type": "active",
+      "tab": 2,
+      "document": "C",
+      "url": "https://docs.example.org/help",
+      "title": "Nápověda"
+    },
+    {
+      "t": 17000,
+      "type": "console",
+      "tab": 1,
+      "document": "B",
+      "level": "error",
+      "args": [
+        "in the background"
+      ]
+    },
+    {
+      "t": 20000,
+      "type": "active",
+      "tab": 1,
+      "document": "B",
+      "url": "https://shop.example.com/orders/42?token=abc",
+      "title": "Objednávka 42"
+    },
+    {
+      "t": 21000,
+      "type": "address",
+      "tab": 1,
+      "document": "B",
+      "url": "https://shop.example.com/orders/42?token=abc&view=notes",
+      "title": "Objednávka 42"
+    },
+    {
+      "t": 22000,
+      "type": "request",
+      "tab": 1,
+      "document": "B",
+      "id": "r3",
+      "method": "GET",
+      "url": "https://shop.example.com/api/notes",
+      "resourceType": "xmlhttprequest",
+      "status": 200,
+      "durationMs": 3000
+    },
+    {
+      "t": 24000,
+      "type": "active",
+      "tab": 3,
+      "url": null
+    },
+    {
+      "t": 26000,
+      "type": "active",
+      "tab": 2,
+      "document": "C",
+      "url": "https://docs.example.org/help",
+      "title": "Nápověda"
+    },
+    {
+      "t": 27000,
+      "type": "console",
+      "tab": 2,
+      "document": "C",
+      "level": "warn",
+      "args": [
+        "Slow search"
+      ]
+    },
+    {
+      "t": 31000,
+      "type": "console",
+      "tab": 2,
+      "document": "C",
+      "level": "error",
+      "args": [
+        "after the video"
+      ]
+    }
+  ]
+}

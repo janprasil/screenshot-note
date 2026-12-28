@@ -27,6 +27,7 @@ extension AppDelegate {
       if GlobalContext.collected?.includeApp == true {
         self?.recordingMac = MacContext.current(area: area, region: region)
       }
+      self?.recordingPages = PendingCaptureContext.startPages(policy: GlobalContext.collected, target: browser?.target)
     }
     // An extension in "only during a session" mode starts recording when the recording starts; the end is handled by updateRecordingState and recordingFinished.
     browserSessionStarting = true
@@ -147,6 +148,10 @@ extension AppDelegate {
   ) {
     // Even a recording that never started (missing permission) ends the session; delivery holds it via deliveringRecording.
     defer { browserSessionStarting = false }
+    // Without the request below (cancelled, failed) the extension drops the pages.
+    var pages = recordingPages
+    recordingPages = nil
+    defer { if let pages { BrowserBridge.shared.stopPages(pages) } }
     guard let result else {
       composer?.expandCompact()
       return recordingDelivered()
@@ -187,7 +192,16 @@ extension AppDelegate {
     let window = recorded.durationMs + (recording.countdownSeconds + 5) * 1000
     let browser = recordingBrowser
     recordingBrowser = nil
-    let context = PendingCaptureContext.start(policy: GlobalContext.collected, windowMs: window, target: { browser })
+    let seen = pages.flatMap { id in
+      recorded.startedAt.map {
+        PageRecordingRequest(
+          id: id, startedAtMs: Int64(($0.timeIntervalSince1970 * 1000).rounded()), durationMs: recorded.durationMs)
+      }
+    }
+    let context = PendingCaptureContext.start(
+      policy: GlobalContext.collected, windowMs: window, pages: seen, target: { browser })
+    // The request ends the recording of the pages.
+    if context != nil, seen != nil { pages = nil }
     // The draft keeps everything: `outgoingContext` and `restrictContextFile` leave out what the folder the note is saved to
     // does not take.
     let app = recordingMac
@@ -221,6 +235,11 @@ extension AppDelegate {
           draft = copy.0
           root = copy.1
           self.applyRequestedTopic(request?.folderID, to: &draft)
+        }
+        // Pages come with the browser bundle. They also change outside the recorded area and in a recording of a window.
+        if let pages = files?.pageSteps, !pages.isEmpty, GlobalContext.policy.includeSteps {
+          mac["steps"] = macSteps(
+            (recorded.steps + pages).sorted { $0.t < $1.t }, names: GlobalContext.policy.includeTargetNames)
         }
         let attached =
           CaptureContextFiles.combining(files, mac: mac, text: false).flatMap {
@@ -264,7 +283,11 @@ extension AppDelegate {
         kept(videoSidecars(poster)[0], error)
       }
     }
-    if let context { context.wait(upTo: 1, deliver) } else { deliver(nil) }
+    if let context {
+      context.wait(upTo: PendingCaptureContext.patience(pages: seen != nil), deliver)
+    } else {
+      deliver(nil)
+    }
   }
   /// Recordings of the last run left by a crash or a failed delivery become unsaved notes. Called on launch, before a new
   /// recording can start. One that cannot be played goes to the Trash; after another error it stays for the next launch.

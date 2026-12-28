@@ -1,0 +1,352 @@
+{
+  "format": "screenshot-note-context",
+  "version": 1,
+  "capturedAt": "2026-12-28T10:00:32.000Z",
+  "extensionVersion": "0.0.0-fixture",
+  "page": {
+    "url": "https://docs.example.org/help",
+    "title": "Nápověda",
+    "userAgent": "fixture",
+    "language": "cs",
+    "geometry": {
+      "screenX": 100,
+      "screenY": 50,
+      "outerWidth": 1200,
+      "outerHeight": 800,
+      "innerWidth": 0,
+      "innerHeight": 0,
+      "devicePixelRatio": 0,
+      "scrollX": 0,
+      "scrollY": 0
+    }
+  },
+  "policy": {
+    "includeConsole": true,
+    "includeNetwork": true,
+    "includeBodies": false,
+    "includeElements": false,
+    "includeElementText": true,
+    "redactCookies": true,
+    "redactAuthHeaders": true,
+    "redactHeaders": [],
+    "redactQueryParams": [
+      "token",
+      "access_token",
+      "refresh_token",
+      "id_token",
+      "code",
+      "state",
+      "key",
+      "api_key",
+      "apikey",
+      "password",
+      "secret",
+      "signature",
+      "sig",
+      "session",
+      "jwt",
+      "sid",
+      "phpsessid",
+      "ticket"
+    ],
+    "redactBodyKeys": [
+      "password",
+      "passwd",
+      "secret",
+      "token",
+      "access_token",
+      "refresh_token",
+      "authorization",
+      "api_key",
+      "apikey"
+    ],
+    "maxBodyBytes": 65536,
+    "windowMs": 38000
+  },
+  "recording": {
+    "startedAt": 1798452000000,
+    "durationMs": 30000
+  },
+  "pages": [
+    {
+      "id": "page_1",
+      "url": "https://shop.example.com/login",
+      "title": "Přihlášení",
+      "visible": [
+        [
+          0,
+          9000
+        ]
+      ],
+      "summary": {
+        "consoleErrors": 1,
+        "consoleWarnings": 0,
+        "uncaughtErrors": 0,
+        "failedCount": 0,
+        "requestCount": 0
+      }
+    },
+    {
+      "id": "page_2",
+      "url": "https://shop.example.com/orders",
+      "title": "Objednávky",
+      "visible": [
+        [
+          9000,
+          12000
+        ]
+      ],
+      "summary": {
+        "consoleErrors": 0,
+        "consoleWarnings": 0,
+        "uncaughtErrors": 0,
+        "failedCount": 1,
+        "requestCount": 1
+      }
+    },
+    {
+      "id": "page_3",
+      "url": "https://shop.example.com/orders/42?token=%5Bredacted%5D&view=notes",
+      "title": "Objednávka 42",
+      "visible": [
+        [
+          12000,
+          15000
+        ],
+        [
+          20000,
+          24000
+        ]
+      ],
+      "summary": {
+        "consoleErrors": 0,
+        "consoleWarnings": 0,
+        "uncaughtErrors": 1,
+        "failedCount": 0,
+        "requestCount": 2
+      }
+    },
+    {
+      "id": "page_4",
+      "url": "https://docs.example.org/help",
+      "title": "Nápověda",
+      "visible": [
+        [
+          15000,
+          20000
+        ],
+        [
+          26000,
+          30000
+        ]
+      ],
+      "summary": {
+        "consoleErrors": 0,
+        "consoleWarnings": 1,
+        "uncaughtErrors": 0,
+        "failedCount": 0,
+        "requestCount": 0
+      }
+    }
+  ],
+  "summary": {
+    "consoleErrors": 1,
+    "consoleWarnings": 1,
+    "uncaughtErrors": 1,
+    "failedRequests": [
+      {
+        "method": "GET",
+        "url": "https://shop.example.com/api/orders",
+        "status": 500
+      }
+    ],
+    "requestCount": 3
+  },
+  "console": [
+    {
+      "kind": "console",
+      "level": "error",
+      "args": [
+        "Wrong password"
+      ],
+      "time": 1798452002000,
+      "url": "https://shop.example.com/login",
+      "pageref": "page_1"
+    },
+    {
+      "kind": "error",
+      "message": "TypeError: total is undefined",
+      "unhandledRejection": false,
+      "time": 1798452012400,
+      "url": "https://shop.example.com/orders/42?token=%5Bredacted%5D",
+      "pageref": "page_3"
+    },
+    {
+      "kind": "console",
+      "level": "warn",
+      "args": [
+        "Slow search"
+      ],
+      "time": 1798452027000,
+      "url": "https://docs.example.org/help",
+      "pageref": "page_4"
+    }
+  ],
+  "har": {
+    "log": {
+      "version": "1.2",
+      "creator": {
+        "name": "Screenshot Note",
+        "version": "0.0.0-fixture"
+      },
+      "pages": [
+        {
+          "startedDateTime": "2026-12-28T10:00:00.000Z",
+          "id": "page_1",
+          "title": "https://shop.example.com/login",
+          "pageTimings": {},
+          "_title": "Přihlášení"
+        },
+        {
+          "startedDateTime": "2026-12-28T10:00:09.000Z",
+          "id": "page_2",
+          "title": "https://shop.example.com/orders",
+          "pageTimings": {},
+          "_title": "Objednávky"
+        },
+        {
+          "startedDateTime": "2026-12-28T10:00:12.000Z",
+          "id": "page_3",
+          "title": "https://shop.example.com/orders/42?token=%5Bredacted%5D&view=notes",
+          "pageTimings": {},
+          "_title": "Objednávka 42"
+        },
+        {
+          "startedDateTime": "2026-12-28T10:00:15.000Z",
+          "id": "page_4",
+          "title": "https://docs.example.org/help",
+          "pageTimings": {},
+          "_title": "Nápověda"
+        }
+      ],
+      "entries": [
+        {
+          "pageref": "page_2",
+          "startedDateTime": "2026-12-28T10:00:09.500Z",
+          "time": 120,
+          "request": {
+            "method": "GET",
+            "url": "https://shop.example.com/api/orders",
+            "httpVersion": "",
+            "cookies": [],
+            "headers": [],
+            "queryString": [],
+            "headersSize": -1,
+            "bodySize": 0
+          },
+          "response": {
+            "status": 500,
+            "statusText": "",
+            "httpVersion": "",
+            "cookies": [],
+            "headers": [],
+            "content": {
+              "size": 0,
+              "mimeType": ""
+            },
+            "redirectURL": "",
+            "headersSize": -1,
+            "bodySize": -1
+          },
+          "cache": {},
+          "timings": {
+            "send": 0,
+            "wait": 120,
+            "receive": 0
+          },
+          "_resourceType": "xmlhttprequest",
+          "_fromCache": false
+        },
+        {
+          "pageref": "page_3",
+          "startedDateTime": "2026-12-28T10:00:11.800Z",
+          "time": 150,
+          "request": {
+            "method": "GET",
+            "url": "https://shop.example.com/orders/42?token=%5Bredacted%5D",
+            "httpVersion": "",
+            "cookies": [],
+            "headers": [],
+            "queryString": [
+              {
+                "name": "token",
+                "value": "[redacted]"
+              }
+            ],
+            "headersSize": -1,
+            "bodySize": 0
+          },
+          "response": {
+            "status": 200,
+            "statusText": "",
+            "httpVersion": "",
+            "cookies": [],
+            "headers": [],
+            "content": {
+              "size": 0,
+              "mimeType": ""
+            },
+            "redirectURL": "",
+            "headersSize": -1,
+            "bodySize": -1
+          },
+          "cache": {},
+          "timings": {
+            "send": 0,
+            "wait": 150,
+            "receive": 0
+          },
+          "_resourceType": "main_frame",
+          "_fromCache": false
+        },
+        {
+          "pageref": "page_3",
+          "startedDateTime": "2026-12-28T10:00:22.000Z",
+          "time": 3000,
+          "request": {
+            "method": "GET",
+            "url": "https://shop.example.com/api/notes",
+            "httpVersion": "",
+            "cookies": [],
+            "headers": [],
+            "queryString": [],
+            "headersSize": -1,
+            "bodySize": 0
+          },
+          "response": {
+            "status": 200,
+            "statusText": "",
+            "httpVersion": "",
+            "cookies": [],
+            "headers": [],
+            "content": {
+              "size": 0,
+              "mimeType": ""
+            },
+            "redirectURL": "",
+            "headersSize": -1,
+            "bodySize": -1
+          },
+          "cache": {},
+          "timings": {
+            "send": 0,
+            "wait": 3000,
+            "receive": 0
+          },
+          "_resourceType": "xmlhttprequest",
+          "_fromCache": false
+        }
+      ]
+    }
+  }
+}

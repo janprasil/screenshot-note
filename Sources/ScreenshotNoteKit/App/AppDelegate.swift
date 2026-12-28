@@ -42,6 +42,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   var recordEntry: NSMenuItem?
   /// Browser window in front when the recording starts; the context is requested from it after stop.
   var recordingBrowser: [String: Any]?
+  /// The running recording of its pages (ADR 0013).
+  var recordingPages: String?
   /// App and system info of the recorded target (`MacContext`).
   var recordingMac: [String: Any] = [:]
   /// Shortcuts action request for a video (folder, texts, save right away).
@@ -68,6 +70,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       if !GlobalContext.policy.fitsExtension {
         Task { @MainActor in await showModal { showError(L("settings.context.tooManyNames")) } }
       }
+      if !automated, CloudContextPolicies.announcesPages() { notifyLater(L("app.cloudContextVideoPages")) }
     }
     sessionIsOpen = { [weak self] in self.map { $0.composer != nil || $0.capturing } ?? false }
     installEditingMenu()

@@ -178,7 +178,16 @@ final class AcceptingUploadStub: URLProtocol {
         }
         stream.close()
       }
-      let id = UUID(uuidString: String(path.split(separator: "/").last!))!
+      // The periodic check of the pairing may come at any time while a test runs the main loop.
+      guard let id = UUID(uuidString: String(path.split(separator: "/").last ?? "")) else {
+        client?.urlProtocol(
+          self,
+          didReceive: HTTPURLResponse(url: request.url!, statusCode: 503, httpVersion: nil, headerFields: nil)!,
+          cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data("{}".utf8))
+        client?.urlProtocolDidFinishLoading(self)
+        return
+      }
       let manifest = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
       if !Self.manifests.contains(where: { $0.0 == id }) {
         if let limit = Self.limit, Self.manifests.count >= limit {

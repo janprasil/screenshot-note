@@ -344,3 +344,4 @@ PASS: a new recording has its rings on, only in the layer; export with annotatio
 PASS: the rings are switched per video without touching the video, poster, key frames or annotations, and never lost
 PASS: a layer with only clicks is saved, reopened, switched off and on in a session, with and without context, and recovered after a crash
 PASS: clicks reach only a web that announces them, the switch never sends the video again, and steps switched off after queueing stay here
+PASS: pages of a video: shared fixtures to the context, counts by policy, steps to pages only with the browser part, invalid pages left out

@@ -160,7 +160,13 @@ import AppKit
   try check(
     disabled.effectiveContextPolicy == nil && cloudFolder.effectiveContextPolicy == nil
       && stored.ownContextPolicy == custom, "disabled and unset cloud folders send no policy")
+  try check(!CloudContextPolicies.announcesPages(), "no notice about video pages without a cloud folder with context")
   CloudContextPolicies.set(custom, for: cloudFolder.cloudFolderID!)
+  try check(!CloudContextPolicies.announcesPages(), "context turned on later shows no notice about video pages")
+  CloudContextPolicies.defaults.removeObject(forKey: "CloudContextPagesAnnounced")
+  try check(
+    CloudContextPolicies.announcesPages() && !CloudContextPolicies.announcesPages(),
+    "the notice about video pages is shown once after an update")
   var otherCloud = cloudFolder
   otherCloud.cloudFolderID = UUID()
   try check(

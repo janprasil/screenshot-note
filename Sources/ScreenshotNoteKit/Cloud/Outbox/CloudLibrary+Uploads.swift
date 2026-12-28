@@ -52,6 +52,19 @@ func restrictedContext(_ data: Data, har: Bool, policy: ContextPolicy) -> Data? 
       }
       object[part] = current
     }
+    /// The same counts of every page of a video.
+    func setPages(_ values: [String: Int]) {
+      guard var pages = object["pages"] as? [[String: Any]] else { return }
+      for index in pages.indices {
+        guard var summary = pages[index]["summary"] as? [String: Any] else { continue }
+        for (key, value) in values where (summary[key] as? NSNumber).map({ $0.intValue != value }) == true {
+          summary[key] = value
+          changed = true
+        }
+        pages[index]["summary"] = summary
+      }
+      object["pages"] = pages
+    }
     let used = object["policy"] as? [String: Any] ?? [:]
     set("policy", policy.protocolJSON.filter { $0.value as? Bool == false && used[$0.key] as? Bool == true })
     if !policy.includeConsole {
@@ -60,10 +73,12 @@ func restrictedContext(_ data: Data, har: Bool, policy: ContextPolicy) -> Data? 
         changed = true
       }
       set("summary", ["consoleErrors": 0, "consoleWarnings": 0, "uncaughtErrors": 0])
+      setPages(["consoleErrors": 0, "consoleWarnings": 0, "uncaughtErrors": 0])
       set("trimmed", ["console": 0])
     }
     if !policy.includeNetwork {
       set("summary", ["failedRequests": [Any](), "requestCount": 0])
+      setPages(["failedCount": 0, "requestCount": 0])
       set("trimmed", ["network": 0])
     }
     if !policy.includeNetwork || !policy.includeBodies { set("trimmed", ["bodies": false, "largeBodies": 0]) }

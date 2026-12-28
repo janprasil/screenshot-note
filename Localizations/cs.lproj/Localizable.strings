@@ -82,6 +82,7 @@
 "app.afterQuittingOnlyAutomatic" = "Po ukončení zůstane jen automatická záloha posledního snímku.";
 "app.anotherBuildScreenshotNote" = "Už běží jiná verze Screenshot Note (%@). Ukonči ji a zkus to znovu.";
 "app.backNote" = "Zpět k poznámce";
+"app.cloudContextVideoPages" = "Ve složkách v cloudu máte zapnutý kontext. Nově se u videa nahrají adresy a názvy všech stránek, které v něm byly vidět, ne jen poslední. Kontext vypnete v nastavení složky.";
 "app.draftNoteCannotSaved" = "Rozpracovanou poznámku nejde uložit.";
 "app.quitAnyway" = "Přesto ukončit";
 "app.recordingPreviousRunNotRestored" = "Záznam z minulého spuštění se nepodařilo obnovit. Zůstal uložený a appka to zkusí znovu při dalším spuštění.";
@@ -145,6 +146,7 @@
 "browser.notSaveBrowserContext" = "Kontext z prohlížeče se nepodařilo uložit.";
 "browser.steps" = "Kroky";
 "browser.stepApp" = "%1$@ Aplikace %2$@";
+"browser.stepPage" = "%1$@ Přechod na %2$@";
 "browser.stepClick" = "%@ Klik";
 "browser.stepRightClick" = "%@ Klik pravým";
 "browser.trimmedFitSizeLimit" = "Zmenšeno kvůli velikosti";
@@ -551,7 +553,7 @@
 "common.context.pageAddressOnly" = "Jen adresa stránky";
 "common.context.pageElementMap" = "Mapa prvků stránky";
 "common.context.recordingSteps" = "Kroky v nahrávce (kliknutí a přepnutí aplikací)";
-"common.context.recordingStepsHelp" = "Na co se ve videu kliklo a ve které aplikaci. Názvy prvků se řídí nastavením textů prvků. Text zapsaný do polí se nikdy nečte.";
+"common.context.recordingStepsHelp" = "Na co se ve videu kliklo, ve které aplikaci a kdy se změnila stránka v prohlížeči. Názvy prvků se řídí nastavením textů prvků. Text zapsaný do polí se nikdy nečte.";
 "common.context.requestResponseBodies" = "Těla requestů a odpovědí";
 "common.context.steps" = "kroky v nahrávce";
 "common.context.textFromImage" = "Text z obrázku (rozpozná se na tomto Macu)";
@@ -563,7 +565,7 @@
 "common.deleteAll" = "Smazat vše";
 "common.discard" = "Zahodit";
 "common.done" = "Hotovo";
-"common.eachChromeScreenshotUploads" = "Ke každému snímku se podle nastavení nahraje snímaná aplikace s titulkem okna, údaje o tomto Macu a text rozpoznaný z obrázku. Nahrávka přidá prvky, na které se kliklo, a použité aplikace. Snímek z Chromu přidá adresu a titulek stránky, konzoli, seznam requestů (HAR) a mapu prvků s texty. Cookies a autorizační hlavičky se skrývají vždy. Přílohy uvidí všichni členové složky na webu a v MCP.";
+"common.eachChromeScreenshotUploads" = "Ke každému snímku se podle nastavení nahraje snímaná aplikace s titulkem okna, údaje o tomto Macu a text rozpoznaný z obrázku. Nahrávka přidá prvky, na které se kliklo, a použité aplikace. Snímek z Chromu přidá adresu a titulek stránky, konzoli, seznam requestů (HAR) a mapu prvků s texty. U videa se nahrají adresy a názvy všech stránek, které v něm byly vidět. Cookies a autorizační hlavičky se skrývají vždy. Přílohy uvidí všichni členové složky na webu a v MCP.";
 "common.eachCloudFolderStored" = "Každá cloudová složka se na tomto Macu ukládá do vlastního adresáře. Chybí u těchto složek:";
 "common.eachSeparatelyEllipsis" = "Každou zvlášť…";
 "common.editAnotherMembersTeam" = "Úprava cizí relace v týmové složce zůstala jen v místním souboru.";
@@ -702,8 +704,8 @@
 "folders.settings.context.aiTitlesSetTeam" = "AI názvy nastavuje vlastník nebo správce týmu.";
 "folders.settings.context.browserScreenshotsSavedWithout" = "Snímky se uloží bez kontextu.";
 "folders.settings.context.collectedFirst" = "Vyber, co ze zaznamenaného kontextu se dostane do poznámek v této složce. Zbytek zůstane na tomto Macu. Co se vůbec zaznamenává, nastavíš v Nastavení → Kontext, tady jsou jen části, které tam máš zapnuté.";
-"folders.settings.context.consoleRequestsElementMapChrome" = "Údaje o aplikaci a systému, text z obrázku a kroky v nahrávce, u stránky v Chromu i konzole, requesty a mapa prvků, uložené vedle snímku.";
-"folders.settings.context.consoleRequestsElementMapUploaded" = "Údaje o aplikaci a systému, text z obrázku, kroky v nahrávce a u stránky v Chromu konzole, requesty a mapa prvků se nahrají do cloudu jako přílohy snímku. Nastavení platí jen na tomto Macu.";
+"folders.settings.context.consoleRequestsElementMapChrome" = "Údaje o aplikaci a systému, text z obrázku a kroky v nahrávce, u stránky v Chromu i konzole, requesty a mapa prvků, uložené vedle snímku. U videa adresy a názvy všech stránek, které v něm byly vidět.";
+"folders.settings.context.consoleRequestsElementMapUploaded" = "Údaje o aplikaci a systému, text z obrázku, kroky v nahrávce a u stránky v Chromu konzole, requesty a mapa prvků se nahrají do cloudu jako přílohy snímku. U videa se nahrají adresy a názvy všech stránek, které v něm byly vidět. Nastavení platí jen na tomto Macu.";
 "folders.settings.context.defaultTitle" = "Výchozí název: %@";
 "folders.settings.context.offInSettings" = "Všechny části kontextu jsou vypnuté v Nastavení → Kontext.";
 "folders.settings.context.suggestsTitleAiNew" = "U nových relací bez názvu navrhne název AI. Ruční název má vždy přednost.";

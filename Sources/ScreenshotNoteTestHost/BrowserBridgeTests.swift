@@ -263,6 +263,59 @@ func browserBridgeTests() async throws {
     "record.start: \(String(describing:reply))")
   reply = await blocking { output.next(0.5) }
   try check(reply == nil, "record.start reached an extension without the feature: \(String(describing:reply))")
+  // Pages of a video (ADR 0013): only to extensions with the feature; the capture request ends the recording.
+  try check(
+    server.startPages(target: ["windowTitle": "Test"], policy: [:]) == nil,
+    "pages.start sent to extensions without the pages feature")
+  _ = BridgeWire.writeAll(
+    fake,
+    BridgeWire.frame(
+      json(["type": "hello", "protocol": 1, "extensionVersion": "3.0.0", "features": ["session", "record", "pages"]])))
+  reply = await blocking { fakeOutput.next() }
+  try check(
+    (reply?["features"] as? [String])?.contains("pages") == true, "hello without pages: \(String(describing: reply))")
+  var pagePolicy = ContextPolicy()
+  pagePolicy.includeElements = false
+  let pageTarget: [String: Any] = ["windowTitle": "Test"]
+  try check(
+    PendingCaptureContext.startPages(policy: nil, target: pageTarget, bridge: server) == nil
+      && PendingCaptureContext.startPages(policy: pagePolicy, target: nil, bridge: server) == nil,
+    "pages followed without a context or a browser window")
+  let droppedPages = PendingCaptureContext.startPages(policy: pagePolicy, target: pageTarget, bridge: server)
+  reply = await blocking { fakeOutput.next() }
+  try check(
+    droppedPages != nil && reply?["type"] as? String == "pages.start" && reply?["id"] as? String == droppedPages
+      && (reply?["target"] as? [String: Any])?["windowTitle"] as? String == "Test"
+      && (reply?["policy"] as? [String: Any])?["includeConsole"] as? Bool == true,
+    "pages.start: \(String(describing: reply))")
+  server.stopPages(droppedPages ?? "")
+  server.stopPages(droppedPages ?? "")
+  reply = await blocking { fakeOutput.next() }
+  try check(
+    reply?["type"] as? String == "pages.stop" && reply?["id"] as? String == droppedPages,
+    "pages.stop: \(String(describing: reply))")
+  let askedPages = server.startPages(target: pageTarget, policy: [:]) ?? ""
+  reply = await blocking { fakeOutput.next() }
+  try check(reply?["type"] as? String == "pages.start", "a second pages.stop was sent: \(String(describing: reply))")
+  let pagesRequest = Task {
+    await server.request(pages: .init(id: askedPages, startedAtMs: 1_798_452_000_000, durationMs: 30_000), timeout: 4)
+  }
+  reply = await blocking { fakeOutput.next() }
+  let asked = reply?["recording"] as? [String: Any]
+  try check(
+    reply?["type"] as? String == "capture.request" && asked?["id"] as? String == askedPages
+      && asked?["startedAt"] as? Int64 == 1_798_452_000_000 && asked?["durationMs"] as? Int == 30_000,
+    "request with pages: \(String(describing: reply))")
+  _ = BridgeWire.writeAll(
+    fake,
+    BridgeWire.frame(json(["type": "capture.result", "id": reply?["id"] as? String ?? "", "bundle": ["pages": []]])))
+  try check(await pagesRequest.value != nil, "bundle with pages not returned")
+  server.stopPages(askedPages)
+  reply = await blocking { fakeOutput.next(0.3) }
+  try check(reply == nil, "pages.stop after the request: \(String(describing: reply))")
+  // The older browser of this test got the same request, but nothing about pages.
+  reply = await blocking { output.next() }
+  try check(reply?["type"] as? String == "capture.request", "older extension: \(String(describing: reply))")
   // record.result and record.error are the extension's golden messages (tests/fixtures/bridge) with this test's id.
   func golden(_ name: String, id: String) throws -> [String: Any] {
     let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()

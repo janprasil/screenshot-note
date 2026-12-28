@@ -5,6 +5,7 @@
   "browser": "Fixture/1.0",
   "features": [
     "session",
-    "record"
+    "record",
+    "pages"
   ]
 }

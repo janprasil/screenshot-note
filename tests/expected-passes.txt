@@ -273,6 +273,7 @@ PASS: CLI socket is private, answers one request, refuses bad requests and cance
 PASS: an element track up to 32 MiB of received data becomes a sidecar without the 2 s wait growing for a browser that does not answer
 PASS: a screen recording from iPhone becomes a Mac recording (20 fps, upright) and anything over 10 min is split into captioned parts
 PASS: capture frame rate by Mac, size and cloud version, key frame count by length, background encoding pauses
+PASS: dimming covers everything outside the recorded region and nothing of it
 PASS: recording makes the HEVC original in full size and an H.264 High cloud version up to 1920 px and 30 fps with the index first; a failed cloud encoder keeps the original
 PASS: a cloud version computed later from the file matches the live one, waits while paused, fails on a bad file
 PASS: element positions are rescaled and thinned for the cloud version exactly like the ADR 0009 fixtures, or left out

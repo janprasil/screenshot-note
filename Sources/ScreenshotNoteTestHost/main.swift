@@ -132,6 +132,7 @@ if CommandLine.arguments.contains("--self-test") {
   markdownToolbarTests()
   modalDialogTests(interactiveUITests: interactiveUITests)
   contextDialogTests()
+  recordingDimTests(interactiveUITests: interactiveUITests)
   pickerAndAlertTests()
   cancelFirstAlertTests()
   MainActor.assumeIsolated { movingFolderStateTests() }

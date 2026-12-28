@@ -9,6 +9,8 @@ import CoreGraphics
 setvbuf(stdout, nil, _IOLBF, 0)
 // The test host never checks for updates.
 Updates.disabled = true
+// No alert from a finished folder move either.
+MainActor.assumeIsolated { FolderDialogs.showMessage = { _ in } }
 // Tests and previews use their own temporary index.
 if CommandLine.arguments.contains(where: {
   ($0.hasSuffix("-test") && $0 != "--preview-test") || $0 == "--design-export"

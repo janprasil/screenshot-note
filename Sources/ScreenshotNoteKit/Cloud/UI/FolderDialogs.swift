@@ -234,6 +234,8 @@ enum FolderDialogs {
     alert.accessoryView = scroll
     return alert
   }
+  /// Shows a message on its own, also for a move finished in the background; tests replace it.
+  @MainActor static var showMessage: (String) -> Void = notifyLater
   /// After a finished move: a cloud folder the move created takes over the settings of the local one, an existing one keeps
   /// its own and the user is told what differs (ADR 0012). A failure is only reported, the notes are moved.
   @MainActor static func adoptSettings(
@@ -283,15 +285,18 @@ enum FolderDialogs {
     let named = start.name != source.name || source.formerCloudFolderID == moved.cloudFolderID
     let different = settingsDifferences(source, moved, name: named)
     if !different.isEmpty {
-      folders.notify(LF("cloud.transfers.settingsKept", moved.displayName, different.joined(separator: ", ")))
+      let message = LF("cloud.transfers.settingsKept", moved.displayName, different.joined(separator: ", "))
+      folders.notify(message)
+      showMessage(message)
     }
   }
-  /// What of the settings is not the same, by the names for the user; a missing template is the built-in one.
+  /// What of the settings is not the same, by the names for the user; a missing template is the built-in one, which the
+  /// API returns in its older form.
   private static func settingsDifferences(_ local: Topic, _ cloud: Topic, name: Bool) -> [String] {
     func templates(_ topic: Topic) -> [String] {
       [
-        topic.markdownTemplate ?? defaultMarkdownTemplate, topic.commentTemplate ?? defaultCommentTemplate,
-        topic.imageTemplate ?? defaultImageTemplate,
+        effectiveSessionTemplate(topic.markdownTemplate ?? defaultMarkdownTemplate),
+        topic.commentTemplate ?? defaultCommentTemplate, topic.imageTemplate ?? defaultImageTemplate,
         topic.combined ? topic.combinedTemplate ?? defaultCombinedTemplate : "",
       ]
     }

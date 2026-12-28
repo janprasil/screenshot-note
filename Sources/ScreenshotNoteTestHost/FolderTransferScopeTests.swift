@@ -106,7 +106,12 @@ import AppKit
         ]
       },
     ]
-    return base.merging(settings) { $1 }
+    var folder = base.merging(settings) { $1 }
+    // The API returns the built-in template in its older form.
+    if let template = folder["markdown_template"] as? String {
+      folder["markdown_template"] = compatibleSessionTemplate(template)
+    }
+    return folder
   }
   private func create(_ path: String, _ sent: [String: Any]) throws -> Data {
     if path == "/api/v1/folders/" + folderID.uuidString.lowercased() {
@@ -1084,6 +1089,10 @@ private func keptSettings(_ folder: String, _ names: String...) -> String {
 /// Issue #272: whose settings apply after a move.
 @MainActor private func mergedSettingsTests(_ fixture: (String, Bool) async throws -> TransferFixture) async throws {
   let template = { (title: String) in "## " + title + " {title}\n\n{screenshots}\n\n{text}" }
+  var shown: [String] = []
+  let showMessage = FolderDialogs.showMessage
+  FolderDialogs.showMessage = { shown.append($0) }
+  defer { FolderDialogs.showMessage = showMessage }
   func move(_ name: String, created: Bool, _ prepare: (TransferFixture) -> Void) async throws -> TransferFixture {
     let f = try await fixture(name, false)
     prepare(f)
@@ -1113,6 +1122,42 @@ private func keptSettings(_ folder: String, _ names: String...) -> String {
     new.target.detail == "Local" && new.target.markdownTemplate == template("Local")
       && new.target.combinedTemplate == nil && new.target.defaultTitle == "Local title", "\(new.target)")
   assert(new.folders.messages.isEmpty, "\(new.folders.messages)")
+
+  // Built-in templates in the local folder, unset or as the text a new folder gets: they replace the account's default ones
+  // and are not a difference.
+  for text in [nil, defaultMarkdownTemplate] {
+    let builtIn = try await move("settings-built-in-\(text == nil)", created: true) {
+      $0.settings = [
+        "markdown_template": template("Default"), "combined_template": "# {folderName}\n\n{sessions}\n",
+        "comment_template": "{text}", "image_template": "{image}",
+      ]
+      $0.local[0].markdownTemplate = text
+      $0.local[0].combined = true
+    }
+    await adopt(builtIn)
+    let cloud = builtIn.target
+    assert(
+      effectiveSessionTemplate(cloud.markdownTemplate ?? defaultMarkdownTemplate) == defaultMarkdownTemplate
+        && cloud.combinedTemplate == nil && cloud.commentTemplate == nil && cloud.imageTemplate == nil, "\(cloud)")
+    assert(builtIn.folders.messages.isEmpty, "\(text == nil): \(builtIn.folders.messages)")
+  }
+  assert(shown.isEmpty, "\(shown)")
+
+  // A move finished in the background: the message is shown by itself, once, and stays in the list.
+  let waiting = try await fixture("settings-background", false)
+  change(&waiting.local[0])
+  try waiting.save("One")
+  AcceptingUploadStub.limit = 0
+  let early = try await waiting.transfer()
+  AcceptingUploadStub.limit = nil
+  assert(!early && shown.isEmpty, "\(shown)")
+  await waiting.start()
+  for _ in 0..<3 {
+    await FolderTransfers(directory: waiting.plans).resume(
+      library: waiting.library, folders: waiting.folders, local: waiting.local)
+  }
+  let once = [keptSettings("Notes", "Description", "Templates", "DefaultTitle")]
+  assert(shown == once && waiting.folders.messages == once, "\(shown) \(waiting.folders.messages)")
 
   // Changed on the web before the settings are taken over, and right when they are saved: the newer value stays.
   for late in [false, true] {

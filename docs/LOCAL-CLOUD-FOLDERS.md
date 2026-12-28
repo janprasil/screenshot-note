@@ -105,7 +105,8 @@ next to personal ones, personal first.
 - **Settings after a move** (ADR 0012). A cloud folder the move created (`created` in the plan) takes over the name,
   description, templates, file mode and default title of the local folder, except what was changed on the web meanwhile.
   An existing one, also when an older plan does not say who created it, keeps its own, even empty ones; one message names
-  what differs and says that the cloud applies. Context settings stay on this Mac.
+  what differs and says that the cloud applies. It is shown by itself, also after a move finished in the background, and
+  stays in the Cloud Library list. Context settings stay on this Mac.
 - **Settings window.** A form without unsaved changes follows the cloud. Saving one loaded before the cloud settings
   changed is a conflict like a 409: the new values are shown and nothing is sent.
 - **First appearance.** A new team folder goes through the same flow as a new

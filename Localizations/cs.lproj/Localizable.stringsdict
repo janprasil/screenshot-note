@@ -74,6 +74,24 @@
 			<string>%ld selhaných requestů</string>
 		</dict>
 	</dict>
+	<key>browser.pages</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>few</key>
+			<string>%ld stránky</string>
+			<key>one</key>
+			<string>%ld stránka</string>
+			<key>other</key>
+			<string>%ld stránek</string>
+		</dict>
+	</dict>
 	<key>browser.requests</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>

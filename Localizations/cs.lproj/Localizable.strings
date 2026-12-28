@@ -145,6 +145,7 @@
 "browser.notSaveBrowserContext" = "Kontext z prohlížeče se nepodařilo uložit.";
 "browser.steps" = "Kroky";
 "browser.stepApp" = "%1$@ Aplikace %2$@";
+"browser.stepPage" = "%1$@ Přechod na %2$@";
 "browser.stepClick" = "%@ Klik";
 "browser.stepRightClick" = "%@ Klik pravým";
 "browser.trimmedFitSizeLimit" = "Zmenšeno kvůli velikosti";

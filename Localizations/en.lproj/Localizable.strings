@@ -145,6 +145,7 @@
 "browser.notSaveBrowserContext" = "Could not save the browser context.";
 "browser.steps" = "Steps";
 "browser.stepApp" = "%1$@ App %2$@";
+"browser.stepPage" = "%1$@ Went to %2$@";
 "browser.stepClick" = "%@ Click";
 "browser.stepRightClick" = "%@ Right click";
 "browser.trimmedFitSizeLimit" = "Trimmed to fit the size limit";

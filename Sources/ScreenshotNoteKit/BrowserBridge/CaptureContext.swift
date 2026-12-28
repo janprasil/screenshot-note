@@ -147,10 +147,37 @@ func bundleMatches(_ object: [String: Any], bounds: [String: CGFloat]?) -> Bool 
   }
   return ok
 }
+/// Steps to the pages of a video bundle: the start of each time a page was visible except the first one.
+/// nil when `recording` or `pages` do not follow the contract (ADR 0013).
+func recordedPageSteps(_ bundle: [String: Any]) -> [RecordedStep]? {
+  func whole(_ value: Any?) -> Int? { (value as? NSNumber).flatMap { Int(exactly: $0.doubleValue) } }
+  guard let recording = bundle["recording"] as? [String: Any], whole(recording["startedAt"]) != nil,
+    let duration = whole(recording["durationMs"]), let pages = bundle["pages"] as? [[String: Any]],
+    (1...maxRecordedPages).contains(pages.count)
+  else { return nil }
+  var spans: [(from: Int, to: Int, page: String)] = []
+  for (index, page) in pages.enumerated() {
+    guard let id = page["id"] as? String, id == "page_\(index + 1)", page["url"] is String, page["title"] is String,
+      page["summary"] is [String: Any], let visible = page["visible"] as? [[Any]], !visible.isEmpty
+    else { return nil }
+    for span in visible {
+      guard span.count == 2, let from = whole(span[0]), let to = whole(span[1]), 0 <= from, from < to, to <= duration
+      else { return nil }
+      spans.append((from, to, id))
+    }
+  }
+  spans.sort { $0.from < $1.from }
+  guard zip(spans, spans.dropFirst()).allSatisfy({ $0.to <= $1.from }) else { return nil }
+  return spans.dropFirst().map { RecordedStep(t: $0.from, page: $0.page) }
+}
+/// Pages in one bundle, as in the extension.
+let maxRecordedPages = 500
 /// The bundle split into the context without HAR and the HAR itself.
 struct CaptureContextFiles {
   let context: Data
   let har: Data?
+  /// Steps to the pages seen in the video (ADR 0013); empty with one page, a screenshot or an older extension.
+  private(set) var pageSteps: [RecordedStep] = []
   init?(bundle: Data) {
     guard bundle.count <= maxContextBytes,
       var object = (try? JSONSerialization.jsonObject(with: bundle)) as? [String: Any],
@@ -161,6 +188,16 @@ struct CaptureContextFiles {
     object.removeValue(forKey: "capture")
     object.removeValue(forKey: "elementsOutsideCapture")
     object.removeValue(forKey: "mac")
+    if object["pages"] != nil || object["recording"] != nil {
+      if let steps = recordedPageSteps(object) {
+        pageSteps = steps
+      } else {
+        // Without them it is a context of the last page, as from an older extension.
+        contextLog.error("pages of the recording left out: invalid")
+        object.removeValue(forKey: "pages")
+        object.removeValue(forKey: "recording")
+      }
+    }
     guard
       let context = try? JSONSerialization.data(
         withJSONObject: object, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
@@ -499,8 +536,9 @@ final class PendingCaptureContext: @unchecked Sendable {
   private var waiters: [(CaptureContextFiles?) -> Void] = []
   /// `policy` is `GlobalContext.collected`; without one the request is not sent at all.
   /// For video, `windowMs` covers the whole recording; the element map does not belong to a video.
+  /// `pages`: the page recording of the video, from `startPages`.
   static func start(
-    policy: ContextPolicy?, bridge: BrowserBridge = .shared, windowMs: Int? = nil,
+    policy: ContextPolicy?, bridge: BrowserBridge = .shared, windowMs: Int? = nil, pages: PageRecordingRequest? = nil,
     target: () -> [String: Any]? = browserCaptureTarget
   ) -> PendingCaptureContext? {
     guard let policy else {
@@ -522,17 +560,28 @@ final class PendingCaptureContext: @unchecked Sendable {
       json["includeElements"] = false
     }
     return PendingCaptureContext(
-      bridge: bridge, target: target, policy: json, timeout: windowMs == nil ? 30 : 5)
+      bridge: bridge, target: target, policy: json, pages: pages, timeout: windowMs == nil ? 30 : 5)
   }
+  /// Starts following the pages of the recorded browser window before the countdown, also without page elements and for a
+  /// recording of a window. nil when there is nothing to collect or no extension that can do it.
+  static func startPages(policy: ContextPolicy?, target: [String: Any]?, bridge: BrowserBridge = .shared) -> String? {
+    guard let policy, policy.fitsExtension, let target else { return nil }
+    return bridge.startPages(target: target, policy: policy.protocolJSON)
+  }
+  /// How long a finished recording waits for its context. A long recording has a large bundle, so it gets up to 3 s more
+  /// once it is arriving; a browser that does not answer holds the video for 2 s, like an element track.
+  static func patience(pages: Bool) -> TimeInterval { pages ? 5 : 1 }
   /// The deadline also covers interactive region selection; after the capture only `wait(upTo:)` waits.
   init(
-    bridge: BrowserBridge, target: [String: Any]?, policy: [String: Any]? = nil, timeout: TimeInterval = 30
+    bridge: BrowserBridge, target: [String: Any]?, policy: [String: Any]? = nil, pages: PageRecordingRequest? = nil,
+    timeout: TimeInterval = 30
   ) {
     // Several browsers answer at once; only the bundle from the target window counts.
     let bounds = target?["windowBounds"] as? [String: CGFloat]
     Task.detached {
       let data = await bridge.request(
-        policy: policy, target: target, timeout: timeout, accept: { bundleMatches($0, bounds: bounds) })
+        policy: policy, target: target, pages: pages, timeout: pages == nil ? timeout : 2, grace: pages == nil ? 0 : 3,
+        accept: { bundleMatches($0, bounds: bounds) })
       if data == nil { contextLog.notice("no matching bundle from the extension") }
       self.finish(data.flatMap(CaptureContextFiles.init(bundle:)))
     }
@@ -598,7 +647,7 @@ struct ContextSummary {
     guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
       object["format"] as? String == "screenshot-note-context"
     else { return nil }
-    steps = Self.steps((object["mac"] as? [String: Any])?["steps"])
+    steps = Self.steps((object["mac"] as? [String: Any])?["steps"], pages: object["pages"])
     if isMacOnlyContext(object) {
       let part = object["mac"] as? [String: Any]
       let app = part?["app"] as? [String: Any]
@@ -645,16 +694,27 @@ struct ContextSummary {
         parts.append(
           LF("browser.elements", int(cut["elements"])))
       }
+      if int(cut["pages"]) > 0 { parts.append(LF("browser.pages", int(cut["pages"]))) }
       trimmed = L("browser.trimmedFitSizeLimit") + (parts.isEmpty ? "" : ": " + parts.joined(separator: ", "))
     }
   }
-  private static func steps(_ value: Any?) -> [String] {
+  private static func steps(_ value: Any?, pages: Any?) -> [String] {
     let items = (value as? [String: Any])?["items"] as? [[String: Any]] ?? []
+    let names = Dictionary(
+      (pages as? [[String: Any]] ?? []).compactMap { page in
+        (page["id"] as? String).map { id in
+          (id, ["title", "url"].compactMap { page[$0] as? String }.first { !$0.isEmpty } ?? "")
+        }
+      }, uniquingKeysWith: { a, _ in a })
     return items.prefix(10).map { item in
       let seconds = max(0, (item["t"] as? NSNumber)?.intValue ?? 0) / 1000
       let app = (item["app"] as? String).map { inlineCode($0) }
       if item["kind"] as? String == "app" {
         return LF("browser.stepApp", videoDuration(seconds * 1000), app ?? "`?`")
+      }
+      if item["kind"] as? String == "page" {
+        let name = (item["pageref"] as? String).flatMap { names[$0] } ?? ""
+        return LF("browser.stepPage", videoDuration(seconds * 1000), inlineCode(name))
       }
       let target = item["target"] as? [String: Any]
       let words = ["role", "name"].compactMap { (target?[$0] as? String).map { inlineCode($0) } }

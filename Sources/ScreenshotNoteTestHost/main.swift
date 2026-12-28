@@ -89,6 +89,7 @@ runSuite("--context-self-test", "Capture context test") { @MainActor in
   try await captureContextTests()
   try await macContextTests()
   try bridgeContractTests()
+  try recordedPagesTests()
   try elementMappingTests()
   try videoElementTrackTests()
   try frozenScreensTests()

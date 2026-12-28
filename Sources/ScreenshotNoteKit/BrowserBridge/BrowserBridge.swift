@@ -10,7 +10,7 @@ struct BrowserClientInfo {
   var protocolVersion: Int?
   var helloAt: Date?
   var lastSeen: Date
-  /// Optional capabilities from the extension's hello (`session`, `record`); older extensions send none.
+  /// Optional capabilities from the extension's hello (`session`, `record`, `pages`); older extensions send none.
   var features: [String] = []
 }
 
@@ -26,6 +26,14 @@ struct BridgeReply: @unchecked Sendable {
   let bytes: Int
 }
 
+/// Page recording started with `BrowserBridge.startPages` and the video it belongs to.
+struct PageRecordingRequest {
+  let id: String
+  /// First video frame, epoch ms; the same as `started_at_ms` of the video.
+  let startedAtMs: Int64
+  let durationMs: Int
+}
+
 final class BrowserBridge: @unchecked Sendable {
   static let shared = BrowserBridge(socketPath: BridgeWire.defaultSocketPath)
   static let maxClients = 16
@@ -39,7 +47,7 @@ final class BrowserBridge: @unchecked Sendable {
   private var socketInode: ino_t?
   // Open sessions for the extension's "only during a session" mode; a new connection gets them after hello.
   private var openSessions: Set<String> = []
-  // Element recordings (record.start id) and the clients still recording them; record.error removes a client.
+  // Element and page recordings (record.start and pages.start id) and the clients still recording them; record.error removes a client.
   private var recordings: [String: Set<Int>] = [:]
   init(socketPath: String) { self.socketPath = socketPath }
 
@@ -257,7 +265,7 @@ final class BrowserBridge: @unchecked Sendable {
       if let reply = try? JSONSerialization.data(
         withJSONObject: [
           "type": "hello", "protocol": BridgeWire.protocolVersion, "app": ["version": version, "running": true],
-          "features": ["session", "record"],
+          "features": ["session", "record", "pages"],
         ] as [String: Any])
       {
         connection.send(reply)
@@ -373,14 +381,22 @@ final class BrowserBridge: @unchecked Sendable {
   func ping(timeout: TimeInterval = 1) async -> Bool { await ask(["type": "ping"], timeout: timeout) != nil }
 
   /// Asks the connected browsers for context. Returns the bundle JSON from the first reply received, or nil.
+  /// `pages`: the page recording the bundle should cover; the browsers end it with this request.
   func request(
-    policy: [String: Any]? = nil, target: [String: Any]? = nil, timeout: TimeInterval = 1,
-    accept: (([String: Any]) -> Bool)? = nil
+    policy: [String: Any]? = nil, target: [String: Any]? = nil, pages: PageRecordingRequest? = nil,
+    timeout: TimeInterval = 1, grace: TimeInterval = 0, accept: (([String: Any]) -> Bool)? = nil
   ) async -> Data? {
     var message: [String: Any] = ["type": "capture.request"]
     if let policy { message["policy"] = policy }
     if let target { message["target"] = target }
-    return await ask(message, timeout: timeout, accept: accept).flatMap {
+    if let pages {
+      _ = takeRecording(pages.id)
+      message["recording"] =
+        [
+          "id": pages.id, "startedAt": pages.startedAtMs, "durationMs": pages.durationMs,
+        ] as [String: Any]
+    }
+    return await ask(message, timeout: timeout, grace: grace, accept: accept).flatMap {
       try? JSONSerialization.data(withJSONObject: $0.body)
     }
   }
@@ -388,17 +404,33 @@ final class BrowserBridge: @unchecked Sendable {
   /// Starts the element track (ADR 0007) in every browser whose extension announced `record`; nil when none did,
   /// so older extensions get nothing. The id is used again for `stopRecord`.
   func startRecord(target: [String: Any], policy: [String: Any], intervalMs: Int = 150) -> String? {
+    startRecording(
+      "record", ["target": target, "policy": policy, "intervalMs": intervalMs])
+  }
+  /// Starts following the pages seen in the window (ADR 0013) in every browser whose extension announced `pages`; nil when
+  /// none did. The recording ends with `request(pages:)` or `stopPages`.
+  func startPages(target: [String: Any], policy: [String: Any]) -> String? {
+    startRecording("pages", ["target": target, "policy": policy])
+  }
+  /// Drops a page recording nobody will ask for; there is no reply.
+  func stopPages(_ id: String) {
+    guard let message = try? JSONSerialization.data(withJSONObject: ["type": "pages.stop", "id": id]) else { return }
+    lock.lock()
+    defer { lock.unlock() }
+    for client in recordings.removeValue(forKey: id) ?? [] { connections[client]?.send(message) }
+  }
+  /// Sends `<feature>.start` to the browsers that announced the feature.
+  private func startRecording(_ feature: String, _ values: [String: Any]) -> String? {
     let id = UUID().uuidString
     guard
-      let message = try? JSONSerialization.data(withJSONObject: [
-        "type": "record.start", "id": id, "target": target, "policy": policy, "intervalMs": intervalMs,
-      ])
+      let message = try? JSONSerialization.data(
+        withJSONObject: values.merging(["type": feature + ".start", "id": id]) { a, _ in a })
     else { return nil }
     lock.lock()
     defer { lock.unlock() }
     let targets = connections.values.filter {
       $0.info.helloAt != nil && $0.info.protocolVersion == BridgeWire.protocolVersion
-        && $0.info.features.contains("record")
+        && $0.info.features.contains(feature)
     }
     guard !targets.isEmpty else { return nil }
     recordings[id] = Set(targets.map(\.info.id))

@@ -9,7 +9,7 @@ struct ClickTarget: Equatable {
   var role: String?
   var name: String?
 }
-/// One item of `mac.steps`; without `click` another app became active.
+/// One item of `mac.steps`; without `click` and `page` another app became active.
 struct RecordedStep: Equatable {
   var t: Int
   var app: String?
@@ -17,6 +17,8 @@ struct RecordedStep: Equatable {
   var target: ClickTarget?
   /// The target comes from the element track of the browser.
   var inTrack = false
+  /// The browser showed this page of the context (`pages[].id`, ADR 0013).
+  var page: String?
 }
 
 /// Follows the clicks from the start of the stream until `stop`. Called on the main thread, only the lookups run elsewhere.
@@ -168,7 +170,8 @@ final class ClickRecorder {
 func macSteps(_ steps: [RecordedStep], names: Bool) -> [String: Any]? {
   if steps.isEmpty { return nil }
   let items = steps.prefix(ClickRecorder.maxSteps).map { step -> [String: Any] in
-    var item: [String: Any] = ["t": step.t, "kind": step.click == nil ? "app" : "click"]
+    var item: [String: Any] = ["t": step.t, "kind": step.page != nil ? "page" : step.click == nil ? "app" : "click"]
+    item["pageref"] = step.page
     item["app"] = step.app
     item["button"] = step.click?.button.rawValue
     var target: [String: Any] = [:]
@@ -180,6 +183,13 @@ func macSteps(_ steps: [RecordedStep], names: Bool) -> [String: Any]? {
   var result: [String: Any] = ["items": items]
   if steps.count > items.count { result["truncated"] = true }
   return result
+}
+/// Steps without the ones to pages, whose names are only in the browser part; nil when nothing is left.
+func stepsWithoutPages(_ steps: Any?) -> Any? {
+  guard var result = steps as? [String: Any], let items = result["items"] as? [[String: Any]] else { return nil }
+  let left = items.filter { $0["kind"] as? String != "page" }
+  result["items"] = left
+  return left.isEmpty ? nil : result
 }
 /// Steps without the names of clicked elements.
 func stepsWithoutNames(_ steps: Any?) -> Any? {

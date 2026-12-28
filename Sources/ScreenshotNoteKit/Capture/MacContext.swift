@@ -116,9 +116,12 @@ func isMacOnlyContext(_ object: [String: Any]) -> Bool {
 }
 /// The context without its browser part, for a target whose rules that part was not collected under; nil without a Mac part.
 func macOnlyContext(_ data: Data) -> Data? {
-  guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], object["mac"] != nil else {
-    return nil
-  }
+  guard var object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+    var mac = object["mac"] as? [String: Any]
+  else { return nil }
+  if mac["steps"] != nil { mac["steps"] = stepsWithoutPages(mac["steps"]) }
+  if mac.isEmpty { return nil }
+  object["mac"] = mac
   return try? JSONSerialization.data(
     withJSONObject: object.filter { ["format", "version", "capturedAt", "mac"].contains($0.key) },
     options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])

@@ -42,6 +42,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   var recordEntry: NSMenuItem?
   /// Browser window in front when the recording starts; the context is requested from it after stop.
   var recordingBrowser: [String: Any]?
+  /// The running recording of its pages (ADR 0013).
+  var recordingPages: String?
   /// App and system info of the recorded target (`MacContext`).
   var recordingMac: [String: Any] = [:]
   /// Shortcuts action request for a video (folder, texts, save right away).

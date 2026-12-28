@@ -1138,3 +1138,6 @@
 "Title" = "Nadpis";
 "session.previous.localOnly" = "Jen na tomto Macu";
 "session.previous.keptLocallyAfterPlan" = "Cloudová kopie této relace byla smazána po konci předplatného. Změny se ukládají jen na tomto Macu a nenahrávají se ani po obnovení tarifu.";
+"session.waiting.queued" = "Čeká na nahrání";
+"session.waiting.retrying" = "Nahrání se nepovedlo, zkusí se znovu";
+"session.waiting.uploading" = "Synchronizuje se…";

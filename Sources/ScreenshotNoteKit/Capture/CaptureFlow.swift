@@ -463,12 +463,22 @@ extension AppDelegate {
     for configuration in Topics.all where configuration.savesLocally {
       saved += try previousSessions(for: configuration).map { (configuration, $0) }
     }
-    saved.sort { $0.1.modified > $1.1.modified }
-    var rows = [SessionChoice(title: L("common.newSession"), detail: L("common.createNewNote"))]
-    rows += saved.map { configuration, session in
+    // Notes still in the upload queue have no file yet; they are listed so that a saved note never seems lost.
+    let waiting = CloudLibrary.shared.waitingNotes(
+      local: Set(saved.compactMap { $0.1.target.session?.lowercased() }))
+    var entries = waiting.map { note in
+      (
+        date: note.saved, session: (Topic, PreviousSession)?.none,
+        row: SessionChoice(
+          title: note.title.isEmpty ? L("common.untitled") : note.title,
+          detail: note.folder + (note.comment.isEmpty ? "" : " · " + note.comment), images: note.images,
+          search: [note.title, note.comment, note.captions.joined(separator: "\n")], waiting: note.stateText)
+      )
+    }
+    entries += saved.map { configuration, session in
       let assets = URL(fileURLWithPath: session.target.path).deletingLastPathComponent().appendingPathComponent(
         "assets")
-      return SessionChoice(
+      let row = SessionChoice(
         title: session.title,
         detail: configuration.displayName + " · " + session.display
           + (session.comment.isEmpty ? "" : " · " + session.comment),
@@ -477,10 +487,15 @@ extension AppDelegate {
         search: [
           session.title, session.comment, session.images.compactMap { session.imageNotes[$0] }.joined(separator: "\n"),
         ])
+      return (date: session.modified, session: (configuration, session), row: row)
     }
+    entries.sort { $0.date > $1.date }
+    let rows =
+      [SessionChoice(title: L("common.newSession"), detail: L("common.createNewNote"))] + entries.map(\.row)
     guard let index = SessionChoiceDialog().run(title: L("common.chooseSession"), choices: rows) else { return nil }
     if index == 0 { return Draft(images: [], comment: "", topic: Topics.initialTopic) }
-    return try workingDraft(from: saved[index - 1].1, topic: saved[index - 1].0, root: root)
+    guard let (topic, session) = entries[index - 1].session else { return nil }
+    return try workingDraft(from: session, topic: topic, root: root)
   }
 
   /// Screenshot or recording into the open note window: adds it and saves the draft; a rejected file is deleted.

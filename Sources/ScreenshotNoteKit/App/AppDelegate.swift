@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   var missingEntry: NSMenuItem?
   /// Unsaved sessions from "save right away"; hidden while there are none.
   var unsavedEntry: NSMenuItem?
+  var waitingEntry: NSMenuItem?
   var updateEntry: NSMenuItem?
   let cloudSettings = CloudSettings()
   var item: NSStatusItem!

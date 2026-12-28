@@ -90,6 +90,25 @@ next to personal ones, personal first.
   library when the user is owner/admin of a team: personal cloud or that team. A new
   team folder is created with `owner_id`; merging matches names only within the chosen
   library. Members without the manager role move into their personal cloud only.
+- **Unfinished move.** A move that waits (outage, restart) continues with the periodic sync and
+  opens no message; the local folder shows it in Settings. Until it finishes, its cloud folder is
+  never offered or given another directory; while any move runs, no directory is asked for.
+  Settings edited meanwhile are taken over by the next attempt (`takeOver`): a template the app rendered again is not
+  an edit of the notes, a moved directory keeps their identity.
+  Context settings are only narrowed, widening them needs consent. A directory left behind is reported.
+  A finished plan is marked and dropped on sign-out: a folder local again goes back to its cloud folder only after asking.
+- **Dialogs of the periodic refresh.** They open through `showModal`, outside the refresh task, so uploads
+  and downloads go on under them, as under any other modal dialog. One is open at a time, none over a capture or another modal dialog (it waits).
+  Folders and the connection can change meanwhile: an answer applies only to what the question was about, the rest
+  is asked about next time. A folder edited between the dialogs of its move gives its new name to the cloud folder
+  created for it, and its browser context setting only narrows the one agreed for the cloud.
+- **Settings after a move** (ADR 0012). A cloud folder the move created (`created` in the plan) takes over the name,
+  description, templates, file mode and default title of the local folder, except what was changed on the web meanwhile.
+  An existing one, also when an older plan does not say who created it, keeps its own, even empty ones; one message names
+  what differs and says that the cloud applies. It is shown by itself, also after a move finished in the background, and
+  stays in the Cloud Library list. Context settings stay on this Mac.
+- **Settings window.** A form without unsaved changes follows the cloud. Saving one loaded before the cloud settings
+  changed is a conflict like a 409: the new values are shown and nothing is sent.
 - **First appearance.** A new team folder goes through the same flow as a new
   personal cloud folder (one parent directory, one by one, or later = cloud only).
 - **Per-device mapping.** Each member's Mac (and each account on one Mac) maps the
@@ -216,9 +235,13 @@ in and its clean recording in `<poster>.frames/original/`; the next edit moves t
   the unreadable queued items instead of uploading the note and deleting the originals.
 - After the commit such a job moves to `Cloud Outbox/.videos/`, so it holds neither the session nor its edits. A missing
   cloud version is encoded there with background priority; it does not hold up videos that are ready. Encoding waits
-  while a recording runs, in Low Power Mode, on a hot Mac and on battery under 20 %. Each video has its own back-off;
+  while a recording runs, in Low Power Mode and on a hot Mac, and the Cloud Library window says so; the battery level
+  does not matter. Each video has its own back-off;
   after three failed encodings or a rejection by the web (also `invalid_video`) it is given up. Network and server
   errors never give it up.
+- A web with `pending` in its limits is told after the commit which videos will still come (`announceVideos`, by the
+  sha256 of the image) and shows them as videos being uploaded. The mark ends with the video, when the app gives it up or
+  its sync stops (`withdrawVideo`), and on the web after 72 hours at the latest. Without the field nothing is sent.
 - A video rejected by the web stays next to its note with a message, on an older web also with a marker. In a folder
   without a directory on this Mac the job holds the only copy and goes to Parked.
 - Attachments already sent stay in the job (`sent`) until it ends, so Save Locally returns every video, the page context
@@ -240,5 +263,5 @@ in and its clean recording in `<poster>.frames/original/`; the next edit moves t
   original up to its last ten-second fragment, becomes the item.
 - A recording lies in `Recordings/` in the app's support folder until a note has it. When it cannot be added, it stays
   there and the user gets the file; it also stays when the note has no backup yet. Quitting first finishes a running
-  recording. On launch, a recording left there becomes an unsaved note (without page context and element positions); one
-  that cannot be played goes to the Trash with a message. Files of the user in that folder stay.
+  recording. On launch, a recording left there becomes an unsaved note; one that cannot be
+  played goes to the Trash with a message. Files of the user in that folder stay.

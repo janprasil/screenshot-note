@@ -7,6 +7,8 @@ struct SessionChoice {
   /// Searchable texts by priority (title, note, image notes, annotation notes).
   /// Empty = always shown (New session).
   var search: [String] = []
+  /// Why the row cannot be chosen yet (a note waiting for its upload); shown next to the title.
+  var waiting: String? = nil
 }
 /// Rows matching every word of the query (case and diacritics ignored), best first:
 /// a word found in an earlier field ranks higher, ties keep the list order, always-shown rows stay on top.
@@ -26,6 +28,8 @@ func sessionSearch(_ choices: [SessionChoice], query: String) -> [Int] {
 final class ChoiceRow: AppButton {
   override var isFlipped: Bool { false }
   override func hitTest(_ point: NSPoint) -> NSView? { bounds.contains(convert(point, from: superview)) ? self : nil }
+  /// A row that cannot be chosen must not light up like one that can.
+  override func mouseEntered(with event: NSEvent) { if isEnabled { super.mouseEntered(with: event) } }
 }
 final class SessionChoiceDialog: ModalDialog {
   enum Deletion: Equatable { case one(Int), all }
@@ -98,10 +102,21 @@ final class SessionChoiceDialog: ModalDialog {
       row.frame = NSRect(x: 4, y: top + 4, width: 612, height: height - 8)
       row.role = i == current ? .secondary : .quiet
       row.tag = i
-      row.setAccessibilityLabel(choice.title + ". " + choice.detail)
+      row.isEnabled = choice.waiting == nil
+      row.setAccessibilityLabel(
+        [choice.title, choice.waiting, choice.detail].compactMap { $0 }.joined(separator: ". "))
+      if let waiting = choice.waiting {
+        let state = designLabel(
+          waiting, NSRect(x: 326, y: row.bounds.height - 32, width: 270, height: 24), size: 11,
+          color: AppPalette.secondary)
+        state.alignment = .right
+        row.addSubview(state)
+      }
       row.addSubview(
         designLabel(
-          choice.title, NSRect(x: 16, y: row.bounds.height - 32, width: 570, height: 24), size: 14, weight: .medium))
+          choice.title, NSRect(x: 16, y: row.bounds.height - 32, width: choice.waiting == nil ? 570 : 300, height: 24),
+          size: 14,
+          weight: .medium))
       row.addSubview(
         designLabel(
           choice.detail.replacingOccurrences(of: "\n", with: " "),

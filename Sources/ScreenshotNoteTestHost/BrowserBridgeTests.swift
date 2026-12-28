@@ -173,25 +173,33 @@ func browserBridgeTests() async throws {
     reply?["type"] as? String == "session.end" && reply?["session"] as? String == "draft",
     "session.end not sent: \(String(describing:reply))")
   try check(server.openSessionIDs.isEmpty, "session still open")
-  // The folder policy goes in capture.request; a folder with context turned off sends nothing.
-  var folder = Topic(id: "bridge", name: "B", detail: "", folder: directory.path, combined: false, combinedFile: "N.md")
-  folder.contextPolicy = ContextPolicy()
-  folder.contextPolicy?.enabled = false
+  // The global setting goes in capture.request; with every part off nothing is sent.
+  var policy = ContextPolicy()
   try check(
-    PendingCaptureContext.start(topic: folder, bridge: server, target: { ["windowTitle": "Test"] }) == nil,
+    PendingCaptureContext.start(
+      policy: nil, bridge: server, target: { ["windowTitle": "Test"] }) == nil,
     "disabled context started a request")
   reply = await blocking { output.next(0.5) }
   try check(reply == nil, "disabled context sent: \(String(describing:reply))")
-  folder.contextPolicy?.enabled = true
-  folder.contextPolicy?.includeConsole = false
-  folder.contextPolicy?.redactHeaders = ["X-Tenant"]
-  let pending = PendingCaptureContext.start(topic: folder, bridge: server, target: { ["windowTitle": "Test"] })
+  policy.includeConsole = false
+  policy.redactHeaders = ["X-Customer", "X-Tenant"]
+  var crowded = policy
+  crowded.redactHeaders = (0...200).map { "X-\($0)" }
+  try check(
+    PendingCaptureContext.start(
+      policy: crowded, bridge: server, target: { ["windowTitle": "Test"] })
+      == nil, "a request that cannot hide everything")
+  reply = await blocking { output.next(0.3) }
+  try check(reply == nil, "a request that cannot hide everything: \(String(describing:reply))")
+  let pending = PendingCaptureContext.start(
+    policy: policy, bridge: server, target: { ["windowTitle": "Test"] })
   reply = await blocking { output.next() }
   let sent = reply?["policy"] as? [String: Any]
   try check(
     pending != nil && reply?["type"] as? String == "capture.request" && sent?["includeConsole"] as? Bool == false
-      && sent?["redactHeaders"] as? [String] == ["X-Tenant"] && sent?["redactCookies"] as? Bool == true,
-    "folder policy not sent: \(String(describing:reply))")
+      && sent?["includeNetwork"] as? Bool == true && sent?["includeBodies"] as? Bool == false
+      && sent?["redactHeaders"] as? [String] == ["X-Customer", "X-Tenant"] && sent?["redactCookies"] as? Bool == true,
+    "global policy not sent: \(String(describing:reply))")
   _ = BridgeWire.writeAll(
     input,
     BridgeWire.frame(
@@ -283,41 +291,37 @@ func browserBridgeTests() async throws {
     "record.error did not end the track")
   reply = await blocking { fakeOutput.next(0.3) }
   try check(reply == nil, "record.stop sent after record.error: \(String(describing:reply))")
-  // The folder policy decides: elements off sends nothing, elements on sends record.start with the policy.
+  // Elements off send nothing, on they send record.start.
   let screen = CGDisplayBounds(CGMainDisplayID())
   let browser = BrowserWindow(
     pid: 0,
     target: [
       "windowBounds": ["x": screen.minX, "y": screen.minY, "width": 800, "height": 600] as [String: CGFloat]
     ])
-  folder.contextPolicy?.includeElements = false
+  policy.includeElements = false
   try check(
-    VideoElementRecording.start(folder: folder, browser: browser, target: .region, bridge: server) == nil,
+    VideoElementRecording.start(
+      policy: policy, browser: browser, target: .region, bridge: server) == nil,
     "elements off started a track"
   )
   reply = await blocking { fakeOutput.next(0.3) }
   try check(reply == nil, "elements off sent: \(String(describing:reply))")
-  folder.contextPolicy?.includeElements = true
-  folder.contextPolicy?.includeElementText = true
-  let elementTrack = VideoElementRecording.start(folder: folder, browser: browser, target: .region, bridge: server)
+  policy.includeElements = true
+  let elementTrack = VideoElementRecording.start(policy: policy, browser: browser, target: .region, bridge: server)
   reply = await blocking { fakeOutput.next() }
   try check(
-    elementTrack?.folderID == folder.id && reply?["type"] as? String == "record.start"
+    elementTrack != nil && reply?["type"] as? String == "record.start"
       && (reply?["policy"] as? [String: Any])?["includeElementText"] as? Bool == true
-      && (reply?["target"] as? [String: Any])?["windowBounds"] != nil, "folder track: \(String(describing:reply))")
+      && (reply?["target"] as? [String: Any])?["windowBounds"] != nil, "element track: \(String(describing:reply))")
   elementTrack?.cancel()
   reply = await blocking { fakeOutput.next() }
   try check(reply?["type"] as? String == "record.stop", "cancelled track not stopped: \(String(describing:reply))")
   // A window recording gets no sidecar in v1: no record.start, so nothing to wait for after it.
   try check(
-    VideoElementRecording.start(folder: folder, browser: browser, target: .window, bridge: server) == nil,
+    VideoElementRecording.start(policy: policy, browser: browser, target: .window, bridge: server) == nil,
     "window recording started a track")
   reply = await blocking { fakeOutput.next(0.3) }
   try check(reply == nil, "window recording sent: \(String(describing:reply))")
-  // The folder may change while the app waits for record.result: the sidecar is kept only when the folder the recording
-  // goes to is still the one whose policy started the track.
-  var other = folder
-  other.id = "other"
   let poster = CGContext(
     data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!.makeImage()!
@@ -345,11 +349,8 @@ func browserBridgeTests() async throws {
       ])
   }
   // The track of another browser window (a second browser or profile answering first) is not taken, like capture.result.
-  for (destination, page, keeps) in [
-    (folder, browserWindow(x: 100), true), (other, browserWindow(x: 100), false),
-    (folder, browserWindow(x: 400), false),
-  ] {
-    guard let track = VideoElementRecording.start(folder: folder, browser: page, target: .region, bridge: server)
+  for (page, keeps) in [(browserWindow(x: 100), true), (browserWindow(x: 400), false)] {
+    guard let track = VideoElementRecording.start(policy: policy, browser: page, target: .region, bridge: server)
     else { throw BrowserBridgeError(message: "track not started") }
     reply = await blocking { fakeOutput.next() }
     let id = reply?["id"] as? String ?? ""
@@ -358,14 +359,14 @@ func browserBridgeTests() async throws {
       height: Int(screen.height), poster: poster, frames: [], region: screen, firstFrame: hostSeconds())
     let delivered = Task {
       await withCheckedContinuation { (c: CheckedContinuation<Data?, Never>) in
-        DispatchQueue.main.async { track.finish(recorded, folder: { destination }) { c.resume(returning: $0) } }
+        DispatchQueue.main.async { track.finish(recorded) { c.resume(returning: $0) } }
       }
     }
     reply = await blocking { fakeOutput.next() }
     try check(reply?["type"] as? String == "record.stop", "record.stop: \(String(describing:reply))")
     _ = BridgeWire.writeAll(fake, BridgeWire.frame(json(try recordResult(id: id))))
     let sidecar = await delivered.value
-    try check((sidecar != nil) == keeps, "folder \(destination.id): sidecar \(sidecar?.count ?? -1)")
+    try check((sidecar != nil) == keeps, "window taken \(keeps): sidecar \(sidecar?.count ?? -1)")
   }
 
   // A track just under the limit through the helper: JSONSerialization would write its decimals 1.07-2.5 times longer
@@ -380,7 +381,7 @@ func browserBridgeTests() async throws {
   try check(reply?["type"] as? String == "hello", "record hello not answered")
   guard
     let heavy = VideoElementRecording.start(
-      folder: folder, browser: browserWindow(x: 100), target: .region, bridge: server)
+      policy: policy, browser: browserWindow(x: 100), target: .region, bridge: server)
   else { throw BrowserBridgeError(message: "long track not started") }
   reply = await blocking { output.next() }
   let heavyID = reply?["id"] as? String ?? ""
@@ -405,7 +406,7 @@ func browserBridgeTests() async throws {
     height: Int(screen.height), poster: poster, frames: [], region: screen, firstFrame: hostSeconds())
   let kept = Task {
     await withCheckedContinuation { (c: CheckedContinuation<Data?, Never>) in
-      DispatchQueue.main.async { heavy.finish(long, folder: { folder }) { c.resume(returning: $0) } }
+      DispatchQueue.main.async { heavy.finish(long) { c.resume(returning: $0) } }
     }
   }
   reply = await blocking { output.next() }
@@ -421,11 +422,11 @@ func browserBridgeTests() async throws {
   // Nothing comes: the wait stays at 2 s.
   guard
     let silent = VideoElementRecording.start(
-      folder: folder, browser: browserWindow(x: 100), target: .region, bridge: server)
+      policy: policy, browser: browserWindow(x: 100), target: .region, bridge: server)
   else { throw BrowserBridgeError(message: "silent track not started") }
   let silentSince = Date()
   let nothing = await withCheckedContinuation { (c: CheckedContinuation<Data?, Never>) in
-    DispatchQueue.main.async { silent.finish(long, folder: { folder }) { c.resume(returning: $0) } }
+    DispatchQueue.main.async { silent.finish(long) { c.resume(returning: $0) } }
   }
   let silence = Date().timeIntervalSince(silentSince)
   try check(nothing == nil && silence < 2.5, "waited \(silence) s for a track that did not come")

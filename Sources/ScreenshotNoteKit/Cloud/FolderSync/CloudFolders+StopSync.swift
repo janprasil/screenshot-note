@@ -274,7 +274,7 @@ extension CloudFolders {
   /// Reconnecting: local sessions are uploaded through the existing move path, cloud ones are downloaded.
   @MainActor func repair(
     _ source: Topic, library: CloudLibrary = .shared, transfers: FolderTransfers = .shared,
-    ask: (([TransferProblem]) -> Bool)? = nil
+    ask: (([TransferProblem]) async -> Bool)? = nil
   ) async throws -> Bool {
     guard
       let target = topics.first(where: { $0.cloudFolderID != nil && $0.cloudFolderID == source.formerCloudFolderID })
@@ -289,7 +289,9 @@ extension CloudFolders {
         index.put(record)
       }
     }
-    return try await transfers.move(source, to: target, library: library, folders: self, ask: ask)
+    let done = try await transfers.move(source, to: target, library: library, folders: self, ask: ask)
+    if done { await FolderDialogs.adoptSettings(source, target: target, folders: self, transfers: transfers) }
+    return done
   }
   /// Deletes the cloud folder (30 days in the web Trash) and moves the local directory to the macOS Trash.
   @MainActor func trashFolder(_ topic: Topic) async throws {

@@ -285,6 +285,53 @@ final class CountdownOverlay {
   }
 }
 
+/// Darkens everything outside the recorded region from the choice of the region to the end of the recording.
+/// Strips around the region instead of one window with a hole, so nothing of ours lies over the recorded area.
+final class RecordingDim {
+  /// AppKit would push the strip at the top down under the menu bar, over the recorded area.
+  private final class Strip: NSPanel {
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+  }
+  private(set) var windows: [NSPanel] = []
+  init(around region: CGRect, screens: [CGRect] = NSScreen.screens.map(\.frame)) {
+    windows = screens.flatMap { Self.strips(of: $0, around: region) }.map { frame in
+      let panel = Strip(
+        contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+      // Under the app's floating windows and the menu bar, which stop the recording.
+      panel.level = NSWindow.Level(NSWindow.Level.floating.rawValue - 1)
+      panel.isOpaque = false
+      panel.backgroundColor = NSColor.black.withAlphaComponent(0.25)
+      panel.hasShadow = false
+      panel.ignoresMouseEvents = true
+      panel.hidesOnDeactivate = false
+      panel.isReleasedWhenClosed = false
+      panel.animationBehavior = .none
+      // Not in screenshots taken meanwhile or in a shared screen.
+      panel.sharingType = .none
+      panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+      panel.setAccessibilityElement(false)
+      panel.orderFrontRegardless()
+      return panel
+    }
+  }
+  /// The parts of the screen outside the region; the whole screen when the region is on another one.
+  static func strips(of screen: CGRect, around region: CGRect) -> [CGRect] {
+    let hole = screen.intersection(region)
+    guard !hole.isEmpty else { return [screen] }
+    return [
+      CGRect(x: screen.minX, y: hole.maxY, width: screen.width, height: screen.maxY - hole.maxY),
+      CGRect(x: screen.minX, y: screen.minY, width: screen.width, height: hole.minY - screen.minY),
+      CGRect(x: screen.minX, y: hole.minY, width: hole.minX - screen.minX, height: hole.height),
+      CGRect(x: hole.maxX, y: hole.minY, width: screen.maxX - hole.maxX, height: hole.height),
+    ].filter { !$0.isEmpty }
+  }
+  func close() {
+    for window in windows { window.orderOut(nil) }
+    windows = []
+  }
+  deinit { close() }
+}
+
 /// Recording: target choice, countdown, start and stop (by shortcut, from the menu bar or at the length limit).
 /// Called only from the main thread (menu, shortcut, timers).
 final class RecordingController {
@@ -303,6 +350,7 @@ final class RecordingController {
   private var recorder: ScreenRecorder?
   private var countdown: CountdownOverlay?
   private var setup: RecordingSetup?
+  private var dim: RecordingDim?
   private var limit: Timer?
   private var ticker: Timer?
   private(set) var startedAt: Date?
@@ -322,8 +370,6 @@ final class RecordingController {
   var onTarget: ((CGRect, Bool) -> Void)?
   /// Whether the recording needs a cloud version (its folder syncs to the cloud); asked once the target is chosen.
   var makesCloudVersion: () -> Bool = { false }
-  /// Whether the folder of the recording takes `mac.steps`; asked when the recording starts.
-  var recordsSteps: () -> Bool = { false }
   private var clicks: ClickRecorder?
   /// Finished video: the result, or an error (cancelled = nil).
   var onFinish: ((Result<RecordingResult, Error>?) -> Void)?
@@ -376,6 +422,7 @@ final class RecordingController {
         return
       }
       self.onTarget?(quartzRect(choice.region ?? choice.screen.frame), choice.region != nil)
+      self.dim = choice.region.map { RecordingDim(around: $0) }
       self.elementTrack = self.startElementTrack?(choice.target)
       self.countdownSeconds = choice.countdown
       self.state = .counting
@@ -450,7 +497,11 @@ final class RecordingController {
         cloudOutput: makesCloudVersion() ? output.deletingPathExtension().appendingPathExtension("cloud.mp4") : nil,
         width: size.width, height: size.height, limit: durationLimit, region: area)
       recorder.onFailure = { [weak self] _ in Task { @MainActor in self?.stop() } }
-      let clicks = area.map { ClickRecorder(area: $0, steps: recordsSteps(), trackedApp: elementTrack?.pid) }
+      let context = GlobalContext.policy
+      let clicks = area.map {
+        ClickRecorder(
+          area: $0, trackedApp: elementTrack?.pid, steps: context.includeSteps, names: context.includeTargetNames)
+      }
       clicks?.start()
       try await recorder.begin(filter: filter, sourceRect: source)
       guard live() else {
@@ -500,6 +551,7 @@ final class RecordingController {
       self.clicks = nil
       clicks?.stop()
       state = .finishing
+      dim = nil
       limit?.invalidate()
       ticker?.invalidate()
       onChange?()
@@ -519,6 +571,7 @@ final class RecordingController {
     notifyStart(.failed)
     attempt += 1
     state = .idle
+    dim = nil
     startedAt = nil
     limit?.invalidate()
     ticker?.invalidate()

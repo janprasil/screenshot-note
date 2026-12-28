@@ -86,8 +86,19 @@ func cloudUnitTests() throws {
     id: "cloud", name: "Cloud", detail: "", folder: "", combined: false, combinedFile: "N.md", cloudFolderID: UUID(),
     cloudOwnerID: fixture.ownerID, cloudOrigin: fixture.endpoint)
   let draft = Draft(images: ["shot.png"], comment: "Offline note", title: "Frozen title", topic: cloudTopic)
-  try lib.enqueue(draft, root: root, folders: [cloudTopic])
+  let queuedID = try lib.enqueue(draft, root: root, folders: [cloudTopic])
   assert(lib.pendingCount == 1)
+  // A note in the queue is listed among saved sessions at once, but not next to its own local copy.
+  let waiting = lib.waitingNotes()
+  assert(
+    waiting.count == 1 && waiting[0].id == queuedID && waiting[0].title == "Frozen title"
+      && waiting[0].folder == "Cloud"
+      && waiting[0].state == .queued && waiting[0].images.allSatisfy { fm.fileExists(atPath: $0.path) })
+  assert(lib.waitingNotes(local: [queuedID.uuidString.lowercased()]).isEmpty)
+  _ = lib.noteFailure(URLError(.timedOut), key: "job:" + queuedID.uuidString.lowercased())
+  assert(lib.waitingNotes().map(\.state) == [.retrying])
+  lib.clearFailure("job:" + queuedID.uuidString.lowercased())
+  print("PASS: a note waiting for its upload is listed among saved sessions with its state")
   let other = CloudMemoryVault()
   other.value = cloudFixtureConnection()
   assert(

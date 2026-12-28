@@ -202,6 +202,98 @@ private func filledShapeTests(drawing: DrawingView) throws {
   print("PASS: filled rectangle and ellipse cover the image, are grabbed inside, persist and undo")
 }
 
+/// ⌘Z and ⇧⌘Z go through the Edit menu and the editor's window; in a text being edited they undo typing.
+func annotationUndoShortcutTests(image: NSImage) {
+  let editor = AnnotationEditor()
+  editor.makeWindow(width: 620, height: 420)
+  let window = editor.window!
+  let canvas = DrawingView(image: image, frame: NSRect(x: 0, y: 0, width: 600, height: 400))
+  editor.canvas = canvas
+  window.contentView!.addSubview(canvas)
+  window.makeFirstResponder(canvas)
+  let full = canvas.viewport
+  // The window is never shown, so it is not the key window where the menu looks for its target.
+  let commands = NSApp.mainMenu!.items[1].submenu!.items.prefix(2)
+  for item in commands { item.target = window }
+  defer { for item in commands { item.target = nil } }
+  // The menu matches ⇧⌘Z only in an event made from a key code; which key is Z depends on the keyboard layout.
+  func press(redo: Bool = false) {
+    let event = (CGKeyCode(0)..<50).lazy.compactMap { code -> NSEvent? in
+      let key = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true)
+      key?.flags = redo ? [.maskCommand, .maskShift] : .maskCommand
+      return key.flatMap { NSEvent(cgEvent: $0) }
+    }.first { $0.charactersIgnoringModifiers?.lowercased() == "z" }!
+    _ = NSApp.mainMenu!.performKeyEquivalent(with: event)
+  }
+  func mouse(_ type: NSEvent.EventType, _ point: NSPoint) -> NSEvent {
+    NSEvent.mouseEvent(
+      with: type, location: canvas.convert(point, to: nil), modifierFlags: [], timestamp: 0,
+      windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+  }
+  func draw(_ tool: Tool, from: NSPoint = NSPoint(x: 90, y: 100), to: NSPoint = NSPoint(x: 210, y: 180)) {
+    canvas.tool = tool
+    canvas.mouseDown(with: mouse(.leftMouseDown, from))
+    canvas.mouseDragged(with: mouse(.leftMouseDragged, to))
+    canvas.mouseUp(with: mouse(.leftMouseUp, to))
+  }
+  draw(.rectangle)
+  canvas.filled = true
+  canvas.updateSelected()
+  draw(.crop, from: NSPoint(x: 20, y: 20), to: NSPoint(x: 320, y: 220))
+  let cropped = canvas.viewport
+  assert(canvas.marks.map(\.filled) == [true] && cropped != full)
+  press()
+  assert(canvas.viewport == full && canvas.marks.map(\.filled) == [true], "⌘Z takes back the crop")
+  press()
+  assert(canvas.marks.map(\.filled) == [false], "⌘Z takes back the fill")
+  press()
+  assert(canvas.marks.isEmpty, "⌘Z takes back the shape")
+  press(redo: true)
+  assert(canvas.marks.map(\.filled) == [false])
+  // Selecting is not a change.
+  canvas.mouseDown(with: mouse(.leftMouseDown, NSPoint(x: 90, y: 140)))
+  canvas.mouseUp(with: mouse(.leftMouseUp, NSPoint(x: 90, y: 140)))
+  assert(canvas.selected == 0)
+  press(redo: true)
+  assert(canvas.marks.map(\.filled) == [true] && canvas.viewport == full)
+  press(redo: true)
+  assert(canvas.viewport == cropped)
+  press(redo: true)
+  assert(canvas.viewport == cropped && canvas.marks.count == 1)
+  // A new change ends redo, also after it is taken back itself.
+  press()
+  draw(.ellipse, from: NSPoint(x: 300, y: 100), to: NSPoint(x: 400, y: 200))
+  press(redo: true)
+  assert(canvas.marks.map(\.tool) == [.rectangle, .ellipse] && canvas.viewport == full)
+  press()
+  press(redo: true)
+  press(redo: true)
+  assert(canvas.marks.map(\.tool) == [.rectangle, .ellipse] && canvas.viewport == full)
+  // In the middle of a drag nothing is taken back.
+  canvas.tool = .arrow
+  canvas.mouseDown(with: mouse(.leftMouseDown, NSPoint(x: 90, y: 300)))
+  press()
+  canvas.mouseUp(with: mouse(.leftMouseUp, NSPoint(x: 210, y: 300)))
+  assert(canvas.marks.map(\.tool) == [.rectangle, .ellipse, .arrow])
+  // A text being edited: the shortcuts belong to its typing.
+  canvas.mouseDown(with: mouse(.leftMouseDown, NSPoint(x: 420, y: 300)))
+  canvas.mouseUp(with: mouse(.leftMouseUp, NSPoint(x: 420, y: 300)))
+  canvas.tool = .text
+  canvas.mouseDown(with: mouse(.leftMouseDown, NSPoint(x: 420, y: 300)))
+  let text = canvas.inline!
+  assert(window.firstResponder === text)
+  text.insertText("abc", replacementRange: NSRange(location: 0, length: 0))
+  press()
+  assert(canvas.inline === text && text.string.isEmpty && canvas.marks.count == 4, "⌘Z in a text: \(text.string)")
+  press(redo: true)
+  assert(text.string == "abc")
+  canvas.finishText()
+  press()
+  press()
+  assert(canvas.marks.map(\.tool) == [.rectangle, .ellipse, .arrow], "⌘Z after typing takes back the text")
+  print("PASS: ⌘Z and ⇧⌘Z in the annotation editor undo and redo shapes, fill and crop; in a text they undo typing")
+}
+
 func annotationWindowSizeTests() {
   let portrait = annotationWindowSize(
     image: NSSize(width: 600, height: 1200), available: NSSize(width: 1440, height: 900))
@@ -209,6 +301,56 @@ func annotationWindowSizeTests() {
     image: NSSize(width: 1600, height: 600), available: NSSize(width: 1440, height: 900))
   assert(portrait.width < landscape.width && portrait.height > landscape.height)
   assert(portrait.width >= 620 && landscape.width <= 1380 && portrait.height <= 815)
+}
+
+/// The video editor says that the MP4 does not contain the annotations as long as one of them is filled.
+func videoFillWarningTests(image: NSImage) {
+  let language = AppLanguage.override
+  defer { AppLanguage.override = language }
+  for (code, text) in [
+    ("en", "The MP4 file itself does not contain the annotations."), ("cs", "Samotný soubor MP4 anotace neobsahuje."),
+  ] {
+    AppLanguage.override = code
+    let editor = AnnotationEditor()
+    editor.isVideo = true
+    editor.makeWindow(width: 740, height: 531)
+    let canvas = DrawingView(image: image, frame: NSRect(x: 16, y: 65, width: 708, height: 400))
+    let frame = canvas.frame
+    editor.canvas = canvas
+    editor.window.contentView!.addSubview(canvas)
+    editor.width = AnnotationToolButton()
+    editor.size = AnnotationToolButton()
+    editor.styleButtons = (0..<3).map { _ in AnnotationToolButton() }
+    canvas.changed = { [weak editor] in editor?.sync() }
+    editor.addFillWarning()
+    let warning = editor.fillWarning!
+    canvas.marks = [.rectangle, .ellipse].map {
+      Mark(
+        tool: $0, points: [NSPoint(x: 50, y: 50), NSPoint(x: 250, y: 200)], color: .black, width: 4, text: "",
+        bold: false, italic: false, underline: false, fontSize: 28)
+    }
+    canvas.choose(0)
+    assert(warning.isHidden && canvas.frame == frame, "no fill, no warning")
+    editor.toggleFill()
+    let label = warning.subviews.compactMap { $0 as? NSTextField }.first
+    assert(!warning.isHidden && label?.stringValue == text, "\(label?.stringValue ?? "no text")")
+    assert(
+      warning.frame.maxY < canvas.frame.minY && warning.frame.minY >= frame.minY && canvas.frame.maxY == frame.maxY
+        && warning.frame.maxX <= 740, "the warning is not under the image: \(warning.frame) \(canvas.frame)")
+    // It stays with another shape selected and with another tool.
+    canvas.choose(1)
+    canvas.tool = .pen
+    canvas.choose(nil)
+    assert(!warning.isHidden)
+    canvas.choose(0)
+    canvas.delete(nil)
+    assert(warning.isHidden && canvas.frame == frame, "the last fill is gone")
+    canvas.undoChange()
+    assert(!warning.isHidden)
+    canvas.redoChange()
+    assert(warning.isHidden && canvas.frame == frame, "redo removes the fill again")
+  }
+  print("PASS: the video editor warns that the MP4 has no annotations as long as a shape is filled, in both languages")
 }
 
 func annotationCanvasTests(image: NSImage, rectangle: Mark, root: URL, interactiveUITests: Bool) throws {
@@ -458,6 +600,8 @@ func annotationCanvasTests(image: NSImage, rectangle: Mark, root: URL, interacti
       popup.setFrameOrigin(NSPoint(x: -10000, y: -10000))
       let button = buttons[4]
       let click = Timer(timeInterval: 0.05, repeats: false) { _ in
+        // The modal loop must leave the panel under its button instead of centering it.
+        assert(popup.frame.origin == NSPoint(x: -10000, y: -10000), "value picker moved to \(popup.frame.origin)")
         button.performClick(nil)
         pickerClicked = true
       }

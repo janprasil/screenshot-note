@@ -128,6 +128,26 @@ extension CloudFolders {
       }
     return record.images.filter { name in !others.contains(name) && !texts.contains { containsImageLink($0, name) } }
   }
+  /// Context and video of an image follow it to another assets/; a file already lying there is not overwritten.
+  private func moveSidecars(_ image: String, from source: URL, to target: URL, as name: String) {
+    for (from, to) in zip(
+      assetContextFiles(source, image) + assetVideoFiles(source, image),
+      assetContextFiles(target, name) + assetVideoFiles(target, name))
+    where fm.fileExists(atPath: from.path) && !fm.fileExists(atPath: to.path) {
+      bestEffort("image sidecar move") { try fm.moveItem(at: from, to: to) }
+    }
+  }
+  /// Context that lies in assets/ without its image joins the image `name` of the record; only an untouched one is known
+  /// to be ours.
+  func moveLeftContext(_ record: SessionRecord, _ left: String, in assets: URL, to target: URL, as name: String) {
+    guard !fm.fileExists(atPath: assets.appendingPathComponent(left).path) else { return }
+    for (from, to) in zip(assetContextFiles(assets, left), assetContextFiles(target, name)) {
+      guard let hash = record.files["assets/" + to.lastPathComponent], fileHash(from) == hash,
+        !fm.fileExists(atPath: to.path)
+      else { continue }
+      bestEffort("left context move") { try fm.moveItem(at: from, to: to) }
+    }
+  }
   /// Session images go to .trash/assets: own ones are moved, ones shared with a live session are copied.
   func trashImages(_ record: SessionRecord, base: URL) -> (moved: [String], copied: [String]) {
     let home = imageHome(record, base: base)
@@ -145,11 +165,8 @@ extension CloudFolders {
       if own.contains(image) {
         if (try? fm.moveItem(at: assets.appendingPathComponent(image), to: target)) != nil {
           moved.append(image)
-          // The video goes with the poster so it can be renamed along with it after a restore.
-          for (source, side) in zip(assetVideoFiles(assets, image), assetVideoFiles(trash, image))
-          where fm.fileExists(atPath: source.path) && !fm.fileExists(atPath: side.path) {
-            bestEffort("trashed video move") { try fm.moveItem(at: source, to: side) }
-          }
+          // Context and video go with the image so they can be renamed along with it after a restore.
+          moveSidecars(image, from: assets, to: trash, as: image)
         }
       } else if (try? fm.copyItem(at: assets.appendingPathComponent(image), to: target)) != nil {
         copied.append(image)
@@ -235,6 +252,8 @@ extension CloudFolders {
     where fm.fileExists(atPath: trash.appendingPathComponent("assets/" + image).path) {
       let stem = (image as NSString).deletingPathExtension
       let ext = (image as NSString).pathExtension
+      // Otherwise the context a version before #262 left in assets/ would take the image's name.
+      moveLeftContext(record, image, in: assets, to: trash.appendingPathComponent("assets"), as: image)
       let name = uniqueName(stem) { assetStemTaken(assets, $0, ext: ext) } + "." + ext
       if bestEffort(
         "restored image move",
@@ -243,11 +262,7 @@ extension CloudFolders {
           try fm.moveItem(at: trash.appendingPathComponent("assets/" + image), to: assets.appendingPathComponent(name))
         })
       {
-        for (source, side) in zip(
-          assetVideoFiles(trash.appendingPathComponent("assets"), image), assetVideoFiles(assets, name))
-        where fm.fileExists(atPath: source.path) && !fm.fileExists(atPath: side.path) {
-          bestEffort("restored video move") { try fm.moveItem(at: source, to: side) }
-        }
+        moveSidecars(image, from: trash.appendingPathComponent("assets"), to: assets, as: name)
         if name != image { renamed[image] = name }
       }
     }
@@ -371,18 +386,18 @@ extension CloudFolders {
             try fm.moveItem(at: from, to: to)
           })
       else { continue }
-      for (source, side) in zip(
-        assetVideoFiles(trashURL(base).appendingPathComponent("assets"), name),
-        assetVideoFiles(home.appendingPathComponent("assets"), name))
-      where fm.fileExists(atPath: source.path) && !fm.fileExists(atPath: side.path) {
-        bestEffort("restored video move") { try fm.moveItem(at: source, to: side) }
-      }
+      moveSidecars(name, from: from.deletingLastPathComponent(), to: to.deletingLastPathComponent(), as: name)
     }
   }
-  /// Poster video in .trash: a downloaded MP4 only if untouched (hash from the index), the frames folder with it. An
-  /// original recorded on this Mac has no hash and goes with its poster.
-  private func removeTrashedVideo(_ record: SessionRecord, image: String, base: URL) {
-    let files = assetVideoFiles(trashURL(base).appendingPathComponent("assets"), image)
+  /// Context and poster video in .trash. Context and a downloaded MP4 only if untouched (hash from the index), the frames
+  /// folder with the MP4. An original recorded on this Mac has no hash and goes with its poster.
+  private func removeTrashedSidecars(_ record: SessionRecord, image: String, base: URL) {
+    let trash = trashURL(base).appendingPathComponent("assets")
+    for url in assetContextFiles(trash, image) {
+      guard let hash = record.files["assets/" + url.lastPathComponent], fileHash(url) == hash else { continue }
+      bestEffort("trashed context removal") { try recycle(url) }
+    }
+    let files = assetVideoFiles(trash, image)
     if let hash = record.files["assets/" + files[0].lastPathComponent], fileHash(files[0]) != hash { return }
     for url in files where fm.fileExists(atPath: url.path) {
       bestEffort("trashed video removal") { try recycle(url) }
@@ -403,7 +418,7 @@ extension CloudFolders {
         let url = trashURL(base).appendingPathComponent("assets/" + image)
         if fileHash(url) == record.files["assets/" + image] {
           try? recycle(url)
-          removeTrashedVideo(record, image: image, base: base)
+          removeTrashedSidecars(record, image: image, base: base)
         }
       }
       removeTrashCopies(record, base: base)
@@ -419,7 +434,7 @@ extension CloudFolders {
           let url = trashURL(base).appendingPathComponent("assets/" + name)
           if fileHash(url) == record.files["assets/" + name] {
             try? recycle(url)
-            removeTrashedVideo(record, image: name, base: base)
+            removeTrashedSidecars(record, image: name, base: base)
           }
         }
       } else {

@@ -10,6 +10,7 @@ import AppKit
   let ids: [UUID], bundle = Data(#"{"format":"screenshot-note-context","version":1}"#.utf8)
   var failing: [String: Reply] = [:], states: [UUID: String] = [:], subfolders: [UUID: UUID] = [:],
     locations: [UUID: Int] = [:]
+  var titles: [UUID: String] = [:], stamps: [UUID: String] = [:], kinds = ["context"]
   var moves = 0, trashes = 0, lostTrash = false, trashListFails = false, trashFailure: CloudFailure? = nil,
     trashDelay: Double = 0, detailHits: [UUID] = [], clock = Date(timeIntervalSince1970: 1_800_000_000)
   var store: CloudFolders!
@@ -58,15 +59,16 @@ import AppKit
           let p = "/api/v1/sessions/" + id.uuidString.lowercased()
           let attachments: [[String: Any]] =
             n == 0
-            ? [
+            ? self.kinds.map {
               [
-                "kind": "context", "bytes": self.bundle.count, "sha256": sessionFingerprint(self.bundle),
-                "path": p + "/attachments/1/context",
+                "kind": $0, "bytes": self.bundle.count, "sha256": sessionFingerprint(self.bundle),
+                "path": p + "/attachments/1/" + $0,
               ]
-            ] : []
+            } : []
           var detail = self.item(id, trashed: self.states[id] == "trashed")
           detail.merge([
-            "title": "Relace \(n)", "comment": "Text", "template": defaultMarkdownTemplate, "captions": [""],
+            "title": self.titles[id] ?? "Relace \(n)", "comment": "Text", "template": defaultMarkdownTemplate,
+            "captions": [""],
             "created_at": "2026-01-0\(n%9+1)T10:\(String(format:"%02d",n%60)):00Z",
             "images": [["index": 1, "path": p + "/images/1", "attachments": attachments]],
           ]) { $1 }
@@ -111,7 +113,7 @@ import AppKit
   }
   private func item(_ id: UUID, trashed: Bool) -> [String: Any] {
     [
-      "id": id.uuidString, "updated_at": "t1", "trashed_at": trashed ? "2026-01-01T00:00:00Z" : NSNull(),
+      "id": id.uuidString, "updated_at": stamps[id] ?? "t1", "trashed_at": trashed ? "2026-01-01T00:00:00Z" : NSNull(),
       "subfolder_id": subfolders[id].map { $0.uuidString as Any } ?? NSNull(),
       "location_revision": String(locations[id, default: 1]),
     ]

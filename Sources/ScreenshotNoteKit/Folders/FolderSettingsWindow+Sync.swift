@@ -45,9 +45,12 @@ extension TopicSettings {
       Task { @MainActor in
         guard await FolderDialogs.resumeSync(topic) else { return }
         self.list = Topics.all
-        if let target = self.list.first(where: {
-          $0.cloudFolderID != nil && $0.cloudFolderID == topic.formerCloudFolderID
-        }) {
+        // Until the move finishes, the local folder shows its state.
+        if !self.list.contains(where: { $0.id == topic.id }),
+          let target = self.list.first(where: {
+            $0.cloudFolderID != nil && $0.cloudFolderID == topic.formerCloudFolderID
+          })
+        {
           self.editingID = target.id
         }
         self.reloadFolders()

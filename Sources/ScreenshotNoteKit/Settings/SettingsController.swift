@@ -35,9 +35,9 @@ final class SettingsController: NSObject {
     // The updates row only in builds with a feed; the other rows move up.
     let updates = Updates.shared.isRunning
     let lower: CGFloat = (updates ? 82 : 0) + 82
-    // The iPhone row is under the hotkeys; the rows above it move up.
+    // The context and iPhone rows are under the hotkeys; the rows above them move up.
     let phone = LinkFeature.enabled
-    let extra = lower + (phone ? 82 : 0)
+    let extra = lower + (phone ? 164 : 82)
     window = ScreenshotPanel(
       contentRect: NSRect(x: 0, y: 0, width: 660, height: 512 + extra),
       styleMask: [.titled, .closable, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -57,26 +57,20 @@ final class SettingsController: NSObject {
         L("settings.settings") + " · "
           + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "4.1"),
         NSRect(x: 88, y: 424 + extra, width: 500, height: 22), size: 12, color: AppPalette.secondary))
-    for (symbol, title, detail, y) in [
-      ("folder", L("common.folders"), L("settings.foldersHowNotesSaved"), CGFloat(334)),
-      ("keyboard", L("common.keyboardShortcuts"), L("settings.quickAccessScreenCapture"), CGFloat(252)),
-    ].map({ ($0.0, $0.1, $0.2, $0.3 + extra) }) + (phone ? [("iphone", L("settings.iphone"), "", 252 + lower)] : [])
-      + [
-        ("power", L("common.launchLogin"), L("common.keepMenuIconShortcuts"), CGFloat(170)),
-        (
-          "globe", L("common.browserConnection"), L("settings.chromeExtensionAttachesPage"),
-          CGFloat(88)
-        ), ("speaker.wave.2", L("settings.captureSound"), L("settings.playsSystemSoundAfter"), CGFloat(6)),
-      ].map({ ($0.0, $0.1, $0.2, $0.3 + lower) })
-      + (updates
-        ? [
-          (
-            "arrow.triangle.2.circlepath", L("settings.updates"), L("settings.checkNewVersionsAutomatically"),
-            CGFloat(88)
-          )
-        ]
-        : [])
-    {
+    var rows: [(symbol: String, title: String, detail: String, y: CGFloat)] = [
+      ("folder", L("common.folders"), L("settings.foldersHowNotesSaved"), 334 + extra),
+      ("keyboard", L("common.keyboardShortcuts"), L("settings.quickAccessScreenCapture"), 252 + extra),
+      ("doc.text.magnifyingglass", L("common.context"), L("settings.context.whatNotesCanHave"), 252 + lower),
+      ("power", L("common.launchLogin"), L("common.keepMenuIconShortcuts"), 170 + lower),
+      ("globe", L("common.browserConnection"), L("settings.chromeExtensionAttachesPage"), 88 + lower),
+      ("speaker.wave.2", L("settings.captureSound"), L("settings.playsSystemSoundAfter"), 6 + lower),
+    ]
+    if phone { rows.append(("iphone", L("settings.iphone"), "", 334 + lower)) }
+    if updates {
+      rows.append(
+        ("arrow.triangle.2.circlepath", L("settings.updates"), L("settings.checkNewVersionsAutomatically"), 88))
+    }
+    for (symbol, title, detail, y) in rows {
       let badge = DesignSurface(
         frame: NSRect(x: 28, y: y + 4, width: 38, height: 38), fill: AppPalette.accent.withAlphaComponent(0.1),
         radius: 11)
@@ -98,10 +92,15 @@ final class SettingsController: NSObject {
     if phone {
       view.addSubview(
         styledButton(
-          L("settings.manageIphonesEllipsis"), frame: NSRect(x: 446, y: 260 + lower, width: 186, height: 34),
+          L("settings.manageIphonesEllipsis"), frame: NSRect(x: 446, y: 342 + lower, width: 186, height: 34),
           target: self,
           action: #selector(showPhones)))
     }
+    view.addSubview(
+      styledButton(
+        L("common.contextSettingsEllipsis"),
+        frame: NSRect(x: 446, y: 260 + lower, width: 186, height: 34), target: self,
+        action: #selector(editGlobalContext)))
     let topics = styledButton(
       L("common.manageEllipsis"), frame: NSRect(x: 486, y: 342 + extra, width: 146, height: 34), target: self,
       action: #selector(showTopics))
@@ -112,7 +111,7 @@ final class SettingsController: NSObject {
       action: #selector(showShortcuts))
     view.addSubview(shortcuts)
     for y in [CGFloat(318), 236].map({ $0 + extra })
-      + ([CGFloat(154), 72] + (updates ? [-10] : []) + (phone ? [236] : [])).map({ $0 + lower })
+      + ([CGFloat(154), 72] + (updates ? [-10] : []) + [236] + (phone ? [318] : [])).map({ $0 + lower })
     { view.addSubview(DesignDivider(NSRect(x: 78, y: y, width: 554, height: 1))) }
     login.frame = NSRect(x: 584, y: 184 + lower, width: 48, height: 28)
     login.target = self

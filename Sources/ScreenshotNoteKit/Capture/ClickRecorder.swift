@@ -41,8 +41,8 @@ final class ClickRecorder {
     }
   }
   private let area: CGRect
-  private let recordsSteps: Bool
   private let trackedApp: pid_t?
+  private let steps: Bool
   private let appAt: (NSPoint) -> App?
   private let lookup: (pid_t, CGPoint) -> ClickTarget?
   private let targets = Targets()
@@ -52,18 +52,18 @@ final class ClickRecorder {
   private var observer: NSObjectProtocol?
 
   /// `area`: the recorded area in global points with the origin top left.
-  /// `steps`: whether the folder wants `mac.steps`; without it no app or element is looked at.
   /// `trackedApp`: the browser with an element track, which knows its elements better.
+  /// `steps` off: only the places of clicks for the rings, no apps and no elements. `names` off: elements without a name.
   init(
-    area: CGRect, steps: Bool, trackedApp: pid_t? = nil,
+    area: CGRect, trackedApp: pid_t? = nil, steps: Bool = true, names: Bool = true,
     appAt: @escaping (NSPoint) -> App? = ClickRecorder.app(at:),
-    lookup: @escaping (pid_t, CGPoint) -> ClickTarget? = accessibilityTarget(pid:at:)
+    lookup: ((pid_t, CGPoint) -> ClickTarget?)? = nil
   ) {
     self.area = area
-    recordsSteps = steps
     self.trackedApp = trackedApp
+    self.steps = steps
     self.appAt = appAt
-    self.lookup = lookup
+    self.lookup = lookup ?? { accessibilityTarget(pid: $0, at: $1, names: names) }
   }
   deinit { stop() }
 
@@ -71,7 +71,7 @@ final class ClickRecorder {
     monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] in
       self?.handle($0)
     }
-    guard recordsSteps else { return }
+    guard steps else { return }
     activated(NSWorkspace.shared.frontmostApplication, at: hostSeconds())
     observer = NSWorkspace.shared.notificationCenter.addObserver(
       forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
@@ -89,7 +89,7 @@ final class ClickRecorder {
     if let app { activated((app.processIdentifier, app.localizedName), at: time) }
   }
   func activated(_ app: App, at time: Double) {
-    guard recordsSteps, app.pid != ProcessInfo.processInfo.processIdentifier else { return }
+    guard app.pid != ProcessInfo.processInfo.processIdentifier else { return }
     events.append(Event(at: time, app: app))
   }
   /// An event of the global monitor: without a window its location is on the screen, origin bottom left.
@@ -97,7 +97,7 @@ final class ClickRecorder {
     let place = event.locationInWindow
     let point = CGPoint(x: place.x, y: primaryHeight - place.y)
     guard area.contains(point) else { return }
-    let app = recordsSteps ? appAt(place) : nil
+    let app = steps ? appAt(place) : nil
     let index = events.count
     events.append(
       Event(
@@ -138,17 +138,15 @@ final class ClickRecorder {
         t: t, x: min(Int(place.x * Double(recording.width)), recording.width - 1),
         y: min(Int(place.y * Double(recording.height)), recording.height - 1), button: place.button)
       clicks.append(click)
-      if recordsSteps {
-        steps.append(
-          RecordedStep(
-            t: t, app: name, click: click, target: targets[index],
-            inTrack: trackedApp != nil && event.app?.pid == trackedApp))
-      }
+      steps.append(
+        RecordedStep(
+          t: t, app: name, click: click, target: targets[index],
+          inTrack: trackedApp != nil && event.app?.pid == trackedApp))
     }
     if clicks.count > VideoAnnotations.clicks {
       NSLog("Recorded clicks over the limit left out: \(clicks.count - VideoAnnotations.clicks)")
     }
-    return (Array(clicks.prefix(VideoAnnotations.clicks)), (before.map { [$0] } ?? []) + steps)
+    return (Array(clicks.prefix(VideoAnnotations.clicks)), self.steps ? (before.map { [$0] } ?? []) + steps : [])
   }
 
   /// App of the window under the click, the frontmost one when the window is gone already.
@@ -266,7 +264,7 @@ private let accessibilityRoles = [
 /// not say, so an unknown element never counts as an ordinary one. The value (AXValue) is never read. A name needs the
 /// whole way up to the window: a link in a text the user writes has none.
 func accessibilityTarget<Node>(
-  _ hit: Node, read: (Node, String) throws -> Any?, parent: (Node) -> Node?
+  _ hit: Node, names: Bool = true, read: (Node, String) throws -> Any?, parent: (Node) -> Node?
 ) -> ClickTarget? {
   var node: Node? = hit
   var first: ClickTarget?
@@ -283,9 +281,9 @@ func accessibilityTarget<Node>(
     if first == nil { first = ClickTarget(role: word) }
     if control == nil, controls.contains(word) {
       // A tab has the title of its page or document, a menu can have the selected text or recent files.
-      let named = namedControls.contains(word) && !["tab", "menuitem"].contains(word)
-      let names = named ? [kAXTitleAttribute, kAXDescriptionAttribute] : []
-      let name = names.compactMap {
+      let named = names && namedControls.contains(word) && !["tab", "menuitem"].contains(word)
+      let attributes = named ? [kAXTitleAttribute, kAXDescriptionAttribute] : []
+      let name = attributes.compactMap {
         (try? read(current, $0) as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
       }.first { !$0.isEmpty }
       control = ClickTarget(role: word, name: name.map { clippedText($0, 200) })
@@ -297,7 +295,7 @@ func accessibilityTarget<Node>(
   return nameless()
 }
 /// From another process; nil without the permission, which is never asked for.
-func accessibilityTarget(pid: pid_t, at point: CGPoint) -> ClickTarget? {
+func accessibilityTarget(pid: pid_t, at point: CGPoint, names: Bool = true) -> ClickTarget? {
   guard AXIsProcessTrusted() else { return nil }
   // Per element: the limit of the system-wide element belongs to the search for page content.
   func limited(_ element: AXUIElement) -> AXUIElement {
@@ -317,7 +315,7 @@ func accessibilityTarget(pid: pid_t, at point: CGPoint) -> ClickTarget? {
     return nil
   }
   return accessibilityTarget(
-    limited(hit), read: value,
+    limited(hit), names: names, read: value,
     parent: { element in
       guard let next = (try? value(element, kAXParentAttribute)) as CFTypeRef?,
         CFGetTypeID(next) == AXUIElementGetTypeID()

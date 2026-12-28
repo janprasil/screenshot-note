@@ -4,7 +4,6 @@ import AppKit
 
 /// A local folder, its cloud target and a server that keeps subfolders and uploaded sessions.
 @MainActor private final class TransferFixture {
-  struct Offline: Error {}
   let base: URL
   let c = cloudFixtureConnection()
   let folderID = UUID()
@@ -13,6 +12,10 @@ import AppKit
   var creates: [String] = []
   /// Subfolder requests answered before the connection drops; the last one still reaches the server.
   var createLimit: Int?
+  /// Folder settings the app saved.
+  var settings: [String: Any] = [:]
+  /// Runs before the server takes the settings: a change on the web at that moment.
+  var beforeSaving: (() -> Void)?
   var signedIn = true
   /// Every run of the app is later than the back-off after a failed upload.
   var clock = Date()
@@ -61,20 +64,7 @@ import AppKit
     if path == "/api/v1/me" { return try cloudFixtureMe(c.ownerID!) }
     let data: Any
     if path == "/api/v1/folders" {
-      data = [
-        "data": [
-          [
-            "id": folderID.uuidString, "name": "Notes", "revision": "1", "combined": combined,
-            "combined_file": "All.md", "subfolders_revision": String(tree.count + 1),
-            "subfolders": tree.map {
-              [
-                "id": $0.id.uuidString, "folder_id": folderID.uuidString,
-                "parent_id": $0.parent.map { $0.uuidString as Any } ?? NSNull(), "name": $0.name, "revision": "1",
-              ]
-            },
-          ]
-        ]
-      ]
+      data = ["data": [folder()]]
     } else if path.contains("?") {
       let items = path.contains("state=trashed") ? [] : AcceptingUploadStub.manifests
       data = [
@@ -94,7 +84,9 @@ import AppKit
       data = [
         "data": [
           "id": id.uuidString, "title": manifest["title"]!, "comment": manifest["comment"]!,
-          "template": manifest["template"]!, "captions": manifest["captions"]!, "updated_at": "t1",
+          // A template saved for the folder applies to its sessions, as on the web.
+          "template": settings["markdown_template"] as? String ?? manifest["template"]!,
+          "captions": manifest["captions"]!, "updated_at": "t1",
           "created_at": "2026-03-01T10:00:00Z", "subfolder_id": manifest["subfolder_id"] ?? NSNull(),
           "location_revision": "1",
           "images": [["index": 1, "path": "/api/v1/sessions/" + id.uuidString.lowercased() + "/images/1"]],
@@ -103,7 +95,39 @@ import AppKit
     }
     return try JSONSerialization.data(withJSONObject: data)
   }
+  private func folder() -> [String: Any] {
+    let base: [String: Any] = [
+      "id": folderID.uuidString, "name": "Notes", "revision": "1", "combined": combined,
+      "combined_file": "All.md", "subfolders_revision": String(tree.count + 1),
+      "subfolders": tree.map {
+        [
+          "id": $0.id.uuidString, "folder_id": folderID.uuidString,
+          "parent_id": $0.parent.map { $0.uuidString as Any } ?? NSNull(), "name": $0.name, "revision": "1",
+        ]
+      },
+    ]
+    var folder = base.merging(settings) { $1 }
+    // The API returns the built-in template in its older form.
+    if let template = folder["markdown_template"] as? String {
+      folder["markdown_template"] = compatibleSessionTemplate(template)
+    }
+    return folder
+  }
   private func create(_ path: String, _ sent: [String: Any]) throws -> Data {
+    if path == "/api/v1/folders/" + folderID.uuidString.lowercased() {
+      beforeSaving?()
+      let revision = settings["revision"] as? String ?? "1"
+      guard sent["revision"] as? String == revision else {
+        throw CloudFailure("changed", status: 409, code: .folderConflict)
+      }
+      settings = sent.merging(["default_title": settings["default_title"] ?? NSNull()]) { $1 }
+      settings["revision"] = String(Int(revision)! + 1)
+      return try JSONSerialization.data(withJSONObject: ["data": folder()])
+    }
+    if path.hasSuffix("/default-title") {
+      settings["default_title"] = sent["default_title"]
+      return try JSONSerialization.data(withJSONObject: ["data": sent])
+    }
     if path.hasSuffix("/move") {
       let i = AcceptingUploadStub.manifests.firstIndex { path.contains($0.0.uuidString.lowercased()) }!
       AcceptingUploadStub.manifests[i].1["subfolder_id"] = sent["subfolder_id"]
@@ -112,7 +136,7 @@ import AppKit
       ])
     }
     guard path.hasSuffix("/subfolders") else { throw CloudFailure("unexpected " + path, status: 400) }
-    if let createLimit, creates.count > createLimit { throw Offline() }
+    if let createLimit, creates.count > createLimit { throw URLError(.notConnectedToInternet) }
     let id = UUID(uuidString: sent["id"] as! String)!
     let parent = (sent["parent_id"] as? String).flatMap(UUID.init(uuidString:))
     let name = sent["name"] as! String
@@ -129,7 +153,7 @@ import AppKit
       tree.append((id, parent, name))
     }
     // The subfolder exists, only the answer got lost.
-    if creates.count - 1 == createLimit { throw Offline() }
+    if creates.count - 1 == createLimit { throw URLError(.notConnectedToInternet) }
     return try JSONSerialization.data(withJSONObject: [
       "data": [
         "id": id.uuidString, "folder_id": folderID.uuidString,
@@ -160,9 +184,9 @@ import AppKit
   func record(_ title: String) -> SessionRecord {
     SessionIndex.shared.all.first { $0.title == title && $0.file.contains("/" + base.lastPathComponent + "/") }!
   }
-  func transfer(_ answer: Bool? = nil) async throws -> Bool {
+  func transfer(_ answer: Bool? = nil, created: Bool = false) async throws -> Bool {
     try await FolderTransfers(directory: plans).move(
-      local[0], to: target, library: library, folders: folders,
+      local[0], to: target, created: created, library: library, folders: folders,
       ask: answer.map { value in
         { problems in
           self.asked += problems
@@ -722,4 +746,665 @@ import AppKit
   print(
     "PASS: folder transfer finishes after notes were deleted, edited, moved or copied and directories renamed between attempts, without a silent omission"
   )
+
+  // Issue #261: the cloud folder of an unfinished move is never offered or given another directory.
+  let moving = try await fixture("moving")
+  try moving.save("One")
+  let parent = moving.base.appendingPathComponent("parent")
+  try fm.createDirectory(at: parent, withIntermediateDirectories: true)
+  let savedRoot = FolderDialogs.cloudRoot
+  FolderDialogs.cloudRoot = parent
+  defer { FolderDialogs.cloudRoot = savedRoot }
+  var plans = FolderTransfers(directory: moving.plans)
+  func offered() -> [UUID] {
+    FolderDialogs.unmappedFolders(moving.folders, transfers: plans).compactMap(\.cloudFolderID)
+  }
+  assert(offered() == [moving.folderID] && plans.target(of: moving.local[0], folders: moving.folders) == nil)
+  // The cloud folder exists, its plan is not written yet.
+  assert(FolderDialogs.begin([moving.local[0].id]))
+  assert(offered().isEmpty, "offered before the move started")
+  FolderDialogs.end([moving.local[0].id])
+  AcceptingUploadStub.limit = 0
+  let waits = try await moving.transfer()
+  assert(!waits)
+  for run in ["after an outage", "after a restart"] {
+    assert(offered().isEmpty, "offered " + run)
+    assert(
+      plans.target(of: moving.local[0], folders: moving.folders)?.cloudFolderID == moving.folderID, "not shown " + run)
+    await FolderDialogs.mapUnmapped(folders: moving.folders, transfers: plans)
+    assert(moving.target.folder.isEmpty, "assigned silently " + run)
+    for assign in [
+      { try moving.folders.setFolder(moving.target, path: parent.path + "/Own", transfers: plans) },
+      { try FolderDialogs.assign([moving.target], root: parent, folders: moving.folders, transfers: plans) },
+    ] {
+      do {
+        try assign()
+        assertionFailure("assigned " + run)
+      } catch { assert(error.localizedDescription == L("cloud.transfers.folderMoveRunning"), "\(error)") }
+    }
+    await moving.start()
+    plans = FolderTransfers(directory: moving.plans)
+  }
+  // Without its local folder nothing continues the move, so the cloud folder is offered like any other.
+  let kept = moving.local
+  moving.local = []
+  assert(offered() == [moving.folderID])
+  moving.local = kept
+  AcceptingUploadStub.limit = nil
+  await plans.resume(library: moving.library, folders: moving.folders, local: moving.local)
+  assert(moving.uploaded() == ["One"], "\(moving.uploaded()) \(moving.folders.lastError ?? "")")
+  assert(moving.target.folder == moving.notes.path, "directory: " + moving.target.folder)
+  assert(plans.target(of: moving.local[0], folders: moving.folders) == nil, "a finished move still shown")
+  print("PASS: the target of an unfinished folder move is not offered or given another directory, also after a restart")
+
+  // An outage in the middle of a move opens no message (a modal one would crash here) and the next pass finishes it.
+  let outage = try await fixture("outage")
+  try outage.save("One")
+  _ = try await outage.transfer()
+  let stopped = try outage.folders.stopSync(outage.target)!
+  let back = FolderTransfers(directory: outage.base.appendingPathComponent("transfers-back"))
+  try outage.save("Two", in: "Bugs")
+  outage.createLimit = -1
+  let accepted = await FolderDialogs.resumeSync(
+    stopped, folders: outage.folders, library: outage.library, transfers: back, confirm: { true })
+  assert(accepted && !outage.folders.isStopped(stopped) && FolderDialogs.working.isEmpty)
+  assert(outage.folders.lastError != nil && back.target(of: stopped, folders: outage.folders) != nil)
+  outage.createLimit = nil
+  AcceptingUploadStub.limit = 0
+  let again = try await FolderDialogs.untilRetry(stopped, folders: outage.folders, transfers: back) {
+    try await outage.folders.repair(stopped, library: outage.library, transfers: back)
+  }
+  assert(!again && back.target(of: stopped, folders: outage.folders) != nil)
+  AcceptingUploadStub.limit = nil
+  await outage.start()
+  await back.resume(library: outage.library, folders: outage.folders, local: outage.local)
+  assert(outage.uploaded() == ["Bugs/Two", "One"], "\(outage.uploaded()) \(outage.folders.lastError ?? "")")
+  assert(outage.target.folder == outage.notes.path, "directory: " + outage.target.folder)
+  assert(back.target(of: stopped, folders: outage.folders) == nil, "a finished reconnection still shown")
+  // An error that a retry cannot fix is still reported.
+  do {
+    _ = try await FolderDialogs.untilRetry(stopped, folders: outage.folders, transfers: back) {
+      throw CloudFailure("refused", status: 403)
+    }
+    assertionFailure("refusal not reported")
+  } catch { assert(error.localizedDescription == "refused") }
+  print("PASS: a folder move interrupted by an outage continues without confirming a message")
+  try await editedWhileMovingTests(fixture)
+  try await finishedMoveTests(fixture)
+  try await mergedSettingsTests(fixture)
+}
+
+/// Issue #265: settings of the local folder edited while its move waits are taken over and the move goes on.
+@MainActor private func editedWhileMovingTests(_ fixture: (String, Bool) async throws -> TransferFixture) async throws {
+  /// The next run of the app with a working server; the move goes on by itself.
+  func resume(_ f: TransferFixture) async {
+    AcceptingUploadStub.limit = nil
+    await f.start()
+    let plans = FolderTransfers(directory: f.plans)
+    assert(plans.target(of: f.local[0], folders: f.folders)?.cloudFolderID == f.folderID, "the edit ended the move")
+    assert(FolderDialogs.unmappedFolders(f.folders, transfers: plans).isEmpty, "offered after the edit")
+    await plans.resume(library: f.library, folders: f.folders, local: f.local)
+    assert(
+      f.folders.migratedLocalIDs == [f.local[0].id] && f.target.folder == f.local[0].folder,
+      "not finished: \(f.folders.lastError ?? "")")
+  }
+  func edit(_ f: TransferFixture, _ change: (inout Topic) -> Void) {
+    let previous = f.local[0]
+    change(&f.local[0])
+    rerenderFolder(f.local[0], previous: previous)
+  }
+  let policies = CloudContextPolicies.defaults
+  let suite = "sn-edited-while-moving-" + UUID().uuidString
+  CloudContextPolicies.defaults = UserDefaults(suiteName: suite)!
+  defer {
+    CloudContextPolicies.defaults.removePersistentDomain(forName: suite)
+    CloudContextPolicies.defaults = policies
+  }
+
+  /// The app's conflict copies after a move and two syncs.
+  func copies(_ f: TransferFixture) async -> [String] {
+    await f.folders.refresh(f.c)
+    await f.folders.refresh(f.c)
+    return f.snapshot().keys.filter { $0.contains("_cloud") }.sorted()
+  }
+  // A cloud folder the move created, for separate notes and for one file; then one that existed before,
+  // without settings and with settings of its own.
+  for (combined, earlier, created) in [
+    (false, false, true), (true, false, true), (false, false, false), (true, true, false),
+  ] {
+    func prepared(_ name: String) async throws -> TransferFixture {
+      let f = try await fixture("\(name)-\(combined)-\(earlier)-\(created)", earlier)
+      f.local[0].combined = combined
+      return f
+    }
+    func change(_ topic: inout Topic) {
+      topic.name = "Renamed"
+      topic.detail = "New description"
+      topic.markdownTemplate = "## {title}\n\nNew template\n\n{screenshots}\n\n{text}"
+      topic.contextPolicy = ContextPolicy()
+      topic.contextPolicy!.includeNetwork = false
+      topic.contextPolicy!.includeBodies = true
+    }
+    // What a move of a folder edited beforehand leaves behind.
+    let control = try await prepared("control")
+    change(&control.local[0])
+    for title in ["One", "Two", "Three"] { try control.save(title) }
+    let plain = try await control.transfer(created: created)
+    assert(plain)
+    await FolderDialogs.adoptSettings(
+      control.local[0], target: control.target, folders: control.folders,
+      transfers: FolderTransfers(directory: control.plans))
+    let expected = await copies(control)
+
+    let f = try await prepared("settings")
+    for title in ["One", "Two", "Three"] { try f.save(title) }
+    CloudContextPolicies.set(ContextPolicy(), for: f.folderID)
+    // One note is in the cloud, two wait in the queue.
+    AcceptingUploadStub.limit = 1
+    let waits = try await f.transfer(created: created)
+    assert(!waits && f.uploaded().count == 1)
+    edit(f, change)
+    assert(previousText(f).contains("New template"), "the template was not applied")
+    await resume(f)
+    assert(f.uploaded() == ["One", "Three", "Two"], "\(f.uploaded())")
+    // Only a folder the move created takes over the settings; an earlier one keeps its own, also empty ones.
+    assert(f.target.name == (created ? "Renamed" : "Notes"), f.target.name)
+    assert(f.target.detail == (created ? "New description" : "") && f.target.combined == combined, f.target.detail)
+    assert(f.target.markdownTemplate == (created ? f.local[0].markdownTemplate : nil))
+    let policy = CloudContextPolicies.policy(f.folderID)
+    assert(policy.enabled && !policy.includeNetwork && !policy.includeBodies, "\(policy)")
+    // The refused part of the context and settings that stay are reported, no note counts as edited.
+    let kept = created ? [] : [keptSettings("Notes", "Name", "Description", "Templates")]
+    assert(f.folders.messages == [LF("cloud.transfers.contextChanged", "Renamed")] + kept, "\(f.folders.messages)")
+    let left = await copies(f)
+    // The earlier folder does not take the new template, so its version of the one file goes next to the local one.
+    assert(expected.isEmpty && left == (earlier ? ["All_cloud.md"] : []), "\(combined) \(earlier): \(left) \(expected)")
+    let titles = try previousSessions(for: f.target).map(\.title).sorted()
+    assert(titles == ["One", "Three", "Two"], "\(titles)")
+  }
+
+  // A created folder has the user's default templates and is still renamed, unless it got another name on the web.
+  // The plan of an older version does not know who created the folder, so the name stays.
+  for (name, result) in [("defaults", "Renamed"), ("web-name", "Web"), ("older-plan", "Notes")] {
+    let f = try await fixture(name, false)
+    if name == "defaults" { f.settings = ["markdown_template": "## {title}\n\n{screenshots}\n\n{text}"] }
+    await f.folders.refresh(f.c)
+    try f.save("One")
+    AcceptingUploadStub.limit = 0
+    let waits = try await f.transfer(created: true)
+    assert(!waits)
+    if name == "web-name" { f.settings = ["name": "Web", "revision": "2"] }
+    if name == "older-plan" { try dropPlanKey(f, "created") }
+    edit(f) { $0.name = "Renamed" }
+    await resume(f)
+    assert(f.uploaded() == ["One"] && f.target.name == result, "\(name): \(f.uploaded()) \(f.target.name)")
+    let kept = result == "Renamed" ? [] : [keptSettings(result, "Name")]
+    assert(f.folders.messages == kept, "\(name): \(f.folders.messages)")
+  }
+
+  // The directory was moved, one note has no session ID: nothing goes twice.
+  let moved = try await fixture("moved-directory", false)
+  for title in ["One", "Plain"] { try moved.save(title) }
+  let plain = moved.record("Plain")
+  try fm.removeItem(atPath: plain.file)
+  SessionIndex.shared.remove(plain)
+  // The oldest format, recognized without the index.
+  let image = "![Screenshot 1](<assets/" + plain.images[0] + ">)"
+  try moved.write("# Plain\n\n## Screenshot\n\n" + image + "\n\n## Comment\n\nPlain text\n", "Plain.md")
+  AcceptingUploadStub.limit = 1
+  _ = try await moved.transfer()
+  let elsewhere = moved.base.appendingPathComponent("elsewhere")
+  try fm.moveItem(at: moved.notes, to: elsewhere)
+  edit(moved) { $0.folder = elsewhere.path }
+  await resume(moved)
+  assert(moved.uploaded() == ["One", "Plain"] && moved.folders.messages.isEmpty, "\(moved.uploaded())")
+
+  // Another directory chosen, the old one stays: its notes are not lost and the user is told.
+  let other = try await fixture("other-directory", false)
+  try other.save("One")
+  AcceptingUploadStub.limit = 0
+  _ = try await other.transfer()
+  let files = other.snapshot()
+  edit(other) { $0.folder = other.base.appendingPathComponent("other").path }
+  await resume(other)
+  assert(other.uploaded() == ["One"] && other.snapshot() == files, "\(other.uploaded())")
+  assert(other.folders.messages == [LF("cloud.transfers.directoryChanged", "Notes", other.notes.path)])
+
+  // A copy shares the session ID with its original; rendering the original again does not make a third note.
+  let copied = try await fixture("copied-template", false)
+  try copied.save("One")
+  let original = URL(fileURLWithPath: copied.record("One").file)
+  try fm.copyItem(at: original, to: copied.notes.appendingPathComponent("Copy.md"))
+  AcceptingUploadStub.limit = 0
+  _ = try await copied.transfer()
+  edit(copied) { $0.markdownTemplate = "## {title}\n\nNew template\n\n{screenshots}\n\n{text}" }
+  await resume(copied)
+  assert(copied.uploaded() == ["One", "One"], "\(copied.uploaded())")
+
+  // Edited while the upload runs: that attempt does not finish with the old settings.
+  let during = try await fixture("during-upload", false)
+  try during.save("One")
+  during.library.didChange = { during.local[0].detail = "Edited" }
+  let finished = try await during.transfer(created: true)
+  assert(!finished && during.folders.migratedLocalIDs.isEmpty, "finished with the old settings")
+  during.library.didChange = nil
+  await resume(during)
+  assert(during.uploaded() == ["One"] && during.target.detail == "Edited", "\(during.target)")
+
+  // Edited while the running move asks about something new: the same, and the answer is not asked for again.
+  let asking = try await fixture("during-question", false)
+  try asking.save("One")
+  asking.library.didChange = { _ = try? asking.directory("a:b") }
+  let answered = try await FolderTransfers(directory: asking.plans).move(
+    asking.local[0], to: asking.target, created: true, library: asking.library, folders: asking.folders
+  ) { problems in
+    assert(problems.map(\.key) == ["name:a:b"], "\(problems.map(\.key))")
+    asking.local[0].detail = "Edited"
+    return true
+  }
+  assert(!answered && asking.folders.migratedLocalIDs.isEmpty, "finished with the settings from before the question")
+  asking.library.didChange = nil
+  await resume(asking)
+  assert(asking.uploaded() == ["One"] && asking.target.detail == "Edited", "\(asking.target)")
+  assert(asking.folders.messages.isEmpty, "\(asking.folders.messages)")
+  try await globalContextWhileMovingTests(fixture, resume)
+  print("PASS: a folder edited while its move waits is taken over: nothing goes twice, is lost or left out silently")
+}
+/// The global context setting changes also the folder whose move waits. A part switched off is off in the cloud folder too,
+/// one switched on goes there only after "Apply everywhere".
+@MainActor private func globalContextWhileMovingTests(
+  _ fixture: (String, Bool) async throws -> TransferFixture, _ resume: (TransferFixture) async -> Void
+) async throws {
+  defer { setGlobalContext(everyPart) }
+  var without = everyPart
+  without.includeNetwork = false
+  without = without.normalized
+  for (name, before, after, everywhere) in [
+    ("off", everyPart, without, false), ("on", without, everyPart, false), ("everywhere", without, everyPart, true),
+  ] {
+    setGlobalContext(before)
+    let f = try await fixture("global-context-" + name, false)
+    for title in ["One", "Two"] { try f.save(title) }
+    f.local[0].contextPolicy = before
+    CloudContextPolicies.set(before, for: f.folderID)
+    AcceptingUploadStub.limit = 1
+    let waits = try await f.transfer()
+    assert(!waits)
+    try GlobalContext.save(
+      after, everywhere: everywhere, local: f.local, cloud: f.folders.topics, storeLocal: { f.local = $0 })
+    assert(f.local[0].contextPolicy?.includeNetwork == after.includeNetwork)
+    await resume(f)
+    assert(f.uploaded() == ["One", "Two"], "\(name): \(f.uploaded())")
+    assert(CloudContextPolicies.effective(f.folderID).includeNetwork == everywhere, name)
+    let told = name == "on" ? [LF("cloud.transfers.contextChanged", "Notes")] : []
+    assert(f.folders.messages == told, "\(name): \(f.folders.messages)")
+  }
+}
+/// A plan as an older version wrote it.
+@MainActor private func dropPlanKey(_ f: TransferFixture, _ key: String) throws {
+  for file in try fm.contentsOfDirectory(at: f.plans, includingPropertiesForKeys: nil)
+  where file.pathExtension == "json" {
+    var plan = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! [String: Any]
+    assert(plan.removeValue(forKey: key) != nil, "not in the plan")
+    try JSONSerialization.data(withJSONObject: plan).write(to: file)
+  }
+}
+/// Signed out, kept as a local folder and signed in again: a reconnection finished earlier must not go on without asking.
+@MainActor private func finishedMoveTests(_ fixture: (String, Bool) async throws -> TransferFixture) async throws {
+  // The mark alone, then a plan of an older version without it; the folder unchanged and with other settings.
+  for (marked, edited) in [(true, false), (true, true), (false, false), (false, true)] {
+    let f = try await fixture("finished-\(marked)-\(edited)", false)
+    let transfers = FolderTransfers(directory: f.plans)
+    let elsewhere = FolderTransfers(directory: f.base.appendingPathComponent("no-plans"))
+    func signOutAndIn(_ note: String, _ plans: FolderTransfers) async throws {
+      f.signedIn = false
+      f.folders.activate(nil)
+      try f.folders.convertToLocal(owner: f.c.ownerID!, origin: f.c.endpoint, transfers: plans)
+      if edited { f.local[0].name = note + " folder" }
+      try f.save(note)
+      f.signedIn = true
+      await f.folders.refresh(f.c)
+    }
+    try f.save("One")
+    let moved = try await f.transfer()
+    assert(moved)
+    try await signOutAndIn("Two", transfers)
+    let back = try await f.folders.repair(f.folders.repairCandidates[0], library: f.library, transfers: transfers)
+    assert(back && f.uploaded() == ["One", "Two"], "\(f.uploaded())")
+    if !marked { try dropPlanKey(f, "finished") }
+    try await signOutAndIn("Three", marked ? elsewhere : transfers)
+    await transfers.resume(library: f.library, folders: f.folders, local: f.local)
+    assert(f.uploaded() == ["One", "Two"], "uploaded without asking (\(marked), \(edited)): \(f.uploaded())")
+    let offered = f.folders.repairCandidates
+    assert(offered.count == 1 && transfers.target(of: offered[0], folders: f.folders) == nil, "not offered")
+    let again = try await f.folders.repair(offered[0], library: f.library, transfers: transfers)
+    assert(again && f.uploaded() == ["One", "Three", "Two"], "\(f.uploaded())")
+  }
+  print("PASS: a finished folder move does not go on after signing out and in again; reconnecting is offered first")
+}
+private func keptSettings(_ folder: String, _ names: String...) -> String {
+  let keys = names.map { "cloud.transfers.setting" + $0 }
+  return LF("cloud.transfers.settingsKept", folder, keys.map { L($0) }.joined(separator: ", "))
+}
+/// Issue #272: whose settings apply after a move.
+@MainActor private func mergedSettingsTests(_ fixture: (String, Bool) async throws -> TransferFixture) async throws {
+  let template = { (title: String) in "## " + title + " {title}\n\n{screenshots}\n\n{text}" }
+  var shown: [String] = []
+  let showMessage = FolderDialogs.showMessage
+  FolderDialogs.showMessage = { shown.append($0) }
+  defer { FolderDialogs.showMessage = showMessage }
+  func move(_ name: String, created: Bool, _ prepare: (TransferFixture) -> Void) async throws -> TransferFixture {
+    let f = try await fixture(name, false)
+    prepare(f)
+    await f.folders.refresh(f.c)
+    try f.save("One")
+    let done = try await f.transfer(created: created)
+    assert(done, name)
+    return f
+  }
+  func adopt(_ f: TransferFixture) async {
+    await FolderDialogs.adoptSettings(
+      f.local[0], target: f.target, folders: f.folders, transfers: FolderTransfers(directory: f.plans))
+  }
+  func change(_ topic: inout Topic) {
+    topic.detail = "Local"
+    topic.combinedFile = "Local.md"
+    topic.markdownTemplate = template("Local")
+    topic.defaultTitle = "Local title"
+  }
+  // The account's default templates came with the creation, they are not the folder's own settings.
+  let new = try await move("settings-created", created: true) {
+    $0.settings = ["markdown_template": template("Default"), "combined_template": "# {folderName}\n\n{sessions}\n"]
+    change(&$0.local[0])
+  }
+  await adopt(new)
+  assert(
+    new.target.detail == "Local" && new.target.markdownTemplate == template("Local")
+      && new.target.combinedTemplate == nil && new.target.defaultTitle == "Local title", "\(new.target)")
+  assert(new.folders.messages.isEmpty, "\(new.folders.messages)")
+
+  // Built-in templates in the local folder, unset or as the text a new folder gets: they replace the account's default ones
+  // and are not a difference.
+  for text in [nil, defaultMarkdownTemplate] {
+    let builtIn = try await move("settings-built-in-\(text == nil)", created: true) {
+      $0.settings = [
+        "markdown_template": template("Default"), "combined_template": "# {folderName}\n\n{sessions}\n",
+        "comment_template": "{text}", "image_template": "{image}",
+      ]
+      $0.local[0].markdownTemplate = text
+      $0.local[0].combined = true
+    }
+    await adopt(builtIn)
+    let cloud = builtIn.target
+    assert(
+      effectiveSessionTemplate(cloud.markdownTemplate ?? defaultMarkdownTemplate) == defaultMarkdownTemplate
+        && cloud.combinedTemplate == nil && cloud.commentTemplate == nil && cloud.imageTemplate == nil, "\(cloud)")
+    assert(builtIn.folders.messages.isEmpty, "\(text == nil): \(builtIn.folders.messages)")
+  }
+  assert(shown.isEmpty, "\(shown)")
+
+  // A move finished in the background: the message is shown by itself, once, and stays in the list.
+  let waiting = try await fixture("settings-background", false)
+  change(&waiting.local[0])
+  try waiting.save("One")
+  AcceptingUploadStub.limit = 0
+  let early = try await waiting.transfer()
+  AcceptingUploadStub.limit = nil
+  assert(!early && shown.isEmpty, "\(shown)")
+  await waiting.start()
+  for _ in 0..<3 {
+    await FolderTransfers(directory: waiting.plans).resume(
+      library: waiting.library, folders: waiting.folders, local: waiting.local)
+  }
+  let once = [keptSettings("Notes", "Description", "Templates", "DefaultTitle")]
+  assert(shown == once && waiting.folders.messages == once, "\(shown) \(waiting.folders.messages)")
+
+  // Changed on the web before the settings are taken over, and right when they are saved: the newer value stays.
+  for late in [false, true] {
+    let web = try await move("settings-web-\(late)", created: true) { change(&$0.local[0]) }
+    let edit = {
+      web.settings["description"] = "Web"
+      web.settings["default_title"] = "Web title"
+      web.settings["revision"] = "7"
+      web.beforeSaving = nil
+    }
+    if late { web.beforeSaving = edit } else { edit() }
+    await adopt(web)
+    assert(
+      web.target.detail == "Web" && web.target.defaultTitle == "Web title"
+        && web.target.markdownTemplate == template("Local"), "\(late): \(web.target)")
+    assert(
+      web.folders.messages == [keptSettings("Notes", "Description", "DefaultTitle")], "\(late): \(web.folders.messages)"
+    )
+  }
+
+  // The default title is saved without a revision, so the server would not refuse the older value.
+  let title = try await move("settings-title", created: true) { $0.local[0].defaultTitle = "Local title" }
+  title.settings["default_title"] = "Web title"
+  title.settings["revision"] = "7"
+  await adopt(title)
+  assert(title.target.defaultTitle == "Web title", title.target.defaultTitle ?? "none")
+  assert(title.settings["default_title"] as? String == "Web title", "a newer title replaced")
+  assert(title.folders.messages == [keptSettings("Notes", "DefaultTitle")], "\(title.folders.messages)")
+
+  // An existing folder keeps its settings, also empty ones; nothing is sent.
+  for own in [false, true] {
+    let old = try await move("settings-existing-\(own)", created: false) {
+      if own { $0.settings = ["description": "Cloud", "combined": true, "default_title": "Cloud title"] }
+      change(&$0.local[0])
+    }
+    let before = old.target
+    old.beforeSaving = { assertionFailure("settings of an existing folder sent") }
+    await adopt(old)
+    assert(
+      old.target.detail == before.detail && old.target.markdownTemplate == nil && old.target.combined == own
+        && old.target.defaultTitle == (own ? "Cloud title" : nil), "\(old.target)")
+    let kept =
+      own
+      ? keptSettings("Notes", "Description", "File", "Templates", "DefaultTitle")
+      : keptSettings("Notes", "Description", "Templates", "DefaultTitle")
+    assert(old.folders.messages == [kept], "\(old.folders.messages)")
+  }
+  // The same settings, only written differently: nothing to say.
+  let same = try await move("settings-same", created: false) {
+    $0.settings = ["markdown_template": defaultMarkdownTemplate]
+  }
+  await adopt(same)
+  assert(same.folders.messages.isEmpty, "\(same.folders.messages)")
+
+  // Reconnecting after a sign-out during which the local copy was edited.
+  let back = try await move("settings-reconnected", created: false) { _ in }
+  back.signedIn = false
+  back.folders.activate(nil)
+  try back.folders.convertToLocal(
+    owner: back.c.ownerID!, origin: back.c.endpoint, transfers: FolderTransfers(directory: back.plans))
+  back.local[0].name = "Offline"
+  back.local[0].detail = "Offline"
+  back.signedIn = true
+  await back.folders.refresh(back.c)
+  let done = try await back.folders.repair(
+    back.folders.repairCandidates[0], library: back.library, transfers: FolderTransfers(directory: back.plans))
+  assert(done && back.target.name == "Notes" && back.target.detail.isEmpty)
+  assert(back.folders.messages == [keptSettings("Notes", "Name", "Description")], "\(back.folders.messages)")
+  print(
+    "PASS: a cloud folder the move created takes over the local settings, an existing one keeps its own and says so")
+}
+@MainActor private func previousText(_ f: TransferFixture) -> String {
+  let files = ((try? fm.contentsOfDirectory(at: f.notes, includingPropertiesForKeys: nil)) ?? [])
+  return files.compactMap { try? String(contentsOf: $0, encoding: .utf8) }.joined()
+}
+
+/// Clicks a button of the dialog opened by `ask`, after `work` ran under it.
+@MainActor private func answer(
+  _ title: String, after work: @escaping @MainActor () async throws -> Void, _ ask: @MainActor () async -> Void
+) async throws {
+  func buttons(_ view: NSView) -> [NSButton] {
+    ((view as? NSButton).map { [$0] } ?? []) + view.subviews.flatMap(buttons)
+  }
+  var stuck = false
+  // Ends a dialog that holds up the click below, and one that should not have opened at all.
+  let timeout = Timer(timeInterval: 10, repeats: true) { _ in
+    stuck = true
+    NSApp.abortModal()
+  }
+  RunLoop.main.add(timeout, forMode: .modalPanel)
+  defer { timeout.invalidate() }
+  let click = Task { @MainActor in
+    while NSApp.modalWindow == nil { try await Task.sleep(nanoseconds: 10_000_000) }
+    let window = NSApp.modalWindow!
+    try await work()
+    assert(NSApp.modalWindow === window, "another dialog opened over the first one")
+    buttons(window.contentView!).first { $0.title == title }!.performClick(nil)
+  }
+  await ask()
+  assert(!stuck, "work stands still under the dialog, or a dialog opened that should not")
+  try await click.value
+}
+
+@MainActor private final class DialogLog {
+  var allowed = false
+  var open = 0
+  var most = 0
+  var shown = 0
+  /// Stands for a modal dialog: a nested loop in the modal mode.
+  func show() {
+    open += 1
+    shown += 1
+    most = max(most, open)
+    let until = Date().addingTimeInterval(0.3)
+    while Date() < until { RunLoop.main.run(mode: .modalPanel, before: until) }
+    open -= 1
+  }
+}
+
+/// Issue #264: uploads go on under a folder dialog and every answer is checked against the folders as they are then.
+@MainActor private func folderDialogUploads() async throws {
+  let root = fm.temporaryDirectory.appendingPathComponent("sn-folder-dialogs-" + UUID().uuidString)
+  try fm.createDirectory(at: root, withIntermediateDirectories: true)
+  let previousIndex = SessionIndex.shared
+  SessionIndex.shared = SessionIndex(file: root.appendingPathComponent("index.json"))
+  let config = URLSessionConfiguration.ephemeral
+  config.protocolClasses = [AcceptingUploadStub.self]
+  let saved = (CloudTransport.shared.session, CloudTransport.shared.transferSession)
+  CloudTransport.shared.session = URLSession(configuration: config)
+  CloudTransport.shared.transferSession = CloudTransport.shared.session
+  let parent = FolderDialogs.cloudRoot
+  FolderDialogs.cloudRoot = nil
+  defer {
+    FolderDialogs.cloudRoot = parent
+    (CloudTransport.shared.session, CloudTransport.shared.transferSession) = saved
+    SessionIndex.shared = previousIndex
+    try? fm.removeItem(at: root)
+  }
+
+  // Under the question where to keep a cloud folder, a move uploads a note and gives the folder its directory.
+  let f = try await TransferFixture(root.appendingPathComponent("dialog"))
+  try f.save("One")
+  let plans = FolderTransfers(directory: f.plans)
+  try await answer(L("common.eachSeparatelyEllipsis")) {
+    let done = try await f.transfer()
+    assert(done && f.uploaded() == ["One"], "\(f.uploaded())")
+  } _: {
+    await FolderDialogs.mapUnmapped(folders: f.folders, transfers: plans)
+  }
+  assert(f.target.folder == f.notes.path, "directory: " + f.target.folder)
+
+  // A deletion that joins the batch while the question is open is never confirmed with it.
+  let index = SessionIndex.shared
+  let one = f.record("One")
+  for held in [true, false] {
+    func ask() async {
+      if held {
+        await FolderDialogs.resolveHeld(folders: f.folders)
+      } else {
+        await FolderDialogs.confirmDeletes(folders: f.folders)
+      }
+    }
+    func waiting(_ record: SessionRecord) -> SessionRecord {
+      var record = record
+      record.held = held ? true : nil
+      record.askDelete = held ? nil : true
+      return record
+    }
+    func states() -> [Bool] { index.all.filter(\.isCloud).map { $0.confirmed == true } }
+    // The refresh after an answer uses the shared (signed-out) library.
+    f.folders.activate(f.c)
+    index.put(waiting(one))
+    var two = waiting(one)
+    two.id = UUID().uuidString.lowercased()
+    try await answer(L("cloud.folderDialogs.moveTrash")) {
+      index.put(two)
+    } _: {
+      await ask()
+    }
+    assert(states() == [false, false], "confirmed without asking: \(states())")
+    try await answer(L("cloud.folderDialogs.moveTrash")) {
+    } _: {
+      await ask()
+    }
+    assert(states() == [true, true], "not confirmed: \(states())")
+    index.remove(two)
+    index.put(one)
+  }
+
+  // One dialog at a time, and none while the caller does not allow it (a capture is running).
+  let log = DialogLog()
+  async let first: Void = showModal { log.show() }
+  while log.open == 0 { try await Task.sleep(nanoseconds: 10_000_000) }
+  async let second: Void = showModal { log.show() }
+  _ = await (first, second)
+  assert(log.shown == 2 && log.most == 1, "\(log.most) dialogs at once")
+  let later = Task { @MainActor in
+    await FolderDialogs.$allowed.withValue({ log.allowed }) { await showModal { log.show() } }
+  }
+  try await Task.sleep(nanoseconds: 700_000_000)
+  assert(log.shown == 2, "a dialog opened when not allowed")
+  log.allowed = true
+  await later.value
+  assert(log.shown == 3)
+
+  // A message or a dialog the refresh did not open does not hold it up either.
+  let app = AppDelegate()
+  try await answer("OK") {
+    app.refreshCloudFolders()
+    assert(app.nextFolderRefresh > Date(), "no refresh under a message")
+    try await Task.sleep(nanoseconds: 300_000_000)
+  } _: {
+    notifyLater("Message")
+    let until = Date().addingTimeInterval(15)
+    while NSApp.modalWindow == nil, Date() < until { try? await Task.sleep(nanoseconds: 10_000_000) }
+    while NSApp.modalWindow != nil { try? await Task.sleep(nanoseconds: 10_000_000) }
+  }
+
+  // The local folder edited between the dialogs of its move.
+  for created in [true, false] {
+    let f = try await TransferFixture(root.appendingPathComponent("edited-\(created)"))
+    let source = f.local[0]
+    var agreed = ContextPolicy()
+    agreed.includeNetwork = false
+    CloudContextPolicies.set(agreed, for: f.folderID)
+    var latest = source
+    latest.name = "Renamed"
+    latest.contextPolicy = ContextPolicy()
+    latest.contextPolicy!.includeConsole = false
+    await FolderDialogs.applyEdits(source, latest, to: f.target, created: created, folders: f.folders)
+    assert(f.target.name == (created ? "Renamed" : "Notes"), f.target.name)
+    var expected = agreed
+    expected.includeConsole = false
+    assert(CloudContextPolicies.policy(f.folderID) == expected, "\(CloudContextPolicies.policy(f.folderID))")
+  }
+}
+
+/// On the real main thread with a running loop: the dialogs are real windows.
+@MainActor func folderDialogUploadTests() {
+  var done = false
+  Task { @MainActor in
+    do { try await folderDialogUploads() } catch { fatalError("\(error)") }
+    done = true
+  }
+  let until = Date().addingTimeInterval(90)
+  while !done && Date() < until { RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.05)) }
+  assert(done, "folder dialogs did not finish")
+  print(
+    "PASS: uploads go on under a folder dialog, one opens at a time and an answer applies only to what it was about")
 }

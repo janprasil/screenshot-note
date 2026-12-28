@@ -111,6 +111,28 @@ final class CloudTransport: NSObject, URLSessionTaskDelegate {
   // Images have their own session with a long total limit; the request timeout watches for inactivity.
   lazy var transferSession: URLSession = URLSession(
     configuration: Self.configuration(resource: 14400), delegate: self, delegateQueue: nil)
+  /// A router or VPN may drop an idle connection without a word; a transfer started on it only ends by its timeout.
+  static let idleTransfer: TimeInterval = 20
+  private let transferLock = NSLock()
+  private var lastTransfer: Date?
+  /// The session for a transfer starting now, a new one after a longer pause: `flush` and `reset` keep an HTTP/3
+  /// connection open. Transfers still running on the old one finish.
+  func transferSession(at now: Date) -> URLSession {
+    transferLock.lock()
+    defer { transferLock.unlock() }
+    if let lastTransfer, now.timeIntervalSince(lastTransfer) > Self.idleTransfer, transferSession !== session {
+      let idle = transferSession
+      transferSession = URLSession(configuration: idle.configuration, delegate: self, delegateQueue: nil)
+      idle.finishTasksAndInvalidate()
+    }
+    lastTransfer = now
+    return transferSession
+  }
+  private func transferEnded() {
+    transferLock.lock()
+    lastTransfer = Date()
+    transferLock.unlock()
+  }
   func urlSession(
     _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void
@@ -204,7 +226,8 @@ final class CloudTransport: NSObject, URLSessionTaskDelegate {
     }
     // Context attachments override the content type and add the length and hash.
     for (name, value) in headers { req.setValue(value, forHTTPHeaderField: name) }
-    let (stream, response) = try await (bulk ? transferSession : session).bytes(for: req)
+    defer { if bulk { transferEnded() } }
+    let (stream, response) = try await (bulk ? transferSession(at: Date()) : session).bytes(for: req)
     guard let http = response as? HTTPURLResponse else { throw CloudFailure.invalid }
     var data = Data()
     var received = 0

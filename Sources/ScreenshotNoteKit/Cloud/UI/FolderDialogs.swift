@@ -1,6 +1,8 @@
 import AppKit
 
 enum FolderDialogs {
+  /// May a dialog open right now? The periodic refresh limits it for everything it asks (`showModal`).
+  @TaskLocal static var allowed: @MainActor @Sendable () -> Bool = { true }
   /// Local folders whose sync is being turned on; changes only on the main thread.
   nonisolated(unsafe) private(set) static var working = Set<String>()
   @MainActor static func begin(_ ids: [String]) -> Bool {
@@ -41,32 +43,51 @@ enum FolderDialogs {
     let index = popup.indexOfSelectedItem - (personal ? 1 : 0)
     return .some(index < 0 ? nil : teams[index])
   }
-  @MainActor static func destination(_ initial: String) async throws -> Topic? {
+  /// The chosen cloud folder and whether it was created now.
+  @MainActor static func destination(_ initial: String) async throws -> (Topic, Bool)? {
+    // The answers belong to the pairing they were given in.
+    let pairing = CloudLibrary.shared.connection?.id
+    func samePairing() throws {
+      guard CloudLibrary.shared.connection?.id == pairing else { throw CancellationError() }
+    }
     await CloudFolders.shared.refresh(CloudLibrary.shared.connection)
     if let error = CloudFolders.shared.lastError { throw CloudFailure(error) }
     let teams = try await CloudFolders.shared.manageableTeams()
     let personal = CloudFolders.shared.personalCloudAllowed
     guard personal || !teams.isEmpty else {
-      planRequired()
+      await showModal { planRequired() }
       return nil
     }
-    guard let choice = library(for: initial, teams: teams, personal: personal) else { return nil }
+    guard
+      let choice = teams.isEmpty
+        ? .some(nil) : await showModal({ library(for: initial, teams: teams, personal: personal) })
+    else { return nil }
+    try samePairing()
     let owner = choice?.id ?? CloudLibrary.shared.connection?.ownerID
     var title = initial
     for _ in 0..<20 {
       if let existing = CloudFolders.shared.topics.first(where: {
         $0.cloudOwnerID == owner && $0.name.lowercased() == title.lowercased()
       }) {
-        let choice = ask(
-          LF("cloud.folderDialogs.cloudFolderAlreadyExists", existing.name),
-          L("cloud.folderDialogs.mergingAddsNotesFolder"),
-          buttons: [L("cloud.folderDialogs.merge"), L("cloud.folderDialogs.rename"), L("common.skip")])
-        if choice == 0 { return existing }
-        guard choice == 1, let renamed = name(title) else { return nil }
+        let choice = await showModal {
+          ask(
+            LF("cloud.folderDialogs.cloudFolderAlreadyExists", existing.name),
+            L("cloud.folderDialogs.mergingAddsNotesFolder"),
+            buttons: [L("cloud.folderDialogs.merge"), L("cloud.folderDialogs.rename"), L("common.skip")])
+        }
+        try samePairing()
+        if choice == 0 {
+          // Deleted on the web while the dialog was open: the name is free now.
+          guard let current = CloudFolders.shared.topics.first(where: { $0.id == existing.id }) else { continue }
+          return (current, false)
+        }
+        let taken = title
+        guard choice == 1, let renamed = await showModal({ name(taken) }) else { return nil }
+        try samePairing()
         title = renamed
         continue
       }
-      do { return try await CloudFolders.shared.create(title, team: choice) } catch let error as CloudFailure
+      do { return (try await CloudFolders.shared.create(title, team: choice), true) } catch let error as CloudFailure
         where error.code == .folderNameTaken
       { await CloudFolders.shared.refresh(CloudLibrary.shared.connection) }
     }
@@ -88,70 +109,113 @@ enum FolderDialogs {
   @MainActor static func cloudReady() async -> Bool {
     _ = try? await CloudFolders.shared.manageableTeams()
     if CloudFolders.shared.canMoveToCloud { return true }
-    planRequired()
+    await showModal { planRequired() }
     return false
   }
   /// pairing limits the batch to the pairing in which the user confirmed it.
   @MainActor static func move(_ sources: [Topic], confirm: Bool = true, pairing: UUID? = nil) async {
-    guard await cloudReady() else { return }
+    guard await cloudReady(), let pairing = pairing ?? CloudLibrary.shared.connection?.id else { return }
     if confirm {
-      let choice = ask(
-        L("cloud.folderDialogs.moveLocalFoldersCloud"),
-        L(
-          "cloud.folderDialogs.recognizedScreenshotNoteNotes"
-        ), buttons: [L("common.continue"), L("common.cancel")])
+      let choice = await showModal {
+        ask(
+          L("cloud.folderDialogs.moveLocalFoldersCloud"), L("cloud.folderDialogs.recognizedScreenshotNoteNotes"),
+          buttons: [L("common.continue"), L("common.cancel")])
+      }
       guard choice == 0 else { return }
     }
     let ids = sources.map(\.id)
     guard begin(ids) else { return }
     defer { end(ids) }
     // A running background move finishes first; moved folders are skipped.
-    for _ in 0..<600 where FolderTransfers.shared.busy { try? await Task.sleep(nanoseconds: 100_000_000) }
-    for source in sources where Topics.local.contains(where: { $0.id == source.id }) {
-      if let pairing, CloudLibrary.shared.connection?.id != pairing { return }
+    func moveFinished() async {
+      for _ in 0..<600 where FolderTransfers.shared.busy { try? await Task.sleep(nanoseconds: 100_000_000) }
+    }
+    await moveFinished()
+    func current(_ id: String) -> Topic? { Topics.local.first { $0.id == id } }
+    for id in ids {
+      guard let source = current(id) else { continue }
+      guard CloudLibrary.shared.connection?.id == pairing else { return }
       do {
         // Before the cloud folder is created; the transfer asks again only about something new.
         var agreed: [TransferProblem] = []
-        func leaveOut(_ problems: [TransferProblem]) -> Bool {
+        func leaveOut(_ problems: [TransferProblem]) async -> Bool {
           let new = problems.filter { !agreed.contains($0) }
-          guard new.isEmpty || confirmLeftOut(source, new) else { return false }
+          if !new.isEmpty { guard await showModal({ confirmLeftOut(source, new) }) else { return false } }
           agreed += new
           return true
         }
-        guard leaveOut(try FolderTransfers.shared.problems(source)) else { continue }
-        guard let target = try await destination(source.name) else { continue }
+        guard await leaveOut(try FolderTransfers.shared.problems(source)) else { continue }
+        guard CloudLibrary.shared.connection?.id == pairing else { return }
+        // A waiting move keeps its cloud folder, also when the local one has another name by now.
+        let waiting = FolderTransfers.shared.target(of: source)
+        guard
+          let (target, created) = try await waiting == nil ? destination(source.name) : waiting.map({ ($0, false) })
+        else { continue }
         let different =
           try !target.folder.isEmpty
           && !Topics.sameDestination(Topics.checkedDestination(target.folder), Topics.checkedDestination(source.folder))
         if different {
-          let choice = ask(
-            L("cloud.folderDialogs.cloudFolderAlreadyLocal"),
-            L("cloud.folderDialogs.existingCloudDirectoryKept"),
-            buttons: [L("common.continue"), L("common.skip")])
+          let choice = await showModal {
+            ask(
+              L("cloud.folderDialogs.cloudFolderAlreadyLocal"), L("cloud.folderDialogs.existingCloudDirectoryKept"),
+              buttons: [L("common.continue"), L("common.skip")])
+          }
           if choice != 0 { continue }
         }
         // Browser context goes to the cloud only with consent; an earlier choice for the cloud folder applies.
         if let id = target.cloudFolderID, !CloudContextPolicies.has(id) {
-          var policy = source.contextPolicy ?? ContextPolicy()
-          if policy.enabled { policy.enabled = confirmMovedContext(source) }
-          CloudContextPolicies.set(policy, for: id)
+          let policy = await movedContextPolicy(source) { await showModal { confirmMovedContext(source) } }
+          if !CloudContextPolicies.has(id) { CloudContextPolicies.set(policy, for: id) }
         }
-        if !(try await FolderTransfers.shared.move(source, to: target, ask: leaveOut)) {
-          showError(
-            L(
-              "cloud.folderDialogs.moveWaitingAllNotes"
-            ))
-          continue
+        // A background move may have started during the dialogs; the folder may also have moved, changed or gone.
+        await moveFinished()
+        guard CloudLibrary.shared.connection?.id == pairing else { return }
+        guard let latest = current(id) else { continue }
+        await applyEdits(source, latest, to: target, created: created)
+        let done = try await untilRetry(latest) {
+          try await FolderTransfers.shared.move(latest, to: target, created: created, ask: leaveOut)
         }
-        await adoptSettings(source, target: target)
+        if done { await adoptSettings(latest, target: target) }
       } catch is CancellationError {
-      } catch { showError(error.localizedDescription) }
+      } catch { await showModal { showError(error.localizedDescription) } }
+    }
+  }
+  /// The local folder was edited while the dialogs of its move were open: a cloud folder created with its name gets the
+  /// new one, and the browser context for the cloud is only narrowed; more of it needs consent.
+  @MainActor static func applyEdits(
+    _ source: Topic, _ latest: Topic, to target: Topic, created: Bool, folders: CloudFolders = .shared
+  ) async {
+    if let id = target.cloudFolderID, latest.contextPolicy != source.contextPolicy {
+      let policy = CloudContextPolicies.policy(id)
+      CloudContextPolicies.set(policy.narrowed(to: latest.contextPolicy ?? ContextPolicy()), for: id)
+    }
+    guard created, latest.name != source.name, target.name == source.name,
+      var renamed = folders.topics.first(where: { $0.cloudFolderID == target.cloudFolderID }),
+      renamed.name == source.name
+    else { return }
+    renamed.name = latest.name
+    do { _ = try await folders.update(renamed) } catch { folders.notify(error.localizedDescription) }
+  }
+  /// Runs a move; false = `FolderTransfers.resume` finishes it. That gets no modal message (nothing is retried under one),
+  /// the folder settings show the move. Errors a retry cannot fix are thrown.
+  @MainActor static func untilRetry(
+    _ source: Topic, folders: CloudFolders = .shared, transfers: FolderTransfers = .shared,
+    _ move: () async throws -> Bool
+  ) async throws -> Bool {
+    do { return try await move() } catch {
+      let status = (error as? CloudFailure)?.status ?? 0
+      guard error is URLError || status == 429 || status >= 500, transfers.target(of: source, folders: folders) != nil
+      else { throw error }
+      folders.lastError = error.localizedDescription
+      return false
     }
   }
   /// Items a transfer cannot upload; true = the rest goes to the cloud and they stay on this Mac.
   @MainActor static func confirmLeftOut(_ source: Topic, _ problems: [TransferProblem]) -> Bool {
     NSApp.activate(ignoringOtherApps: true)
-    // Cancel is the default button.
+    return leftOutAlert(source, problems).runModal() == .alertSecondButtonReturn
+  }
+  static func leftOutAlert(_ source: Topic, _ problems: [TransferProblem]) -> NSAlert {
     let alert = makeAlert(
       LF("cloud.folderDialogs.someItemsCannotMove", source.displayName), L("cloud.folderDialogs.leftOutItemsStay"),
       buttons: [L("common.cancel"), L("cloud.folderDialogs.moveRest")])
@@ -161,43 +225,98 @@ enum FolderDialogs {
     scroll.borderType = .bezelBorder
     if let text = scroll.documentView as? NSTextView {
       text.isEditable = false
+      // Selectable text would get the focus and swallow Return.
+      text.isSelectable = false
       text.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
       text.textColor = .labelColor
       text.string = problems.map { $0.path + "\n    " + $0.reason.text }.joined(separator: "\n")
     }
     alert.accessoryView = scroll
-    return alert.runModal() == .alertSecondButtonReturn
+    return alert
   }
-  /// After a finished move the cloud folder takes over what the local one had set; a failure is only reported, the notes are moved.
-  @MainActor static func adoptSettings(_ source: Topic, target: Topic, folders: CloudFolders = .shared) async {
-    // A new cloud folder takes over the local folder's settings.
-    if let moved = folders.topics.first(where: { $0.cloudFolderID == target.cloudFolderID }),
-      moved.detail.isEmpty, !moved.combined, moved.markdownTemplate == nil, moved.combinedTemplate == nil
-    {
-      var settings = moved
-      settings.detail = source.detail
-      settings.combined = source.combined
-      settings.combinedFile = source.combinedFile
-      settings.markdownTemplate = source.markdownTemplate
-      settings.combinedTemplate = source.combinedTemplate
-      // Item templates only in place of inherited defaults; custom templates of the target folder stay.
-      if moved.commentTemplate == nil || moved.commentTemplate == TemplateDefaults.shared.comment {
-        settings.commentTemplate = source.commentTemplate
+  /// Shows a message on its own, also for a move finished in the background; tests replace it.
+  @MainActor static var showMessage: (String) -> Void = notifyLater
+  /// After a finished move: a cloud folder the move created takes over the settings of the local one, an existing one keeps
+  /// its own and the user is told what differs (ADR 0012). A failure is only reported, the notes are moved.
+  @MainActor static func adoptSettings(
+    _ source: Topic, target: Topic, folders: CloudFolders = .shared, transfers: FolderTransfers = .shared
+  ) async {
+    guard let start = transfers.start(of: source, folders: folders) else { return }
+    // Only the list of folders: a waiting move goes on before the periodic refresh.
+    await folders.refresh(folders.currentConnection(), folders: [])
+    func current() -> Topic? { folders.topics.first { $0.cloudFolderID == target.cloudFolderID } }
+    func report(_ error: Error) { folders.notify(error.localizedDescription) }
+    if start.created {
+      for last in [false, true] {
+        guard let moved = current() else { return }
+        var settings = moved
+        /// Not what was changed on the web since the move created the folder.
+        func take<T: Equatable>(_ key: WritableKeyPath<Topic, T>) {
+          if moved[keyPath: key] == start.target[keyPath: key] { settings[keyPath: key] = source[keyPath: key] }
+        }
+        take(\.detail)
+        take(\.combined)
+        take(\.combinedFile)
+        take(\.markdownTemplate)
+        take(\.combinedTemplate)
+        take(\.commentTemplate)
+        take(\.imageTemplate)
+        if settings == moved { break }
+        do {
+          _ = try await folders.update(settings)
+          break
+        } catch let error as CloudFailure where error.code == .folderConflict && !last {
+          // Changed on the web just now; `update` has loaded the new values.
+        } catch { report(error) }
       }
-      if moved.imageTemplate == nil || moved.imageTemplate == TemplateDefaults.shared.image {
-        settings.imageTemplate = source.imageTemplate
+      // Renamed while the move waited; on its own, so that a taken name does not hold up the other settings.
+      if var moved = current(), start.name != source.name, moved.name == start.name {
+        moved.name = source.name
+        do { _ = try await folders.update(moved) } catch { report(error) }
       }
-      if settings != moved {
-        do { _ = try await folders.update(settings) } catch { folders.notify(error.localizedDescription) }
+      if let moved = current(), let title = source.defaultTitle, moved.defaultTitle == start.target.defaultTitle,
+        title != moved.defaultTitle
+      {
+        do { _ = try await folders.setDefaultTitle(moved, title) } catch { report(error) }
       }
     }
-    // The local folder's default title moves to the cloud one if it has none of its own.
-    if let title = source.defaultTitle,
-      let moved = folders.topics.first(where: { $0.cloudFolderID == target.cloudFolderID }),
-      moved.defaultTitle == nil, moved.canManageCloudFolder
-    {
-      do { _ = try await folders.setDefaultTitle(moved, title) } catch { folders.notify(error.localizedDescription) }
+    guard let moved = current() else { return }
+    // Another name chosen in the dialog of the move is not a difference.
+    let named = start.name != source.name || source.formerCloudFolderID == moved.cloudFolderID
+    let different = settingsDifferences(source, moved, name: named)
+    if !different.isEmpty {
+      let message = LF("cloud.transfers.settingsKept", moved.displayName, different.joined(separator: ", "))
+      folders.notify(message)
+      showMessage(message)
     }
+  }
+  /// What of the settings is not the same, by the names for the user; a missing template is the built-in one, which the
+  /// API returns in its older form.
+  private static func settingsDifferences(_ local: Topic, _ cloud: Topic, name: Bool) -> [String] {
+    func templates(_ topic: Topic) -> [String] {
+      [
+        effectiveSessionTemplate(topic.markdownTemplate ?? defaultMarkdownTemplate),
+        topic.commentTemplate ?? defaultCommentTemplate, topic.imageTemplate ?? defaultImageTemplate,
+        topic.combined ? topic.combinedTemplate ?? defaultCombinedTemplate : "",
+      ]
+    }
+    let mode = local.combined != cloud.combined || local.combined && local.combinedFile != cloud.combinedFile
+    return [
+      (name && local.name != cloud.name, L("cloud.transfers.settingName")),
+      (local.detail != cloud.detail, L("cloud.transfers.settingDescription")),
+      (mode, L("cloud.transfers.settingFile")),
+      (templates(local) != templates(cloud), L("cloud.transfers.settingTemplates")),
+      (local.defaultTitle != cloud.defaultTitle, L("cloud.transfers.settingDefaultTitle")),
+    ].filter(\.0).map(\.1)
+  }
+  /// The context setting for the cloud folder of a moved one, on only with consent. Without a question when the global
+  /// setting collects nothing: turning it on later must not start uploads nobody agreed to.
+  @MainActor static func movedContextPolicy(
+    _ source: Topic, confirm: @MainActor () async -> Bool
+  ) async -> ContextPolicy {
+    var policy = source.contextPolicy ?? ContextPolicy()
+    if policy.enabled { policy.enabled = GlobalContext.collected == nil ? false : await confirm() }
+    return policy
   }
   @MainActor private static func confirmMovedContext(_ source: Topic) -> Bool {
     ask(
@@ -208,13 +327,21 @@ enum FolderDialogs {
         ), buttons: [L("common.turnOn"), L("cloud.folderDialogs.dontUpload")]) == 0
   }
   @MainActor private static var dismissed = Set<UUID>()
-  /// Cloud folders without a local directory.
-  @MainActor static func unmappedFolders(_ folders: CloudFolders = .shared) -> [Topic] {
+  /// Cloud folders without a local directory; none while a move runs, its new cloud folder may not be in a plan yet.
+  @MainActor static func unmappedFolders(_ folders: CloudFolders = .shared, transfers: FolderTransfers = .shared)
+    -> [Topic]
+  {
+    working.isEmpty && !transfers.busy ? withoutDirectory(folders, transfers: transfers) : []
+  }
+  /// The same also while a move runs: for folders the user has already been asked about.
+  @MainActor private static func withoutDirectory(_ folders: CloudFolders, transfers: FolderTransfers) -> [Topic] {
+    let moving = transfers.targets(folders)
     // Folders waiting for reconnecting are not asked for a new directory.
     let repairing = Set(folders.repairCandidates.compactMap(\.formerCloudFolderID))
     // Folders detached on this Mac stay without a directory.
     return folders.topics.filter {
-      $0.folder.isEmpty && $0.cloudFolderID != nil && !repairing.contains($0.cloudFolderID!) && !folders.isDetached($0)
+      $0.folder.isEmpty && $0.cloudFolderID != nil && !repairing.contains($0.cloudFolderID!)
+        && !moving.contains($0.cloudFolderID!) && !folders.isDetached($0)
     }
   }
   /// A deferred directory choice is not offered again during this app run.
@@ -240,28 +367,14 @@ enum FolderDialogs {
   @MainActor static func confirmDeletes(folders: CloudFolders = .shared) async {
     var changed = false
     for (topic, records) in folders.deletePrompts {
-      let batch = records.map(\.id).sorted().joined(separator: ",")
-      guard !deferredDeletes.contains(batch) else { continue }
-      NSApp.activate(ignoringOtherApps: true)
-      let alert = NSAlert()
-      if records.count == 1 {
-        alert.messageText = LF(
-          "cloud.folderDialogs.sessionDeletedDiskMove", records[0].title)
-      } else {
-        alert.messageText = LF("cloud.folderDialogs.sessionsDeletedDiskFolder", topic.displayName, records.count)
-        alert.informativeText =
-          records.prefix(5).map { "• " + $0.title }.joined(separator: "\n") + (records.count > 5 ? "\n…" : "") + "\n\n"
-          + L("cloud.folderDialogs.moveThemWebTrash")
+      let batch = batchKey(records)
+      func isCurrent() -> Bool {
+        folders.deletePrompts.contains { $0.0.id == topic.id && batchKey($0.1) == batch }
       }
-      alert.addButton(withTitle: L("cloud.folderDialogs.moveTrash"))
-      alert.addButton(withTitle: L("cloud.folderDialogs.restoreDisk"))
-      let later = alert.addButton(withTitle: L("common.later"))
-      later.keyEquivalent = "\u{1b}"
-      alert.showsSuppressionButton = true
-      alert.suppressionButton?.title = L("cloud.folderDialogs.dontAskAgain")
-      alert.window.level = .modalPanel
-      let response = alert.runModal()
-      let suppress = alert.suppressionButton?.state == .on
+      guard !deferredDeletes.contains(batch), isCurrent() else { continue }
+      let (response, suppress) = await showModal { askDeletes(topic, records) }
+      // Another batch than the one in the question is asked about next time.
+      guard isCurrent() else { continue }
       switch response {
       case .alertFirstButtonReturn:
         folders.resolveDeletePrompt(topic, trash: true, suppress: suppress)
@@ -276,20 +389,51 @@ enum FolderDialogs {
     }
     if changed { await folders.refresh(CloudLibrary.shared.connection) }
   }
+  private static func batchKey(_ records: [SessionRecord]) -> String {
+    records.map(\.id).sorted().joined(separator: ",")
+  }
+  @MainActor private static func askDeletes(_ topic: Topic, _ records: [SessionRecord]) -> (
+    NSApplication.ModalResponse, suppress: Bool
+  ) {
+    NSApp.activate(ignoringOtherApps: true)
+    let alert = NSAlert()
+    if records.count == 1 {
+      alert.messageText = LF(
+        "cloud.folderDialogs.sessionDeletedDiskMove", records[0].title)
+    } else {
+      alert.messageText = LF("cloud.folderDialogs.sessionsDeletedDiskFolder", topic.displayName, records.count)
+      alert.informativeText =
+        records.prefix(5).map { "• " + $0.title }.joined(separator: "\n") + (records.count > 5 ? "\n…" : "") + "\n\n"
+        + L("cloud.folderDialogs.moveThemWebTrash")
+    }
+    alert.addButton(withTitle: L("cloud.folderDialogs.moveTrash"))
+    alert.addButton(withTitle: L("cloud.folderDialogs.restoreDisk"))
+    let later = alert.addButton(withTitle: L("common.later"))
+    later.keyEquivalent = "\u{1b}"
+    alert.showsSuppressionButton = true
+    alert.suppressionButton?.title = L("cloud.folderDialogs.dontAskAgain")
+    alert.window.level = .modalPanel
+    let response = alert.runModal()
+    return (response, alert.suppressionButton?.state == .on)
+  }
   /// A held bulk deletion asks right away; "Later" applies to this batch until the app quits.
   @MainActor static func resolveHeld(folders: CloudFolders = .shared, manual: Bool = false) async {
     var changed = false
     for (topic, count) in folders.heldFolders {
       let batch = folders.heldBatch(topic)
-      if !manual && deferredHeld.contains(batch) { continue }
-      NSApp.activate(ignoringOtherApps: true)
-      let choice = ask(
-        LF(
-          "cloud.folderDialogs.sessionsDisappearedFolderMove", topic.displayName,
-          count),
-        buttons: [
-          L("cloud.folderDialogs.moveTrash"), L("cloud.folderDialogs.downloadSessionsAgain"), L("common.later"),
-        ], onTop: true)
+      if batch.isEmpty || (!manual && deferredHeld.contains(batch)) { continue }
+      let choice = await showModal {
+        NSApp.activate(ignoringOtherApps: true)
+        return ask(
+          LF("cloud.folderDialogs.sessionsDisappearedFolderMove", topic.displayName, count),
+          buttons: [
+            L("cloud.folderDialogs.moveTrash"), L("cloud.folderDialogs.downloadSessionsAgain"), L("common.later"),
+          ], onTop: true)
+      }
+      // Another batch than the one in the question is asked about next time.
+      guard folders.heldBatch(topic) == batch, folders.heldFolders.contains(where: { $0.0.id == topic.id }) else {
+        continue
+      }
       switch choice {
       case 0:
         folders.resolveHeld(topic, trash: true)
@@ -307,14 +451,18 @@ enum FolderDialogs {
     guard let c = CloudLibrary.shared.connection, let owner = c.ownerID else { return }
     let key = "repair-declined:" + sessionFingerprint(Data((c.endpoint + owner.uuidString).utf8))
     let declined = Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
-    let candidates = folders.repairCandidates.filter { !declined.contains($0.id) }
+    // A reconnection already under way continues without asking again.
+    let candidates = folders.repairCandidates.filter {
+      !declined.contains($0.id) && FolderTransfers.shared.target(of: $0, folders: folders) == nil
+    }
     guard !candidates.isEmpty else { return }
-    let answer = FolderListDialog().run(
-      title: L("cloud.folderDialogs.reconnectFoldersCloud"),
-      message: L(
-        "cloud.folderDialogs.localFoldersUsedBelong"
-      ),
-      folders: candidates, checkboxes: true, buttons: [L("cloud.folderDialogs.reconnect"), L("common.notNow")])
+    let answer = await showModal {
+      FolderListDialog().run(
+        title: L("cloud.folderDialogs.reconnectFoldersCloud"),
+        message: L("cloud.folderDialogs.localFoldersUsedBelong"),
+        folders: candidates, checkboxes: true, buttons: [L("cloud.folderDialogs.reconnect"), L("common.notNow")])
+    }
+    guard CloudLibrary.shared.connection?.id == c.id else { return }
     let accepted = answer.choice == 0
     var rejected = declined
     for (topic, checked) in zip(candidates, answer.checked) {
@@ -322,60 +470,64 @@ enum FolderDialogs {
         rejected.insert(topic.id)
         continue
       }
+      // Reconnected, changed or gone meanwhile; what still waits is offered next time.
+      guard folders.repairCandidates.contains(topic),
+        FolderTransfers.shared.target(of: topic, folders: folders) == nil
+      else { continue }
       do {
-        if !(try await folders.repair(topic, ask: { confirmLeftOut(topic, $0) })) {
-          showError(
-            L(
-              "cloud.folderDialogs.moveWaitingAllNotes"
-            ))
+        _ = try await untilRetry(topic, folders: folders) {
+          try await folders.repair(topic) { problems in await showModal { confirmLeftOut(topic, problems) } }
         }
       } catch is CancellationError {
         rejected.insert(topic.id)
-      } catch { showError(error.localizedDescription) }
+      } catch { await showModal { showError(error.localizedDescription) } }
     }
     UserDefaults.standard.set(Array(rejected), forKey: key)
   }
   /// Folder deleted on the web: keep as local, or move to the macOS Trash.
-  @MainActor static func resolveDeleted(folders: CloudFolders = .shared) {
-    for record in folders.deletedRemotely {
-      NSApp.activate(ignoringOtherApps: true)
-      let alert = NSAlert()
-      alert.messageText = LF(
-        "cloud.folderDialogs.folderDeletedCloudKeep", record.topic.displayName)
-      alert.informativeText =
-        record.folder
-        + (folders.hasUnknownFiles(record.folder)
-          ? "\n\n"
-            + L(
-              "common.folderContainsOtherFiles"
-            ) : "")
-      alert.addButton(withTitle: L("cloud.folderDialogs.keepLocal"))
-      alert.addButton(withTitle: L("common.delete"))
-      alert.addButton(withTitle: L("common.later"))
-      // Restoring on the web during the prompt closes the dialog.
-      let observer = NotificationCenter.default.addObserver(forName: .cloudFoldersChanged, object: nil, queue: .main) {
-        _ in
-        MainActor.assumeIsolated {
-          if !folders.deletedRemotely.contains(where: { $0.id == record.id }), NSApp.modalWindow === alert.window {
-            NSApp.abortModal()
-          }
+  @MainActor static func resolveDeleted(folders: CloudFolders = .shared) async {
+    for record in folders.deletedRemotely { await showModal { resolveDeleted(record, folders: folders) } }
+  }
+  @MainActor private static func resolveDeleted(_ record: CloudFolderRecord, folders: CloudFolders) {
+    // Restored on the web while an earlier dialog was open.
+    guard folders.deletedRemotely.contains(where: { $0.id == record.id }) else { return }
+    NSApp.activate(ignoringOtherApps: true)
+    let alert = NSAlert()
+    alert.messageText = LF(
+      "cloud.folderDialogs.folderDeletedCloudKeep", record.topic.displayName)
+    alert.informativeText =
+      record.folder
+      + (folders.hasUnknownFiles(record.folder)
+        ? "\n\n"
+          + L(
+            "common.folderContainsOtherFiles"
+          ) : "")
+    alert.addButton(withTitle: L("cloud.folderDialogs.keepLocal"))
+    alert.addButton(withTitle: L("common.delete"))
+    alert.addButton(withTitle: L("common.later"))
+    // Restoring on the web during the prompt closes the dialog.
+    let observer = NotificationCenter.default.addObserver(forName: .cloudFoldersChanged, object: nil, queue: .main) {
+      _ in
+      MainActor.assumeIsolated {
+        if !folders.deletedRemotely.contains(where: { $0.id == record.id }), NSApp.modalWindow === alert.window {
+          NSApp.abortModal()
         }
       }
-      let response = alert.runModal()
-      NotificationCenter.default.removeObserver(observer)
-      guard folders.deletedRemotely.contains(where: { $0.id == record.id }) else { continue }
-      do {
-        switch response {
-        case .alertFirstButtonReturn: rememberMoved(try folders.keepDeleted(record.id))
-        case .alertSecondButtonReturn: try folders.discardDeleted(record.id)
-        default: break
-        }
-      } catch { showError(error.localizedDescription) }
     }
+    let response = alert.runModal()
+    NotificationCenter.default.removeObserver(observer)
+    guard folders.deletedRemotely.contains(where: { $0.id == record.id }) else { return }
+    do {
+      switch response {
+      case .alertFirstButtonReturn: rememberMoved(try folders.keepDeleted(record.id))
+      case .alertSecondButtonReturn: try folders.discardDeleted(record.id)
+      default: break
+      }
+    } catch { showError(error.localizedDescription) }
   }
   /// Cloud folders without a local directory get one right after connecting.
-  @MainActor static func mapUnmapped(folders: CloudFolders = .shared) async {
-    let unmapped = unmappedFolders(folders)
+  @MainActor static func mapUnmapped(folders: CloudFolders = .shared, transfers: FolderTransfers = .shared) async {
+    let unmapped = unmappedFolders(folders, transfers: transfers)
     guard !unmapped.isEmpty else { return }
     // Parent folder set: subfolders without asking; if the directory is missing, it asks as before.
     if let root = cloudRoot, fm.fileExists(atPath: root.path) {
@@ -390,48 +542,57 @@ enum FolderDialogs {
           NotificationCenter.default.post(name: .cloudFoldersChanged, object: nil)
           await folders.refresh(CloudLibrary.shared.connection)
           return
-        } catch { showError(error.localizedDescription) }
+        } catch { await showModal { showError(error.localizedDescription) } }
       }
     }
     guard unmapped.contains(where: { !dismissed.contains($0.cloudFolderID!) }) else { return }
-    let answer = FolderListDialog().run(
-      title: L("common.cloudFoldersNeedLocal"),
-      message: L("common.eachCloudFolderStored"),
-      folders: unmapped, checkboxes: false,
-      buttons: [L("common.oneParentFolderEllipsis"), L("common.eachSeparatelyEllipsis"), L("common.later")])
+    let answer = await showModal {
+      FolderListDialog().run(
+        title: L("common.cloudFoldersNeedLocal"), message: L("common.eachCloudFolderStored"),
+        folders: unmapped, checkboxes: false,
+        buttons: [L("common.oneParentFolderEllipsis"), L("common.eachSeparatelyEllipsis"), L("common.later")])
+    }
+    // Of the folders in the question, those that still have no directory and that no move is heading to.
+    let asked = Set(unmapped.map(\.id))
+    func remaining() -> [Topic] {
+      withoutDirectory(folders, transfers: transfers).filter { asked.contains($0.id) }
+    }
     var mapped = false
     switch answer.choice {
-    case 0:
+    case 0 where !remaining().isEmpty:
       guard
-        let root = chooseLibraryDirectory(
-          message: L(
-            "cloud.subfoldersNamedAfterCloud"
-          ))
+        let root = await showModal({ chooseLibraryDirectory(message: L("cloud.subfoldersNamedAfterCloud")) })
       else { break }
       do {
-        try assign(unmapped, root: root, folders: folders)
+        try assign(remaining(), root: root, folders: folders)
         mapped = true
         cloudRoot = root
-      } catch { showError(error.localizedDescription) }
+      } catch { await showModal { showError(error.localizedDescription) } }
     case 1:
-      for topic in unmapped {
-        guard
-          let url = chooseLibraryDirectory(message: LF("common.chooseLocalDirectoryCloud", topic.displayName))
+      for id in unmapped.map(\.id) {
+        guard let topic = remaining().first(where: { $0.id == id }),
+          let url = await showModal({
+            chooseLibraryDirectory(message: LF("common.chooseLocalDirectoryCloud", topic.displayName))
+          }), remaining().contains(where: { $0.id == id })
         else { continue }
         do {
           try folders.setFolder(topic, path: url.path)
           mapped = true
-        } catch { showError(error.localizedDescription) }
+        } catch { await showModal { showError(error.localizedDescription) } }
       }
     default: break
     }
-    // A cancelled choice is not offered again during this app run.
-    dismissed.formUnion(folders.topics.filter { $0.folder.isEmpty }.compactMap(\.cloudFolderID))
+    // A cancelled choice is not offered again during this app run; a folder that appeared meanwhile is.
+    dismissMapping(remaining())
     NotificationCenter.default.post(name: .cloudFoldersChanged, object: nil)
     if mapped { await folders.refresh(CloudLibrary.shared.connection) }
   }
   /// Subfolders by name; collisions get a number suffix.
-  static func assign(_ topics: [Topic], root: URL, folders: CloudFolders) throws {
+  static func assign(_ topics: [Topic], root: URL, folders: CloudFolders, transfers: FolderTransfers = .shared) throws {
+    // setFolder refuses it too, but here that would look like a taken directory.
+    guard transfers.targets(folders).isDisjoint(with: topics.compactMap(\.cloudFolderID)) else {
+      throw CloudFailure(L("cloud.transfers.folderMoveRunning"))
+    }
     // The parent folder must not lie inside another folder, otherwise every subfolder would be nested.
     try Topics.validateParent(
       root, among: folders.allTopics.filter { !topics.map(\.id).contains($0.id) } + Topics.local)
@@ -470,7 +631,12 @@ enum FolderDialogs {
     // It asks on its own only for cloud folders; local ones wait for the menu or the next screenshot.
     for topic in missingFolders(folders)
     where manual || (topic.cloudFolderID != nil && !deferredMissing.contains(topic.id)) {
-      if askMissing(topic, folders: folders) != nil { changed = true } else { deferredMissing.insert(topic.id) }
+      guard let current = missingFolders(folders).first(where: { $0.id == topic.id }) else { continue }
+      if await showModal({ askMissing(current, folders: folders) }) != nil {
+        changed = true
+      } else {
+        deferredMissing.insert(topic.id)
+      }
     }
     if changed { await folders.refresh(CloudLibrary.shared.connection) }
   }
@@ -498,6 +664,13 @@ enum FolderDialogs {
     let cloud = topic.cloudFolderID != nil
     let alert = missingAlert(topic, capture: capture)
     let response = alert.runModal()
+    /// The folder as it is now; the directory may have come back or changed while a dialog was open.
+    func current() -> Topic? { (Topics.all + folders.allTopics).first { $0.id == topic.id } }
+    func resolved() -> Bool { current().map { !isMissing($0, folders: folders) || $0.folder != topic.folder } ?? true }
+    let choice = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+    // The last button is Later or Cancel.
+    guard alert.buttons.dropLast().indices.contains(choice) else { return nil }
+    if resolved() { return current() }
     do {
       switch response {
       case .alertFirstButtonReturn:
@@ -513,6 +686,7 @@ enum FolderDialogs {
             message: LF("cloud.folderDialogs.chooseLocalDirectoryFolder", topic.displayName),
             start: topic.destination.deletingLastPathComponent())
         else { return nil }
+        if resolved() { return current() }
         if cloud { try folders.relocate(topic, path: url.path) } else { try Topics.relocateLocal(topic, to: url) }
       case .alertThirdButtonReturn where cloud: try folders.detach(topic)
       default: return nil
@@ -522,7 +696,7 @@ enum FolderDialogs {
       return nil
     }
     NotificationCenter.default.post(name: .cloudFoldersChanged, object: nil)
-    return Topics.all.first { $0.id == topic.id } ?? folders.allTopics.first { $0.id == topic.id } ?? topic
+    return current() ?? topic
   }
   /// Content of the "Stop syncing on this Mac" confirmation; buttons in dialog order.
   struct StopSyncPrompt {
@@ -668,25 +842,31 @@ enum FolderDialogs {
     return local ?? Topics.all.first
   }
   /// Turns sync back on for the local copy of an earlier cloud folder; sessions are matched by ID.
-  @MainActor static func resumeSync(_ local: Topic, folders: CloudFolders = .shared) async -> Bool {
+  /// `confirm` replaces the first question (tests without windows).
+  @MainActor static func resumeSync(
+    _ local: Topic, folders: CloudFolders = .shared, library: CloudLibrary = .shared,
+    transfers: FolderTransfers = .shared, confirm: (() -> Bool)? = nil
+  ) async -> Bool {
     guard folders.isStopped(local) else {
       if local.detachedCopy == true { showError(L("cloud.folderDialogs.teamFolderNoLonger")) }
       return false
     }
-    let choice = ask(
-      local.detachedCopy == true
-        ? LF("cloud.folderDialogs.syncFolderTeamAgain", local.name, local.formerCloudOwnerName ?? L("common.team"))
-        : LF("cloud.folderDialogs.syncFolderCloudAgain", local.name),
-      L(
-        "cloud.folderDialogs.sessionsNotCloudUploaded"
-      ), buttons: [L("common.sync"), L("common.cancel")], escape: true)
-    guard choice == 0, begin([local.id]) else { return false }
+    let confirmed =
+      confirm?()
+      ?? (ask(
+        local.detachedCopy == true
+          ? LF("cloud.folderDialogs.syncFolderTeamAgain", local.name, local.formerCloudOwnerName ?? L("common.team"))
+          : LF("cloud.folderDialogs.syncFolderCloudAgain", local.name),
+        L("cloud.folderDialogs.sessionsNotCloudUploaded"), buttons: [L("common.sync"), L("common.cancel")],
+        escape: true) == 0)
+    guard confirmed, begin([local.id]) else { return false }
     defer { end([local.id]) }
     do {
       try folders.resumeStopped(local)
-      if !(try await folders.repair(local, ask: { confirmLeftOut(local, $0) })) {
-        showError(
-          L("cloud.folderDialogs.moveWaitingAllNotes"))
+      _ = try await untilRetry(local, folders: folders, transfers: transfers) {
+        try await folders.repair(
+          local, library: library, transfers: transfers,
+          ask: { problems in await showModal { confirmLeftOut(local, problems) } })
       }
     } catch {
       folders.restopStopped(local)

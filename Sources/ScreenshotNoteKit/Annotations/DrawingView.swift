@@ -4,6 +4,17 @@ final class AnnotationTextView: NSTextView {
   override var mouseDownCanMoveWindow: Bool { false }
   override func resetCursorRects() { addCursorRect(bounds, cursor: .iBeam) }
 }
+/// Undo manager of the editor window, which the Edit menu asks: typing while a text is being edited, otherwise the
+/// annotations.
+final class AnnotationUndoManager: UndoManager {
+  weak var editor: AnnotationEditor?
+  /// nil = a text is being edited and the shortcuts belong to it.
+  private var canvas: DrawingView? { editor?.window?.firstResponder is NSText ? nil : editor?.canvas }
+  override var canUndo: Bool { canvas?.canUndo ?? super.canUndo }
+  override var canRedo: Bool { canvas?.canRedo ?? super.canRedo }
+  override func undo() { if let canvas { canvas.undoChange() } else { super.undo() } }
+  override func redo() { if let canvas { canvas.redoChange() } else { super.redo() } }
+}
 final class DrawingView: NSView, NSTextViewDelegate {
   let image: NSImage
   // Changing annotations clears the number highlight; the next mouse move computes it again.
@@ -50,6 +61,9 @@ final class DrawingView: NSView, NSTextViewDelegate {
   var cropStart: NSPoint?
   var cropPreview: NSRect?
   var history: [([Mark], NSRect)] = []
+  /// What undo took back, and the state it left: any other state means a new change, which ends redo.
+  private var undone: [([Mark], NSRect)] = []
+  private var afterUndo: ([Mark], NSRect)?
   var inline: NSTextView?
   var editingIndex: Int?
   var closingText = false
@@ -141,8 +155,27 @@ final class DrawingView: NSView, NSTextViewDelegate {
     finishText()
     defer { updateNoteButton() }
     guard let last = history.popLast() else { return }
-    marks = last.0
-    viewport = last.1
+    if !unchangedSinceUndo { undone = [] }
+    undone.append((marks, viewport))
+    show(last)
+  }
+  func redoChange() {
+    dropElementField()
+    finishText()
+    defer { updateNoteButton() }
+    guard unchangedSinceUndo, let next = undone.popLast() else { return }
+    history.append((marks, viewport))
+    show(next)
+  }
+  // A shortcut can come in the middle of a drag, which would then finish over another state.
+  private var dragging: Bool { pending != nil || dragStart != nil || cropStart != nil || transformDrag != nil }
+  private var unchangedSinceUndo: Bool { afterUndo.map { $0 == (marks, viewport) } ?? false }
+  var canUndo: Bool { !history.isEmpty && !dragging }
+  var canRedo: Bool { !undone.isEmpty && unchangedSinceUndo && !dragging }
+  private func show(_ state: ([Mark], NSRect)) {
+    marks = state.0
+    viewport = state.1
+    afterUndo = state
     selected = nil
     activeElement = nil
     needsDisplay = true

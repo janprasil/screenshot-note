@@ -58,8 +58,8 @@ func applyCaptureTexts(_ request: CaptureRequest?, image: String, to draft: inou
   }
 }
 
-/// Message without blocking the caller (the alert is modal).
-func notifyLater(_ message: String) { DispatchQueue.main.async { showError(message) } }
+/// Message without blocking the caller or the uploads (the alert is modal).
+func notifyLater(_ message: String) { Task { @MainActor in await showModal { showError(message) } } }
 
 /// Unsaved sessions from "save now"; outside temporary files so the system does not delete them.
 let unsavedQuickRoot = draftRoot.deletingLastPathComponent().appendingPathComponent("Unsaved", isDirectory: true)
@@ -118,7 +118,6 @@ extension AppDelegate {
         draft.topic = live
       } else {
         draft.topic = Topics.initialTopic
-        stripContexts(&draft, root: root)
       }
       let stored = autosave(draft, root: root)
       // Quitting the app then parks the session as a draft (applicationShouldTerminate reads session).
@@ -142,13 +141,6 @@ extension AppDelegate {
         message + "\n" + LF("capture.quick.screenshotsNotSetAside", keep.localizedDescription, kept.path), kept)
       return false
     }
-  }
-  /// Browser context was collected under the original folder's rules; it is dropped when the target changes.
-  func stripContexts(_ draft: inout Draft, root: URL) {
-    for image in draft.images {
-      for file in contextSidecars(root.appendingPathComponent(image)) { try? fm.removeItem(at: file) }
-    }
-    draft.contexts = nil
   }
   /// Starts reading the text of a "save now" screenshot; the returned function runs the save once it is read, after `limit`
   /// at the latest or before quitting. The app is free meanwhile.
@@ -318,7 +310,6 @@ extension AppDelegate {
       draft.topic = live
     } else {
       draft.topic = Topics.initialTopic
-      stripContexts(&draft, root: root)
     }
     // The window works directly in the session folder; saving or cancelling deletes it. After a crash it stays in the list too (better twice than never).
     autosave(draft, root: root)

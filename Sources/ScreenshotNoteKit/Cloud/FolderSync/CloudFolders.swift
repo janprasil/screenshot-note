@@ -104,7 +104,7 @@ struct RemoteNoteStamp: Decodable {
   let revision: FlexibleString?
 }
 final class CloudFolders {
-  static let shared = CloudFolders()
+  static var shared = CloudFolders()
   let file: URL
   let currentConnection: () -> CloudConnection?
   private let localTopics: () -> [Topic]
@@ -252,9 +252,12 @@ final class CloudFolders {
   /// Other folders for the directory check; local folders moved to the cloud do not count.
   var otherTopics: [Topic] { localTopics().filter { !migratedLocalIDs.contains($0.id) } + allTopics }
   /// `namedAfter`: the app named the directory after the folder (a rename on the web then renames it); otherwise the user chose it.
-  func setFolder(_ topic: Topic, path: String, namedAfter: String? = nil) throws {
+  func setFolder(_ topic: Topic, path: String, namedAfter: String? = nil, transfers: FolderTransfers = .shared) throws {
     guard let i = records.firstIndex(where: { matches($0, topic) && $0.unavailable != true }) else {
       throw CloudFailure.invalid
+    }
+    if records[i].folder.isEmpty, !path.isEmpty, transfers.targets(self).contains(records[i].id) {
+      throw CloudFailure(L("cloud.transfers.folderMoveRunning"))
     }
     // The new directory must not lie inside another folder or contain one.
     if !path.isEmpty {
@@ -406,8 +409,9 @@ final class CloudFolders {
   }
   /// After signing out, the account's cloud folders become local; directories, files and the index stay.
   /// Hidden team folders stay as a record so they continue after returning to the team.
-  @discardableResult func convertToLocal(owner: UUID, origin: String, only: Set<UUID>? = nil) throws -> [String: String]
-  {
+  @discardableResult func convertToLocal(
+    owner: UUID, origin: String, only: Set<UUID>? = nil, transfers: FolderTransfers = .shared
+  ) throws -> [String: String] {
     guard readable else { throw CloudFailure.invalid }
     // On sign-out team folders stay as a hidden record with the mapping; after signing in they continue without a reconnect.
     let chosen = records.filter { record in
@@ -429,6 +433,8 @@ final class CloudFolders {
     try Topics.validateDestinations(local + remaining.map(\.topic))
     try saveLocal(local)
     try persist(remaining)
+    // Local folders again: their finished moves must not go on after the next sign-in.
+    transfers.dropPlans(sources: Set(mapping.values).union(chosen.flatMap { $0.migratedLocalIDs ?? [] }))
     NotificationCenter.default.post(name: .cloudFoldersChanged, object: nil)
     return mapping
   }

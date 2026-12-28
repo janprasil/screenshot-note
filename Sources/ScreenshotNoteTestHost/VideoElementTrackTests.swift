@@ -121,8 +121,7 @@ import AppKit
       && set(frames(result).last) == [10, 130, 100, 20], "start offset: \(String(describing: result))")
   // Offset and window times come from the host clock: record.start sent at 100 s, first frame at 103.25 s.
   let element = VideoElementRecording(
-    folderID: "f", bridge: BrowserBridge(socketPath: "/nonexistent"), id: "x", sentAt: 100, browserScale: 2, pid: nil,
-    bounds: window)
+    bridge: BrowserBridge(socketPath: "/nonexistent"), id: "x", sentAt: 100, browserScale: 2, pid: nil, bounds: window)
   let image = CGContext(
     data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!.makeImage()!
@@ -176,17 +175,16 @@ import AppKit
     (result?["elements"] as? [String: Any])?.count == VideoElementLimits.elements
       && set(frames(result).last, "e5001") == nil && set(frames(result).last) == [10, 130, 100, 20],
     "elements over the limit: \(frames(result).count)")
-  var folder = Topic(id: "video", name: "V", detail: "", folder: "/tmp", combined: false, combinedFile: "N.md")
-  folder.contextPolicy = ContextPolicy()
-  folder.contextPolicy?.includeElements = false
+  var policy = ContextPolicy()
+  policy.includeElements = false
   let browser = BrowserWindow(
     pid: 0,
     target: ["windowBounds": ["x": 0, "y": 0, "width": 1000, "height": 800] as [String: CGFloat]])
   try check(
     VideoElementRecording.start(
-      folder: folder, browser: browser, target: .region, bridge: BrowserBridge(socketPath: "/nonexistent"))
-      == nil && VideoElementRecording.start(folder: nil, browser: browser, target: .region) == nil,
-    "elements off or no folder must not start a track")
+      policy: policy, browser: browser, target: .region, bridge: BrowserBridge(socketPath: "/nonexistent"))
+      == nil && VideoElementRecording.start(policy: nil, browser: browser, target: .region) == nil,
+    "elements or context off in all folders must not start a track")
   // Long descriptions are cut to the sidecar limits.
   result = sidecar(
     track(

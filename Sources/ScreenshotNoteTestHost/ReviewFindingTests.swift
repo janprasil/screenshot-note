@@ -607,6 +607,16 @@ import AppKit
   CloudTransport.shared.session = transferOnly
   assert(image == original)
   print("PASS: image transfers use a separate URLSession with a long resource timeout")
+  // An idle connection may be dead: a transfer after a pause gets a new session with the same limits.
+  let start = Date()
+  let used = fresh.transferSession(at: start)
+  let soon = start.addingTimeInterval(CloudTransport.idleTransfer)
+  let kept = fresh.transferSession(at: soon)
+  let renewed = fresh.transferSession(at: soon.addingTimeInterval(CloudTransport.idleTransfer + 1))
+  assert(
+    kept === used && renewed !== used && renewed === fresh.transferSession
+      && renewed.configuration.timeoutIntervalForResource >= 3600 && renewed.delegate === fresh)
+  print("PASS: a transfer after a longer pause opens a new connection, one soon after the last keeps it")
 
   // 3: a large detail (over 512 KB) passes, and an error in one session or folder does not stop the others.
   let folderA = UUID()

@@ -24,19 +24,17 @@ extension AppDelegate {
     recordingRequest = request
     recordingMac = [:]
     recording.onTarget = { [weak self] area, region in
-      self?.recordingMac = MacContext.current(area: area, region: region)
+      if GlobalContext.collected?.includeApp == true {
+        self?.recordingMac = MacContext.current(area: area, region: region)
+      }
     }
     // An extension in "only during a session" mode starts recording when the recording starts; the end is handled by updateRecordingState and recordingFinished.
     browserSessionStarting = true
-    // Element track (ADR 0007) once the target is chosen, before the countdown, under the policy of the folder the video
-    // is expected to land in.
-    recording.startElementTrack = { [weak self] target in
-      VideoElementRecording.start(folder: self?.recordingFolder(request), browser: browser, target: target)
+    // Element track (ADR 0007) once the target is chosen, before the countdown.
+    recording.startElementTrack = { target in
+      VideoElementRecording.start(policy: GlobalContext.collected, browser: browser, target: target)
     }
     recording.makesCloudVersion = { [weak self] in self?.recordingFolder(request)?.cloudFolderID != nil }
-    recording.recordsSteps = { [weak self] in
-      self?.recordingFolder(request)?.effectiveContextPolicy?.includeSteps == true
-    }
     bestEffort("recordings folder") { try fm.createDirectory(at: recordingsRoot, withIntermediateDirectories: true) }
     recording.start(
       output: recordingsRoot.appendingPathComponent(UUID().uuidString + ".mp4"),
@@ -119,18 +117,14 @@ extension AppDelegate {
   func recordingFinished(_ result: Result<RecordingResult, Error>?) {
     let track = recording.elementTrack
     recording.elementTrack = nil
-    // A sidecar only for the folder whose policy started the track and still includes elements.
-    let folder = track == nil ? nil : recordingFolder(recordingRequest)
-    guard let track, case .success(var recorded)? = result, folder?.id == track.folderID,
-      folder?.effectiveContextPolicy?.includeElements == true
-    else {
+    guard let track, case .success(var recorded)? = result else {
       track?.cancel()
       deliverRecording(result)
       return
     }
     // Delivery in progress: keeps the extension's session open and blocks another capture meanwhile.
     deliveringRecording = true
-    track.finish(recorded, folder: { self.recordingFolder(self.recordingRequest) }) { elements in
+    track.finish(recorded) { elements in
       recorded.elements = elements
       let found = recorded
       // A long track takes a while to read.
@@ -190,16 +184,20 @@ extension AppDelegate {
     let request = recordingRequest
     recordingRequest = nil
     let quick = request?.saveNow == true
-    let folder = recordingFolder(request)
     let window = recorded.durationMs + (recording.countdownSeconds + 5) * 1000
     let browser = recordingBrowser
     recordingBrowser = nil
-    let context = PendingCaptureContext.start(topic: folder, windowMs: window, target: { browser })
-    let policy = folder?.effectiveContextPolicy
-    let app = policy?.includeApp == true ? recordingMac : [:]
+    let context = PendingCaptureContext.start(policy: GlobalContext.collected, windowMs: window, target: { browser })
+    // The draft keeps everything: `outgoingContext` and `restrictContextFile` leave out what the folder the note is saved to
+    // does not take.
+    let app = recordingMac
     var mac = app
-    if let policy, policy.includeSteps { mac["steps"] = macSteps(recorded.steps, names: policy.includeTargetNames) }
+    mac["steps"] = macSteps(recorded.steps, names: GlobalContext.policy.includeTargetNames)
     recordingMac = [:]
+    // Right away, so that a recording whose delivery fails has it on the next launch.
+    if let files = CaptureContextFiles.combining(nil, mac: mac, text: false) {
+      bestEffort("recording context write") { try files.write(besides: poster) }
+    }
     deliveringRecording = true
     let deliver = { (files: CaptureContextFiles?) in
       self.deliveringRecording = false
@@ -224,25 +222,21 @@ extension AppDelegate {
           root = copy.1
           self.applyRequestedTopic(request?.folderID, to: &draft)
         }
-        // The context was collected under the rules of `folder`; another target (discarded draft, changed folder) does not get it.
         let attached =
-          draft.topic?.id == folder?.id
-          ? CaptureContextFiles.combining(files, mac: mac, text: false).flatMap {
+          CaptureContextFiles.combining(files, mac: mac, text: false).flatMap {
             // A full browser bundle is worth more than the steps.
             $0.context.count <= maxContextBytes
               ? $0 : CaptureContextFiles.combining(files, mac: app, text: false)
           }.map { files in
             bestEffort("recording context write") { try files.write(besides: poster) }
-          } ?? false : false
-        // The element sidecar too: it was made under the policy of `folder`; another target does not take it along.
-        let foreign = draft.topic?.id != folder?.id ? videoElementsSidecar(poster) : nil
+          } ?? false
         let target = root.appendingPathComponent(poster.lastPathComponent)
         // A copy (on APFS without extra space): until the note has the recording, nothing leaves holding.
         do {
           for (source, side) in zip(
             [poster] + contextSidecars(poster) + videoSidecars(poster),
             [target] + contextSidecars(target) + videoSidecars(target))
-          where source != foreign && fm.fileExists(atPath: source.path) { try fm.copyItem(at: source, to: side) }
+          where fm.fileExists(atPath: source.path) { try fm.copyItem(at: source, to: side) }
         } catch {
           removeAnnotatedImage(target)
           if active == nil { try? fm.removeItem(at: root) }
@@ -309,6 +303,7 @@ extension AppDelegate {
       let image = root.appendingPathComponent(UUID().uuidString + ".png")
       let holding = videos[0].deletingLastPathComponent()
       let restored = bestEffort("recording recovery") {
+        var draft = Draft(images: [image.lastPathComponent], comment: "", topic: Topics.initialTopic)
         // Only an empty holding folder goes.
         defer { if holding.path != folder.path { rmdir(holding.path) } }
         guard let video = videos.first(where: { recordingFromFile($0) != nil }) else {
@@ -320,20 +315,21 @@ extension AppDelegate {
           try fm.createDirectory(at: root, withIntermediateDirectories: true)
           let poster = video.deletingPathExtension()
           if fm.fileExists(atPath: poster.path), readVideoInfo(videoSidecars(poster)[1]) != nil {
-            // Context and element positions were made for the folder of the recording; an unsaved note may go elsewhere.
-            for (source, target) in zip([poster] + videoSidecars(poster).prefix(2), [image] + videoSidecars(image)) {
-              try fm.copyItem(at: source, to: target)
+            for (source, target) in zip(
+              [poster] + contextSidecars(poster) + videoSidecars(poster),
+              [image] + contextSidecars(image) + videoSidecars(image))
+            where fm.fileExists(atPath: source.path) { try fm.copyItem(at: source, to: target) }
+            let context = contextSidecars(image)[0]
+            if fm.fileExists(atPath: context.path) {
+              draft.contexts = [image.lastPathComponent: context.lastPathComponent]
             }
-            try copyVideoClicks(videoClicksFile(poster), to: videoClicksFile(image))
           } else if var recorded = recordingFromFile(video) {
             recorded.video = root.appendingPathComponent("recording.mp4")
             try fm.copyItem(at: video, to: recorded.video)
             try storeRecording(recorded, poster: image)
+            try VideoLayerFiles.read(poster: poster)?.write(to: videoLayer(image))
           }
-          // The layer goes along without page data, for the same reason.
-          try VideoLayerFiles.read(poster: poster)?.outgoing(poster, pageData: false, names: false, track: false)
-            .write(to: videoLayer(image))
-          try stage(Draft(images: [image.lastPathComponent], comment: "", topic: Topics.initialTopic), root: root)
+          try stage(draft, root: root)
         } catch {
           try? fm.removeItem(at: root)
           throw error
@@ -463,12 +459,22 @@ extension AppDelegate {
     for configuration in Topics.all where configuration.savesLocally {
       saved += try previousSessions(for: configuration).map { (configuration, $0) }
     }
-    saved.sort { $0.1.modified > $1.1.modified }
-    var rows = [SessionChoice(title: L("common.newSession"), detail: L("common.createNewNote"))]
-    rows += saved.map { configuration, session in
+    // Notes still in the upload queue have no file yet; they are listed so that a saved note never seems lost.
+    let waiting = CloudLibrary.shared.waitingNotes(
+      local: Set(saved.compactMap { $0.1.target.session?.lowercased() }))
+    var entries = waiting.map { note in
+      (
+        date: note.saved, session: (Topic, PreviousSession)?.none,
+        row: SessionChoice(
+          title: note.title.isEmpty ? L("common.untitled") : note.title,
+          detail: note.folder + (note.comment.isEmpty ? "" : " · " + note.comment), images: note.images,
+          search: [note.title, note.comment, note.captions.joined(separator: "\n")], waiting: note.stateText)
+      )
+    }
+    entries += saved.map { configuration, session in
       let assets = URL(fileURLWithPath: session.target.path).deletingLastPathComponent().appendingPathComponent(
         "assets")
-      return SessionChoice(
+      let row = SessionChoice(
         title: session.title,
         detail: configuration.displayName + " · " + session.display
           + (session.comment.isEmpty ? "" : " · " + session.comment),
@@ -477,10 +483,15 @@ extension AppDelegate {
         search: [
           session.title, session.comment, session.images.compactMap { session.imageNotes[$0] }.joined(separator: "\n"),
         ])
+      return (date: session.modified, session: (configuration, session), row: row)
     }
+    entries.sort { $0.date > $1.date }
+    let rows =
+      [SessionChoice(title: L("common.newSession"), detail: L("common.createNewNote"))] + entries.map(\.row)
     guard let index = SessionChoiceDialog().run(title: L("common.chooseSession"), choices: rows) else { return nil }
     if index == 0 { return Draft(images: [], comment: "", topic: Topics.initialTopic) }
-    return try workingDraft(from: saved[index - 1].1, topic: saved[index - 1].0, root: root)
+    guard let (topic, session) = entries[index - 1].session else { return nil }
+    return try workingDraft(from: session, topic: topic, root: root)
   }
 
   /// Screenshot or recording into the open note window: adds it and saves the draft; a rejected file is deleted.
@@ -606,18 +617,19 @@ extension AppDelegate {
       // Context from the frontmost browser is requested alongside the screenshot; without the extension it is nil right away.
       var browser: BrowserWindow?
       let folder = draft.topic.flatMap { saved in Topics.all.first { $0.id == saved.id } }
-      let policy = folder?.effectiveContextPolicy
+      // The draft gets what the global setting collects; the folder the note is saved to decides what goes out.
+      let collected = GlobalContext.collected
       var mac: [String: Any] = [:]
       // The session start goes to the extension before the context request; capturing keeps it open afterwards.
       browserSessionStarting = true
       let context = PendingCaptureContext.start(
-        topic: folder,
+        policy: collected,
         target: {
           browser = browserCaptureWindow()
           return browser?.target
         })
-      // Element map for full screen and region, only when the folder's policy turns it on.
-      let window = context != nil && folder?.effectiveContextPolicy?.includeElements == true ? browser?.bounds : nil
+      // Element map for full screen and region, only when it is collected.
+      let window = context != nil && collected?.includeElements == true ? browser?.bounds : nil
       let probe = window.flatMap { bounds in browser.flatMap { WebAreaProbe(pid: $0.pid, window: bounds) } }
       capturing = true
       browserSessionStarting = false
@@ -651,7 +663,8 @@ extension AppDelegate {
           }
           CaptureSound.play()
           // "Save now" saves on delivery: the text is read meanwhile, so that the save does not block the app.
-          let whenRead = quick && policy?.includeImageText == true ? self.quickSave(afterTextOf: file) : nil
+          let whenRead =
+            quick && folder?.effectiveContextPolicy?.includeImageText == true ? self.quickSave(afterTextOf: file) : nil
           // After the screenshot, context is awaited for at most 1 s, then it continues without it.
           let deliver = { (files: CaptureContextFiles?) in
             self.capturing = false
@@ -664,7 +677,7 @@ extension AppDelegate {
                 }
             // Only elements visible in the screenshot stay in the context (for a region, only from the selected part).
             let attached =
-              CaptureContextFiles.combining(files, mac: mac, text: policy?.includeImageText == true).map { files in
+              CaptureContextFiles.combining(files, mac: mac, text: collected?.includeImageText == true).map { files in
                 bestEffort("capture context write") {
                   try files.restrictingElements(to: geometry).attaching(geometry).write(besides: file)
                 }
@@ -712,7 +725,7 @@ extension AppDelegate {
       // Give WindowServer a frame to remove our panels before taking the screenshot.
       let run = {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-          if let display, policy?.includeApp == true {
+          if let display, collected?.includeApp == true {
             mac = MacContext.current(area: CGDisplayBounds(display.id), region: false)
           }
           do { try process.run() } catch {
@@ -760,7 +773,7 @@ extension AppDelegate {
             FrozenScreens.capture(screens) { frozen in
               guard !cancelled else { return }
               // The windows of the frozen picture; they may change during the selection.
-              let windows = frozen != nil && policy?.includeApp == true ? onScreenWindows() : nil
+              let windows = frozen != nil && collected?.includeApp == true ? onScreenWindows() : nil
               // From now on the selection overlay handles Esc itself.
               self.hotkeys.setEscape(false)
               selection = RegionSelector.choose(on: screens, minimum: 4, frozen: frozen) { rect in
@@ -777,7 +790,7 @@ extension AppDelegate {
                 // Whole points like the region from the frozen snapshot, so the element map fits to the pixel.
                 let whole = rect.integral
                 region = quartzRect(whole)
-                if policy?.includeApp == true {
+                if collected?.includeApp == true {
                   mac = MacContext.current(area: region!, region: true, windows: windows ?? onScreenWindows())
                 }
                 if let frozen {

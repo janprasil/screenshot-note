@@ -49,6 +49,13 @@ extension AppDelegate {
         parked.image = menuIcon("exclamationmark.icloud")
         parkedEntry = parked
         menu.addItem(parked)
+        // Saved notes that are not in the cloud yet.
+        let waiting = NSMenuItem(title: "", action: #selector(openCloudSettings), keyEquivalent: "")
+        waiting.target = self
+        waiting.image = menuIcon("arrow.triangle.2.circlepath.icloud")
+        waiting.isHidden = true
+        waitingEntry = waiting
+        menu.addItem(waiting)
         // Paused sync with the reason; a click shows the dialog with the fix.
         let paused = NSMenuItem(title: "", action: #selector(openSyncBlock), keyEquivalent: "")
         paused.target = self
@@ -108,7 +115,7 @@ extension AppDelegate {
   @objc func stopRecording() { recording.stop() }
   @objc func openCloudSettings() { cloudSettings.show() }
   @objc func openSyncBlock() { SyncBlockNotice.shared.present(force: true) }
-  @objc func openParked() { Task { @MainActor in FolderDialogs.resolveParked() } }
+  @objc func openParked() { Task { @MainActor in await showModal { FolderDialogs.resolveParked() } } }
   @objc func openMissing() { Task { @MainActor in await FolderDialogs.resolveMissing(manual: true) } }
   @objc func preferences() { settings.show() }
   @objc func aboutApp() { AboutController.shared.show() }
@@ -116,6 +123,9 @@ extension AppDelegate {
     guard menu === item?.menu else { return }
     updateFolderMenu()
     parkedEntry?.isHidden = CloudLibrary.shared.parkedItems.isEmpty
+    let waiting = CloudLibrary.shared.pendingCount
+    waitingEntry?.isHidden = waiting == 0
+    waitingEntry?.title = LF("cloud.settings.waitingUpload", waiting)
     let block = SyncBlockNotice.shared.current()
     pausedEntry?.isHidden = block == nil
     if let block { pausedEntry?.title = LF("app.menu.syncPaused", block.reason) }

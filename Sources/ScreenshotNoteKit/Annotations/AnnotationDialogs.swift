@@ -38,6 +38,8 @@ final class AnnotationValuePicker: ModalDialog {
       NSPoint(x: max(visible.minX, min(frame.minX, visible.maxX - width)), y: max(visible.minY, frame.minY - 94)))
     prepareScreenshotPanel(window)
     onPresented?(window, buttons)
+    // runModal centers a window that is not visible yet.
+    window.makeKeyAndOrderFront(nil)
     NSApp.runModal(for: window)
     window.orderOut(nil)
     return chosen

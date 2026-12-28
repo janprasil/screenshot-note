@@ -88,6 +88,36 @@ func modalDialogTests(interactiveUITests: Bool) {
   print("PASS: modal dialog panel setup; closing the window stops the modal loop and keeps the window")
 }
 
+func recordingDimTests(interactiveUITests: Bool) {
+  // The rest of the recorded screen and the other screens, never the region itself.
+  let screen = CGRect(x: 0, y: 0, width: 1000, height: 800), other = CGRect(x: 1000, y: 100, width: 500, height: 400)
+  let region = CGRect(x: 100, y: 200, width: 300, height: 250)
+  let strips = RecordingDim.strips(of: screen, around: region)
+  func area(_ rects: [CGRect]) -> CGFloat { rects.reduce(0) { $0 + $1.width * $1.height } }
+  func overlaps(_ a: CGRect, _ b: CGRect) -> Bool { !a.intersection(b).isEmpty }
+  assert(
+    strips.count == 4 && area(strips) == area([screen]) - area([region])
+      && strips.allSatisfy { strip in
+        screen.contains(strip) && !overlaps(strip, region) && strips.filter { overlaps($0, strip) }.count == 1
+      }, "\(strips)")
+  assert(RecordingDim.strips(of: screen, around: screen).isEmpty)
+  assert(RecordingDim.strips(of: other, around: region) == [other])
+  // A region in the corner has nothing on two sides.
+  assert(RecordingDim.strips(of: screen, around: CGRect(x: 0, y: 0, width: 300, height: 250)).count == 2)
+  if interactiveUITests, let main = NSScreen.screens.first?.frame {
+    // The strip at the top reaches under the menu bar; AppKit must not push it down over the region.
+    let region = main.insetBy(dx: 200, dy: 200)
+    let dim = RecordingDim(around: region, screens: [main])
+    let frames = dim.windows.map(\.frame)
+    assert(frames == RecordingDim.strips(of: main, around: region), "dimming moved to \(frames)")
+    assert(dim.windows.allSatisfy { $0.isVisible && $0.ignoresMouseEvents })
+    let windows = dim.windows
+    dim.close()
+    assert(windows.allSatisfy { !$0.isVisible })
+  }
+  print("PASS: dimming covers everything outside the recorded region and nothing of it")
+}
+
 func pickerAndAlertTests() {
   let start = fm.temporaryDirectory
   let picker = directoryPanel(message: "m", start: start)
@@ -109,6 +139,58 @@ func pickerAndAlertTests() {
   assert(!celebrate(in: host, reduceMotion: true) && host.sublayers == nil)
   assert(celebrate(in: host, reduceMotion: false) && host.sublayers?.first is CAEmitterLayer)
   print("PASS: directory picker, plain alert setup and confetti that Reduce Motion skips")
+}
+
+private final class ClickCounter: NSObject {
+  var clicks = 0
+  @objc func click() { clicks += 1 }
+}
+
+func cancelFirstAlertTests() {
+  let language = AppLanguage.override
+  defer { AppLanguage.override = language }
+  for next in ["en", "cs"] {
+    AppLanguage.override = next
+    let alert = FolderDialogs.leftOutAlert(
+      Topic(id: "a", name: "A", detail: "", folder: "/a", combined: false, combinedFile: ""),
+      [TransferProblem(path: "a/b/c", reason: .depth)])
+    alert.layout()
+    let list = (alert.accessoryView as? NSScrollView)?.documentView as? NSTextView
+    assert(list?.string.isEmpty == false && list?.acceptsFirstResponder == false, "the list takes Return in " + next)
+    let counter = ClickCounter()
+    alert.buttons[0].target = counter
+    alert.buttons[0].action = #selector(ClickCounter.click)
+    assert(alert.buttons[0].keyEquivalent == "\r", "Return in " + next)
+    let esc = NSEvent.keyEvent(
+      with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: alert.window.windowNumber,
+      context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!
+    assert(alert.window.performKeyEquivalent(with: esc) && counter.clicks == 1, "Esc in " + next)
+  }
+  print("PASS: the dialog about items that cannot move cancels with Return and Esc in both languages")
+}
+
+/// Issue #261: the folder list and detail show a move that waits for its next attempt.
+@MainActor func movingFolderStateTests() {
+  let c = cloudFixtureConnection()
+  let topic = Topic(id: "moving", name: "Moving", detail: "", folder: "/tmp/moving", combined: false, combinedFile: "")
+  let settings = TopicSettings(connection: { c })
+  settings.previewDefaultID = ""
+  settings.list = [topic]
+  settings.editingID = topic.id
+  func texts(_ view: NSView) -> [String] {
+    ((view as? NSTextField).map { [$0.stringValue] } ?? []) + view.subviews.flatMap(texts)
+  }
+  for moving in [false, true] {
+    settings.isMoving = { moving && $0.id == topic.id }
+    settings.show(present: false, reload: false)
+    let row = settings.tableView(settings.table, viewFor: nil, row: 0)!
+    assert(texts(row).contains(L("folders.settings.turningSyncEllipsis")) == moving, "\(texts(row))")
+    assert(row.subviews.contains { $0 is NSProgressIndicator } == moving)
+    assert((settings.syncCaption.stringValue == L("folders.settings.moveContinues")) == moving)
+    // A waiting move can be started again by hand.
+    assert(settings.syncButton.isEnabled)
+  }
+  print("PASS: folder settings show an unfinished move to the cloud in the list and in the detail")
 }
 
 func menuIconTests() {

@@ -9,6 +9,8 @@ import CoreGraphics
 setvbuf(stdout, nil, _IOLBF, 0)
 // The test host never checks for updates.
 Updates.disabled = true
+// No alert from a finished folder move either.
+MainActor.assumeIsolated { FolderDialogs.showMessage = { _ in } }
 // Tests and previews use their own temporary index.
 if CommandLine.arguments.contains(where: {
   ($0.hasSuffix("-test") && $0 != "--preview-test") || $0 == "--design-export"
@@ -17,6 +19,9 @@ if CommandLine.arguments.contains(where: {
     file: fm.temporaryDirectory.appendingPathComponent("sn-index-" + UUID().uuidString + ".json"))
   TemplateDefaults.shared = TemplateDefaults(
     store: UserDefaults(suiteName: "sn-test-" + UUID().uuidString)!, connection: { nil })
+  // Everything is collected, so that a test of a folder sees only the switches of that folder.
+  GlobalContext.defaults = UserDefaults(suiteName: "sn-test-" + UUID().uuidString)!
+  setGlobalContext(everyPart)
 }
 /// Runs an async suite when `flag` is given and never returns then: no Dock icon, exit 0 on success, 1 on failure.
 /// `timeout` ends a stuck run with a readable error before the caller's own timeout.
@@ -52,6 +57,7 @@ runSuite("--folder-safety-self-test", "Folder safety test") { @MainActor in
   try libraryFolderTests()
   try await subfolderTests()
   try await notFoundTransientTests()
+  try await restoredContextTests()
   try await outboxNotFoundTests()
   outboxDispositionTableTests()
   writeParkedReasonTests()
@@ -125,11 +131,19 @@ if CommandLine.arguments.contains("--self-test") {
   let markdown = liveMarkdownTests()
   markdownToolbarTests()
   modalDialogTests(interactiveUITests: interactiveUITests)
+  contextDialogTests()
+  recordingDimTests(interactiveUITests: interactiveUITests)
   pickerAndAlertTests()
+  cancelFirstAlertTests()
+  MainActor.assumeIsolated { movingFolderStateTests() }
+  MainActor.assumeIsolated { folderDialogUploadTests() }
+  MainActor.assumeIsolated { folderSettingsTests() }
   menuIconTests()
   editingMenuTests(markdown: markdown)
   let rectangle = try annotationModelTests(drawing: drawing, data: data, root: root)
+  annotationUndoShortcutTests(image: image)
   annotationWindowSizeTests()
+  videoFillWarningTests(image: image)
   try annotationCanvasTests(image: image, rectangle: rectangle, root: root, interactiveUITests: interactiveUITests)
   print(
     "PASS: drawing/crop mouse interaction, tool cursors, transparent inline text alignment, formatting actions (modal UI tests run only with --interactive-ui-tests)"
@@ -144,6 +158,7 @@ if CommandLine.arguments.contains("--self-test") {
   captureControlTests(compose: compose, remove: remove, topic: topic, deleteRoot: deleteRoot)
   try cancelAndRecoveryTests(root: root, topic: topic)
   try recordingBackupTests(root: root.appendingPathComponent("backup"))
+  try MainActor.assumeIsolated { try recordingTargetTests() }
   assert(Shortcut(key: 103, modifiers: UInt32(256), name: "\u{F70E}").display == "⌘F11")
   assert(Shortcut.keyName(122, fallback: "?") == "F1" && Shortcut.keyName(111, fallback: "?") == "F12")
   print(

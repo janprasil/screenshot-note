@@ -280,7 +280,6 @@
 "cloud.folderDialogs.moveRest" = "Move the Rest";
 "cloud.folderDialogs.moveThemWebTrash" = "Move them to the web Trash? They can be restored for 30 days.";
 "cloud.folderDialogs.moveTrash" = "Move to Trash";
-"cloud.folderDialogs.moveWaitingAllNotes" = "The move is waiting for all notes to be confirmed as uploaded. The local folder stays available and the move will be retried.";
 "cloud.folderDialogs.newSessionScreenshots" = "New session with screenshots.";
 "cloud.folderDialogs.notFindFreeDirectory" = "Could not find a free directory for “%@”.";
 "cloud.folderDialogs.openPlans" = "Open plans";
@@ -396,6 +395,9 @@
 "cloud.settings.uploadingNotesEllipsis" = "Uploading notes…";
 "cloud.settings.uploadsPersonalFoldersPaused" = "Uploads to personal folders are paused.";
 "cloud.settings.uploadsPersonalFoldersPausedTeam" = "Uploads to personal folders are paused; team folders keep uploading.";
+"cloud.settings.videoWaitsHot" = "A video is waiting for the Mac to cool down before it is prepared for upload.";
+"cloud.settings.videoWaitsLowPower" = "A video is waiting for Low Power Mode to turn off before it is prepared for upload.";
+"cloud.settings.videoWaitsRecording" = "A video is waiting for the recording to finish before it is prepared for upload.";
 "cloud.settings.waitingUpload" = "Waiting to upload: %ld";
 
 /* cloud.share: CloudLibrary+Share.swift, CloudTests.swift */
@@ -454,11 +456,19 @@
 /* cloud.transfers: FolderTransfers.swift */
 "cloud.transfers.anotherMoveAlreadyProgress" = "Another move is already in progress for this folder. Finish it first.";
 "cloud.transfers.cannotBeRead" = "Can’t be read.";
+"cloud.transfers.contextChanged" = "The context settings of “%@” changed during its move to the cloud. The cloud folder took over only what limits the context. Check it in the folder settings.";
+"cloud.transfers.directoryChanged" = "The move of “%@” continues with its new directory. Notes left in %@ that aren’t in the cloud yet stay there and aren’t part of the move.";
 "cloud.transfers.editedDuringMove" = "The move finished, but these notes changed meanwhile: %@. Your edit stays on this Mac only, the version from the cloud is next to it in a file ending with _cloud.md.";
 "cloud.transfers.folderMoveRunning" = "A folder move to the cloud is already running. It will finish on its own; the local folder stays available.";
 "cloud.transfers.localFolderChangedDuring" = "The local folder changed during the move. Run the move check again.";
 "cloud.transfers.partNotRecognized" = "Part of the file wasn’t recognized as a note.";
 "cloud.transfers.screenshotMissing" = "A screenshot is missing.";
+"cloud.transfers.settingDefaultTitle" = "default title";
+"cloud.transfers.settingDescription" = "description";
+"cloud.transfers.settingFile" = "shared file";
+"cloud.transfers.settingName" = "name";
+"cloud.transfers.settingTemplates" = "templates";
+"cloud.transfers.settingsKept" = "“%@” has different settings in the cloud than on this Mac: %@. The cloud settings apply.";
 "cloud.transfers.subfolderNameNotAllowed" = "The cloud doesn’t allow this subfolder name.";
 "cloud.transfers.waitingForDecision" = "The move of “%@” is waiting for you: some items can’t be moved. Start the move again.";
 
@@ -502,6 +512,7 @@
 "common.about" = "About";
 "common.aboutScreenshotNoteEllipsis" = "About Screenshot Note…";
 "common.aiSessionTitlesArent" = "AI session titles aren’t available yet.";
+"common.apply" = "Apply";
 "common.applyTemplate" = "Apply template";
 "common.bold" = "Bold";
 "common.browserConnection" = "Browser connection";
@@ -525,6 +536,26 @@
 "common.connectionNotVerifiedTry" = "The connection could not be verified. Try again later.";
 "common.console" = "console";
 "common.context" = "Context";
+"common.context.app" = "app and system";
+"common.context.appAndSystem" = "App and system info";
+"common.context.consolePageErrors" = "Console and page errors";
+"common.context.cookiesTokensAlwaysHidden" = "cookies and tokens always hidden";
+"common.context.elementsText" = "elements with text";
+"common.context.elementsWithoutText" = "elements without text";
+"common.context.imageText" = "text from the image";
+"common.context.includingElementText" = "Including element text";
+"common.context.network" = "network";
+"common.context.networkBodies" = "network with bodies";
+"common.context.networkRequestsResponses" = "Network (requests and responses)";
+"common.context.onlyWhenBodyRecording" = "Only when body recording is on in the extension. Sensitive keys are hidden.";
+"common.context.pageAddressOnly" = "Page address only";
+"common.context.pageElementMap" = "Page element map";
+"common.context.recordingSteps" = "Steps of a recording (clicks and app switches)";
+"common.context.recordingStepsHelp" = "What was clicked in a video and in which app. Names of the clicked elements follow the element text setting. Text typed into fields is never read.";
+"common.context.requestResponseBodies" = "Request and response bodies";
+"common.context.steps" = "recording steps";
+"common.context.textFromImage" = "Text from the image (recognized on this Mac)";
+"common.contextSettingsEllipsis" = "Context settings…";
 "common.continue" = "Continue";
 "common.createNewNote" = "Create a new note.";
 "common.defaultFolder" = "Default folder";
@@ -609,7 +640,6 @@
 "folders.settings.aiTitlesNeedActive" = "AI titles need an active cloud plan or trial.";
 "folders.settings.aiTitlesWorkOnly" = "AI titles work only for cloud folders. Sync the folder with the cloud first.";
 "folders.settings.allSessionsOneMarkdown" = "All sessions in one Markdown file";
-"folders.settings.apply" = "Apply";
 "folders.settings.askBeforeDeletingCloud" = "Ask before deleting in the cloud";
 "folders.settings.attachBrowserContext" = "Attach context";
 "folders.settings.chooseEllipsis" = "Choose…";
@@ -618,7 +648,6 @@
 "folders.settings.cloud" = "Cloud";
 "folders.settings.cloudFolder" = "Cloud folder";
 "folders.settings.configurationSaved" = "Configuration saved.";
-"folders.settings.contextSettingsEllipsis" = "Context settings…";
 "folders.settings.defaultFolderNewSessions" = "Default folder for new sessions";
 "folders.settings.defaultTitleEllipsis" = "Default title…";
 "folders.settings.defaultTitleTemplates" = "Default title and templates";
@@ -639,6 +668,7 @@
 "folders.settings.localFolder" = "Local folder";
 "folders.settings.makeDefaultFolder" = "Make default folder";
 "folders.settings.markdownTemplateEllipsis" = "Markdown template…";
+"folders.settings.moveContinues" = "The move to the cloud isn’t finished yet. It continues on its own.";
 "folders.settings.nestedFolderChangeDirectory" = "Nested folder · change directory";
 "folders.settings.newFolder" = "New folder";
 "folders.settings.newFolderIsntSaved" = "The new folder isn't saved yet.";
@@ -669,39 +699,15 @@
 "folders.settings.uploadsSessionsCloudTurns" = "Uploads the sessions to the cloud and turns this into a cloud folder.";
 
 /* folders.settings.context: FolderSettingsWindow+Context.swift */
-"folders.settings.context.additionalHeadersHide" = "Additional headers to hide";
-"folders.settings.context.additionalSensitiveQueryParameters" = "Additional sensitive query parameters";
 "folders.settings.context.aiTitlesSetTeam" = "AI titles are set by the team owner or an admin.";
-"folders.settings.context.always" = "Always on";
-"folders.settings.context.app" = "app and system";
-"folders.settings.context.appAndSystem" = "App and system info";
 "folders.settings.context.browserScreenshotsSavedWithout" = "Screenshots are saved without context.";
-"folders.settings.context.consolePageErrors" = "Console and page errors";
+"folders.settings.context.collectedFirst" = "Choose what of the collected context gets into the notes in this folder. The rest stays on this Mac. What is collected at all is set in Settings → Context; only the parts turned on there are listed here.";
 "folders.settings.context.consoleRequestsElementMapChrome" = "App and system info, the text from the image and the steps of a recording, for a Chrome page also the console, requests and element map, saved next to the screenshot.";
 "folders.settings.context.consoleRequestsElementMapUploaded" = "App and system info, the text from the image, the steps of a recording, and the console, requests and element map of a Chrome page are uploaded to the cloud as screenshot attachments. This setting applies to this Mac only.";
-"folders.settings.context.cookiesTokensAlwaysHidden" = "cookies and tokens always hidden";
-"folders.settings.context.defaultSensitiveHeadersParameters" = "Default sensitive headers and parameters are always hidden. Separate entries with commas.";
 "folders.settings.context.defaultTitle" = "Default title: %@";
-"folders.settings.context.elementsText" = "elements with text";
-"folders.settings.context.elementsWithoutText" = "elements without text";
-"folders.settings.context.extensionAlwaysHides" = "The extension always hides this.";
-"folders.settings.context.hideAuthorizationHeadersTokens" = "Hide authorization headers and tokens";
-"folders.settings.context.hideCookieValues" = "Hide cookie values";
-"folders.settings.context.imageText" = "text from the image";
-"folders.settings.context.includingElementText" = "Including element text";
-"folders.settings.context.network" = "network";
-"folders.settings.context.networkBodies" = "network with bodies";
-"folders.settings.context.networkRequestsResponses" = "Network (requests and responses)";
-"folders.settings.context.onlyWhenBodyRecording" = "Only when body recording is on in the extension. Sensitive keys are hidden.";
-"folders.settings.context.pageAddressOnly" = "Page address only";
-"folders.settings.context.pageElementMap" = "Page element map";
-"folders.settings.context.recordingSteps" = "Steps of a recording (clicks and app switches)";
-"folders.settings.context.recordingStepsHelp" = "What was clicked in a video and in which app. Names of the clicked elements follow the element text setting. Text typed into fields is never read.";
-"folders.settings.context.requestResponseBodies" = "Request and response bodies";
-"folders.settings.context.steps" = "recording steps";
+"folders.settings.context.offInSettings" = "All parts of the context are off in Settings → Context.";
 "folders.settings.context.suggestsTitleAiNew" = "Suggests a title with AI for new sessions without one. A title you type always wins.";
 "folders.settings.context.teamOwnerAdminChanges" = "The team owner or an admin changes the default title of a team folder.";
-"folders.settings.context.textFromImage" = "Text from the image (recognized on this Mac)";
 "folders.settings.context.uploadedCloud" = "Uploaded to the cloud: %@";
 "folders.settings.context.usedWhenSessionNo" = "Used when a session has no title. Leave it empty to use the global default title.";
 
@@ -1056,6 +1062,22 @@
 "settings.settings" = "Settings";
 "settings.updates" = "Updates";
 
+/* settings.context: SettingsController+Context.swift */
+"settings.context.additionalHeadersHide" = "Additional headers to hide";
+"settings.context.additionalSensitiveQueryParameters" = "Additional sensitive query parameters";
+"settings.context.always" = "Always on";
+"settings.context.applyEverywhere" = "Apply to all folders with context on";
+"settings.context.applyEverywhereNoUploads" = "All folders with context on take over this setting. No cloud folder starts uploading anything new. Folders with context off do not change.";
+"settings.context.applyEverywhereTitle" = "Apply to all folders with context on?";
+"settings.context.applyEverywhereUploads" = "All folders with context on take over this setting; folders with context off do not change. These cloud folders will start uploading more than now, in total:";
+"settings.context.defaultSensitiveHeadersParameters" = "Default sensitive headers and parameters are always hidden. Separate entries with commas; the lists apply to all folders.";
+"settings.context.extensionAlwaysHides" = "The extension always hides this.";
+"settings.context.hideAuthorizationHeadersTokens" = "Hide authorization headers and tokens";
+"settings.context.hideCookieValues" = "Hide cookie values";
+"settings.context.tooManyNames" = "There are more than 200 headers or parameters to hide, which the Chrome extension cannot handle. Until you shorten the list in Settings → Context, the app does not collect the page context.";
+"settings.context.whatIsCollected" = "The app does not collect what you turn off here, neither for a screenshot nor for a recording. Each folder decides what is saved and sent. A part you turn on is also turned on in local folders with context. Cloud folders do not change.";
+"settings.context.whatNotesCanHave" = "What the app collects for screenshots and recordings.";
+
 /* settings.shortcuts: ShortcutSettings.swift */
 "settings.shortcuts.clickShortcutPressNew" = "Click a shortcut, then press a new combination.";
 "settings.shortcuts.combinationAlreadyAssignedAnother" = "This combination is already assigned to another shortcut.";
@@ -1138,3 +1160,6 @@
 "Title" = "Title";
 "session.previous.localOnly" = "On this Mac only";
 "session.previous.keptLocallyAfterPlan" = "The cloud copy of this session was deleted after the subscription ended. Changes are saved on this Mac only and are not uploaded, even after you renew.";
+"session.waiting.queued" = "Waiting to upload";
+"session.waiting.retrying" = "Upload failed, will try again";
+"session.waiting.uploading" = "Syncing…";

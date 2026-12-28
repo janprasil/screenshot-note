@@ -3,7 +3,7 @@ import AppKit
 
 @testable import ScreenshotNoteKit
 
-private struct Problems {
+struct Problems {
   var list: [String] = []
   mutating func expect(_ condition: Bool, _ message: String) { if !condition { list.append(message) } }
   mutating func report(_ line: String) {
@@ -38,7 +38,7 @@ private func picture(_ width: Int, _ height: Int) -> CGImage {
       frames: [], firstFrame: start)
   }
   func recorded(_ area: CGRect, _ events: [NSEvent], in result: RecordingResult) -> [Click] {
-    let recorder = ClickRecorder(area: area, steps: false, appAt: { _ in fatalError("steps are off") })
+    let recorder = ClickRecorder(area: area, appAt: { _ in nil })
     for event in events { recorder.handle(event, primaryHeight: 1000) }
     return recorder.results(for: result).clicks
   }
@@ -81,7 +81,7 @@ private func picture(_ width: Int, _ height: Int) -> CGImage {
   // MARK: Steps
   let own = ProcessInfo.processInfo.processIdentifier
   // Apps: the last one before the first frame counts from 0, this app never, the same one only once.
-  let apps = ClickRecorder(area: region, steps: true, appAt: { _ in (7, "Mail") }, lookup: { _, _ in nil })
+  let apps = ClickRecorder(area: region, appAt: { _ in (7, "Mail") }, lookup: { _, _ in nil })
   for (pid, name, time) in [
     (5, "Finder", 98.0), (7, "Mail", 99.0), (own, "Self", 99.5), (7, "Mail", 101), (own, "Self", 102),
     (5, String(repeating: "F", count: 400), 103), (7, "Mail", 106),
@@ -115,7 +115,7 @@ private func picture(_ width: Int, _ height: Int) -> CGImage {
   let hang = DispatchSemaphore(value: 0)
   var under: pid_t = 7
   let looking = ClickRecorder(
-    area: region, steps: true, trackedApp: 9, appAt: { _ in (under, "App \(under)") },
+    area: region, trackedApp: 9, appAt: { _ in (under, "App \(under)") },
     lookup: { pid, point in
       asked.lock.withLock {
         asked.pids.append(pid)
@@ -145,6 +145,17 @@ private func picture(_ width: Int, _ height: Int) -> CGImage {
   hang.signal()
   problems.expect(done.wait(timeout: .now() + 5) == .success, "the hanging lookup did not end")
   problems.expect(asked.pids == [7, 8] && !asked.main, "asked: \(asked.pids), on the main thread: \(asked.main)")
+  // Steps off globally: only the places for the rings, no app and no element is asked for.
+  var wrongly = false
+  let places = ClickRecorder(
+    area: region, steps: false,
+    appAt: { _ in
+      wrongly = true
+      return (7, "Mail")
+    }, lookup: { _, _ in nil })
+  places.handle(click(300, 350, at: 102.5), primaryHeight: 1000)
+  let ringsOnly = places.results(for: result())
+  problems.expect(ringsOnly.clicks.count == 1 && ringsOnly.steps.isEmpty && !wrongly, "steps off: \(ringsOnly)")
   problems.report(
     "PASS: steps have the active apps without this one and the clicked elements, looked up in the background without waiting"
   )
@@ -253,9 +264,9 @@ private func picture(_ width: Int, _ height: Int) -> CGImage {
     }
   }
   var reads = Set<String>()
-  func native(_ node: Node) -> ClickTarget? {
+  func native(_ node: Node, names: Bool = true) -> ClickTarget? {
     accessibilityTarget(
-      node,
+      node, names: names,
       read: { node, attribute in
         reads.insert(attribute)
         if node.broken.contains(attribute) { throw CocoaError(.featureUnsupported) }
@@ -266,6 +277,8 @@ private func picture(_ width: Int, _ height: Int) -> CGImage {
   let frame = Node("AXWindow", ["AXTitle": "Secret document"], in: app)
   let password = Node("AXTextField", ["AXSubrole": "AXSecureTextField", "AXTitle": "Password"], in: frame)
   let button = Node("AXButton", ["AXTitle": " Save "], in: frame)
+  problems.expect(
+    native(button, names: false) == ClickTarget(role: "button") && !reads.contains("AXTitle"), "a name read while off")
   problems.expect(
     native(button) == ClickTarget(role: "button", name: "Save")
       && native(Node("AXStaticText", ["AXDescription": "Label"], in: Node("AXGroup", in: button)))
@@ -404,6 +417,194 @@ private func picture(_ width: Int, _ height: Int) -> CGImage {
   try videoStepPolicyTests()
 }
 
+/// The context of a capture follows the folder the note is saved to, not the one preselected when it started. Opens a (hidden)
+/// note window, so it runs with the window tests.
+@MainActor func recordingTargetTests() throws {
+  var problems = Problems()
+  let root = fm.temporaryDirectory.appendingPathComponent("sn-target-" + UUID().uuidString)
+  try fm.createDirectory(at: root, withIntermediateDirectories: true)
+  let previousIndex = SessionIndex.shared, previousDefaults = CloudContextPolicies.defaults
+  let suite = "ScreenshotNoteTests.\(UUID().uuidString)"
+  SessionIndex.shared = SessionIndex(file: root.appendingPathComponent("index.json"))
+  CloudContextPolicies.defaults = UserDefaults(suiteName: suite)!
+  defer {
+    SessionIndex.shared = previousIndex
+    CloudContextPolicies.defaults.removePersistentDomain(forName: suite)
+    CloudContextPolicies.defaults = previousDefaults
+    try? fm.removeItem(at: root)
+  }
+  func policy(_ change: (inout ContextPolicy) -> Void) -> ContextPolicy {
+    var policy = ContextPolicy()
+    // Reading the text of the pictures has its own tests.
+    policy.includeImageText = false
+    change(&policy)
+    return policy
+  }
+  let everything = policy { $0.includeBodies = true }
+  let noSteps = policy { $0.includeSteps = false }
+  let noNames = policy { $0.includeElementText = false }
+  let noElements = policy { $0.includeElements = false }
+  let noApp = policy { $0.includeApp = false }
+  let noConsole = policy { $0.includeConsole = false }
+  let noNetwork = policy { ($0.includeNetwork, $0.includeBodies) = (false, true) }
+  // The names to hide are global; the header is among the ones the bundle was collected with.
+  var global = everyPart
+  global.redactHeaders = ["SecretHeader"]
+  setGlobalContext(global)
+  defer { setGlobalContext(everyPart) }
+  var uncovered = global
+  uncovered.redactQueryParams = ["added-later"]
+  let off = policy { $0.enabled = false }
+  let folder = UUID()
+  let vault = CloudMemoryVault()
+  vault.value = cloudFixtureConnection()
+  let cloudTopic = Topic(
+    id: "cloud", name: "Cloud", detail: "", folder: "", combined: false, combinedFile: "N.md", cloudFolderID: folder,
+    cloudOwnerID: vault.value!.ownerID, cloudOrigin: vault.value!.endpoint)
+  let queue = root.appendingPathComponent("queue")
+  let library = CloudLibrary(queue: queue, vault: vault, endpoint: CloudEndpoint("https://fixture.invalid")!)
+
+  // The folder a recording is saved to decides, not the one preselected when it started.
+  final class HiddenWindow: NSWindow { override func makeKeyAndOrderFront(_ sender: Any?) {} }
+  let app = AppDelegate()
+  app.draftBackup = root.appendingPathComponent("backup/recovery")
+  func localTopic(_ policy: ContextPolicy) -> Topic {
+    let id = UUID().uuidString
+    var topic = Topic(
+      id: id, name: "L", detail: "", folder: root.appendingPathComponent("local-" + id).path, combined: false,
+      combinedFile: "N.md")
+    topic.contextPolicy = policy
+    return topic
+  }
+  func record(into policy: ContextPolicy) throws -> (Draft, URL) {
+    let work = root.appendingPathComponent("record-" + UUID().uuidString)
+    let recordings = work.appendingPathComponent("recordings")
+    try fm.createDirectory(at: recordings, withIntermediateDirectories: true)
+    // The folder of a recording is looked up in the list of folders; this one is never written to the preferences.
+    let start = localTopic(policy)
+    let arguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+    UserDefaults.standard.setVolatileDomain(
+      arguments.merging(["topics": try JSONEncoder().encode([start])]) { $1 }, forName: UserDefaults.argumentDomain)
+    defer { UserDefaults.standard.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain) }
+    let composer = Composer(draft: Draft(images: [], comment: "", title: "T", topic: start), root: work)
+    composer.window = HiddenWindow()
+    app.composer = composer
+    defer { app.composer = nil }
+    let video = recordings.appendingPathComponent(UUID().uuidString + ".mp4")
+    try Data([1]).write(to: video)
+    problems.expect(app.recordingFolder(nil) == start, "the recording starts in its folder")
+    app.recordingMac = ["app": ["name": "SecretApp"]]
+    var result = RecordingResult(
+      video: video, durationMs: 1000, width: 8, height: 8, poster: picture(8, 8), frames: [])
+    result.steps = [
+      RecordedStep(
+        t: 10, app: "SecretStep", click: .init(t: 10, x: 1, y: 1, button: .left),
+        target: ClickTarget(role: "button", name: "SecretName"))
+    ]
+    result.elements = Data(
+      ##"{"elements":{"e1":{"selector":"#SecretTrack","tag":"a","name":"SecretTrackName"}},"frames":[{"t":0,"rects":{"e1":[0,0,4,4]}}]}"##
+        .utf8)
+    app.deliverRecording(.success(result), storage: work, recordings: recordings) { problems.expect(false, "\($1)") }
+    return (composer.draft, work)
+  }
+  /// What the extension returns when everything is on globally.
+  let bundle = CaptureContextFiles(
+    bundle: Data(
+      ##"""
+      {"format":"screenshot-note-context","version":1,"page":{"url":"https://SecretPage.test/"},
+      "policy":{"includeConsole":true,"includeNetwork":true,"includeBodies":true,"includeElements":true,
+      "redactHeaders":["SecretHeader"],"redactQueryParams":["token"]},
+      "summary":{"consoleErrors":7,"failedRequests":[{"method":"GET","url":"https://a.test/SecretRequest","status":500}]},
+      "console":[{"kind":"error","message":"SecretConsole"}],
+      "elements":[{"selector":"#SecretSelector","tag":"a","name":"SecretLabel","rect":{"x":0,"y":0,"width":4,"height":4}}],
+      "har":{"log":{"entries":[{"request":{"url":"https://a.test/SecretRequest","postData":{"text":"SecretBody"}}}]}}}
+      """##.utf8))!
+  func screenshot() throws -> (Draft, URL) {
+    let work = root.appendingPathComponent("shot-" + UUID().uuidString)
+    try fm.createDirectory(at: work, withIntermediateDirectories: true)
+    let image = work.appendingPathComponent("a.png")
+    try cloudFixturePNG(0.4).write(to: image)
+    var mark = Mark(
+      tool: .element, points: [.zero, NSPoint(x: 4, y: 4)], color: .red, width: 1, text: "",
+      bold: false, italic: false, underline: false, fontSize: 28)
+    mark.element = ElementInfo(number: 1, selector: "#SecretSelector", tag: "a", name: "SecretLabel", text: "")
+    try JSONEncoder().encode(
+      AnnotationDocument(base: Data(), marks: [mark], crop: NSRect(x: 0, y: 0, width: 8, height: 8))
+    ).write(to: annotationSidecar(image))
+    try CaptureContextFiles.combining(bundle, mac: ["app": ["name": "SecretApp"]], text: true)!.write(besides: image)
+    return (
+      Draft(images: ["a.png"], comment: "", title: "T", topic: nil, contexts: ["a.png": "a.png.context.json"]), work
+    )
+  }
+  let secrets = [
+    "SecretApp", "SecretStep", "SecretName", "SecretPage", "SecretConsole", "SecretRequest", "SecretBody",
+    "SecretSelector", "SecretLabel", "SecretTrack", "SecretTrackName", "SecretHeader",
+  ]
+  /// Which of the secrets are in any text file of a directory; each is a whole word.
+  func found(_ directory: URL) -> Set<String> {
+    let files = fm.enumerator(at: directory, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? []
+    let text = files.compactMap { try? String(contentsOf: $0, encoding: .utf8) }.joined(separator: "\n")
+    return Set(secrets.filter { text.range(of: "\\b\($0)\\b", options: .regularExpression) != nil })
+  }
+  let mac: Set = ["SecretApp", "SecretStep", "SecretName"], track: Set = ["SecretTrack", "SecretTrackName"]
+  let whole = Set(secrets), usual = whole.subtracting(["SecretBody"])
+  let folders: [(ContextPolicy, Set<String>)] = [
+    (everything, whole), (policy { _ in }, usual), (off, []),
+    (noSteps, usual.subtracting(["SecretStep", "SecretName"])),
+    (noNames, usual.subtracting(["SecretName", "SecretLabel", "SecretTrackName"])),
+    (noElements, usual.subtracting(["SecretName", "SecretSelector", "SecretLabel"]).subtracting(track)),
+    (noApp, usual.subtracting(["SecretApp"])), (noConsole, usual.subtracting(["SecretConsole"])),
+    (noNetwork, usual.subtracting(["SecretRequest"])),
+  ]
+  var quiet = global, silent = global
+  (quiet.includeConsole, quiet.includeSteps) = (false, false)
+  for part in ContextPolicy.parts { silent[keyPath: part] = false }
+  let targets: [(ContextPolicy, ContextPolicy, Set<String>)] =
+    folders.map { ($0, global, $1) } + [
+      // Switched off globally after the capture.
+      (everything, quiet, whole.subtracting(["SecretConsole", "SecretStep", "SecretName"])),
+      (everything, silent, Set<String>()),
+      // A name to hide that is not in the bundle: only the Mac part of a recording goes, and the elements.
+      (policy { _ in }, uncovered, mac.union(track)),
+    ]
+  /// Saves copies of the draft to a local and a cloud folder with every policy.
+  func save(_ draft: Draft, _ work: URL, from start: String, video: Bool) throws {
+    defer { setGlobalContext(global) }
+    for (index, (policy, current, all)) in targets.enumerated() {
+      setGlobalContext(current)
+      var expected = video ? all : all.subtracting(["SecretStep", "SecretName"]).subtracting(track)
+      // The Element line of the screenshot has what the folder allows, whatever became of the bundle.
+      if current == uncovered, !video { expected = ["SecretSelector", "SecretLabel"] }
+      var draft = draft
+      let topic = localTopic(policy)
+      draft.topic = topic
+      // Saving empties the draft directory.
+      let copy = root.appendingPathComponent("copy-" + UUID().uuidString)
+      try fm.copyItem(at: work, to: copy)
+      try finishSession(draft, root: copy, folders: [topic])
+      let exported = found(URL(fileURLWithPath: topic.folder))
+      problems.expect(exported == expected, "export from \(start) to target \(index): \(exported.sorted())")
+      CloudContextPolicies.set(policy, for: folder)
+      draft.topic = cloudTopic
+      let id = try library.enqueue(draft, root: work, folders: [cloudTopic])
+      let sent = found(queue.appendingPathComponent(id.uuidString.lowercased()))
+      problems.expect(sent == expected, "upload from \(start) to target \(index): \(sent.sorted())")
+    }
+  }
+  for start in [off, noSteps, noNames, noElements, everything] {
+    let (draft, work) = try record(into: start)
+    let image = work.appendingPathComponent(draft.images[0])
+    let own = json(try Data(contentsOf: contextSidecars(image)[0]))["mac"] as! [String: Any]
+    try CaptureContextFiles.combining(bundle, mac: own, text: false)!.write(besides: image)
+    try save(draft, work, from: contextPolicySummary(start), video: true)
+  }
+  let (shot, shotRoot) = try screenshot()
+  try save(shot, shotRoot, from: "a screenshot", video: false)
+  problems.report(
+    "PASS: the folder a screenshot or a recording is saved to decides about every part of its context, in files, Markdown and upload, whatever folder it started in"
+  )
+}
+
 /// `mac.steps` under the folder policy and in Markdown.
 @MainActor private func videoStepPolicyTests() throws {
   var problems = Problems()
@@ -472,7 +673,7 @@ private func picture(_ width: Int, _ height: Int) -> CGImage {
   // Upload: when queued and again when sent.
   let vault = CloudMemoryVault()
   vault.value = cloudFixtureConnection()
-  let topic = Topic(
+  let cloudTopic = Topic(
     id: "cloud", name: "Cloud", detail: "", folder: "", combined: false, combinedFile: "N.md", cloudFolderID: folder,
     cloudOwnerID: vault.value!.ownerID, cloudOrigin: vault.value!.endpoint)
   func item(_ name: String) throws {
@@ -489,7 +690,7 @@ private func picture(_ width: Int, _ height: Int) -> CGImage {
   try item("u.png")
   func queued() throws -> [String: Any]? {
     let id = try library.enqueue(
-      Draft(images: ["u.png"], comment: "", title: "T", topic: topic), root: root, folders: [topic])
+      Draft(images: ["u.png"], comment: "", title: "T", topic: cloudTopic), root: root, folders: [cloudTopic])
     let file = queue.appendingPathComponent(id.uuidString.lowercased() + "/1.context.json")
     return (try? Data(contentsOf: file)).map { json($0)["mac"] as? [String: Any] ?? [:] }
   }
@@ -958,6 +1159,42 @@ private func picture(_ width: Int, _ height: Int) -> CGImage {
     await web.finishVideos()
     let mac = web.attachments[id + "/1/context"].map { json($0.0)["mac"] as? [String: Any] ?? [:] }
     problems.expect(mac.map { Set($0.keys) } == ["app"], "steps sent after they were switched off: \(mac ?? [:])")
+  }
+  // A name to hide added after queueing: the page stays here, the Mac part of the recording goes; of an image nothing.
+  try await inCloud("names", capable) { web in
+    let policies = CloudContextPolicies.defaults, global = GlobalContext.policy
+    CloudContextPolicies.defaults = UserDefaults(suiteName: "sn-test-" + UUID().uuidString)!
+    defer {
+      CloudContextPolicies.defaults = policies
+      setGlobalContext(global)
+    }
+    CloudContextPolicies.set(ContextPolicy(), for: web.topic.cloudFolderID!)
+    try web.item("a.png", mp4, cloud: standard)
+    try cloudFixturePNG(0.7).write(to: web.shots.appendingPathComponent("b.png"))
+    let bundle = CaptureContextFiles(
+      bundle: Data(
+        #"{"format":"screenshot-note-context","version":1,"page":{"url":"https://a.test/"},"har":{"log":{}}}"#.utf8))!
+    for name in ["a.png", "b.png"] {
+      try CaptureContextFiles.combining(bundle, mac: ["app": ["name": "Mail"]], text: false)!
+        .write(besides: web.shots.appendingPathComponent(name))
+    }
+    let id = try web.library.enqueue(
+      Draft(images: ["a.png", "b.png"], comment: "", title: "Names", topic: web.topic), root: web.shots,
+      folders: [web.topic]
+    )
+    .uuidString.lowercased()
+    var strict = global
+    strict.redactHeaders = ["X-Added-Later"]
+    setGlobalContext(strict)
+    await web.library.sync()
+    await web.finishVideos()
+    let context = web.attachments[id + "/1/context"].map { json($0.0) }
+    problems.expect(
+      context?["page"] == nil && (context?["mac"] as? [String: Any])?["app"] != nil,
+      "a recording with a name added after queueing: \(context ?? [:])")
+    problems.expect(
+      !web.sent(id).contains { $0.hasSuffix("/har") || $0 == "2/context" },
+      "sent without the redaction: \(web.sent(id))")
   }
   problems.report(
     "PASS: clicks reach only a web that announces them, the switch never sends the video again, and steps switched off after queueing stay here"

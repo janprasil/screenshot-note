@@ -1160,3 +1160,6 @@
 "Title" = "Title";
 "session.previous.localOnly" = "On this Mac only";
 "session.previous.keptLocallyAfterPlan" = "The cloud copy of this session was deleted after the subscription ended. Changes are saved on this Mac only and are not uploaded, even after you renew.";
+"session.waiting.queued" = "Waiting to upload";
+"session.waiting.retrying" = "Upload failed, will try again";
+"session.waiting.uploading" = "Syncing…";

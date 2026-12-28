@@ -82,7 +82,7 @@
 "app.afterQuittingOnlyAutomatic" = "After quitting, only the automatic backup from the last screenshot will remain.";
 "app.anotherBuildScreenshotNote" = "Another build of Screenshot Note (%@) is already running. Quit it and try again.";
 "app.backNote" = "Back to Note";
-"app.cloudContextVideoPages" = "Context is on in your cloud folders. From now on, the addresses and titles of all pages seen in a video are uploaded, not only of the last one. You can turn context off in the folder settings.";
+"app.cloudContextVideoPages" = "Videos now upload the addresses and titles of all pages seen in them. You can turn context off in the folder settings.";
 "app.draftNoteCannotSaved" = "The draft note cannot be saved.";
 "app.quitAnyway" = "Quit Anyway";
 "app.recordingPreviousRunNotRestored" = "A recording from the previous run could not be restored. It is kept and the app tries again at the next launch.";
@@ -272,7 +272,7 @@
 "cloud.folderDialogs.folderStaysMacOnly" = "The folder stays on this Mac only. Activate a plan or trial on the web.";
 "cloud.folderDialogs.itemMovedMacosTrash" = "The item will be moved to the macOS Trash and will not be uploaded to the cloud.";
 "cloud.folderDialogs.keepLocal" = "Keep as local";
-"cloud.folderDialogs.leftOutItemsStay" = "They stay unchanged in the folder on this Mac. They won’t be in the cloud, and the app won’t show them in the synced folder.";
+"cloud.folderDialogs.leftOutItemsStay" = "They stay in the folder on this Mac. You won’t see them in the cloud or in the app.";
 "cloud.folderDialogs.localFilesStayFolder" = "Local files stay and the folder becomes local to this Mac. The cloud copy stays on the web and on your other devices and still counts toward your storage.";
 "cloud.folderDialogs.localFoldersUsedBelong" = "These local folders used to belong to this account’s cloud. Local sessions will be uploaded, cloud sessions downloaded, and differing versions saved alongside as _cloud.md.";
 "cloud.folderDialogs.macOfflineOnlyFolder" = "This Mac is offline. Only the folder on this Mac changes; nothing changes in the cloud.";
@@ -553,7 +553,7 @@
 "common.context.pageAddressOnly" = "Page address only";
 "common.context.pageElementMap" = "Page element map";
 "common.context.recordingSteps" = "Steps of a recording (clicks and app switches)";
-"common.context.recordingStepsHelp" = "What was clicked in a video, in which app and when the page in the browser changed. Names of the clicked elements follow the element text setting. Text typed into fields is never read.";
+"common.context.recordingStepsHelp" = "Clicks, apps used and page changes in the browser. Element names only with element text on. Text typed into fields is never read.";
 "common.context.requestResponseBodies" = "Request and response bodies";
 "common.context.steps" = "recording steps";
 "common.context.textFromImage" = "Text from the image (recognized on this Mac)";
@@ -565,7 +565,7 @@
 "common.deleteAll" = "Delete all";
 "common.discard" = "Discard";
 "common.done" = "Done";
-"common.eachChromeScreenshotUploads" = "Each screenshot uploads, as configured, the captured app with its window title, information about this Mac and the text recognized in the image. A recording uploads the clicked elements and the apps used. A Chrome screenshot adds the page address and title, the console, the request list (HAR) and the element map with texts. For a video, the addresses and titles of all pages seen in it are uploaded. Cookies and authorization headers are always hidden. All folder members can see the attachments on the web and in MCP.";
+"common.eachChromeScreenshotUploads" = "Uploaded, as configured:\n• the app, its window title and information about this Mac\n• text recognized in the image\n• for a Chrome page, its address, title, console, requests (HAR) and element map with texts\n• for a video, the clicked elements, the apps used and the addresses and titles of all pages seen in it\n\nCookies and authorization headers are always hidden. All folder members can see the attachments on the web and in MCP.";
 "common.eachCloudFolderStored" = "Each cloud folder is stored in its own directory on this Mac. These folders don’t have one yet:";
 "common.eachSeparatelyEllipsis" = "Each separately…";
 "common.editAnotherMembersTeam" = "Your edit of another member’s team session stays in the local file only.";
@@ -703,9 +703,9 @@
 /* folders.settings.context: FolderSettingsWindow+Context.swift */
 "folders.settings.context.aiTitlesSetTeam" = "AI titles are set by the team owner or an admin.";
 "folders.settings.context.browserScreenshotsSavedWithout" = "Screenshots are saved without context.";
-"folders.settings.context.collectedFirst" = "Choose what of the collected context gets into the notes in this folder. The rest stays on this Mac. What is collected at all is set in Settings → Context; only the parts turned on there are listed here.";
-"folders.settings.context.consoleRequestsElementMapChrome" = "App and system info, the text from the image and the steps of a recording, for a Chrome page also the console, requests and element map, saved next to the screenshot. For a video, the addresses and titles of all pages seen in it.";
-"folders.settings.context.consoleRequestsElementMapUploaded" = "App and system info, the text from the image, the steps of a recording, and the console, requests and element map of a Chrome page are uploaded to the cloud as screenshot attachments. For a video, the addresses and titles of all pages seen in it are uploaded. This setting applies to this Mac only.";
+"folders.settings.context.collectedFirst" = "Choose what is saved with the notes in this folder. Turn on other parts in Settings → Context.";
+"folders.settings.context.consoleRequestsElementMapChrome" = "Saves app info, text from the image, steps and Chrome page data with screenshots and videos.";
+"folders.settings.context.consoleRequestsElementMapUploaded" = "Uploads app info, text from the image, steps and Chrome page data with screenshots and videos. Applies to this Mac only.";
 "folders.settings.context.defaultTitle" = "Default title: %@";
 "folders.settings.context.offInSettings" = "All parts of the context are off in Settings → Context.";
 "folders.settings.context.suggestsTitleAiNew" = "Suggests a title with AI for new sessions without one. A title you type always wins.";
@@ -1069,15 +1069,15 @@
 "settings.context.additionalSensitiveQueryParameters" = "Additional sensitive query parameters";
 "settings.context.always" = "Always on";
 "settings.context.applyEverywhere" = "Apply to all folders with context on";
-"settings.context.applyEverywhereNoUploads" = "All folders with context on take over this setting. No cloud folder starts uploading anything new. Folders with context off do not change.";
+"settings.context.applyEverywhereNoUploads" = "Nothing new starts uploading to the cloud. Folders with context off do not change.";
 "settings.context.applyEverywhereTitle" = "Apply to all folders with context on?";
-"settings.context.applyEverywhereUploads" = "All folders with context on take over this setting; folders with context off do not change. These cloud folders will start uploading more than now, in total:";
-"settings.context.defaultSensitiveHeadersParameters" = "Default sensitive headers and parameters are always hidden. Separate entries with commas; the lists apply to all folders.";
+"settings.context.applyEverywhereUploads" = "Folders with context off do not change. These cloud folders will upload more, after the change in total:";
+"settings.context.defaultSensitiveHeadersParameters" = "Common sensitive headers and parameters are always hidden. Separate others with commas.";
 "settings.context.extensionAlwaysHides" = "The extension always hides this.";
 "settings.context.hideAuthorizationHeadersTokens" = "Hide authorization headers and tokens";
 "settings.context.hideCookieValues" = "Hide cookie values";
-"settings.context.tooManyNames" = "There are more than 200 headers or parameters to hide, which the Chrome extension cannot handle. Until you shorten the list in Settings → Context, the app does not collect the page context.";
-"settings.context.whatIsCollected" = "The app does not collect what you turn off here, neither for a screenshot nor for a recording. Each folder decides what is saved and sent. A part you turn on is also turned on in local folders with context. Cloud folders do not change.";
+"settings.context.tooManyNames" = "There are more than 200 headers or parameters to hide. Until you shorten the list in Settings → Context, page context is not collected.";
+"settings.context.whatIsCollected" = "What you turn off here is not collected at all. What you turn on is also added to local folders with context, not to cloud folders. Each folder sets what is saved and sent.";
 "settings.context.whatNotesCanHave" = "What the app collects for screenshots and recordings.";
 
 /* settings.shortcuts: ShortcutSettings.swift */

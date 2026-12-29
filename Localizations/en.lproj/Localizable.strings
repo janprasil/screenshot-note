@@ -82,7 +82,7 @@
 "app.afterQuittingOnlyAutomatic" = "After quitting, only the automatic backup from the last screenshot will remain.";
 "app.anotherBuildScreenshotNote" = "Another build of Screenshot Note (%@) is already running. Quit it and try again.";
 "app.backNote" = "Back to Note";
-"app.cloudContextVideoPages" = "Videos now upload the addresses and titles of all pages seen in them. You can turn context off in the folder settings.";
+"app.cloudContextVideoPages" = "Videos now upload the addresses and titles of all pages seen in them to the cloud. You can turn context off in the folder settings.";
 "app.draftNoteCannotSaved" = "The draft note cannot be saved.";
 "app.quitAnyway" = "Quit Anyway";
 "app.recordingPreviousRunNotRestored" = "A recording from the previous run could not be restored. It is kept and the app tries again at the next launch.";
@@ -589,6 +589,7 @@
 "common.macosShortcuts" = "macOS shortcuts";
 "common.manageEllipsis" = "Manage…";
 "common.markdownTemplate" = "Markdown template";
+"common.newFolder" = "New folder";
 "common.newSession" = "New session";
 "common.notNow" = "Not now";
 "common.notesUploadCloudAutomatically" = "Notes upload to the cloud automatically.";
@@ -672,7 +673,6 @@
 "folders.settings.markdownTemplateEllipsis" = "Markdown template…";
 "folders.settings.moveContinues" = "The move to the cloud isn’t finished yet. It continues on its own.";
 "folders.settings.nestedFolderChangeDirectory" = "Nested folder · change directory";
-"folders.settings.newFolder" = "New folder";
 "folders.settings.newFolderIsntSaved" = "The new folder isn't saved yet.";
 "folders.settings.noLocalDirectory" = "No local directory";
 "folders.settings.reconnectsTeamFolderSessions" = "Reconnects the team folder. Sessions that are not in the team yet are uploaded.";
@@ -703,7 +703,7 @@
 /* folders.settings.context: FolderSettingsWindow+Context.swift */
 "folders.settings.context.aiTitlesSetTeam" = "AI titles are set by the team owner or an admin.";
 "folders.settings.context.browserScreenshotsSavedWithout" = "Screenshots are saved without context.";
-"folders.settings.context.collectedFirst" = "Choose what is saved with the notes in this folder. Turn on other parts in Settings → Context.";
+"folders.settings.context.collectedFirst" = "Choose what is attached to the notes in this folder. Turn on other parts in Settings → Context.";
 "folders.settings.context.consoleRequestsElementMapChrome" = "Saves app info, text from the image, steps and Chrome page data with screenshots and videos.";
 "folders.settings.context.consoleRequestsElementMapUploaded" = "Uploads app info, text from the image, steps and Chrome page data with screenshots and videos. Applies to this Mac only.";
 "folders.settings.context.defaultTitle" = "Default title: %@";

@@ -139,6 +139,7 @@ if CommandLine.arguments.contains("--self-test") {
   MainActor.assumeIsolated { movingFolderStateTests() }
   MainActor.assumeIsolated { folderDialogUploadTests() }
   MainActor.assumeIsolated { folderSettingsTests() }
+  try MainActor.assumeIsolated { try newFolderFromSessionTests() }
   menuIconTests()
   editingMenuTests(markdown: markdown)
   let rectangle = try annotationModelTests(drawing: drawing, data: data, root: root)

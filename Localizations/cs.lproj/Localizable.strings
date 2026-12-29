@@ -589,6 +589,7 @@
 "common.macosShortcuts" = "Zkratky macOS";
 "common.manageEllipsis" = "Spravovat…";
 "common.markdownTemplate" = "Šablona Markdownu";
+"common.newFolder" = "Nová složka";
 "common.newSession" = "Nová relace";
 "common.notNow" = "Teď ne";
 "common.notesUploadCloudAutomatically" = "Poznámky se automaticky nahrávají do cloudu.";
@@ -672,7 +673,6 @@
 "folders.settings.markdownTemplateEllipsis" = "Šablona Markdownu…";
 "folders.settings.moveContinues" = "Přesun do cloudu ještě není hotový. Pokračuje sám.";
 "folders.settings.nestedFolderChangeDirectory" = "Vnořená složka · změň adresář";
-"folders.settings.newFolder" = "Nová složka";
 "folders.settings.newFolderIsntSaved" = "Nová složka ještě není uložená.";
 "folders.settings.noLocalDirectory" = "Bez místního adresáře";
 "folders.settings.reconnectsTeamFolderSessions" = "Znovu připojí týmovou složku. Relace, které v týmu ještě nejsou, se nahrají.";
@@ -703,7 +703,7 @@
 /* folders.settings.context: FolderSettingsWindow+Context.swift */
 "folders.settings.context.aiTitlesSetTeam" = "AI názvy nastavuje vlastník nebo správce týmu.";
 "folders.settings.context.browserScreenshotsSavedWithout" = "Snímky se uloží bez kontextu.";
-"folders.settings.context.collectedFirst" = "Vyber, co se uloží k poznámkám v této složce. Další části zapneš v Nastavení → Kontext.";
+"folders.settings.context.collectedFirst" = "Vyber, co se přiloží k poznámkám v této složce. Další části zapneš v Nastavení → Kontext.";
 "folders.settings.context.consoleRequestsElementMapChrome" = "Uloží ke snímkům a videím údaje o aplikaci, text z obrázku, kroky a data stránek z Chromu.";
 "folders.settings.context.consoleRequestsElementMapUploaded" = "Nahraje ke snímkům a videím údaje o aplikaci, text z obrázku, kroky a data stránek z Chromu. Platí jen pro tento Mac.";
 "folders.settings.context.defaultTitle" = "Výchozí název: %@";

@@ -128,7 +128,7 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
     sidebar.addSubview(DesignDivider(NSRect(x: 16, y: 64, width: 208, height: 1)))
     // Only New folder at the bottom; default title and templates are in the "⋯" menu.
     addButton = styledButton(
-      L("folders.settings.newFolder"), symbol: "plus", frame: NSRect(x: 16, y: 16, width: 160, height: 34),
+      L("common.newFolder"), symbol: "plus", frame: NSRect(x: 16, y: 16, width: 160, height: 34),
       target: self,
       action: #selector(addTopic))
     sidebar.addSubview(addButton)
@@ -277,6 +277,27 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
     reloadFolders()
     if present { presentAppWindow(window) }
   }
+  // Set while `createFolder` runs: only the new folder can be filled in, saving it ends the window.
+  private var creating = false
+  private var created: Topic?
+  /// New folder for the session in progress, on a fresh instance: the open folder settings keep their form.
+  /// Returns nil when the window was closed without saving.
+  func createFolder() -> Topic? {
+    creating = true
+    show(present: false)
+    addTopic()
+    table.isEnabled = false
+    for case let button as NSButton in addButton.superview?.subviews ?? [] { button.isEnabled = false }
+    // Esc closes it like the other dialogs, unsaved values still ask first.
+    ((window.contentView as? DesignRootSurface)?.closeControl as? NSButton)?.keyEquivalent = "\u{1b}"
+    presentScreenshotPanel(window)
+    NSApp.runModal(for: window)
+    window.orderOut(nil)
+    NotificationCenter.default.removeObserver(self)
+    // The open folder settings would otherwise save their old list over the new folder.
+    if created != nil { NotificationCenter.default.post(name: .cloudFoldersChanged, object: nil) }
+    return created
+  }
   @objc func syncWorkChanged() {
     reloadTable()
     updateMode()
@@ -396,7 +417,11 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
   /// Deselecting from code (New folder) does not ask about unsaved changes again.
   private var skipLeaveCheck = false
   func selectionShouldChange(in tableView: NSTableView) -> Bool { skipLeaveCheck || confirmLeave() }
-  func windowShouldClose(_ sender: NSWindow) -> Bool { confirmLeave() }
+  func windowShouldClose(_ sender: NSWindow) -> Bool {
+    guard confirmLeave() else { return false }
+    if creating { NSApp.stopModal() }
+    return true
+  }
   /// Form values; for a cloud folder the context and default title save right away, so they are not counted.
   private func formState() -> [String] {
     let cloud = editingCloud
@@ -789,6 +814,11 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
       pendingDefault ? topic.id : (UserDefaults.standard.string(forKey: "defaultTopic") ?? Topics.defaultTopic.id)
     do {
       try Topics.save(updated, defaultID: defaultValue)
+      if creating {
+        created = topic
+        NSApp.stopModal()
+        return
+      }
       list = Topics.all
       editingID = topic.id
       reloadTable()

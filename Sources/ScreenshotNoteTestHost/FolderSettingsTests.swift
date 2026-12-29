@@ -102,3 +102,79 @@ import AppKit
   assert(done, "folder settings did not finish")
   print("PASS: an open folder settings window shows newer cloud settings and never saves old values over them")
 }
+
+/// Issue #288: a new folder from the "Choose configuration" window.
+@MainActor func newFolderFromSessionTests() throws {
+  let root = fm.temporaryDirectory.appendingPathComponent("sn-new-folder-" + UUID().uuidString)
+  try fm.createDirectory(at: root, withIntermediateDirectories: true)
+  let saved = ["topics", "defaultTopic"].map { ($0, UserDefaults.standard.object(forKey: $0)) }
+  let first = Topic(
+    id: "first", name: "First", detail: "", folder: root.appendingPathComponent("first").path, combined: false,
+    combinedFile: "Notes.md")
+  // Folder settings opened earlier must learn about the new folder, their save writes the whole list.
+  let settings = TopicSettings(connection: { nil })
+  defer {
+    NotificationCenter.default.removeObserver(settings)
+    for (key, value) in saved { UserDefaults.standard.set(value, forKey: key) }
+    try? fm.removeItem(at: root)
+  }
+  try Topics.save([first], defaultID: first.id)
+  settings.show(present: false)
+  try Data([1]).write(to: root.appendingPathComponent("shot.png"))
+  let composer = Composer(
+    draft: Draft(images: ["shot.png"], comment: "Comment", title: "Title", topic: first), root: root)
+  composer.window = ScreenshotPanel(
+    contentRect: NSRect(x: 0, y: 0, width: 740, height: 505), styleMask: [.titled], backing: .buffered, defer: false)
+  composer.titleField.stringValue = "Title"
+  composer.comment.markdownText = "Comment"
+  defer { composer.window.orderOut(nil) }
+
+  /// Clicks New folder in the picker, then hands the folder form to `fill`.
+  func choose(_ fill: @escaping (TopicSettings) -> Void) {
+    var steps = 0
+    let driver = Timer(timeInterval: 0.05, repeats: true) { timer in
+      MainActor.assumeIsolated {
+        steps += 1
+        assert(steps < 200, "the dialogs did not finish")
+        if let picker = NSApp.modalWindow?.delegate as? SessionChoiceDialog {
+          picker.newFolder()
+        } else if let form = NSApp.modalWindow?.delegate as? TopicSettings {
+          timer.invalidate()
+          fill(form)
+        }
+      }
+    }
+    RunLoop.main.add(driver, forMode: .common)
+    composer.chooseConfiguration()
+    driver.invalidate()
+  }
+  func assertSessionKept() {
+    assert(
+      composer.draft.images == ["shot.png"] && composer.draft.title == "Title" && composer.draft.comment == "Comment"
+        && composer.titleField.stringValue == "Title" && composer.comment.markdownText == "Comment"
+        && !composer.childEditorOpen)
+  }
+
+  // Closed with Esc: the session stays in its folder.
+  choose { form in
+    let esc = NSEvent.keyEvent(
+      with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: form.window.windowNumber,
+      context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!
+    assert(form.window.performKeyEquivalent(with: esc), "Esc does not close the form")
+  }
+  assert(composer.draft.topic == first && Topics.storedLocal.map(\.id) == ["first"])
+  assertSessionKept()
+
+  choose { form in
+    assert(form.editingID == nil && !form.table.isEnabled)
+    form.name.stringValue = "Second"
+    form.folder.stringValue = root.appendingPathComponent("second").path
+    form.saveTopic()
+  }
+  assert(composer.draft.topic?.name == "Second", composer.draft.topic?.name ?? "none")
+  assert(Topics.storedLocal.map(\.name) == ["First", "Second"] && Topics.defaultTopic.id == "first")
+  assert(settings.list.contains { $0.name == "Second" }, "the open folder settings have an old list")
+  assertSessionKept()
+  print(
+    "PASS: a new folder from Choose configuration is selected and the session in progress stays, also after closing")
+}

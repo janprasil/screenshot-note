@@ -46,12 +46,12 @@ extension Composer {
     snapshotFields()
     let choices = Topics.all
     let picker = SessionChoiceDialog()
-    if let index = picker.run(
+    picker.offersNewFolder = true
+    let index = picker.run(
       title: L("common.chooseConfiguration"),
       choices: choices.map { SessionChoice(title: $0.displayName, detail: $0.choiceDetail) },
       current: choices.firstIndex { $0.id == draft.topic?.id } ?? 0)
-    {
-      var chosen = choices[index]
+    if var chosen = picker.wantsNewFolder ? TopicSettings().createFolder() : index.map({ choices[$0] }) {
       // A cloud folder without a local directory: pick a directory first, otherwise the folder does not change.
       if Topics.hasNoLocalDirectory(chosen) {
         guard let fixed = MainActor.assumeIsolated({ FolderDialogs.askUnmapped(chosen) }), !fixed.folder.isEmpty else {

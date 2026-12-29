@@ -704,8 +704,8 @@
 "folders.settings.context.aiTitlesSetTeam" = "AI názvy nastavuje vlastník nebo správce týmu.";
 "folders.settings.context.browserScreenshotsSavedWithout" = "Snímky se uloží bez kontextu.";
 "folders.settings.context.collectedFirst" = "Vyber, co se přiloží k poznámkám v této složce. Další části zapneš v Nastavení → Kontext.";
-"folders.settings.context.consoleRequestsElementMapChrome" = "Uloží ke snímkům a videím údaje o aplikaci, text z obrázku, kroky a data stránek z Chromu.";
-"folders.settings.context.consoleRequestsElementMapUploaded" = "Nahraje ke snímkům a videím údaje o aplikaci, text z obrázku, kroky a data stránek z Chromu. Platí jen pro tento Mac.";
+"folders.settings.context.consoleRequestsElementMapChrome" = "Ke snímkům a videím uloží údaje o aplikaci a systému, text z obrázku a kroky, u stránek z Chromu i adresy, konzoli, requesty a mapu prvků.";
+"folders.settings.context.consoleRequestsElementMapUploaded" = "Ke snímkům a videím nahraje údaje o aplikaci a systému, text z obrázku a kroky, u stránek z Chromu i adresy, konzoli, requesty a mapu prvků. Platí jen pro tento Mac.";
 "folders.settings.context.defaultTitle" = "Výchozí název: %@";
 "folders.settings.context.offInSettings" = "Všechny části kontextu jsou vypnuté v Nastavení → Kontext.";
 "folders.settings.context.suggestsTitleAiNew" = "U nových relací bez názvu navrhne název AI. Ruční název má vždy přednost.";
@@ -1077,8 +1077,8 @@
 "settings.context.extensionAlwaysHides" = "Rozšíření to skryje vždy.";
 "settings.context.hideAuthorizationHeadersTokens" = "Skrýt autorizační hlavičky a tokeny";
 "settings.context.hideCookieValues" = "Skrýt hodnoty cookies";
-"settings.context.tooManyNames" = "Ke skrytí je víc než 200 hlaviček nebo parametrů. Dokud seznam v Nastavení → Kontext nezkrátíš, kontext stránek se nezaznamenává.";
-"settings.context.whatIsCollected" = "Co tu vypneš, se vůbec nezaznamená. Co zapneš, přidá se i do místních složek s kontextem, do cloudových ne. Co se uloží a odešle, nastavíš u každé složky.";
+"settings.context.tooManyNames" = "Ke skrytí je víc než 200 hlaviček nebo parametrů. Dokud seznam v Nastavení → Kontext nezkrátíš, aplikace kontext stránek nezaznamenává.";
+"settings.context.whatIsCollected" = "Co tu vypneš, aplikace nezaznamená. Co zapneš, přidá se i do místních složek s kontextem, do cloudových ne. Co se uloží a odešle, nastavíš u každé složky.";
 "settings.context.whatNotesCanHave" = "Co aplikace zaznamená při snímku a nahrávce.";
 
 /* settings.shortcuts: ShortcutSettings.swift */

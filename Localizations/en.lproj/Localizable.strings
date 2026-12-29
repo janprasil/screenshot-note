@@ -704,8 +704,8 @@
 "folders.settings.context.aiTitlesSetTeam" = "AI titles are set by the team owner or an admin.";
 "folders.settings.context.browserScreenshotsSavedWithout" = "Screenshots are saved without context.";
 "folders.settings.context.collectedFirst" = "Choose what is attached to the notes in this folder. Turn on other parts in Settings → Context.";
-"folders.settings.context.consoleRequestsElementMapChrome" = "Saves app info, text from the image, steps and Chrome page data with screenshots and videos.";
-"folders.settings.context.consoleRequestsElementMapUploaded" = "Uploads app info, text from the image, steps and Chrome page data with screenshots and videos. Applies to this Mac only.";
+"folders.settings.context.consoleRequestsElementMapChrome" = "Saves app and system info, text from the image and steps with screenshots and videos; for Chrome pages also addresses, console, requests and element map.";
+"folders.settings.context.consoleRequestsElementMapUploaded" = "Uploads app and system info, text from the image and steps with screenshots and videos; for Chrome pages also addresses, console, requests and element map. Applies to this Mac only.";
 "folders.settings.context.defaultTitle" = "Default title: %@";
 "folders.settings.context.offInSettings" = "All parts of the context are off in Settings → Context.";
 "folders.settings.context.suggestsTitleAiNew" = "Suggests a title with AI for new sessions without one. A title you type always wins.";
@@ -1077,8 +1077,8 @@
 "settings.context.extensionAlwaysHides" = "The extension always hides this.";
 "settings.context.hideAuthorizationHeadersTokens" = "Hide authorization headers and tokens";
 "settings.context.hideCookieValues" = "Hide cookie values";
-"settings.context.tooManyNames" = "There are more than 200 headers or parameters to hide. Until you shorten the list in Settings → Context, page context is not collected.";
-"settings.context.whatIsCollected" = "What you turn off here is not collected at all. What you turn on is also added to local folders with context, not to cloud folders. Each folder sets what is saved and sent.";
+"settings.context.tooManyNames" = "There are more than 200 headers or parameters to hide. Until you shorten the list in Settings → Context, the app does not collect page context.";
+"settings.context.whatIsCollected" = "The app does not collect what you turn off here. What you turn on is also added to local folders with context, not to cloud folders. Each folder sets what is saved and sent.";
 "settings.context.whatNotesCanHave" = "What the app collects for screenshots and recordings.";
 
 /* settings.shortcuts: ShortcutSettings.swift */

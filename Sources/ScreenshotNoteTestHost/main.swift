@@ -147,7 +147,10 @@ if CommandLine.arguments.contains("--self-test") {
   probe("start")
   MainActor.assumeIsolated { folderSettingsTests() }
   probe("folderSettings")
-  try MainActor.assumeIsolated { try newFolderFromSessionTests() }
+  for round in 1...20 {
+    try MainActor.assumeIsolated { try newFolderFromSessionTests() }
+    probe("round \(round)")
+  }
   probe("newFolder")
   menuIconTests()
   probe("menuIconTests")

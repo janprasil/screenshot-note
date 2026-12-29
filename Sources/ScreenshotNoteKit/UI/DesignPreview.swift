@@ -157,6 +157,7 @@ func exportDesignPreviews(to directory: URL) throws {
       _ = imageNote.run(
         L("ui.preview.simplifyFinalCheckoutStep"), image: root.appendingPathComponent("sample-\(language)-0.png"))
       let chooser = SessionChoiceDialog()
+      chooser.offersNewFolder = true
       _ = chooser.run(
         title: L("common.chooseConfiguration"),
         choices: [

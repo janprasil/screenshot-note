@@ -138,8 +138,16 @@ if CommandLine.arguments.contains("--self-test") {
   cancelFirstAlertTests()
   MainActor.assumeIsolated { movingFolderStateTests() }
   MainActor.assumeIsolated { folderDialogUploadTests() }
+  func probe(_ name: String) {
+    print(
+      "PROBE", name,
+      NSApp.windows.filter(\.isVisible).map { "\(type(of: $0)) \($0.frame) \(String(describing: $0.delegate))" })
+  }
+  probe("start")
   MainActor.assumeIsolated { folderSettingsTests() }
+  probe("folderSettings")
   try MainActor.assumeIsolated { try newFolderFromSessionTests() }
+  probe("newFolder")
   menuIconTests()
   editingMenuTests(markdown: markdown)
   let rectangle = try annotationModelTests(drawing: drawing, data: data, root: root)
@@ -183,7 +191,11 @@ if CommandLine.arguments.contains("--self-test") {
   try combinedFileTemplateTests(root: root, topic: topic)
   imageNoteRemovalTests(loadedMany: loadedMany, manyRoot: manyRoot)
   if !interactiveUITests {
-    assert(!NSApp.windows.contains { $0.isVisible })
+    let visible = NSApp.windows.filter(\.isVisible)
+    assert(
+      visible.isEmpty,
+      visible.map { "\(type(of: $0)) \($0.title) \($0.frame) \(String(describing: $0.delegate))" }.joined(
+        separator: "; "))
     print("PASS: default regression checks opened no visible windows")
   }
   print("PASS: titles, Markdown headings, multiple images, legacy drafts, annotations PNG dimensions")

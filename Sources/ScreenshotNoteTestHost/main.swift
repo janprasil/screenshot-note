@@ -138,6 +138,13 @@ if CommandLine.arguments.contains("--self-test") {
   cancelFirstAlertTests()
   MainActor.assumeIsolated { movingFolderStateTests() }
   MainActor.assumeIsolated { folderDialogUploadTests() }
+  /// AppKit plays the closing of a window in a proxy window, which goes away only with a running loop.
+  func waitForClosingWindows() {
+    let until = Date().addingTimeInterval(5)
+    while NSApp.windows.contains(where: \.isVisible) && Date() < until {
+      RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.05))
+    }
+  }
   func probe(_ name: String) {
     let shown = NSApp.windows.filter(\.isVisible).map {
       "\(type(of: $0)) \($0.frame) alpha \($0.alphaValue) level \($0.level.rawValue) \(String(describing: $0.delegate))"
@@ -150,6 +157,8 @@ if CommandLine.arguments.contains("--self-test") {
   for round in 1...20 {
     try MainActor.assumeIsolated { try newFolderFromSessionTests() }
     probe("round \(round)")
+    waitForClosingWindows()
+    probe("round \(round) after waiting")
   }
   probe("newFolder")
   menuIconTests()
@@ -201,11 +210,7 @@ if CommandLine.arguments.contains("--self-test") {
   try combinedFileTemplateTests(root: root, topic: topic)
   imageNoteRemovalTests(loadedMany: loadedMany, manyRoot: manyRoot)
   if !interactiveUITests {
-    // AppKit plays the closing of a window in a proxy window, which goes away only with a running loop.
-    let until = Date().addingTimeInterval(5)
-    while NSApp.windows.contains(where: \.isVisible) && Date() < until {
-      RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.05))
-    }
+    waitForClosingWindows()
     let visible = NSApp.windows.filter(\.isVisible)
     assert(
       visible.isEmpty,

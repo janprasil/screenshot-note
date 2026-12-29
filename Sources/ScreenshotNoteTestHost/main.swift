@@ -138,36 +138,13 @@ if CommandLine.arguments.contains("--self-test") {
   cancelFirstAlertTests()
   MainActor.assumeIsolated { movingFolderStateTests() }
   MainActor.assumeIsolated { folderDialogUploadTests() }
-  /// AppKit plays the closing of a window in a proxy window, which goes away only with a running loop.
-  func waitForClosingWindows() {
-    let until = Date().addingTimeInterval(5)
-    while NSApp.windows.contains(where: \.isVisible) && Date() < until {
-      RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.05))
-    }
-  }
-  func probe(_ name: String) {
-    let shown = NSApp.windows.filter(\.isVisible).map {
-      "\(type(of: $0)) \($0.frame) alpha \($0.alphaValue) level \($0.level.rawValue) \(String(describing: $0.delegate))"
-    }
-    print("PROBE", name, "reduceMotion", NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, shown)
-  }
-  probe("start")
   MainActor.assumeIsolated { folderSettingsTests() }
-  probe("folderSettings")
-  for round in 1...20 {
-    try MainActor.assumeIsolated { try newFolderFromSessionTests() }
-    probe("round \(round)")
-    waitForClosingWindows()
-    probe("round \(round) after waiting")
-  }
-  probe("newFolder")
+  try MainActor.assumeIsolated { try newFolderFromSessionTests() }
   menuIconTests()
-  probe("menuIconTests")
   editingMenuTests(markdown: markdown)
   let rectangle = try annotationModelTests(drawing: drawing, data: data, root: root)
   annotationUndoShortcutTests(image: image)
   annotationWindowSizeTests()
-  probe("annotationWindowSizeTests")
   videoFillWarningTests(image: image)
   try annotationCanvasTests(image: image, rectangle: rectangle, root: root, interactiveUITests: interactiveUITests)
   print(
@@ -178,7 +155,6 @@ if CommandLine.arguments.contains("--self-test") {
   print("PASS: Select All responder command and editing menu shortcut")
   print("PASS: live Markdown headings, bold text, source and selection preserved")
   try sessionNamingTests(root: root)
-  probe("sessionNamingTests")
   let (topic, topicRoot, topicDest) = try topicSessionTests(root: root)
   let (compose, deleteRoot, remove) = try composerImageTests(topic: topic, topicRoot: topicRoot)
   captureControlTests(compose: compose, remove: remove, topic: topic, deleteRoot: deleteRoot)
@@ -191,31 +167,29 @@ if CommandLine.arguments.contains("--self-test") {
     "PASS: topic persistence/routing, combined append preserving existing content, separate sessions, image removal and F-key labels"
   )
   macShortcutTests()
-  probe("macShortcutTests")
   recordingSetupTests()
   let panel = panelTests()
   try compactComposerTests(panel: panel, compose: compose, deleteRoot: deleteRoot, topic: topic)
   try previousSessionTests(root: root, topic: topic, topicDest: topicDest)
   try languageTests(root: root)
   try updateTests()
-  probe("updateTests")
   print(
     "PASS: updater starts only in production builds with an HTTPS feed and public key, never in tests; release candidates are opt-in"
   )
   try onboardingTests()
-  probe("onboardingTests")
   try MainActor.assumeIsolated { try sessionTagsTests() }
   print("PASS: first-run guide shows only on a fresh install or an unfinished guide; existing installs are marked done")
   let (loadedMany, manyRoot) = try customTemplateTests(root: root, topic: topic)
   try combinedFileTemplateTests(root: root, topic: topic)
   imageNoteRemovalTests(loadedMany: loadedMany, manyRoot: manyRoot)
   if !interactiveUITests {
-    waitForClosingWindows()
+    // AppKit plays the closing of a window in a proxy window, which goes away only with a running loop.
+    let until = Date().addingTimeInterval(5)
+    while NSApp.windows.contains(where: \.isVisible) && Date() < until {
+      RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.05))
+    }
     let visible = NSApp.windows.filter(\.isVisible)
-    assert(
-      visible.isEmpty,
-      visible.map { "\(type(of: $0)) \($0.title) \($0.frame) \(String(describing: $0.delegate))" }.joined(
-        separator: "; "))
+    assert(visible.isEmpty, visible.map { "\(type(of: $0)) \($0.title) \($0.frame)" }.joined(separator: "; "))
     print("PASS: default regression checks opened no visible windows")
   }
   print("PASS: titles, Markdown headings, multiple images, legacy drafts, annotations PNG dimensions")

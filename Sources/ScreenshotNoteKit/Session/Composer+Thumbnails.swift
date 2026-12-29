@@ -219,7 +219,7 @@ extension Composer {
             title: summary.mac ?? (summary.url.isEmpty ? L("common.browserContext") : summary.url),
             tip: summary.mac == nil ? summary.counts : nil
           )
-        ] : summary.pages.map { (title: $0.title, tip: Optional($0.url)) }
+        ] : summary.pageRows()
       for row in rows {
         let info = NSMenuItem(title: row.title, action: nil, keyEquivalent: "")
         info.isEnabled = false

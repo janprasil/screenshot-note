@@ -657,6 +657,12 @@ struct ContextSummary {
   var steps: [String] = []
   /// Pages seen in a video by the time they first appeared; empty for a screenshot or an older extension.
   var pages: [(title: String, url: String)] = []
+  /// The first pages for the menu; the last line says how many more there are.
+  func pageRows(limit: Int = 10) -> [(title: String, tip: String?)] {
+    let rows = pages.prefix(limit).map { (title: $0.title, tip: Optional($0.url)) }
+    return pages.count > limit
+      ? rows + [(title: LF("session.thumbnails.morePages", String(pages.count - limit)), tip: nil)] : rows
+  }
   init?(_ data: Data) {
     guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
       object["format"] as? String == "screenshot-note-context"
@@ -676,7 +682,7 @@ struct ContextSummary {
     url = (object["page"] as? [String: Any])?["url"] as? String ?? ""
     pages = (object["pages"] as? [[String: Any]] ?? []).map { page in
       let url = page["url"] as? String ?? ""
-      let name = page["title"] as? String ?? ""
+      let name = (page["title"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
       let start = int((page["visible"] as? [[NSNumber]])?.first?.first)
       return (videoDuration(start / 1000 * 1000) + "  " + inlineText(name.isEmpty ? url : name, limit: 70), url)
     }

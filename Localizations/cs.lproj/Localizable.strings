@@ -703,7 +703,7 @@
 /* folders.settings.context: FolderSettingsWindow+Context.swift */
 "folders.settings.context.aiTitlesSetTeam" = "AI názvy nastavuje vlastník nebo správce týmu.";
 "folders.settings.context.browserScreenshotsSavedWithout" = "Snímky se uloží bez kontextu.";
-"folders.settings.context.collectedFirst" = "Vyber, co se uloží k poznámkám v této složce. Další části zapneš v Nastavení → Kontext.";
+"folders.settings.context.collectedFirst" = "Vyber, co se přiloží k poznámkám v této složce. Další části zapneš v Nastavení → Kontext.";
 "folders.settings.context.consoleRequestsElementMapChrome" = "Uloží ke snímkům a videím údaje o aplikaci, text z obrázku, kroky a data stránek z Chromu.";
 "folders.settings.context.consoleRequestsElementMapUploaded" = "Nahraje ke snímkům a videím údaje o aplikaci, text z obrázku, kroky a data stránek z Chromu. Platí jen pro tento Mac.";
 "folders.settings.context.defaultTitle" = "Výchozí název: %@";

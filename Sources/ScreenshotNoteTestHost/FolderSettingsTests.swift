@@ -155,8 +155,13 @@ import AppKit
         && !composer.childEditorOpen)
   }
 
-  // Closed without saving: the session stays in its folder.
-  choose { assert($0.windowShouldClose($0.window)) }
+  // Closed with Esc: the session stays in its folder.
+  choose { form in
+    let esc = NSEvent.keyEvent(
+      with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: form.window.windowNumber,
+      context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!
+    assert(form.window.performKeyEquivalent(with: esc), "Esc does not close the form")
+  }
   assert(composer.draft.topic == first && Topics.storedLocal.map(\.id) == ["first"])
   assertSessionKept()
 

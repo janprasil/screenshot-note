@@ -86,7 +86,7 @@ final class SessionChoiceDialog: ModalDialog {
     if offersNewFolder {
       view.addSubview(
         styledButton(
-          L("folders.settings.newFolder"), symbol: "plus", frame: NSRect(x: 492, y: 22, width: 160, height: 34),
+          L("common.newFolder"), symbol: "plus", frame: NSRect(x: 492, y: 22, width: 160, height: 34),
           target: self, action: #selector(newFolder)))
     }
     presentScreenshotPanel(window)

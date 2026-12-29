@@ -128,7 +128,7 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
     sidebar.addSubview(DesignDivider(NSRect(x: 16, y: 64, width: 208, height: 1)))
     // Only New folder at the bottom; default title and templates are in the "⋯" menu.
     addButton = styledButton(
-      L("folders.settings.newFolder"), symbol: "plus", frame: NSRect(x: 16, y: 16, width: 160, height: 34),
+      L("common.newFolder"), symbol: "plus", frame: NSRect(x: 16, y: 16, width: 160, height: 34),
       target: self,
       action: #selector(addTopic))
     sidebar.addSubview(addButton)
@@ -288,6 +288,8 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
     addTopic()
     table.isEnabled = false
     for case let button as NSButton in addButton.superview?.subviews ?? [] { button.isEnabled = false }
+    // Esc closes it like the other dialogs, unsaved values still ask first.
+    ((window.contentView as? DesignSurface)?.closeControl as? NSButton)?.keyEquivalent = "\u{1b}"
     presentScreenshotPanel(window)
     NSApp.runModal(for: window)
     window.orderOut(nil)

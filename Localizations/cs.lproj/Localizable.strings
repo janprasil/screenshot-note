@@ -589,6 +589,7 @@
 "common.macosShortcuts" = "Zkratky macOS";
 "common.manageEllipsis" = "Spravovat…";
 "common.markdownTemplate" = "Šablona Markdownu";
+"common.newFolder" = "Nová složka";
 "common.newSession" = "Nová relace";
 "common.notNow" = "Teď ne";
 "common.notesUploadCloudAutomatically" = "Poznámky se automaticky nahrávají do cloudu.";
@@ -672,7 +673,6 @@
 "folders.settings.markdownTemplateEllipsis" = "Šablona Markdownu…";
 "folders.settings.moveContinues" = "Přesun do cloudu ještě není hotový. Pokračuje sám.";
 "folders.settings.nestedFolderChangeDirectory" = "Vnořená složka · změň adresář";
-"folders.settings.newFolder" = "Nová složka";
 "folders.settings.newFolderIsntSaved" = "Nová složka ještě není uložená.";
 "folders.settings.noLocalDirectory" = "Bez místního adresáře";
 "folders.settings.reconnectsTeamFolderSessions" = "Znovu připojí týmovou složku. Relace, které v týmu ještě nejsou, se nahrají.";

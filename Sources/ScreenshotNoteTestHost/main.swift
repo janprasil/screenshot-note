@@ -201,6 +201,11 @@ if CommandLine.arguments.contains("--self-test") {
   try combinedFileTemplateTests(root: root, topic: topic)
   imageNoteRemovalTests(loadedMany: loadedMany, manyRoot: manyRoot)
   if !interactiveUITests {
+    // AppKit plays the closing of a window in a proxy window, which goes away only with a running loop.
+    let until = Date().addingTimeInterval(5)
+    while NSApp.windows.contains(where: \.isVisible) && Date() < until {
+      RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.05))
+    }
     let visible = NSApp.windows.filter(\.isVisible)
     assert(
       visible.isEmpty,

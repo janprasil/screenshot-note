@@ -632,15 +632,19 @@ final class PendingCaptureContext: @unchecked Sendable {
 
 /// Page text as single-line code; creates no link or formatting.
 func inlineCode(_ text: String, limit: Int = 200) -> String {
+  "`" + inlineText(text.replacingOccurrences(of: "`", with: "'"), limit: limit) + "`"
+}
+/// Page text on a single line, for menus and labels.
+func inlineText(_ text: String, limit: Int = 200) -> String {
   var plain = text.components(separatedBy: CharacterSet.controlCharacters.union(.newlines)).joined(separator: " ")
-    .replacingOccurrences(of: "`", with: "'").trimmingCharacters(in: .whitespaces)
+    .trimmingCharacters(in: .whitespaces)
   // The limit also applies to scalar values, so combining characters cannot inflate the line.
   if plain.count > limit || plain.unicodeScalars.count > limit * 4 {
     var scalars = String.UnicodeScalarView()
     scalars.append(contentsOf: plain.unicodeScalars.prefix(limit * 4))
     plain = String(String(scalars).prefix(limit)) + "…"
   }
-  return "`" + (plain.isEmpty ? "?" : plain) + "`"
+  return plain.isEmpty ? "?" : plain
 }
 /// Context summary for the callout and {context}. The extension's `summary` always describes the full data.
 struct ContextSummary {
@@ -651,6 +655,8 @@ struct ContextSummary {
   var mac: String?
   /// First steps of a recording.
   var steps: [String] = []
+  /// Pages seen in a video by the time they first appeared; empty for a screenshot or an older extension.
+  var pages: [(title: String, url: String)] = []
   init?(_ data: Data) {
     guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
       object["format"] as? String == "screenshot-note-context"
@@ -668,6 +674,12 @@ struct ContextSummary {
     func int(_ value: Any?) -> Int { max(0, (value as? NSNumber)?.intValue ?? 0) }
     let summary = object["summary"] as? [String: Any] ?? [:]
     url = (object["page"] as? [String: Any])?["url"] as? String ?? ""
+    pages = (object["pages"] as? [[String: Any]] ?? []).map { page in
+      let url = page["url"] as? String ?? ""
+      let name = page["title"] as? String ?? ""
+      let start = int((page["visible"] as? [[NSNumber]])?.first?.first)
+      return (videoDuration(start / 1000 * 1000) + "  " + inlineText(name.isEmpty ? url : name, limit: 70), url)
+    }
     errors = int(summary["consoleErrors"]) + int(summary["uncaughtErrors"])
     let requests = summary["failedRequests"] as? [[String: Any]] ?? []
     failedCount = requests.count

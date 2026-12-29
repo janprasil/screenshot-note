@@ -29,6 +29,10 @@ import Foundation
   let context = CaptureContextFiles.combining(received, mac: ["steps": macSteps(steps, names: true)!], text: false)!
     .context
   problems.expect(json(context) == (try load("pages/context.json")) as NSDictionary, "context of a video with pages")
+  let listed = ContextSummary(context)?.pages ?? []
+  problems.expect(
+    listed.map { String($0.title.prefix(4)) } == ["0:00", "0:09", "0:12", "0:15"]
+      && listed.last?.url == "https://docs.example.org/help", "pages listed in the context menu: \(listed)")
   var policy = ContextPolicy()
   policy.includeBodies = true
   func outgoing(_ policy: ContextPolicy) -> Data? {

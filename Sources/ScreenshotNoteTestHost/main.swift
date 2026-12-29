@@ -139,9 +139,10 @@ if CommandLine.arguments.contains("--self-test") {
   MainActor.assumeIsolated { movingFolderStateTests() }
   MainActor.assumeIsolated { folderDialogUploadTests() }
   func probe(_ name: String) {
-    print(
-      "PROBE", name,
-      NSApp.windows.filter(\.isVisible).map { "\(type(of: $0)) \($0.frame) \(String(describing: $0.delegate))" })
+    let shown = NSApp.windows.filter(\.isVisible).map {
+      "\(type(of: $0)) \($0.frame) alpha \($0.alphaValue) level \($0.level.rawValue) \(String(describing: $0.delegate))"
+    }
+    print("PROBE", name, "reduceMotion", NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, shown)
   }
   probe("start")
   MainActor.assumeIsolated { folderSettingsTests() }
@@ -149,10 +150,12 @@ if CommandLine.arguments.contains("--self-test") {
   try MainActor.assumeIsolated { try newFolderFromSessionTests() }
   probe("newFolder")
   menuIconTests()
+  probe("menuIconTests")
   editingMenuTests(markdown: markdown)
   let rectangle = try annotationModelTests(drawing: drawing, data: data, root: root)
   annotationUndoShortcutTests(image: image)
   annotationWindowSizeTests()
+  probe("annotationWindowSizeTests")
   videoFillWarningTests(image: image)
   try annotationCanvasTests(image: image, rectangle: rectangle, root: root, interactiveUITests: interactiveUITests)
   print(
@@ -163,6 +166,7 @@ if CommandLine.arguments.contains("--self-test") {
   print("PASS: Select All responder command and editing menu shortcut")
   print("PASS: live Markdown headings, bold text, source and selection preserved")
   try sessionNamingTests(root: root)
+  probe("sessionNamingTests")
   let (topic, topicRoot, topicDest) = try topicSessionTests(root: root)
   let (compose, deleteRoot, remove) = try composerImageTests(topic: topic, topicRoot: topicRoot)
   captureControlTests(compose: compose, remove: remove, topic: topic, deleteRoot: deleteRoot)
@@ -175,16 +179,19 @@ if CommandLine.arguments.contains("--self-test") {
     "PASS: topic persistence/routing, combined append preserving existing content, separate sessions, image removal and F-key labels"
   )
   macShortcutTests()
+  probe("macShortcutTests")
   recordingSetupTests()
   let panel = panelTests()
   try compactComposerTests(panel: panel, compose: compose, deleteRoot: deleteRoot, topic: topic)
   try previousSessionTests(root: root, topic: topic, topicDest: topicDest)
   try languageTests(root: root)
   try updateTests()
+  probe("updateTests")
   print(
     "PASS: updater starts only in production builds with an HTTPS feed and public key, never in tests; release candidates are opt-in"
   )
   try onboardingTests()
+  probe("onboardingTests")
   try MainActor.assumeIsolated { try sessionTagsTests() }
   print("PASS: first-run guide shows only on a fresh install or an unfinished guide; existing installs are marked done")
   let (loadedMany, manyRoot) = try customTemplateTests(root: root, topic: topic)

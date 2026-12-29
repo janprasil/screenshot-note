@@ -37,6 +37,9 @@ final class SessionChoiceDialog: ModalDialog {
   /// Rows get a delete button and the footer "Delete all"; the caller reads `deletion` when `run` returns nil.
   var deletable = false
   var deletion: Deletion?
+  /// The footer gets "New folder"; the caller reads `wantsNewFolder` when `run` returns nil.
+  var offersNewFolder = false
+  private(set) var wantsNewFolder = false
   var choices: [SessionChoice] = []
   private var scroll: NSScrollView?
   private var current = 0
@@ -79,6 +82,12 @@ final class SessionChoiceDialog: ModalDialog {
         styledButton(
           L("common.deleteAll"), symbol: "trash", role: .quiet, frame: NSRect(x: 492, y: 22, width: 160, height: 34),
           target: self, action: #selector(deleteAll)))
+    }
+    if offersNewFolder {
+      view.addSubview(
+        styledButton(
+          L("common.newFolder"), symbol: "plus", frame: NSRect(x: 492, y: 22, width: 160, height: 34),
+          target: self, action: #selector(newFolder)))
     }
     presentScreenshotPanel(window)
     guard runModal(export: choices.contains { !$0.images.isEmpty } ? "session-picker" : "configuration-picker") else {
@@ -157,6 +166,10 @@ final class SessionChoiceDialog: ModalDialog {
   }
   @objc func deleteAll() {
     deletion = .all
+    NSApp.stopModal()
+  }
+  @objc func newFolder() {
+    wantsNewFolder = true
     NSApp.stopModal()
   }
   @objc func choose(_ sender: NSButton) {

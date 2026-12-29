@@ -289,7 +289,7 @@ final class TopicSettings: NSObject, NSTableViewDataSource, NSTableViewDelegate,
     table.isEnabled = false
     for case let button as NSButton in addButton.superview?.subviews ?? [] { button.isEnabled = false }
     // Esc closes it like the other dialogs, unsaved values still ask first.
-    ((window.contentView as? DesignSurface)?.closeControl as? NSButton)?.keyEquivalent = "\u{1b}"
+    ((window.contentView as? DesignRootSurface)?.closeControl as? NSButton)?.keyEquivalent = "\u{1b}"
     presentScreenshotPanel(window)
     NSApp.runModal(for: window)
     window.orderOut(nil)

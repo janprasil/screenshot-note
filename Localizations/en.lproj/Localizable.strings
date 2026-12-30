@@ -1028,6 +1028,7 @@
 "session.thumbnails.clickEnlargeAnnotate" = "Click to enlarge and annotate";
 "session.thumbnails.contextNotRemoved" = "The context could not be removed.";
 "session.thumbnails.noImageAddRegion" = "No image yet. Add a region or a full-screen screenshot.";
+"session.thumbnails.morePages" = "… and %@ more";
 "session.thumbnails.removeContext" = "Remove context";
 "session.thumbnails.removeScreenshotSession" = "Remove this screenshot from the session";
 "session.thumbnails.screenshotAnnotationsNote" = "Screenshot %ld · annotations and note";

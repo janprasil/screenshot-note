@@ -212,12 +212,20 @@ extension Composer {
     let menu = NSMenu()
     menu.autoenablesItems = false
     if let summary = contextSummaries[draft.images[sender.tag]]?.summary {
-      let info = NSMenuItem(
-        title: summary.mac ?? (summary.url.isEmpty ? L("common.browserContext") : summary.url), action: nil,
-        keyEquivalent: "")
-      info.isEnabled = false
-      if summary.mac == nil { info.toolTip = summary.counts }
-      menu.addItem(info)
+      let rows =
+        summary.pages.isEmpty
+        ? [
+          (
+            title: summary.mac ?? (summary.url.isEmpty ? L("common.browserContext") : summary.url),
+            tip: summary.mac == nil ? summary.counts : nil
+          )
+        ] : summary.pageRows()
+      for row in rows {
+        let info = NSMenuItem(title: row.title, action: nil, keyEquivalent: "")
+        info.isEnabled = false
+        info.toolTip = row.tip
+        menu.addItem(info)
+      }
       menu.addItem(.separator())
     }
     let remove = NSMenuItem(

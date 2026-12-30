@@ -29,6 +29,22 @@ import Foundation
   let context = CaptureContextFiles.combining(received, mac: ["steps": macSteps(steps, names: true)!], text: false)!
     .context
   problems.expect(json(context) == (try load("pages/context.json")) as NSDictionary, "context of a video with pages")
+  let listed = ContextSummary(context)?.pages ?? []
+  problems.expect(
+    listed.map(\.title) == ["0:00  Přihlášení", "0:09  Objednávky", "0:12  Objednávka 42", "0:15  Nápověda"]
+      && listed.last?.url == "https://docs.example.org/help", "pages listed in the context: \(listed)")
+  var long = try load("pages/context.json")
+  long["pages"] = (0..<12).map {
+    [
+      "title": $0 == 0 ? " " : "Page \($0)", "url": "https://example.com/\($0)",
+      "visible": [[$0 * 1000, $0 * 1000 + 500]],
+    ]
+  }
+  let rows = ContextSummary(try JSONSerialization.data(withJSONObject: long))?.pageRows() ?? []
+  problems.expect(
+    rows.count == 11 && rows.first?.title == "0:00  https://example.com/0" && rows[9].title == "0:09  Page 9"
+      && rows.last?.title.contains("2") == true && rows.last?.tip == nil,
+    "a long list of pages is cut and a blank title shows the address: \(rows)")
   var policy = ContextPolicy()
   policy.includeBodies = true
   func outgoing(_ policy: ContextPolicy) -> Data? {
